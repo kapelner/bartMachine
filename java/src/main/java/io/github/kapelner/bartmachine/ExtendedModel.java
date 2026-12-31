@@ -98,12 +98,53 @@ public final class ExtendedModel implements SavedModel {
         return made[0];
     }
 
+    /** Whether heteroskedastic models are tried, which the cross-validation of {@link BartModel} does; an error if a plain model could be chosen. */
+    private static boolean choosesNoise(Response response, BartOptions options, CvOptions cvOptions, String instead) {
+        if (!cvOptions.triesHeteroskedastic() || response.isClassification()) {
+            return false;
+        }
+        if (options.responseTransform() != BartOptions.ResponseTransform.LOG && !cvOptions.onlyHeteroskedastic()) {
+            throw new IllegalArgumentException("the best model may be a plain one: " + instead);
+        }
+        return true;
+    }
+
+    /** {@link Bart#bartMachineExtendedCVNoWait}. */
+    static BartMachineBuild<CvFit<ExtendedModel>> startCv(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run) {
+        if (choosesNoise(response, options, cvOptions, "use Bart.bartMachineCVNoWait()")) {
+            return BartModel.startCv(data, response, options, cvOptions, run, CvFit::ofExtended);
+        }
+        run.refuseProgress();
+        MemorySegment[] made = new MemorySegment[1];
+        Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            MemorySegment cv = cvOptions.forCall(data.rows(), arena);
+            made[0] = BartMachineBuild.start(arena, out -> (int) Native.FIT_EXTENDED_CV_START.invokeExact(table, y, o, cv, run.numThreads(), out));
+        });
+        return crossValidating(made[0], run);
+    }
+
+    private static BartMachineBuild<CvFit<ExtendedModel>> crossValidating(MemorySegment build, RunOptions run) {
+        BartMachineBuild.printCrossValidates(run);
+        return new BartMachineBuild<>(build, run.verbose(), done -> {
+            Results stats = BartMachineBuild.stats(done);
+            return CvFit.of(new ExtendedModel(BartModel.modelOf(done, Native.BUILD_EXTENDED)).illustrated(run), stats);
+        });
+    }
+
+    /** {@link Bart#bartMachineCVNoWait} of an ordinal response. */
+    static BartMachineBuild<CvFit<ExtendedModel>> startOrdinalCv(DataTable data, String[] response, List<String> labels, BartOptions options, ExtendedOptions extendedOptions,
+            CvOptions cvOptions, RunOptions run) {
+        run.refuseProgress();
+        return crossValidating(OrdinalFits.call(data, response, labels, options, extendedOptions, run, g -> {
+            MemorySegment cv = cvOptions.forOrdinalCall(data.rows(), g.arena());
+            return BartMachineBuild.start(g.arena(), out -> (int) Native.FIT_ORDINAL_CV_START.invokeExact(g.table(), g.level(), g.labels(), g.numLabels(), g.options(),
+                    g.extendedOptions(), cv, run.numThreads(), out));
+        }), run);
+    }
+
     /** {@link Bart#bartMachineExtendedCV}. */
     static CvFit<ExtendedModel> fitCv(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run) {
-        if (cvOptions.triesHeteroskedastic() && !response.isClassification()) {
-            if (options.responseTransform() != BartOptions.ResponseTransform.LOG && !cvOptions.onlyHeteroskedastic()) {
-                throw new IllegalArgumentException("the best model may be a plain one: use Bart.bartMachineCV() or Bart.bartMachineClassesCV()");
-            }
+        if (choosesNoise(response, options, cvOptions, "use Bart.bartMachineCV() or Bart.bartMachineClassesCV()")) {
             return BartModel.fitCv(data, response, options, cvOptions, run).ofExtended();
         }
         List<CvFit<ExtendedModel>> result = new ArrayList<>();

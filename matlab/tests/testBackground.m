@@ -7,10 +7,10 @@ function n = long(), n = 2000000; end   % far more samples than any test waits f
 
 function untilSamples(build)
 start = tic;
-p = bartMachineProgress(build);
+p = bartMachineProgress(build, 'Convergence', false);
 while p.NumSamplesCompleted < 5 && toc(start) < 60
     pause(0.01);
-    p = bartMachineProgress(build);
+    p = bartMachineProgress(build, 'Convergence', false);
 end
 end
 
@@ -106,10 +106,9 @@ end
 function refusals()
 [X, y, options] = small();
 groups = {'a', 'b', 'c'};
-expectError(@() bartmachine.bartMachine(X, groups(1 + mod(0:79, 3))', options{:}, 'Wait', false), 'unordered classes', 'bartmachine:invalid');
 expectError(@() bartmachine.bartMachine(X, y, options{:}, 'Wait', false, 'Progress', @(share) true), 'Progress', 'bartmachine:invalid');
 expectError(@() bartmachine.bartMachine(X, y, options{:}, 'Wait', 'no'), 'Wait must be', 'bartmachine:type');
-expectError(@() bartmachine.bartMachineCV(X, y, options{:}, 'Wait', false), 'Wait', 'bartmachine:invalid');
+expectError(@() bartmachine.kFoldCv(X, y, struct(), options{:}, 'Wait', false), 'Wait', 'bartmachine:invalid');
 expectError(@() bartmachine.bartMachine(X, y, options{:}, 'NumTrees', 0, 'Wait', false), 'num_trees', 'bartmachine:invalid');
 model = bartmachine.bartMachine(X, groups(1 + mod(0:79, 3))', options{:}, 'Wait', true);
 assert(isa(model, 'bartmachine.MulticlassModel'));

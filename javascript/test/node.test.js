@@ -12,6 +12,7 @@ import { nonparametricErrorsSuite } from "./nonparametric_errors.js";
 import { ordinalSuite } from "./ordinal.js";
 import { logLinearSuite } from "./log_linear.js";
 import { backgroundSuite } from "./background.js";
+import { backgroundKindsSuite } from "./background_kinds.js";
 import { modelChecksSuite } from "./model_checks.js";
 
 suite("node", bart, { threaded: true });
@@ -27,4 +28,5 @@ ordinalSuite("node", bart);
 nonparametricErrorsSuite("node", bart, { threaded: true });
 logLinearSuite("node", bart);
 backgroundSuite("node", bart);
+backgroundKindsSuite("node", bart);
 modelChecksSuite("node", bart, { threaded: true });

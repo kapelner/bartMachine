@@ -453,14 +453,16 @@ function default_bcf_options()
 end
 
 """
-    bart_machine_bcf(X, treatment, y; propensity = nothing, progress = nothing, stop = nothing, verbose = false, options...)
+    bart_machine_bcf(X, treatment, y; propensity = nothing, progress = nothing, stop = nothing, verbose = false, wait = true, options...)
 
 A Bayesian causal forest (R's `bart_machine_bcf()`): `treatment` is 0 or 1 (or `false`, `true`) per row, both present, and `y` a numeric response. `X` must have no
 missing values and no column named `propensity`. The propensity scores are estimated unless they are given. `options`: see [`default_bcf_options`](@ref).
 With `verbose = true` it says, as R, that the propensity scores are estimated, if they are. Returns a [`BartBcfModel`](@ref), with [`summary_values`](@ref)
-(the average effects), [`fit_results`](@ref) (the effects at the training rows) and [`bcf_effects`](@ref) (at new rows).
+(the average effects), [`fit_results`](@ref) (the effects at the training rows) and [`bcf_effects`](@ref) (at new rows); or, with `wait = false`, a [`BartMachineBuild`](@ref) at once,
+as [`bart_machine`](@ref).
 """
-function bart_machine_bcf(X, treatment::AbstractVector, y::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, options...)
+function bart_machine_bcf(X, treatment::AbstractVector, y::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, wait::Bool = true, options...)
+    check_background(wait, progress, stop)
     defaults = default_bcf_options()
     for name in keys(options)
         haskey(defaults, name) || throw(ArgumentError("there is no option $name; see default_bcf_options()"))
@@ -473,7 +475,7 @@ function bart_machine_bcf(X, treatment::AbstractVector, y::AbstractVector; progr
     scores = o.propensity === nothing ? nothing : Vector{Float64}(o.propensity)
     scores === nothing || rows("propensity", scores, data)
     o.overlap_rule in (:sd, :chisq) || throw(ArgumentError("overlap_rule must be :sd or :chisq"))
-    out = Ref{Ptr{Cvoid}}(C_NULL)
+    made = nothing
     with_table(data) do table
         with_options(o, data, false) do c, threads
             GC.@preserve scores begin
@@ -482,15 +484,12 @@ function bart_machine_bcf(X, treatment::AbstractVector, y::AbstractVector; progr
                     o.exclude_flagged, o.conf_level))
                 verbose && show_message(engine_text((buffer, size) ->
                     ccall(sym(:bart_bcf_fit_messages), Int32, (Ref{CBcfOptions}, Ptr{UInt8}, Ref{Csize_t}), b, buffer, size)))
-                engine(; progress, stop) do progress, user
-                    ccall(sym(:bart_fit_bcf), Int32,
-                        (Ptr{Cvoid}, Ptr{Float64}, Ptr{Float64}, Ref{COptions}, Ref{CBcfOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
-                        table, t, y, c, b, threads, progress, user, out)
-                end
+                made = fit_or_start(@both(:bart_fit_bcf, (Ptr{Cvoid}, Ptr{Float64}, Ptr{Float64}, Ref{COptions}, Ref{CBcfOptions}, Int32), table, t, y, c, b, threads)...,
+                    pointer -> BartBcfModel(pointer, o.num_threads), wait, progress, stop)
             end
         end
     end
-    return BartBcfModel(out[], o.num_threads)
+    return made
 end
 
 kind(::BartBcfModel) = :bcf

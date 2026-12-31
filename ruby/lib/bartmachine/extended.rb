@@ -455,9 +455,11 @@ module BartMachine
     # @param conf_level [Float, nil] of the intervals at the training rows (0.95)
     # @param options those of {bart_machine}, for mu, whose defaults are here those of {default_bcf_options}. `verbose: true` says that the propensity scores are
     #   estimated, if they are, as R.
-    # @return [BcfModel]
+    # @param wait as in {bart_machine}: false returns a {BartMachineBuild} at once
+    # @return [BcfModel, BartMachineBuild]
     def bart_machine_bcf(x, treatment, y, propensity: nil, num_effect_trees: nil, effect_alpha: nil, effect_beta: nil, effect_k: nil, overlap_rule: nil,
-                overlap_cut: nil, exclude_flagged: nil, conf_level: nil, num_threads: nil, progress: nil, **options)
+                overlap_cut: nil, exclude_flagged: nil, conf_level: nil, num_threads: nil, progress: nil, wait: true, **options)
+      refuse_in_background(wait, progress)
       raise ArgumentError, 'overlap_rule must be "sd" or "chisq"' unless [nil, "sd", "chisq"].include?(overlap_rule&.to_s)
 
       table, rows, given = covariates(x, options)
@@ -467,8 +469,10 @@ module BartMachine
               "conf_level" => conf_level }.compact
       said = options[:verbose] ? Core.bcf_fit_messages(given, bcf) : ""
       say(said) unless said.empty?
-      BcfModel.new(Core::Bcf.fit(table, WrapperModel.vector("treatment", treatment, rows), WrapperModel.vector("y", y, rows), given, bcf,
-                                 threads(num_threads), progress))
+      arguments = [table, WrapperModel.vector("treatment", treatment, rows), WrapperModel.vector("y", y, rows), given, bcf, threads(num_threads)]
+      return BartMachineBuild.new(Core::Build.fit_bcf(*arguments)) { |core| BcfModel.new(core) } unless wait
+
+      BcfModel.new(Core::Bcf.fit(*arguments, progress))
     end
 
     private

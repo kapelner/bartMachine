@@ -121,15 +121,23 @@ public final class WrapperModel implements SavedModel {
         this.eventLevel = Native.get(() -> Native.string((MemorySegment) Native.WRAPPER_EVENT_LEVEL.invokeExact(model)));
     }
 
-    /** A call of a fit function of the engine. */
+    /** A call of a function of the engine that fits a model or, in the background, starts a build of it: {@code out} gets either. */
     @FunctionalInterface
     private interface FitCall {
         int run(MemorySegment table, MemorySegment options, MemorySegment wrapperOptions, MemorySegment progress, MemorySegment out, Arena arena)
                 throws Throwable;
     }
 
-    private static WrapperModel fit(DataTable covariates, int numValues, BartOptions options, WrapperOptions wrapperOptions, RunOptions run,
-            List<String> added, FitCall call) {
+    private static BartMachineBuild<WrapperModel> building(MemorySegment build, RunOptions run) {
+        return new BartMachineBuild<>(build, run.verbose(), done -> new WrapperModel(BartModel.modelOf(done, Native.BUILD_WRAPPER)));
+    }
+
+    /** The engine's model or, with start, its build. */
+    private static MemorySegment fitOrStart(DataTable covariates, int numValues, BartOptions options, WrapperOptions wrapperOptions, RunOptions run,
+            boolean start, List<String> added, FitCall call) {
+        if (start) {
+            run.refuseProgress();
+        }
         run.refuseTreeIllustrations("the models built on the fits");
         if (numValues != covariates.rows()) {
             throw new IllegalArgumentException("the response has " + numValues + " values, the covariates " + covariates.rows() + " rows");
@@ -144,35 +152,65 @@ public final class WrapperModel implements SavedModel {
             Native.call(() -> call.run(table, o, w, stub, out, arena), progress);
             model[0] = out.get(ADDRESS, 0);
         });
-        return new WrapperModel(model[0]);
+        return model[0];
     }
 
     /** {@link Bart#bartMachineCausal}. */
-    static WrapperModel fitCausal(DataTable covariates, double[] treatment, double[] y, BartOptions options, WrapperOptions wrapperOptions,
-            RunOptions run) {
+    static WrapperModel fitCausal(DataTable covariates, double[] treatment, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+        return new WrapperModel(causal(covariates, treatment, y, options, wrapperOptions, run, false));
+    }
+
+    /** {@link Bart#bartMachineCausalNoWait}. */
+    static BartMachineBuild<WrapperModel> startCausal(DataTable covariates, double[] treatment, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+        return building(causal(covariates, treatment, y, options, wrapperOptions, run, true), run);
+    }
+
+    private static MemorySegment causal(DataTable covariates, double[] treatment, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run,
+            boolean start) {
         if (treatment.length != y.length) {
             throw new IllegalArgumentException("the treatment has " + treatment.length + " values, the response " + y.length);
         }
         List<String> added = wrapperOptions.hasPropensityScore() ? List.of("treatment", "propensity_score") : List.of("treatment");
-        return fit(covariates, y.length, options, wrapperOptions, run, added, (table, o, w, stub, out, arena) ->
-                (int) Native.FIT_CAUSAL.invokeExact(table, arena.allocateFrom(JAVA_DOUBLE, treatment), arena.allocateFrom(JAVA_DOUBLE, y), o, w,
-                        run.numThreads(), stub, MemorySegment.NULL, out));
+        return fitOrStart(covariates, y.length, options, wrapperOptions, run, start, added, (table, o, w, stub, out, arena) -> {
+            MemorySegment z = arena.allocateFrom(JAVA_DOUBLE, treatment);
+            MemorySegment response = arena.allocateFrom(JAVA_DOUBLE, y);
+            return start ? (int) Native.FIT_CAUSAL_START.invokeExact(table, z, response, o, w, run.numThreads(), out)
+                    : (int) Native.FIT_CAUSAL.invokeExact(table, z, response, o, w, run.numThreads(), stub, MemorySegment.NULL, out);
+        });
     }
 
     /** {@link Bart#bartMachineSurvival}. */
-    static WrapperModel fitSurvival(DataTable covariates, double[] time, int[] event, BartOptions options, WrapperOptions wrapperOptions,
-            RunOptions run) {
+    static WrapperModel fitSurvival(DataTable covariates, double[] time, int[] event, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+        return new WrapperModel(survival(covariates, time, event, options, wrapperOptions, run, false));
+    }
+
+    /** {@link Bart#bartMachineSurvivalNoWait}. */
+    static BartMachineBuild<WrapperModel> startSurvival(DataTable covariates, double[] time, int[] event, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+        return building(survival(covariates, time, event, options, wrapperOptions, run, true), run);
+    }
+
+    private static MemorySegment survival(DataTable covariates, double[] time, int[] event, BartOptions options, WrapperOptions wrapperOptions, RunOptions run,
+            boolean start) {
         for (int e : event) {
             if (e != 0 && e != 1) {
                 throw new IllegalArgumentException("the events of survival are 0 (censored) or 1; use bartMachineCompetingRisks() for more types");
             }
         }
-        return fitEvents(covariates, time, event, options, wrapperOptions, run);
+        return events(covariates, time, event, options, wrapperOptions, run, start);
     }
 
     /** {@link Bart#bartMachineCompetingRisks}. */
-    static WrapperModel fitCompetingRisks(DataTable covariates, double[] time, int[] event, BartOptions options, WrapperOptions wrapperOptions,
-            RunOptions run) {
+    static WrapperModel fitCompetingRisks(DataTable covariates, double[] time, int[] event, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+        return new WrapperModel(competingRisks(covariates, time, event, options, wrapperOptions, run, false));
+    }
+
+    /** {@link Bart#bartMachineCompetingRisksNoWait}. */
+    static BartMachineBuild<WrapperModel> startCompetingRisks(DataTable covariates, double[] time, int[] event, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+        return building(competingRisks(covariates, time, event, options, wrapperOptions, run, true), run);
+    }
+
+    private static MemorySegment competingRisks(DataTable covariates, double[] time, int[] event, BartOptions options, WrapperOptions wrapperOptions, RunOptions run,
+            boolean start) {
         int max = 0;
         for (int e : event) {
             max = Math.max(max, e);
@@ -180,46 +218,87 @@ public final class WrapperModel implements SavedModel {
         if (max < 2) {
             throw new IllegalArgumentException("competing risks need at least two types of event (codes 1, 2, ...); use bartMachineSurvival() for one");
         }
-        return fitEvents(covariates, time, event, options, wrapperOptions, run);
+        return events(covariates, time, event, options, wrapperOptions, run, start);
     }
 
-    private static WrapperModel fitEvents(DataTable covariates, double[] time, int[] event, BartOptions options, WrapperOptions wrapperOptions,
-            RunOptions run) {
+    private static MemorySegment events(DataTable covariates, double[] time, int[] event, BartOptions options, WrapperOptions wrapperOptions,
+            RunOptions run, boolean start) {
         if (time.length != event.length) {
             throw new IllegalArgumentException("the times have " + time.length + " values, the events " + event.length);
         }
-        return fit(covariates, time.length, options, wrapperOptions, run, List.of("time"), (table, o, w, stub, out, arena) ->
-                (int) Native.FIT_EVENTS.invokeExact(table, arena.allocateFrom(JAVA_DOUBLE, time), arena.allocateFrom(JAVA_INT, event), o, w,
-                        run.numThreads(), stub, MemorySegment.NULL, out));
+        return fitOrStart(covariates, time.length, options, wrapperOptions, run, start, List.of("time"), (table, o, w, stub, out, arena) -> {
+            MemorySegment t = arena.allocateFrom(JAVA_DOUBLE, time);
+            MemorySegment e = arena.allocateFrom(JAVA_INT, event);
+            return start ? (int) Native.FIT_EVENTS_START.invokeExact(table, t, e, o, w, run.numThreads(), out)
+                    : (int) Native.FIT_EVENTS.invokeExact(table, t, e, o, w, run.numThreads(), stub, MemorySegment.NULL, out);
+        });
     }
 
     /** {@link Bart#bartMachineRecurrent}. */
-    static WrapperModel fitRecurrent(DataTable covariates, double[][] eventTimes, double[] endTime, BartOptions options,
-            WrapperOptions wrapperOptions, RunOptions run) {
+    static WrapperModel fitRecurrent(DataTable covariates, double[][] eventTimes, double[] endTime, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+        return new WrapperModel(recurrent(covariates, eventTimes, endTime, options, wrapperOptions, run, false));
+    }
+
+    /** {@link Bart#bartMachineRecurrentNoWait}. */
+    static BartMachineBuild<WrapperModel> startRecurrent(DataTable covariates, double[][] eventTimes, double[] endTime, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+        return building(recurrent(covariates, eventTimes, endTime, options, wrapperOptions, run, true), run);
+    }
+
+    private static MemorySegment recurrent(DataTable covariates, double[][] eventTimes, double[] endTime, BartOptions options, WrapperOptions wrapperOptions, RunOptions run,
+            boolean start) {
         if (eventTimes.length != endTime.length) {
             throw new IllegalArgumentException("there are " + eventTimes.length + " histories and " + endTime.length + " end times");
         }
-        return fit(covariates, endTime.length, options, wrapperOptions, run, List.of("time", "num_previous", "time_since"),
-                (table, o, w, stub, out, arena) -> (int) Native.FIT_RECURRENT.invokeExact(table, offsets(eventTimes, arena),
-                        flat(eventTimes, arena), arena.allocateFrom(JAVA_DOUBLE, endTime), o, w, run.numThreads(), stub, MemorySegment.NULL, out));
+        return fitOrStart(covariates, endTime.length, options, wrapperOptions, run, start, List.of("time", "num_previous", "time_since"),
+                (table, o, w, stub, out, arena) -> {
+                    MemorySegment offsets = offsets(eventTimes, arena);
+                    MemorySegment times = flat(eventTimes, arena);
+                    MemorySegment end = arena.allocateFrom(JAVA_DOUBLE, endTime);
+                    return start ? (int) Native.FIT_RECURRENT_START.invokeExact(table, offsets, times, end, o, w, run.numThreads(), out)
+                            : (int) Native.FIT_RECURRENT.invokeExact(table, offsets, times, end, o, w, run.numThreads(), stub, MemorySegment.NULL, out);
+                });
     }
 
     /** {@link Bart#bartMachineHurdle}. */
     static WrapperModel fitHurdle(DataTable covariates, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
-        return fit(covariates, y.length, options, wrapperOptions, run, List.of(), (table, o, w, stub, out, arena) ->
-                (int) Native.FIT_HURDLE.invokeExact(table, arena.allocateFrom(JAVA_DOUBLE, y), o, w, run.numThreads(), stub, MemorySegment.NULL,
-                        out));
+        return new WrapperModel(hurdle(covariates, y, options, wrapperOptions, run, false));
+    }
+
+    /** {@link Bart#bartMachineHurdleNoWait}. */
+    static BartMachineBuild<WrapperModel> startHurdle(DataTable covariates, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+        return building(hurdle(covariates, y, options, wrapperOptions, run, true), run);
+    }
+
+    private static MemorySegment hurdle(DataTable covariates, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run,
+            boolean start) {
+        return fitOrStart(covariates, y.length, options, wrapperOptions, run, start, List.of(), (table, o, w, stub, out, arena) -> {
+            MemorySegment response = arena.allocateFrom(JAVA_DOUBLE, y);
+            return start ? (int) Native.FIT_HURDLE_START.invokeExact(table, response, o, w, run.numThreads(), out)
+                    : (int) Native.FIT_HURDLE.invokeExact(table, response, o, w, run.numThreads(), stub, MemorySegment.NULL, out);
+        });
     }
 
     /** {@link Bart#bartMachineCount}. */
     static WrapperModel fitCount(DataTable covariates, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+        return new WrapperModel(count(covariates, y, options, wrapperOptions, run, false));
+    }
+
+    /** {@link Bart#bartMachineCountNoWait}. */
+    static BartMachineBuild<WrapperModel> startCount(DataTable covariates, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+        return building(count(covariates, y, options, wrapperOptions, run, true), run);
+    }
+
+    private static MemorySegment count(DataTable covariates, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run,
+            boolean start) {
         double[] exposure = wrapperOptions.exposure();
         if (exposure != null && exposure.length != covariates.rows()) {
             throw new IllegalArgumentException("the exposure has " + exposure.length + " values, the covariates " + covariates.rows() + " rows");
         }
-        return fit(covariates, y.length, options, wrapperOptions, run, List.of(), (table, o, w, stub, out, arena) ->
-                (int) Native.FIT_COUNT.invokeExact(table, arena.allocateFrom(JAVA_DOUBLE, y), o, w, run.numThreads(), stub, MemorySegment.NULL,
-                        out));
+        return fitOrStart(covariates, y.length, options, wrapperOptions, run, start, List.of(), (table, o, w, stub, out, arena) -> {
+            MemorySegment response = arena.allocateFrom(JAVA_DOUBLE, y);
+            return start ? (int) Native.FIT_COUNT_START.invokeExact(table, response, o, w, run.numThreads(), out)
+                    : (int) Native.FIT_COUNT.invokeExact(table, response, o, w, run.numThreads(), stub, MemorySegment.NULL, out);
+        });
     }
 
     private static MemorySegment offsets(double[][] eventTimes, Arena arena) {

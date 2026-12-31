@@ -155,7 +155,33 @@ public sealed unsafe class MulticlassModel : ISavedModel
 
     /// <summary><see cref="Bart.BartMachineMulticlass"/>.</summary>
     internal static MulticlassModel Fit(BartData data, Response response, BartOptions? options = null, MulticlassOptions? multiclassOptions = null,
-        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
+        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
+        new(FitOrStart(false, data, response, options, multiclassOptions, numThreads, progress, cancellationToken, verbose));
+
+    /// <summary><see cref="Bart.BartMachineMulticlassNoWait"/>.</summary>
+    internal static BartMachineBuild<MulticlassModel> Start(BartData data, Response response, BartOptions? options, MulticlassOptions? multiclassOptions, int numThreads,
+        bool verbose) =>
+        new(FitOrStart(true, data, response, options, multiclassOptions, numThreads, null, default, verbose), verbose, OfBuild);
+
+    private static MulticlassModel OfBuild(Native.BuildHandle done) => new(Builds.Take(result => Native.bart_build_multiclass(done, result)));
+
+    /// <summary><see cref="Bart.BartMachineMulticlassCVNoWait"/>.</summary>
+    internal static BartMachineBuild<CvFit<MulticlassModel>> StartCv(BartData data, Response response, BartOptions? options, MulticlassOptions? multiclassOptions,
+        CvOptions? cvOptions, int numThreads, bool verbose)
+    {
+        nint build = 0;
+        Build(data, response, options, multiclassOptions, null, default, (table, y, labels, numClasses, o, m, run) => (cvOptions ?? new CvOptions()).ForCall(data.Rows, cv =>
+            build = Builds.Take(result => Native.bart_fit_multiclass_cv_start(table, y, labels, numClasses, o, m, cv, Bart.Threads(numThreads), result))));
+        return Builds.CrossValidating(build, verbose, done =>
+        {
+            NamedArrays stats = Builds.Stats(done);
+            return CvFit<MulticlassModel>.Of(OfBuild(done), stats);
+        });
+    }
+
+    /// <summary>The engine's model or, with start, its build.</summary>
+    private static nint FitOrStart(bool start, BartData data, Response response, BartOptions? options, MulticlassOptions? multiclassOptions, int numThreads,
+        IProgress<double>? progress, CancellationToken cancellationToken, bool verbose)
     {
         nint handle = 0;
         Build(data, response, options, multiclassOptions, progress, cancellationToken, (table, y, labels, numClasses, o, m, run) =>
@@ -164,12 +190,13 @@ public sealed unsafe class MulticlassModel : ISavedModel
             run.Make(user =>
             {
                 nint result;
-                int status = Native.bart_fit_multiclass(table, y, labels, numClasses, o, m, Bart.Threads(numThreads), run.Progress, user, &result);
+                int status = start ? Native.bart_fit_multiclass_start(table, y, labels, numClasses, o, m, Bart.Threads(numThreads), &result)
+                    : Native.bart_fit_multiclass(table, y, labels, numClasses, o, m, Bart.Threads(numThreads), run.Progress, user, &result);
                 handle = result;
                 return status;
             });
         });
-        return new MulticlassModel(handle);
+        return handle;
     }
 
     /// <summary><see cref="Bart.BartMachineMulticlassCV"/>.</summary>

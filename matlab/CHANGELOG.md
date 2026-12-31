@@ -5,8 +5,9 @@
 The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor: every 2.4.x holds the
 engine of 2.4, gives the same results for a given seed and reads and writes R 2.4's model file; the patch number is this package's own.
 
-- Models built in the background, as in R: `'Wait', false` of `bartMachine`, `bartMachineExtended` and `bartMachineOrdinal` returns a `bartmachine.BartMachineBuild` at once. Its
-  `bartMachineProgress` tells how far it is, `bartMachineStop` ends it early with the draws that there are, and `bartMachineWait` gives the model.
+- Models built in the background, as in R: `'Wait', false` of all the functions that build a model (`bartMachine` and its relatives, `bartMachineCV`, and those for causal effects, survival,
+  competing risks, recurrent events, hurdle models and counts) returns a `bartmachine.BartMachineBuild` at once. Its `bartMachineProgress` tells how far it is, with the convergence of the chains
+  and the sampling error of the mean prediction so far, `bartMachineStop` ends it early with the draws that there are, and `bartMachineWait` gives the model.
 - The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `summaryValues` has the number, `sampling_error`.
 - Quantile BART, as in R: the option `'Quantile'`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `'K'` is then 5 unless it is given. The errors, also of `bartPredictForTestData` and `kFoldCv`, are the check loss, the pseudo-R^1 and the share of

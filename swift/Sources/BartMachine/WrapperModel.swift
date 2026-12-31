@@ -344,23 +344,24 @@ public final class WrapperModel: @unchecked Sendable {
         bart_wrapper_free(model)
     }
 
-    fileprivate static func fit(_ covariates: DataTable, count: Int, _ options: BartOptions, _ wrapperOptions: WrapperOptions, _ run: RunOptions,
-                            added: [String], propensityCode: Int32? = nil,
-                            _ body: (OpaquePointer, UnsafePointer<bart_options>, UnsafePointer<bart_wrapper_options>, bart_progress?,
-                                     UnsafeMutableRawPointer?, inout OpaquePointer?) throws -> Void) throws -> WrapperModel {
+    /// What `body` makes of the arguments: the engine's model, or its build in the background.
+    fileprivate static func call(_ covariates: DataTable, count: Int, _ options: BartOptions, _ wrapperOptions: WrapperOptions, _ run: RunOptions,
+                                 added: [String], propensityCode: Int32? = nil,
+                                 _ body: (OpaquePointer, UnsafePointer<bart_options>, UnsafePointer<bart_wrapper_options>, bart_progress?,
+                                          UnsafeMutableRawPointer?, inout OpaquePointer?) -> bart_status) throws -> OpaquePointer {
         try run.refuseTreeIllustrations("the models built on the fits")
         guard count == covariates.rowCount else {
             throw BartError.invalidArgument("the response has \(count) values, the covariates \(covariates.rowCount) rows")
         }
-        var model: OpaquePointer?
+        var out: OpaquePointer?
         try covariates.withTable { table in
             try options.withCOptions(for: covariates, classification: false, added: added) { o in
                 try wrapperOptions.withCOptions(propensityCode: propensityCode) { w in
-                    try run.run { progress, user in try body(table, o, w, progress, user, &model) }
+                    try run.run { progress, user in try check(body(table, o, w, progress, user, &out)) }
                 }
             }
         }
-        return try WrapperModel(model!)
+        return out!
     }
 
     /// The offsets from 0 and all times, as the engine wants them; never empty, so that there is an address.
@@ -615,13 +616,19 @@ extension Bart {
     /// The same with the propensity mode as a raw code, to test the engine's check.
     static func bartMachineCausal(_ covariates: DataTable, treatment: [Double], y: [Double], options: BartOptions, wrapperOptions: WrapperOptions,
                           run: RunOptions, propensityCode: Int32?) throws -> WrapperModel {
+        try WrapperModel(causal(covariates, treatment, y, options, wrapperOptions, run, propensityCode: propensityCode, inBackground: false))
+    }
+
+    /// The engine's model or, in the background, its build; so also the functions like this one for the other kinds.
+    static func causal(_ covariates: DataTable, _ treatment: [Double], _ y: [Double], _ options: BartOptions, _ wrapperOptions: WrapperOptions, _ run: RunOptions,
+                       propensityCode: Int32? = nil, inBackground: Bool) throws -> OpaquePointer {
         guard treatment.count == y.count else {
             throw BartError.invalidArgument("the treatment has \(treatment.count) values, the response \(y.count)")
         }
         let added = wrapperOptions.propensity == .none ? ["treatment"] : ["treatment", "propensity_score"]
         let threads = try run.threadCount()
-        return try WrapperModel.fit(covariates, count: y.count, options, wrapperOptions, run, added: added, propensityCode: propensityCode) { table, o, w, progress, user, model in
-            try check(bart_fit_causal(table, treatment, y, o, w, threads, progress, user, &model))
+        return try WrapperModel.call(covariates, count: y.count, options, wrapperOptions, run, added: added, propensityCode: propensityCode) { table, o, w, progress, user, out in
+            inBackground ? bart_fit_causal_start(table, treatment, y, o, w, threads, &out) : bart_fit_causal(table, treatment, y, o, w, threads, progress, user, &out)
         }
     }
 
@@ -635,10 +642,15 @@ extension Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineSurvival(_ covariates: DataTable, time: [Double], event: [Int], options: BartOptions = BartOptions(),
                                    wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
+        try WrapperModel(survival(covariates, time, event, options, wrapperOptions, run, inBackground: false))
+    }
+
+    static func survival(_ covariates: DataTable, _ time: [Double], _ event: [Int], _ options: BartOptions, _ wrapperOptions: WrapperOptions, _ run: RunOptions,
+                         inBackground: Bool) throws -> OpaquePointer {
         guard event.allSatisfy({ $0 == 0 || $0 == 1 }) else {
             throw BartError.invalidArgument("the events of survival are 0 (censored) or 1; use bartMachineCompetingRisks() for more types")
         }
-        return try fitEvents(covariates, time: time, event: event, options: options, wrapperOptions: wrapperOptions, run: run)
+        return try events(covariates, time, event, options, wrapperOptions, run, inBackground: inBackground)
     }
 
     /// Competing risks (R's `bart_machine_competing_risks()`): a discrete-time BART model of the cause-specific hazards on a grid of times.
@@ -651,10 +663,15 @@ extension Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineCompetingRisks(_ covariates: DataTable, time: [Double], event: [Int], options: BartOptions = BartOptions(),
                                          wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
+        try WrapperModel(competingRisks(covariates, time, event, options, wrapperOptions, run, inBackground: false))
+    }
+
+    static func competingRisks(_ covariates: DataTable, _ time: [Double], _ event: [Int], _ options: BartOptions, _ wrapperOptions: WrapperOptions, _ run: RunOptions,
+                               inBackground: Bool) throws -> OpaquePointer {
         guard (event.max() ?? 0) >= 2 else {
             throw BartError.invalidArgument("competing risks need at least two types of event (codes 1, 2, ...); use bartMachineSurvival() for one")
         }
-        return try fitEvents(covariates, time: time, event: event, options: options, wrapperOptions: wrapperOptions, run: run)
+        return try events(covariates, time, event, options, wrapperOptions, run, inBackground: inBackground)
     }
 
     /// Recurrent events (R's `bart_machine_recurrent()`): a BART model of the intensity of events given the history of each subject.
@@ -667,14 +684,20 @@ extension Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineRecurrent(_ covariates: DataTable, eventTimes: [[Double]], endTime: [Double], options: BartOptions = BartOptions(),
                                     wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
+        try WrapperModel(recurrent(covariates, eventTimes, endTime, options, wrapperOptions, run, inBackground: false))
+    }
+
+    static func recurrent(_ covariates: DataTable, _ eventTimes: [[Double]], _ endTime: [Double], _ options: BartOptions, _ wrapperOptions: WrapperOptions, _ run: RunOptions,
+                          inBackground: Bool) throws -> OpaquePointer {
         guard eventTimes.count == endTime.count else {
             throw BartError.invalidArgument("there are \(eventTimes.count) histories and \(endTime.count) end times")
         }
         let (offsets, flat) = try WrapperModel.histories(eventTimes)
         let threads = try run.threadCount()
-        return try WrapperModel.fit(covariates, count: endTime.count, options, wrapperOptions, run, added: ["time", "num_previous", "time_since"]) {
-            table, o, w, progress, user, model in
-            try check(bart_fit_recurrent(table, offsets, flat, endTime, o, w, threads, progress, user, &model))
+        return try WrapperModel.call(covariates, count: endTime.count, options, wrapperOptions, run, added: ["time", "num_previous", "time_since"]) {
+            table, o, w, progress, user, out in
+            inBackground ? bart_fit_recurrent_start(table, offsets, flat, endTime, o, w, threads, &out)
+                : bart_fit_recurrent(table, offsets, flat, endTime, o, w, threads, progress, user, &out)
         }
     }
 
@@ -688,9 +711,14 @@ extension Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineHurdle(_ covariates: DataTable, y: [Double], options: BartOptions = BartOptions(),
                                  wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
+        try WrapperModel(hurdle(covariates, y, options, wrapperOptions, run, inBackground: false))
+    }
+
+    static func hurdle(_ covariates: DataTable, _ y: [Double], _ options: BartOptions, _ wrapperOptions: WrapperOptions, _ run: RunOptions,
+                       inBackground: Bool) throws -> OpaquePointer {
         let threads = try run.threadCount()
-        return try WrapperModel.fit(covariates, count: y.count, options, wrapperOptions, run, added: []) { table, o, w, progress, user, model in
-            try check(bart_fit_hurdle(table, y, o, w, threads, progress, user, &model))
+        return try WrapperModel.call(covariates, count: y.count, options, wrapperOptions, run, added: []) { table, o, w, progress, user, out in
+            inBackground ? bart_fit_hurdle_start(table, y, o, w, threads, &out) : bart_fit_hurdle(table, y, o, w, threads, progress, user, &out)
         }
     }
 
@@ -704,17 +732,22 @@ extension Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineCount(_ covariates: DataTable, y: [Double], options: BartOptions = BartOptions(),
                                 wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
+        try WrapperModel(count(covariates, y, options, wrapperOptions, run, inBackground: false))
+    }
+
+    static func count(_ covariates: DataTable, _ y: [Double], _ options: BartOptions, _ wrapperOptions: WrapperOptions, _ run: RunOptions,
+                      inBackground: Bool) throws -> OpaquePointer {
         if let exposure = wrapperOptions.exposure, exposure.count != covariates.rowCount {
             throw BartError.invalidArgument("the exposure has \(exposure.count) values, the covariates \(covariates.rowCount) rows")
         }
         let threads = try run.threadCount()
-        return try WrapperModel.fit(covariates, count: y.count, options, wrapperOptions, run, added: []) { table, o, w, progress, user, model in
-            try check(bart_fit_count(table, y, o, w, threads, progress, user, &model))
+        return try WrapperModel.call(covariates, count: y.count, options, wrapperOptions, run, added: []) { table, o, w, progress, user, out in
+            inBackground ? bart_fit_count_start(table, y, o, w, threads, &out) : bart_fit_count(table, y, o, w, threads, progress, user, &out)
         }
     }
 
-    private static func fitEvents(_ covariates: DataTable, time: [Double], event: [Int], options: BartOptions, wrapperOptions: WrapperOptions,
-                                  run: RunOptions) throws -> WrapperModel {
+    private static func events(_ covariates: DataTable, _ time: [Double], _ event: [Int], _ options: BartOptions, _ wrapperOptions: WrapperOptions, _ run: RunOptions,
+                               inBackground: Bool) throws -> OpaquePointer {
         guard time.count == event.count else {
             throw BartError.invalidArgument("the times have \(time.count) values, the events \(event.count)")
         }
@@ -723,8 +756,8 @@ extension Bart {
             return code
         }
         let threads = try run.threadCount()
-        return try WrapperModel.fit(covariates, count: time.count, options, wrapperOptions, run, added: ["time"]) { table, o, w, progress, user, model in
-            try check(bart_fit_events(table, time, codes, o, w, threads, progress, user, &model))
+        return try WrapperModel.call(covariates, count: time.count, options, wrapperOptions, run, added: ["time"]) { table, o, w, progress, user, out in
+            inBackground ? bart_fit_events_start(table, time, codes, o, w, threads, &out) : bart_fit_events(table, time, codes, o, w, threads, progress, user, &out)
         }
     }
 }

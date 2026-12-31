@@ -135,12 +135,15 @@ module BartMachine
     # @param verbose [Boolean] print R's lines: the settings before they are tried, the one that was chosen, and the messages of the model that is built with it
     # @param print_tree_illustrations [Boolean] draw the trees of the model that is built, as in {bart_machine}
     # @param options those of {bart_machine}
-    # @return [FitCV] the model with the table of the settings. With `response_transform: "log"` it is an {ExtendedModel}, and the errors are those of log(y), as in R, but
+    # @param wait [Boolean] false returns at once, a {BartMachineBuild} as of {bart_machine}, whose bart_machine_wait returns the {FitCV}. A stop during the cross-validation
+    #   leaves nothing; after it, only the final model has fewer draws
+    # @return [FitCV, BartMachineBuild] the model with the table of the settings. With `response_transform: "log"` it is an {ExtendedModel}, and the errors are those of log(y), as in R, but
     #   "log_density" is of the density of y. It is one too if the chosen setting is heteroskedastic
     def bart_machine_cv(x, y, num_trees_cvs: nil, k_cvs: nil, nu_q_cvs: nil, alpha_cvs: nil, num_cuts_cvs: nil, sample_k_cvs: nil, sparse_cvs: nil, heteroskedastic_cvs: nil,
                k_folds: nil, folds_vec: nil, heteroskedastic: false, num_variance_trees: nil, variance_prior_sd: nil, loss_function: nil, prob_rule_class: nil, search: nil, search_budget: nil,
                cv_chain_share: nil, share_models: nil, classification: nil, positive_class: nil,
-               num_threads: nil, progress: nil, verbose: false, print_tree_illustrations: false, **options)
+               num_threads: nil, progress: nil, verbose: false, print_tree_illustrations: false, wait: true, **options)
+      refuse_in_background(wait, progress)
       raise ArgumentError, "nu_q_cvs must be pairs of nu and q" if nu_q_cvs && !nu_q_cvs.all? { |pair| pair.is_a?(Array) && pair.size == 2 }
       raise ArgumentError, "give heteroskedastic_cvs or heteroskedastic, not both" if heteroskedastic && heteroskedastic_cvs
 
@@ -163,6 +166,7 @@ module BartMachine
       if ordinal
         messages = ->(stats) { Core.ordinal_cv_messages(ordinal.given, ordinal.extended, cv, stats) }
         fitted = -> { Core.fit_ordinal_cv(*ordinal.arguments, cv, threads(num_threads), progress) }
+        started = -> { Core::Build.fit_ordinal_cv(*ordinal.arguments, cv, threads(num_threads)) }
         classes = ordinal.levels
         fit_messages = ->(best) { Core.extended_fit_messages(ordinal.table, ordinal.codes.size, false, ordinal.given.merge(best), ordinal.extended, true, "1", false) }
         kind = ExtendedModel
@@ -171,36 +175,50 @@ module BartMachine
         table, codes, classes, given, multiclass = multiclass_problem(x, y, options.slice(*MULTICLASS_OPTIONS), options.except(*MULTICLASS_OPTIONS))
         messages = ->(stats) { Core.multiclass_cv_messages(given, multiclass, cv, stats) }
         fitted = -> { Core.fit_multiclass_cv(table, codes, class_texts(classes), given, multiclass, cv, threads(num_threads), progress) }
+        started = -> { Core::Build.fit_multiclass_cv(table, codes, class_texts(classes), given, multiclass, cv, threads(num_threads)) }
         fit_messages = ->(_) { Core.multiclass_fit_messages(classes.size, given, multiclass) }
         kind = MulticlassModel
       else
         arguments, classes = problem(x, y, classification, positive_class, without_multiclass(options))
         raise ArgumentError, "variance_prior_sd needs a numeric response" if variance_prior_sd && classes
 
-        messages = ->(stats) { Core.cv_messages(*arguments[2..], cv, stats) }
+        table, response, classified, given = arguments
+        of_noise = !classes && (variance_prior_sd || heteroskedastic_cvs&.include?(true)) # the engine refuses the prior without heteroskedastic models
+        messages = ->(stats) { Core.cv_messages(classified, given, cv, stats) }
         fitted = lambda do
-          if !classes && (variance_prior_sd || heteroskedastic_cvs&.include?(true)) # the engine refuses the prior without heteroskedastic models
-            table, response, _, given = arguments
+          if of_noise
             Core.fit_regression_cv(table, response, given, variance_forest(false, num_variance_trees, variance_prior_sd), cv, threads(num_threads), progress)
           else
             Core.public_send(of_log?(options) ? :fit_extended_cv : :fit_cv, *arguments, cv, threads(num_threads), progress)
           end
         end
-        fit_messages = lambda do |best|
-          table, _, classified, given = arguments
-          fit_messages_of(table, classified, given.merge(best), classes, y)
+        started = lambda do
+          next Core::Build.fit_cv(*arguments, cv, threads(num_threads)) unless of_noise || (of_log?(options) && !classes)
+
+          Core::Build.fit_regression_cv(table, response, given, of_noise ? variance_forest(false, num_variance_trees, variance_prior_sd) : {}, cv, threads(num_threads))
         end
+        fit_messages = ->(best) { fit_messages_of(table, classified, given.merge(best), classes, y) }
       end
+      result_of = lambda do |core, stats|
+        kind ||= core.is_a?(Core::Extended) ? ExtendedModel : Model
+        cv_result(kind.new(core, classes), stats)
+      end
+      draw = ->(core) { illustrate(core.is_a?(Core::Extended) ? core.trees : core, verbose) if print_tree_illustrations }
+      unless wait
+        build = started.call
+        say("bartMachine cross-validates in the background...") if verbose
+        return BartMachineBuild.new(build) { |core| result_of.call(core, build.stats).tap { draw.call(core) } }
+      end
+
       say(messages.call(nil)) if verbose
       core, stats = fitted.call
-      kind ||= core.is_a?(Core::Extended) ? ExtendedModel : Model
-      result = cv_result(kind.new(core, classes), stats)
+      result = result_of.call(core, stats)
       if verbose
         say(messages.call(stats))
         best = result.cv_stats.slice("k", "nu", "q", "alpha", "num_trees", "num_cuts").transform_values(&:first)
         say(fit_messages.call(best.transform_values { |v| v.nil? ? 0 : v })) # num_cuts: the values of the data
       end
-      illustrate(kind == ExtendedModel ? core.trees : core, verbose) if print_tree_illustrations
+      draw.call(core)
       result
     end
 

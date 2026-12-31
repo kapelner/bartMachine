@@ -5,6 +5,7 @@
 #include "bart_kernels.h"
 
 #include <algorithm>
+#include <array>
 
 namespace bart {
 
@@ -122,11 +123,12 @@ namespace {
 
 const double EULER_GAMMA = 0.577215664901532860606512090082;
 
-// zeta(k) - 1 for k = 2, ..., 63: the first terms of the sum and the Euler-Maclaurin formula for the rest
-std::vector<double> zeta_minus_one() {
+// zeta(k) - 1 for k = 2, ..., 63: the first terms of the sum and the Euler-Maclaurin formula for the rest. An array, as nothing destroys
+// it: a model that is built in the background may still use it when the program ends
+std::array<double, 64> zeta_minus_one() {
   const int num_terms = 20;
   const double bernoulli_over_factorial[] = {1.0 / 12, -1.0 / 720, 1.0 / 30240, -1.0 / 1209600, 1.0 / 47900160};
-  std::vector<double> out(64, 0.0);
+  std::array<double, 64> out = {};
   for (int k = 2; k < 64; k++) {
     double sum = portable_pow(num_terms, 1 - k) / (k - 1) + 0.5 * portable_pow(num_terms, -k);
     double rising = k;
@@ -168,7 +170,7 @@ double log_gamma(double x) {
     shift = -portable_log(x);
     x += 1;
   }
-  static const std::vector<double> zeta = zeta_minus_one();
+  static const std::array<double, 64> zeta = zeta_minus_one();
   const double z = x - 1;
   double sum = 0, power = z * z;
   for (int k = 2; k < 64; k++) {

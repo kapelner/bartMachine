@@ -16,6 +16,10 @@ program define check_survival_predictions, rclass
         }
         tempvar touse
         quietly generate byte `touse' = e(sample)
+        * after bart_machine_wait: all, and the plugin compares them with those of the fit
+        if "`e(has_esample)'" == "0" {
+            quietly replace `touse' = 1
+        }
     }
     else {
         marksample touse, novarlist

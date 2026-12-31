@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 
+import { BACKGROUND_CAUSAL, BACKGROUND_KINDS, backgroundCv } from "./background_kinds.js";
 import { plotSuite } from "./plots.js";
 import { suite } from "./suite.js";
 import { wrapperSuite } from "./wrappers.js";
@@ -36,6 +37,9 @@ if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
     await assert.rejects(bart.bartMachine([[1], [2]], [1, 2], { wait: false }), refusal);
     await assert.rejects(bart.bartMachineExtended([[1], [2]], [1, 2], { heteroskedastic: true, wait: false }), refusal);
     await assert.rejects(bart.bartMachineOrdinal([[1], [2], [3]], [1, 2, 3], [1, 2, 3], { wait: false }), refusal);
+    for (const make of Object.values({ ...BACKGROUND_KINDS, ...BACKGROUND_CAUSAL })) await assert.rejects(make(bart, { wait: false }), refusal);
+    await assert.rejects(backgroundCv(bart, [1, 2], { wait: false }), refusal);
+    for (const make of Object.values(BACKGROUND_KINDS)) assert.equal((await make(bart, { numSamples: 5, wait: true })).numSamples, 5);
   });
   modelChecksSuite("wasm", bart, { threaded: false });
 } else {

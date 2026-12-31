@@ -60,18 +60,21 @@ The functions have the names of R's, with R's arguments.
 
 ### Building in the background
 
-With `wait: false`, R's `wait = FALSE`, `bart_machine`, `bart_machine_extended` and `bart_machine_ordinal` return a `BartMachineBuild` at once, and the chains run in the background, on
-threads of the engine:
+With `wait: false`, R's `wait = FALSE`, `bart_machine` and the other functions that build a model, `bart_machine_cv` among them, return a `BartMachineBuild` at once, and the chains run in
+the background, on threads of the engine:
 
 ```ruby
 build = BartMachine.bart_machine(x, y, num_samples: 100_000, seed: 1, num_chains: 4, wait: false)
-build.bart_machine_progress.progress                          # also num_samples_completed, time_remaining_estimate; puts build
+build.bart_machine_progress.progress                          # also num_samples_completed, time_remaining_estimate, convergence, sampling_error; puts build
 build.bart_machine_stop                                       # enough: use the draws that there are
 model = build.bart_machine_wait                               # other Ruby threads run meanwhile
 ```
 
 A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
-`bart_machine_wait` raises. Not for more than two unordered classes, cross-validation, causal forests and the models built on the fits.
+`bart_machine_wait` raises. The forests of several classes, types of event or parts of a hurdle model stop with the same draws. A causal model needs its propensity scores and
+`bart_machine_cv` its choice of the setting: stopped before, there is no model; stopped later, only the outcome model or the last model has fewer draws. `bart_machine_wait` returns what
+`wait: true` returns, of `bart_machine_cv` a `FitCV`. The convergence and the sampling error are those of models with one forest, or with the parts of `bart_machine_extended` and
+`bart_machine_ordinal`; `convergence: false` leaves them out, as they can take a second or two when there are many draws.
 
 ### Stopping, errors and files
 

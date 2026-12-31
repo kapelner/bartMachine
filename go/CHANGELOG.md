@@ -15,8 +15,10 @@ engine is compiled a file per source (`vendor_engine.py`), as two of its sources
 
 Added since the first draft:
 
-- Models built in the background, R's `bartMachine(wait = FALSE)`: `BartMachineNoWait`, `BartMachineExtendedNoWait` and `BartMachineOrdinalNoWait` return a `BartMachineBuild` at
-  once. Its `BartMachineProgress` tells how far it is, `BartMachineStop` ends it early with the draws that there are, and `BartMachineWait` returns the model.
+- Models built in the background, R's `wait = FALSE`: every function that builds a model, `BartMachineCV` and its relatives included, has one whose name ends in `NoWait`
+  (`BartMachineNoWait`, `BartMachineMulticlassNoWait`, `BartMachineCausalNoWait`, ...), which returns a `BartMachineBuild` at once. Its `BartMachineProgress` tells how far it is,
+  with the convergence of the chains and the sampling error of the mean prediction so far (`BartMachineProgressWith(false)`: without them), `BartMachineStop` ends it early with the
+  draws that there are, and `BartMachineWait` returns what the function without `NoWait` returns.
 - The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `SummaryValues` has the number, `sampling_error`.
 - R's checks of fitted models: `CheckCalibration`, `LogPredictiveDensity`, `CheckPosteriorPredictive` (with functions of yours, `Statistic`), `CheckSurvivalPredictions`,
   `CheckCausalAssumptions`, `CheckSystematicErrorRegions` and `CheckExtrapolation`, methods of the kinds of model that each is for, with a struct of options each

@@ -356,6 +356,29 @@ final class Native {
     static final MethodHandle BUILD_WAIT = returnsInt("bart_build_wait", ADDRESS, JAVA_DOUBLE, ADDRESS);
     static final MethodHandle BUILD_MODEL = returnsInt("bart_build_model", ADDRESS, ADDRESS);
     static final MethodHandle BUILD_EXTENDED = returnsInt("bart_build_extended", ADDRESS, ADDRESS);
+    static final MethodHandle BUILD_MULTICLASS = returnsInt("bart_build_multiclass", ADDRESS, ADDRESS);
+    static final MethodHandle BUILD_WRAPPER = returnsInt("bart_build_wrapper", ADDRESS, ADDRESS);
+    static final MethodHandle BUILD_BCF = returnsInt("bart_build_bcf", ADDRESS, ADDRESS);
+    static final MethodHandle BUILD_STATS = returnsInt("bart_build_stats", ADDRESS, ADDRESS);
+    static final MethodHandle BUILD_IS_EXTENDED = returnsInt("bart_build_is_extended", ADDRESS);
+    static final MethodHandle BUILD_PROGRESS_CONVERGENCE = returnsInt("bart_build_progress_convergence", ADDRESS, ADDRESS);
+    static final MethodHandle FIT_CAUSAL_START = returnsInt("bart_fit_causal_start", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle FIT_EVENTS_START = returnsInt("bart_fit_events_start", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle FIT_RECURRENT_START =
+            returnsInt("bart_fit_recurrent_start", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle FIT_HURDLE_START = returnsInt("bart_fit_hurdle_start", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle FIT_COUNT_START = returnsInt("bart_fit_count_start", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle FIT_BCF_START = returnsInt("bart_fit_bcf_start", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle FIT_MULTICLASS_START =
+            returnsInt("bart_fit_multiclass_start", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle FIT_CV_START = returnsInt("bart_fit_cv_start", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle FIT_EXTENDED_CV_START = returnsInt("bart_fit_extended_cv_start", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle FIT_REGRESSION_CV_START =
+            returnsInt("bart_fit_regression_cv_start", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle FIT_ORDINAL_CV_START =
+            returnsInt("bart_fit_ordinal_cv_start", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle FIT_MULTICLASS_CV_START =
+            returnsInt("bart_fit_multiclass_cv_start", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
     static final MethodHandle FIT_REGRESSION_CV = returnsInt("bart_fit_regression_cv", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS,
             ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle REGRESSION_K_FOLD_CV = returnsInt("bart_regression_k_fold_cv", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT,

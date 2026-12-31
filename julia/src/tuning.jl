@@ -65,7 +65,7 @@ end
 
 """
     bart_machine_cv(X, y; num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, sample_k_cvs, sparse_cvs, heteroskedastic_cvs, k_folds, folds_vec, loss_function, prob_rule_class, search = :grid,
-           search_budget, cv_chain_share, share_models, heteroskedastic, num_variance_trees, variance_prior_sd, target, progress, stop, verbose = false, print_tree_illustrations = false, options...)
+           search_budget, cv_chain_share, share_models, heteroskedastic, num_variance_trees, variance_prior_sd, target, progress, stop, verbose = false, print_tree_illustrations = false, wait = true, options...)
 
 R's `bartMachineCV()`: tries settings by cross-validation and builds the model of all rows with the best one. What is not given has R's default.
 
@@ -86,7 +86,9 @@ R's `bartMachineCV()`: tries settings by cross-validation and builds the model o
 | `share_models` | whether settings that differ in `nu` and `q` only share their models where that is accurate (`true`) |
 
 The other keywords are those of [`bart_machine`](@ref); `verbose` prints R's lines about the settings tried, the one chosen and the model
-built with it, whose trees `print_tree_illustrations` draws. A response of more than two
+built with it, whose trees `print_tree_illustrations` draws. With `wait = false` a [`BartMachineBuild`](@ref) is returned at once, as by [`bart_machine`](@ref), whose
+[`bart_machine_wait`](@ref) gives what is described below, and `verbose` prints only that it began: a stop during the cross-validation leaves nothing, and after it only the
+last model has fewer draws. A response of more than two
 classes gives a [`BartMulticlassModel`](@ref), from a grid of `num_trees_cvs`, `k_cvs` and `alpha_cvs` only, and `options` may then name those of
 [`default_multiclass_options`](@ref).
 
@@ -102,7 +104,9 @@ but `:log_density` is of the density of y. A chosen model that is heteroskedasti
 """
 function bart_machine_cv(X, y; num_trees_cvs = nothing, k_cvs = nothing, nu_q_cvs = nothing, alpha_cvs = nothing, num_cuts_cvs = nothing, sample_k_cvs = nothing, sparse_cvs = nothing,
         heteroskedastic_cvs = nothing, k_folds = nothing, folds_vec = nothing, loss_function::Union{Symbol, Nothing} = nothing, prob_rule_class = nothing, search::Symbol = :grid, search_budget = nothing, cv_chain_share = nothing,
-        share_models = nothing, heteroskedastic::Union{Bool, Nothing} = nothing, num_variance_trees = nothing, variance_prior_sd = nothing, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, print_tree_illustrations::Bool = false, options...)
+        share_models = nothing, heteroskedastic::Union{Bool, Nothing} = nothing, num_variance_trees = nothing, variance_prior_sd = nothing, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, print_tree_illustrations::Bool = false,
+        wait::Bool = true, options...)
+    check_background(wait, progress, stop)
     heteroskedastic === nothing || heteroskedastic_cvs === nothing || throw(ArgumentError("give heteroskedastic_cvs or heteroskedastic, not both"))
     heteroskedastic === true && (heteroskedastic_cvs = [true])
     cv = (; num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, sample_k_cvs, sparse_cvs, heteroskedastic_cvs, k_folds, folds_vec, loss_function, prob_rule_class, search, search_budget,
@@ -110,10 +114,10 @@ function bart_machine_cv(X, y; num_trees_cvs = nothing, k_cvs = nothing, nu_q_cv
     ordinal, options = ordinal_part(options)
     if ordinal !== nothing
         no_target(target)
-        return fit_ordinal_cv(X, y, ordinal, cv, progress, stop, verbose, print_tree_illustrations, options)
+        return fit_ordinal_cv(X, y, ordinal, cv, progress, stop, verbose, print_tree_illustrations, wait, options)
     end
     is_multiclass(y, target) && print_tree_illustrations && no_illustrations()
-    is_multiclass(y, target) && return fit_multiclass_cv(X, y, cv, progress, stop, verbose, options)
+    is_multiclass(y, target) && return fit_multiclass_cv(X, y, cv, progress, stop, verbose, wait, options)
     o = merged(options)
     of_log = o.response_transform === :log
     whole_numbers = !of_log && nonmissingtype(eltype(y)) <: Integer
@@ -123,8 +127,22 @@ function bart_machine_cv(X, y; num_trees_cvs = nothing, k_cvs = nothing, nu_q_cv
     # the engine refuses the prior without heteroskedastic models
     either_kind = response.classes === nothing && (variance_prior_sd !== nothing || (heteroskedastic_cvs !== nothing && any(Bool, heteroskedastic_cvs)))
     plain, extended, stats = Ref{Ptr{Cvoid}}(C_NULL), Ref{Ptr{Cvoid}}(C_NULL), Ref{Ptr{Cvoid}}(C_NULL)
+    illustrate_it(model) = print_tree_illustrations && illustrate(model isa BartExtendedModel ? tree_model(model) : model, stop, verbose)
     with_problem(data, response, o) do table, y, c, threads
         with_cv_options(data.num_rows; cv...) do c_cv
+            if !wait
+                model_of(pointer, is_extended) = is_extended ? BartExtendedModel(pointer, threads) : BartModel(pointer, response.classes, threads)
+                either_kind || return start_cv(model_of, illustrate_it, verbose) do out
+                    ccall(sym(of_log ? :bart_fit_extended_cv_start : :bart_fit_cv_start), Int32,
+                        (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ref{CCvOptions}, Int32, Ref{Ptr{Cvoid}}), table, y, c, c_cv, threads, out)
+                end
+                return with_extended_options(; linear_covariates = String[], random_intercepts = nothing, num_variance_trees, variance_prior_sd) do e
+                    start_cv(model_of, illustrate_it, verbose) do out
+                        ccall(sym(:bart_fit_regression_cv_start), Int32,
+                            (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ref{CExtendedOptions}, Ref{CCvOptions}, Int32, Ref{Ptr{Cvoid}}), table, y, c, e, c_cv, threads, out)
+                    end
+                end
+            end
             messages(r) = verbose && show_message(engine_text((buffer, size) -> ccall(sym(:bart_cv_messages), Int32,
                 (Ref{COptions}, Ref{CCvOptions}, Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), c, c_cv, r, buffer, size)))
             messages(C_NULL)
@@ -153,16 +171,21 @@ function bart_machine_cv(X, y; num_trees_cvs = nothing, k_cvs = nothing, nu_q_cv
                     show_message(fit_messages(table, chosen, response.classes, whole_numbers))
                 end
             end
-            print_tree_illustrations && illustrate(result.model isa BartExtendedModel ? tree_model(result.model) : result.model, stop, verbose)
+            illustrate_it(result.model)
             result
         end
     end
 end
 
-function fit_multiclass_cv(X, y, cv, progress, stop, verbose, options)
+function fit_multiclass_cv(X, y, cv, progress, stop, verbose, wait, options)
     out, stats = Ref{Ptr{Cvoid}}(C_NULL), Ref{Ptr{Cvoid}}(C_NULL)
     with_multiclass_problem(X, y, options) do table, codes, names, c, cm, threads
         with_cv_options(length(codes); cv...) do c_cv
+            wait || return start_cv((pointer, _) -> BartMulticlassModel(pointer, threads), _ -> nothing, verbose) do out
+                ccall(sym(:bart_fit_multiclass_cv_start), Int32,
+                    (Ptr{Cvoid}, Ptr{Int32}, Ptr{Ptr{UInt8}}, Int32, Ref{COptions}, Ref{CMulticlassOptions}, Ref{CCvOptions}, Int32, Ref{Ptr{Cvoid}}),
+                    table, codes, names, length(names), c, cm, c_cv, threads, out)
+            end
             messages(r) = verbose && show_message(engine_text((buffer, size) -> ccall(sym(:bart_multiclass_cv_messages), Int32,
                 (Ref{COptions}, Ref{CMulticlassOptions}, Ref{CCvOptions}, Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), c, cm, c_cv, r, buffer, size)))
             messages(C_NULL)

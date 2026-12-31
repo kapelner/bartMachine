@@ -46,7 +46,7 @@ final class BackgroundTest extends TestCase
     private static function untilSamples(BartMachineBuild $build): BuildProgress
     {
         $end = microtime(true) + 60;
-        while (($now = $build->bartMachineProgress())->numSamplesCompleted < 5 && microtime(true) < $end) {
+        while (($now = $build->bartMachineProgress(convergence: false))->numSamplesCompleted < 5 && microtime(true) < $end) {
             usleep(10000);
         }
         return $now;
@@ -126,7 +126,6 @@ final class BackgroundTest extends TestCase
             Bart::bartMachine(self::$x, self::$y, $many, wait: false); // destroyed at once
         }
         $refused = [
-            [\InvalidArgumentException::class, 'unordered classes', static fn () => Bart::bartMachine(self::$x, Response::classes(self::ordinal()), wait: false)],
             [\InvalidArgumentException::class, 'progress', static fn () => Bart::bartMachine(self::$x, self::$y, progress: static fn (float $s) => true, wait: false)],
             [\InvalidArgumentException::class, 'timeLimit', static fn () => Bart::bartMachine(self::$x, self::$y, timeLimit: 5.0, wait: false)],
             [\InvalidArgumentException::class, 'num_trees', static fn () => Bart::bartMachine(self::$x, self::$y, self::$options->with(numTrees: 0), wait: false)],

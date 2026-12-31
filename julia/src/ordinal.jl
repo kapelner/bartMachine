@@ -74,11 +74,17 @@ function ordinal_k_fold_cv(X, y, ordinal, options; points, k, q, nu, alpha, tree
         best = isnan(r.best[1]) ? nothing : Int(r.best[1]) + 1)
 end
 
-function fit_ordinal_cv(X, y, ordinal, cv, progress, stop, verbose, print_tree_illustrations, options)
+function fit_ordinal_cv(X, y, ordinal, cv, progress, stop, verbose, print_tree_illustrations, wait, options)
     out, stats = Ref{Ptr{Cvoid}}(C_NULL), Ref{Ptr{Cvoid}}(C_NULL)
     o = merged(options)
     with_ordinal_problem(X, y, o; ordinal...) do table, codes, names, num_names, c, e, threads
         with_cv_options(length(y); cv..., loss_function = something(cv.loss_function, :rps), losses = ORDINAL_LOSSES) do c_cv
+            illustrate_it(model) = print_tree_illustrations && illustrate(tree_model(model), stop, verbose)
+            wait || return start_cv((pointer, _) -> BartExtendedModel(pointer, threads), illustrate_it, verbose) do out
+                ccall(sym(:bart_fit_ordinal_cv_start), Int32,
+                    (Ptr{Cvoid}, Ptr{Int32}, Ptr{Ptr{UInt8}}, Int32, Ref{COptions}, Ref{CExtendedOptions}, Ref{CCvOptions}, Int32, Ref{Ptr{Cvoid}}),
+                    table, codes, names, num_names, c, e, c_cv, threads, out)
+            end
             messages(r) = verbose && show_message(engine_text((buffer, size) -> ccall(sym(:bart_ordinal_cv_messages), Int32,
                 (Ref{COptions}, Ref{CExtendedOptions}, Ref{CCvOptions}, Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), c, e, c_cv, r, buffer, size)))
             messages(C_NULL)
@@ -96,7 +102,7 @@ function fit_ordinal_cv(X, y, ordinal, cv, progress, stop, verbose, print_tree_i
                     show_message(extended_fit_messages(table, chosen, e, true, "1", false))
                 end
             end
-            print_tree_illustrations && illustrate(tree_model(result.model), stop, verbose)
+            illustrate_it(result.model)
             result
         end
     end

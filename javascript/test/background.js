@@ -1,4 +1,5 @@
-// Models that are built in the background (wait: false, BartMachineBuild), by the addon; WebAssembly refuses it: see wasm.test.js
+// Models that are built in the background (wait: false, BartMachineBuild), by the addon; background_kinds.js has those of several forests and the
+// cross-validations. WebAssembly refuses it: see wasm.test.js
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -20,7 +21,7 @@ export function backgroundSuite(name, bart) {
   const refused = (call, part_) => assert.rejects(call, (e) => e.message.includes(part_) || assert.fail(e.message));
   async function untilSamples(build) {
     const end = performance.now() + 60000;
-    while (build.bartMachineProgress().numSamplesCompleted < 5 && performance.now() < end) await sleep(10);
+    while (build.bartMachineProgress({ convergence: false }).numSamplesCompleted < 5 && performance.now() < end) await sleep(10);
     return build.bartMachineProgress();
   }
   function printed(call) {
@@ -87,12 +88,10 @@ export function backgroundSuite(name, bart) {
       build.free();
       assert.throws(() => build.bartMachineProgress(), /freed/);
       for (let i = 0; i < 5; i++) await fit({ numSamples: LONG, wait: false }); // nothing refers to these, and the program ends
-      await refused(fit({ wait: false }, ORDINAL), "unordered classes");
       await refused(fit({ wait: false, onProgress: () => true }), "onProgress");
       await refused(fit({ wait: false, signal: AbortSignal.timeout(1000) }), "signal");
       await refused(fit({ wait: 0 }), "wait must be a boolean");
       await refused(fit({ wait: false, numTrees: 0 }), "num_trees");
-      await refused(bart.bartMachineCV(X, Y, { numBurnIn: 20, seed: 1, wait: false }), "wait");
       assert.ok((await fit({ wait: true }, ORDINAL)) instanceof bart.MulticlassModel);
     });
   });

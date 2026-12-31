@@ -808,7 +808,7 @@ def bart_machine(
         ``BART_sample_00001.png``, ``BART_sample_00002.png``, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
         there are as many files as samples: use it with few trees and samples. Not for three or more classes, as in R.
     :param wait: False returns at once, a :class:`BartMachineBuild`, while the model is built in the background: its ``bart_machine_progress()`` tells how
-        far it is, ``bart_machine_stop()`` ends it early and ``bart_machine_wait()`` returns the model. Not for three or more classes that are not ordered, and without
+        far it is, ``bart_machine_stop()`` ends it early and ``bart_machine_wait()`` returns the model. Without
         ``progress``.
     :param options: see :class:`Options`.
 
@@ -829,8 +829,6 @@ def bart_machine(
         return bart_machine_ordinal(X, y, num_threads=num_threads, progress=progress, verbose=verbose,
                                     print_tree_illustrations=print_tree_illustrations, wait=wait, **extended, **given)
     several = is_multiclass(y, classification, positive_class)  # first, as in R: the engine refuses what is for a regression in R's words
-    if several and not wait:
-        raise ValueError("wait = FALSE does not go with a response of more than two unordered classes.")
     if extended or not several and (given.get("response_transform") == "log" or given.get("quantile") is not None or given.get("nonparametric_errors")):
         if "ordinal_link" in extended:
             raise TypeError("ordinal_link is for an ordinal response, an ordered pandas categorical: for others use bart_machine_ordinal")
@@ -841,7 +839,7 @@ def bart_machine(
     if several:
         if print_tree_illustrations:
             raise ValueError(NO_ILLUSTRATIONS)
-        return bart_machine_multiclass(X, y, num_threads=num_threads, progress=progress, verbose=verbose, **given)
+        return bart_machine_multiclass(X, y, num_threads=num_threads, progress=progress, verbose=verbose, wait=wait, **given)
     for name in MULTICLASS_OPTIONS:
         if given.get(name) is not None:
             raise TypeError(f"{name} is an option of models of three or more classes, and y has fewer")
@@ -1092,8 +1090,9 @@ def bart_machine_cv(
     progress: Progress | None = None,
     verbose: bool = False,
     print_tree_illustrations: bool = False,
+    wait: bool = True,
     **options: Unpack[OrdinalOptions],
-) -> CvFit:
+) -> Any:
     """R's ``bartMachineCV()``: tries settings of the hyperparameters by cross-validation and builds the model of all rows with the best one. What is
     not given has the engine's default, which is R's.
 
@@ -1123,14 +1122,18 @@ def bart_machine_cv(
     :param progress: as in :func:`bart_machine`, for the folds and the final model together.
     :param verbose: print what R's ``bartMachineCV(verbose = TRUE)`` prints of the settings and of the final model.
     :param print_tree_illustrations: as in :func:`bart_machine`, for the final model.
+    :param wait: False returns at once, a :class:`BartMachineBuild` as of :func:`bart_machine`, whose ``bart_machine_wait()`` returns the :class:`CvFit`. A stop during the
+        cross-validation leaves nothing; after it, only the final model has fewer draws.
     :param options: as in :func:`bart_machine`, but for ``num_trees``, ``k``, ``nu`` and ``q``, which are chosen here.
 
     A y of three or more classes gives a multiclass model (whose options it then takes too), with a grid of ``num_trees_cvs``, ``k_cvs`` and
     ``alpha_cvs`` only. With ``response_transform="log"`` the model is an :class:`ExtendedModel`, and the errors are those of log(y), as in R, but ``"log_density"`` is of the density of y. A heteroskedastic model is an :class:`ExtendedModel` too. An ordinal response (an ordered pandas categorical with three or more categories, or any labels with ``levels``) gives an
     :class:`ExtendedModel`, takes the options of :func:`bart_machine_ordinal` and every search, and has no ``nu_q_cvs``."""
+    from ._background import BartMachineBuild, refuse_in_background
     from ._extended import ExtendedModel, ordinal_problem
     from ._multiclass import MULTICLASS_OPTIONS, MulticlassModel, _MulticlassProblem, is_multiclass
 
+    refuse_in_background(wait, progress)
     given: dict[str, Any] = dict(options)
     for name, instead in (("num_trees", "num_trees_cvs"), ("k", "k_cvs"), ("nu", "nu_q_cvs"), ("q", "nu_q_cvs")):
         if given.get(name) is not None:
@@ -1175,7 +1178,24 @@ def bart_machine_cv(
         if value is not None:
             cv[name] = value
     model: Any
+
+    def illustrate(model: Any) -> None:
+        if print_tree_illustrations:
+            _illustrate((model if isinstance(model, BartMachine) else model.trees)._core, True, verbose)
+
+    def in_background(core: _core.ModelBuild, model_of: Callable[[Any], Any]) -> BartMachineBuild:
+        def complete(built: Any) -> CvFit:
+            model = model_of(built)
+            illustrate(model)
+            return _cv_fit(model, dict(core.stats()))
+
+        if verbose:
+            _say("bartMachine cross-validates in the background...\n")
+        return BartMachineBuild(core, complete)
+
     if ordinal is not None:
+        if not wait:
+            return in_background(_core.ModelBuild.fit_ordinal_cv(*ordinal.args, cv, _threads(num_threads)), lambda core: ExtendedModel(core, ordinal.labels, ordinal.names))
         if verbose:
             _say(_core.ordinal_cv_try_messages(ordinal.options, ordinal.extended, cv))
         extended, results, said = _core.fit_ordinal_cv(*ordinal.args, cv, _threads(num_threads), progress)
@@ -1184,6 +1204,8 @@ def bart_machine_cv(
         if print_tree_illustrations:
             raise ValueError(NO_ILLUSTRATIONS)
         several = _MulticlassProblem(X, y, **given)
+        if not wait:
+            return in_background(_core.ModelBuild.fit_multiclass_cv(*several.args, cv, _threads(num_threads)), lambda core: MulticlassModel(core, several.labels))
         if verbose:
             _say(_core.multiclass_cv_try_messages(several.options, several.multiclass, cv))
         multiclass, results, said = _core.fit_multiclass_cv(*several.args, cv, _threads(num_threads), progress)
@@ -1194,12 +1216,20 @@ def bart_machine_cv(
                 raise TypeError(f"{name} is an option of models of three or more classes, and y has fewer")
         problem = _Problem(X, y, classification, positive_class, given)
         of_log = given.get("response_transform") == "log"
-        if verbose:
+        if verbose and wait:
             _say(_core.cv_try_messages(problem.classes is not None, problem.options, cv))
         if variance_prior_sd is not None and problem.classes is not None:
             raise ValueError("variance_prior_sd needs a numeric response")
-        if (1 in cv.get("heteroskedastic_cvs", ()) or variance_prior_sd is not None) and problem.classes is None:
-            table, response, _, model_options = problem.args
+        noise = (1 in cv.get("heteroskedastic_cvs", ()) or variance_prior_sd is not None) and problem.classes is None
+        table, response, _, model_options = problem.args
+        if not wait:
+            if noise or of_log and problem.classes is None:
+                build = _core.ModelBuild.fit_regression_cv(table, response, model_options, _variance_forest(False, num_variance_trees, variance_prior_sd) if noise else {}, cv,
+                                                           _threads(num_threads))
+            else:
+                build = _core.ModelBuild.fit_cv(*problem.args, cv, _threads(num_threads))
+            return in_background(build, lambda core: BartMachine(core, problem.classes) if isinstance(core, _core.BartModel) else ExtendedModel(core, None, problem.names))
+        if noise:
             plain, other, results, said = _core.fit_regression_cv(table, response, model_options, _variance_forest(False, num_variance_trees, variance_prior_sd), cv,
                                                                   _threads(num_threads), progress, problem.integer_response)
             model = BartMachine(plain, None) if plain is not None else ExtendedModel(other, None, problem.names)  # type: ignore[arg-type]
@@ -1211,8 +1241,7 @@ def bart_machine_cv(
             model = BartMachine(core, problem.classes)
     if verbose:
         _say(said)
-    if print_tree_illustrations:
-        _illustrate((model if isinstance(model, BartMachine) else model.trees)._core, True, verbose)
+    illustrate(model)
     return _cv_fit(model, dict(results))
 
 

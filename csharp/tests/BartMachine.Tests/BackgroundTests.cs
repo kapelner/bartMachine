@@ -21,11 +21,11 @@ public class BackgroundTests
     private static BuildProgress UntilSamples<T>(BartMachineBuild<T> build) where T : class, ISavedModel
     {
         var time = Stopwatch.StartNew();
-        BuildProgress now = build.BartMachineProgress();
+        BuildProgress now = build.BartMachineProgress(convergence: false);
         while (now.NumSamplesCompleted < 5 && time.Elapsed.TotalSeconds < 60)
         {
             Thread.Sleep(10);
-            now = build.BartMachineProgress();
+            now = build.BartMachineProgress(convergence: false);
         }
         return now;
     }

@@ -3,7 +3,7 @@ function model = bartMachineSurvival(X, time, event, varargin)
 %   model = bartmachine.bartMachineSurvival(X, time, event) models an event at each time of a grid given the covariates and the time; time is positive and
 %   event 1 for an event, 0 for censored. It returns a bartmachine.WrapperModel of kind 'survival'.
 %
-%   Options: those of bartmachine.bartMachine, 'NumThreads', 'Progress', and
+%   Options: those of bartmachine.bartMachine, 'NumThreads', 'Progress', 'Wait', and
 %     'NumTimePoints'  the grid has so many quantiles of the times; by default every distinct time
 %     'ConfLevel'      of the intervals at fitting time (0.95)
 %     'AddedWeights'   with CovPriorVec, the weight of the column time
@@ -13,7 +13,7 @@ model = fitEvents(X, time, event, varargin, false);
 end
 
 function model = fitEvents(X, time, event, arguments, competing)
-own = struct('NumTimePoints', [], 'ConfLevel', [], 'AddedWeights', []);
+own = struct('NumTimePoints', [], 'ConfLevel', [], 'AddedWeights', [], 'Wait', true);
 [columns, engine, call] = bartmachine.internal.wrapperProblem(X, arguments, own, {'time'});
 w = bartmachine.internal.wrapperOptions(call, struct('NumTimePoints', 'num_time_points', 'ConfLevel', 'conf_level', 'AddedWeights', 'added_weights'));
 event = double(event(:));
@@ -23,5 +23,5 @@ end
 if competing && max([0; event]) < 2
     bartmachine.internal.fail('competing risks need at least two types of event (codes 1 and 2): for one, use bartmachine.bartMachineSurvival');
 end
-model = bartmachine.WrapperModel(bartmachine.internal.bartmex('wfit_events', columns, double(time(:)), event, engine, w));
+model = bartmachine.internal.newModel('wfit_events', @(id) bartmachine.WrapperModel(id), call, columns, double(time(:)), event, engine, w);
 end

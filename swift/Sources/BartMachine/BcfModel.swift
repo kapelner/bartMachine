@@ -196,17 +196,25 @@ extension Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineBcf(_ covariates: DataTable, treatment: [Double], y: [Double], options: BartOptions = BcfModel.defaultOptions,
                            bcfOptions: BcfOptions = BcfOptions(), run: RunOptions = RunOptions()) throws -> BcfModel {
+        BcfModel(try bcf(covariates, treatment, y, options, bcfOptions, run, inBackground: false))
+    }
+
+    /// The engine's model or, in the background, its build
+    static func bcf(_ covariates: DataTable, _ treatment: [Double], _ y: [Double], _ options: BartOptions, _ bcfOptions: BcfOptions, _ run: RunOptions,
+                    inBackground: Bool) throws -> OpaquePointer {
         try run.refuseTreeIllustrations("Bayesian causal forests")
         guard treatment.count == y.count else {
             throw BartError.invalidArgument("the treatment has \(treatment.count) values, the response \(y.count)")
         }
-        var model: OpaquePointer?
+        var out: OpaquePointer?
         try bcfOptions.withCOptions(rows: covariates.rowCount) { b in
             try build(covariates, .numeric(y), options, run) { table, response, o, progress, user in
                 try printMessages(run.verbose) { bart_bcf_fit_messages(b, $0, $1) }
-                try check(bart_fit_bcf(table, treatment, response, o, b, try run.threadCount(), progress, user, &model))
+                let threads = try run.threadCount()
+                try check(inBackground ? bart_fit_bcf_start(table, treatment, response, o, b, threads, &out)
+                    : bart_fit_bcf(table, treatment, response, o, b, threads, progress, user, &out))
             }
         }
-        return BcfModel(model!)
+        return out!
     }
 }

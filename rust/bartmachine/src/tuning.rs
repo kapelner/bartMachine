@@ -4,7 +4,7 @@ use crate::engine::{c_text, int, say, warn, with_progress, RawTable};
 use crate::error::{invalid, Error, Result};
 use crate::extended::RawExtendedOptions;
 use crate::model::{some_text, text_of};
-use crate::multiclass::{RawClasses, RawMulticlassOptions};
+use crate::multiclass::RawMulticlassCall;
 use crate::options::RawOptions;
 use crate::run::{checked, names_of_features};
 use crate::wrappers::RawResults;
@@ -249,11 +249,11 @@ impl CvOptions {
         self
     }
     /// Whether some of the models to try are heteroskedastic
-    fn tries_heteroskedastic(&self) -> bool {
+    pub(crate) fn tries_heteroskedastic(&self) -> bool {
         self.heteroskedastic || self.heteroskedastic_cvs.contains(&true)
     }
     /// For the functions of the engine that do not know the prior of the variance forest: it is an error without such a forest
-    fn no_variance_prior(&self) -> Result<()> {
+    pub(crate) fn no_variance_prior(&self) -> Result<()> {
         if self.variance_prior_sd != ExtendedOptions::default().variance_prior_sd {
             return invalid("variance_prior_sd is the prior of the variance forest: it needs heteroskedastic models");
         }
@@ -386,9 +386,15 @@ impl<M> CvFit<M> {
         }
         fit
     }
-    fn map<N>(self, f: impl FnOnce(M) -> N) -> CvFit<N> {
+    pub(crate) fn map<N>(self, f: impl FnOnce(M) -> N) -> CvFit<N> {
         CvFit { model: f(self.model), cv_stats: self.cv_stats, folds: self.folds, cv_trials: self.cv_trials }
     }
+}
+
+pub(crate) const MAY_BE_EXTENDED: &str = "the best model may be a heteroskedastic one, which is an ExtendedModel: use bart_machine_regression_cv";
+pub(crate) const MAY_BE_PLAIN: &str = "the best model may be a plain one: use bart_machine_regression_cv";
+pub(crate) fn another_kind() -> Error {
+    Error::Failed("the engine gave a model of another kind".into())
 }
 
 /// The arguments of `bart_fit_cv()` and its like for other kinds of models, without the place of the model
@@ -744,7 +750,7 @@ impl Run<'_> {
     pub fn bart_machine_cv<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, cv: &CvOptions) -> Result<CvFit> {
         let response = response.into();
         if cv.tries_heteroskedastic() && response.classes.is_none() {
-            return invalid("the best model may be a heteroskedastic one, which is an ExtendedModel: use bart_machine_regression_cv");
+            return invalid(MAY_BE_EXTENDED);
         }
         cv.no_variance_prior()?;
         let fit = self.cross_validated(
@@ -795,12 +801,12 @@ impl Run<'_> {
     pub fn bart_machine_extended_cv<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, cv: &CvOptions) -> Result<CvFit<ExtendedModel>> {
         if cv.tries_heteroskedastic() {
             if self.options.response_transform != ResponseTransform::Log && cv.heteroskedastic_cvs.contains(&false) {
-                return invalid("the best model may be a plain one: use bart_machine_regression_cv");
+                return invalid(MAY_BE_PLAIN);
             }
             let CvFit { model, cv_stats, folds, cv_trials } = self.bart_machine_regression_cv(data, response, cv)?;
             return match model {
                 AnyModel::Extended(model) => Ok(CvFit { model, cv_stats, folds, cv_trials }),
-                _ => Err(Error::Failed("the engine gave a model of another kind".into())),
+                _ => Err(another_kind()),
             };
         }
         cv.no_variance_prior()?;
@@ -871,11 +877,8 @@ impl Run<'_> {
         multiclass: &MulticlassOptions,
         cv: &CvOptions,
     ) -> Result<CvFit<MulticlassModel>> {
-        self.options.refuse_illustrations("models of three or more classes")?;
-        let classes = RawClasses::new(data, labels)?;
-        let table = RawTable::new(data)?;
-        let o = RawOptions::new(self.options, data, false)?;
-        let m = RawMulticlassOptions::new(multiclass, &classes.classes)?;
+        let raw = RawMulticlassCall::new(self.options, data, labels, multiclass)?;
+        let RawMulticlassCall { table, classes, options: o, multiclass: m } = &raw;
         let c = RawCvOptions::new(cv, data.num_rows())?;
         let messages = |stats| text_of(|buffer, size| unsafe { ffi::bart_multiclass_cv_messages(&o.options, &m.options, &c.options, stats, buffer, size) });
         if self.options.verbose {
@@ -898,11 +901,10 @@ impl Run<'_> {
                 stats.place(),
             )
         })?;
-        let mut model = MulticlassModel::from_raw(model, self.options.num_threads)?;
-        model.set_verbose(self.options.verbose);
+        let model = MulticlassModel::fitted(model, self.options)?;
         if self.options.verbose {
             say(&messages(stats.as_ptr())?);
-            say(&text_of(|buffer, size| unsafe { ffi::bart_multiclass_fit_messages(classes.count(), &m.options, buffer, size) })?);
+            say(&raw.messages()?);
         }
         Ok(CvFit::new(model, stats.copy()))
     }

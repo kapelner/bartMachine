@@ -13,6 +13,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from . import _core
+from ._background import BartMachineBuild, refuse_in_background
 from ._data import Table, _is_frame, new_table, training_table
 from ._model_checks import ModelChecks
 from ._model import Options, Progress, _options, _threads, _warn_of_new_data
@@ -390,8 +391,9 @@ def bart_machine_causal(
     num_threads: int | None = None,
     progress: Progress | None = None,
     verbose: bool = False,
+    wait: bool = True,
     **options: Unpack[Options],
-) -> CausalModel:
+) -> Any:
     """Causal effects of a binary treatment (R: ``bart_machine_causal()``): a BART model of y given the covariates and the treatment (and
     the propensity score), whose differences at treatment 1 and 0 are the effects.
 
@@ -409,10 +411,12 @@ def bart_machine_causal(
     :param added_weights: with ``cov_prior_vec``, the weights of the columns the model adds: ``treatment`` and, with a propensity score,
         ``propensity_score``.
     :param verbose: taken by all functions that fit, but R prints nothing when it builds this model or the others here, and neither does this.
+    :param wait: as for :func:`bartmachine.bart_machine`: False returns a :class:`bartmachine.BartMachineBuild` at once, here and in the other functions.
     :param options: those of :func:`bartmachine.bart_machine` (:class:`bartmachine.Options`), for every forest; ``sparse`` is off here unless it is given; ``factor_orders`` is not taken. The groups
         of ``interaction_constraints`` may name the columns the model adds (``"treatment"``, ``"propensity_score"``; ``"time"`` for survival and
         competing risks; ``"time"``, ``"num_previous"``, ``"time_since"`` for recurrent events), or number them after the covariates; an added
         column that no group names interacts with every column."""
+    refuse_in_background(wait, progress)
     table, rows, given = _covariates(X, dict(options), ["treatment"] + ([] if propensity is False else ["propensity_score"]))
     if overlap_rule is not None and overlap_rule not in ("sd", "chisq"):
         raise ValueError('overlap_rule must be "sd" or "chisq"')
@@ -425,13 +429,13 @@ def bart_machine_causal(
             mode, scores = 2, _vector("propensity", propensity, rows)
     wrapper = _wrapper(binary=binary, propensity=mode, propensity_scores=scores, overlap_chisq=None if overlap_rule is None else overlap_rule == "chisq",
                        overlap_cut=overlap_cut, exclude_flagged=exclude_flagged, event_level=event_level, conf_level=conf_level, added_weights=added_weights)
-    core = _core.WrapperModel.fit_causal(table, rows, _vector("treatment", treatment, rows), _vector("y", y, rows), given, wrapper,
-                                         _threads(num_threads), progress)
-    return CausalModel(core)
+    args = (table, rows, _vector("treatment", treatment, rows), _vector("y", y, rows), given, wrapper, _threads(num_threads))
+    return CausalModel(_core.WrapperModel.fit_causal(*args, progress)) if wait else BartMachineBuild(_core.ModelBuild.fit_causal(*args), CausalModel)
 
 
 def _events(X: Any, time: Any, event: Any, num_time_points: int | None, conf_level: float | None, added_weights: Sequence[float] | None,
-            num_threads: int | None, progress: Progress | None, options: dict[str, Any], competing: bool) -> SurvivalModel:
+            num_threads: int | None, progress: Progress | None, wait: bool, options: dict[str, Any], competing: bool) -> Any:
+    refuse_in_background(wait, progress)
     table, rows, given = _covariates(X, options, ["time"])
     codes = np.asarray(event)
     if codes.ndim != 1 or len(codes) != rows:
@@ -444,7 +448,8 @@ def _events(X: Any, time: Any, event: Any, num_time_points: int | None, conf_lev
     if competing and codes.max(initial=0) < 2:
         raise ValueError("competing risks need at least two types of event (codes 1 and 2): for one, use bart_machine_survival")
     wrapper = _wrapper(num_time_points=num_time_points, conf_level=conf_level, added_weights=added_weights)
-    return SurvivalModel(_core.WrapperModel.fit_events(table, rows, _vector("time", time, rows), codes, given, wrapper, _threads(num_threads), progress))
+    args = (table, rows, _vector("time", time, rows), codes, given, wrapper, _threads(num_threads))
+    return SurvivalModel(_core.WrapperModel.fit_events(*args, progress)) if wait else BartMachineBuild(_core.ModelBuild.fit_events(*args), SurvivalModel)
 
 
 def bart_machine_survival(
@@ -458,8 +463,9 @@ def bart_machine_survival(
     num_threads: int | None = None,
     progress: Progress | None = None,
     verbose: bool = False,
+    wait: bool = True,
     **options: Unpack[Options],
-) -> SurvivalModel:
+) -> Any:
     """A discrete-time survival model (Sparapani et al. 2016; R: ``bart_machine_survival()``): a probit BART model of an event at each time
     of a grid, given the covariates and the time.
 
@@ -468,7 +474,7 @@ def bart_machine_survival(
     :param num_time_points: the grid has so many quantiles of the times; by default every distinct time.
     :param added_weights: with ``cov_prior_vec``, the weight of the column ``time``.
     :param options: as in :func:`bart_machine_causal`."""
-    return _events(X, time, event, num_time_points, conf_level, added_weights, num_threads, progress, dict(options), False)
+    return _events(X, time, event, num_time_points, conf_level, added_weights, num_threads, progress, wait, dict(options), False)
 
 
 def bart_machine_competing_risks(
@@ -482,11 +488,12 @@ def bart_machine_competing_risks(
     num_threads: int | None = None,
     progress: Progress | None = None,
     verbose: bool = False,
+    wait: bool = True,
     **options: Unpack[Options],
-) -> SurvivalModel:
+) -> Any:
     """Competing risks (R: ``bart_machine_competing_risks()``): as :func:`bart_machine_survival`, with event 0 for censored and 1, ..., C for the type
     of event (each must occur, C at least 2), a model per type."""
-    return _events(X, time, event, num_time_points, conf_level, added_weights, num_threads, progress, dict(options), True)
+    return _events(X, time, event, num_time_points, conf_level, added_weights, num_threads, progress, wait, dict(options), True)
 
 
 def bart_machine_recurrent(
@@ -500,18 +507,21 @@ def bart_machine_recurrent(
     num_threads: int | None = None,
     progress: Progress | None = None,
     verbose: bool = False,
+    wait: bool = True,
     **options: Unpack[Options],
-) -> RecurrentModel:
+) -> Any:
     """Recurrent events (Sparapani et al. 2020; R: ``bart_machine_recurrent()``): a probit BART model of an event at each time of a grid,
     given the covariates, the time, the number of earlier events and the time since the last.
 
     :param event_times: per subject (row of X), the times of its events, increasing and not after its end_time (possibly none).
     :param end_time: per subject, the end of its follow-up.
     :param added_weights: with ``cov_prior_vec``, the weights of ``time``, ``num_previous`` and ``time_since``."""
+    refuse_in_background(wait, progress)
     table, rows, given = _covariates(X, dict(options), ["time", "num_previous", "time_since"])
     histories = _histories(event_times, end_time, rows)
     wrapper = _wrapper(num_time_points=num_time_points, conf_level=conf_level, added_weights=added_weights)
-    return RecurrentModel(_core.WrapperModel.fit_recurrent(table, rows, *histories, given, wrapper, _threads(num_threads), progress))
+    args = (table, rows, *histories, given, wrapper, _threads(num_threads))
+    return RecurrentModel(_core.WrapperModel.fit_recurrent(*args, progress)) if wait else BartMachineBuild(_core.ModelBuild.fit_recurrent(*args), RecurrentModel)
 
 
 def bart_machine_hurdle(
@@ -523,16 +533,19 @@ def bart_machine_hurdle(
     num_threads: int | None = None,
     progress: Progress | None = None,
     verbose: bool = False,
+    wait: bool = True,
     **options: Unpack[Options],
-) -> HurdleModel:
+) -> Any:
     """A two-part (hurdle) model (R: ``bart_machine_hurdle()``): a probit BART model of whether y is zero, and a BART regression of the
     positive values.
 
     :param y: not negative, with zeros and at least 5 positive values.
     :param log_transform: model the positive part on the log scale (the engine's default: True)."""
+    refuse_in_background(wait, progress)
     table, rows, given = _covariates(X, dict(options))
     wrapper = _wrapper(log_transform=log_transform, conf_level=conf_level)
-    return HurdleModel(_core.WrapperModel.fit_hurdle(table, rows, _vector("y", y, rows), given, wrapper, _threads(num_threads), progress))
+    args = (table, rows, _vector("y", y, rows), given, wrapper, _threads(num_threads))
+    return HurdleModel(_core.WrapperModel.fit_hurdle(*args, progress)) if wait else BartMachineBuild(_core.ModelBuild.fit_hurdle(*args), HurdleModel)
 
 
 def bart_machine_count(
@@ -547,8 +560,9 @@ def bart_machine_count(
     num_threads: int | None = None,
     progress: Progress | None = None,
     verbose: bool = False,
+    wait: bool = True,
     **options: Unpack[Options],
-) -> CountModel:
+) -> Any:
     """Regression of counts with log-linear BART (Murray 2021; R: ``bart_machine_count()``): the logarithm of the rate is a sum of trees. The mean of row i is its
     exposure times the overall rate times f(x_i).
 
@@ -559,6 +573,7 @@ def bart_machine_count(
     :param dispersion_prior: negative binomial: two positive numbers a and b, kappa / (1 + kappa) ~ Beta(a, b) (the engine's default: 5, 3).
     :param options: those of :func:`bartmachine.bart_machine`, but ``sample_k=True``, ``num_warm_start`` and ``dispersed_starts``, and those of the error variance (``q``,
         ``nu``, ``s_sq_y``, ``sig_sq_est``), which a count model does not have."""
+    refuse_in_background(wait, progress)
     if family not in COUNT_FAMILIES:
         raise ValueError(f"family must be one of {', '.join(COUNT_FAMILIES)}")
     if dispersion_prior is not None and len(dispersion_prior) != 2:
@@ -568,7 +583,8 @@ def bart_machine_count(
     if prior_sd is not None and not prior_sd > 0:
         raise ValueError("prior_sd must be a positive number")
     wrapper = _wrapper(negative_binomial=family == "negative_binomial", exposure=e, prior_sd=prior_sd, dispersion_prior=dispersion_prior, conf_level=conf_level)
-    return CountModel(_core.WrapperModel.fit_count(table, rows, _vector("y", y, rows), given, wrapper, _threads(num_threads), progress))
+    args = (table, rows, _vector("y", y, rows), given, wrapper, _threads(num_threads))
+    return CountModel(_core.WrapperModel.fit_count(*args, progress)) if wait else BartMachineBuild(_core.ModelBuild.fit_count(*args), CountModel)
 
 
 def is_wrapper_kind(data: bytes) -> bool:

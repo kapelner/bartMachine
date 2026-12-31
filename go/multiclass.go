@@ -90,6 +90,11 @@ type multiclassData struct {
 	numThreads C.int32_t
 }
 
+// fitMessages are what R prints before the sampler starts.
+func (p *multiclassData) fitMessages(buffer *C.char, size *C.size_t) C.bart_status {
+	return C.bart_multiclass_fit_messages(p.numClasses, p.multiclass, buffer, size)
+}
+
 func multiclassProblem(ctx context.Context, x *Table, labels []string, opts *Options, m *MulticlassOptions, f func(s *session, p *multiclassData) error) error {
 	if m == nil {
 		m = DefaultMulticlassOptions()
@@ -151,10 +156,7 @@ func BartMachineMulticlass(ctx context.Context, x *Table, labels []string, opts 
 	var model *MulticlassModel
 	err := multiclassProblem(ctx, x, labels, opts, m, func(s *session, p *multiclassData) error {
 		if opts.Verbose {
-			err := s.say(func(buffer *C.char, size *C.size_t) C.bart_status {
-				return C.bart_multiclass_fit_messages(p.numClasses, p.multiclass, buffer, size)
-			})
-			if err != nil {
+			if err := s.say(p.fitMessages); err != nil {
 				return err
 			}
 		}
@@ -163,8 +165,7 @@ func BartMachineMulticlass(ctx context.Context, x *Table, labels []string, opts 
 			return C.bart_fit_multiclass(p.table, p.codes, p.names, p.numClasses, p.options, p.multiclass, p.numThreads, progress, user, &out)
 		})
 		if err == nil {
-			model = newMulticlassModel(out, opts.NumThreads)
-			model.verbose = opts.Verbose
+			model = fittedMulticlass(out, opts)
 		}
 		return err
 	})
@@ -194,6 +195,13 @@ type MulticlassModel struct {
 func newMulticlassModel(model *C.bart_multiclass, numThreads int) *MulticlassModel {
 	m := &MulticlassModel{model: model, numThreads: numThreads}
 	m.cleanup = runtime.AddCleanup(m, func(model *C.bart_multiclass) { C.bart_multiclass_free(model) }, model)
+	return m
+}
+
+// fittedMulticlass is a model that was just built, with the settings that it keeps.
+func fittedMulticlass(model *C.bart_multiclass, opts *Options) *MulticlassModel {
+	m := newMulticlassModel(model, opts.NumThreads)
+	m.verbose = opts.Verbose
 	return m
 }
 

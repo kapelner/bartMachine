@@ -696,29 +696,24 @@ func DefaultBCFModelOptions() *Options {
 	return optionsOf(&o)
 }
 
-// BartMachineBcf builds a Bayesian causal forest (R's bart_machine_bcf(); Hahn, Murray and Carvalho 2020): y = mu(x, propensity) + b(x) treatment + noise, with a
-// forest for mu, whose settings are opts (nil: DefaultBCFModelOptions, from which to start), and one of shallower trees for the effect b. treatment is 0 or
-// 1 per row, and x must not have missing values. Contexts and Options.Progress work as for BartMachine.
-func BartMachineBcf(ctx context.Context, x *Table, treatment, y []float64, opts *Options, b *BCFOptions) (*BCFModel, error) {
-	if opts == nil {
-		opts = DefaultBCFModelOptions()
-	}
+// bcfProblem prepares the arguments that the functions of the engine for a Bayesian causal forest share, and prints what R prints first.
+func bcfProblem(ctx context.Context, x *Table, treatment, y []float64, opts *Options, b *BCFOptions,
+	f func(s *session, p *data, treatment *C.double, c *C.bart_bcf_options) error) error {
 	if b == nil {
 		b = DefaultBCFOptions()
 	}
 	if err := opts.noIllustrations("Bayesian causal forests"); err != nil {
-		return nil, err
+		return err
 	}
 	if err := sameRows("treatment", len(treatment), x); err != nil {
-		return nil, err
+		return err
 	}
 	if b.Propensity != nil {
 		if err := sameRows("the propensity scores", len(b.Propensity), x); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	var m *BCFModel
-	err := problem(ctx, x, Values(y), opts, func(s *session, p *data) error {
+	return problem(ctx, x, Values(y), opts, func(s *session, p *data) error {
 		_, defaults := bcfDefaults()
 		c := &defaults
 		var err error
@@ -734,9 +729,22 @@ func BartMachineBcf(ctx context.Context, x *Table, treatment, y []float64, opts 
 				return err
 			}
 		}
+		return f(s, p, s.numbers(treatment), c)
+	})
+}
+
+// BartMachineBcf builds a Bayesian causal forest (R's bart_machine_bcf(); Hahn, Murray and Carvalho 2020): y = mu(x, propensity) + b(x) treatment + noise, with a
+// forest for mu, whose settings are opts (nil: DefaultBCFModelOptions, from which to start), and one of shallower trees for the effect b. treatment is 0 or
+// 1 per row, and x must not have missing values. Contexts and Options.Progress work as for BartMachine.
+func BartMachineBcf(ctx context.Context, x *Table, treatment, y []float64, opts *Options, b *BCFOptions) (*BCFModel, error) {
+	if opts == nil {
+		opts = DefaultBCFModelOptions()
+	}
+	var m *BCFModel
+	err := bcfProblem(ctx, x, treatment, y, opts, b, func(s *session, p *data, treatment *C.double, c *C.bart_bcf_options) error {
 		var model *C.bart_bcf
-		err = s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
-			return C.bart_fit_bcf(p.table, s.numbers(treatment), p.y, p.options, c, p.numThreads, progress, user, &model)
+		err := s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
+			return C.bart_fit_bcf(p.table, treatment, p.y, p.options, c, p.numThreads, progress, user, &model)
 		})
 		if err == nil {
 			m = new(BCFModel)

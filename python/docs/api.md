@@ -58,6 +58,9 @@ R's `wait = FALSE`, with `bart_machine_progress()`, `bart_machine_stop()` and `b
 .. autoclass:: bartmachine.BuildProgress
    :members:
    :undoc-members:
+.. autoclass:: bartmachine.BuildConvergence
+   :members:
+   :undoc-members:
 ```
 
 ## More than two classes
