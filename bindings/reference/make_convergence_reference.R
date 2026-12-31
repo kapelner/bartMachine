@@ -24,7 +24,7 @@ data_of = function(name) {
 numbers = function(x) ifelse(is.na(x), "nan", sprintf("%.17g", as.numeric(x)))
 lines_of = function(d) {
 	t = d$diagnostics
-	code = c(sigsq = 0, k = 1, num_leaves = 2)[t$quantity]
+	code = c(sigsq = 0, k = 1, num_leaves = 2, tau_sq = 5)[t$quantity]
 	code[!is.na(t$row)] = 3
 	values = list(quantity = code, row = t$row, rhat = t$rhat, ess_bulk = t$ess_bulk, ess_tail = t$ess_tail, flag = t$flag,
 		geweke_z_max = t$geweke_z_max, geweke_flag = t$geweke_flag, geweke_z = d$geweke_z, max_rhat = d$max_rhat, converged = d$converged,
