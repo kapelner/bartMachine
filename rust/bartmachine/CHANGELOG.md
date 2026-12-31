@@ -12,6 +12,10 @@ functions and a flag to stop long calls.
 
 Added since the first draft:
 
+- Models built in the background, R's `wait = FALSE`: every function that builds a model, `bart_machine_cv` and its relatives included, has one whose name ends in `_no_wait`
+  (`Options::bart_machine_no_wait`, `bart_machine_multiclass_no_wait`, `bart_machine_causal_no_wait`, ...), which returns a `BartMachineBuild` at once. Its `bart_machine_progress`
+  tells how far it is, with the convergence of the chains and the sampling error of the mean prediction so far (`bart_machine_progress_with(false)`: without them),
+  `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` returns what the function without `_no_wait` returns.
 - R's checks of fitted models: `check_calibration`, `log_predictive_density`, `check_posterior_predictive` (with functions of yours, `Statistic::function`),
   `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`, methods of the kinds of model that each is for, with a
   struct of options each (`CalibrationOptions`, ...). The results have R's tables, print as R prints them (`text(digits)` for other digits) and have R's figures, which

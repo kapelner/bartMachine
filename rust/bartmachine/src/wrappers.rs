@@ -269,7 +269,7 @@ impl WrapperOptions {
 }
 
 /// The options of C with what they point to
-struct RawWrapperOptions<'w> {
+pub(crate) struct RawWrapperOptions<'w> {
     options: ffi::bart_wrapper_options,
     _event_level: Option<CString>,
     _borrowed: std::marker::PhantomData<&'w WrapperOptions>,
@@ -315,6 +315,27 @@ impl<'w> RawWrapperOptions<'w> {
         }
         c.dispersion_prior = w.dispersion_prior;
         Ok(RawWrapperOptions { options: c, _event_level: event_level, _borrowed: std::marker::PhantomData })
+    }
+}
+
+/// The arguments that all functions of the engine for the models built on the fits share
+pub(crate) struct RawWrapperCall<'a> {
+    pub table: RawTable<'a>,
+    pub options: RawOptions<'a>,
+    wrapper: RawWrapperOptions<'a>,
+}
+
+impl<'a> RawWrapperCall<'a> {
+    pub fn new(options: &'a Options, covariates: &'a Table<'_>, kind: Kind, wrapper: &'a WrapperOptions) -> Result<Self> {
+        options.refuse_illustrations("the models built on the fits")?;
+        Ok(RawWrapperCall {
+            table: RawTable::new(covariates)?,
+            options: RawOptions::with_added_columns(options, covariates, false, added_columns(kind, wrapper))?,
+            wrapper: RawWrapperOptions::new(wrapper)?,
+        })
+    }
+    pub fn wrapper(&self) -> &ffi::bart_wrapper_options {
+        &self.wrapper.options
     }
 }
 
@@ -400,6 +421,18 @@ impl RawResults {
     pub fn as_ptr(&self) -> *const ffi::bart_results {
         self.0
     }
+    /// The texts of a name; empty if there are none
+    pub fn texts(&self, name: &str) -> Vec<String> {
+        if self.0.is_null() {
+            return Vec::new();
+        }
+        unsafe {
+            (0..ffi::bart_results_count(self.0))
+                .filter(|&i| text(ffi::bart_results_name(self.0, i)) == name)
+                .flat_map(|i| (0..ffi::bart_results_num_texts(self.0, i)).map(move |j| text(ffi::bart_results_text(self.0, i, j))))
+                .collect()
+        }
+    }
     pub fn copy(&self) -> Results {
         if self.0.is_null() {
             return Results::default();
@@ -438,13 +471,13 @@ fn record_time_from_0(mut results: Results) -> Results {
 }
 
 /// The event histories of recurrent events: subject i's event times, increasing and not after `end_time[i]`, in C's form
-struct Histories {
-    offsets: Vec<i32>,
-    times: Vec<f64>,
+pub(crate) struct Histories {
+    pub offsets: Vec<i32>,
+    pub times: Vec<f64>,
 }
 
 impl Histories {
-    fn new<H: AsRef<[f64]>>(histories: &[H], end_time: &[f64], num_rows: usize) -> Result<Self> {
+    pub fn new<H: AsRef<[f64]>>(histories: &[H], end_time: &[f64], num_rows: usize) -> Result<Self> {
         if histories.len() != num_rows || end_time.len() != num_rows {
             return invalid(format!(
                 "there are {} histories and {} end times for {num_rows} rows",
@@ -467,6 +500,40 @@ fn rows(name: &str, values: usize, data: &Table<'_>) -> Result<()> {
         return invalid(format!("{name} has {values} rows and the data have {}", data.num_rows()));
     }
     Ok(())
+}
+
+// The checks of the data of each kind, which its fits and its builds in the background share
+
+pub(crate) fn check_causal(covariates: &Table<'_>, treatment: &[f64], y: &[f64], wrapper: &WrapperOptions) -> Result<()> {
+    rows("treatment", treatment.len(), covariates)?;
+    rows("y", y.len(), covariates)?;
+    if let Propensity::Given(scores) = &wrapper.propensity {
+        rows("the propensity scores", scores.len(), covariates)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn check_events(covariates: &Table<'_>, time: &[f64], event: &[i32], kind: Kind) -> Result<()> {
+    if kind == Kind::Survival && event.iter().any(|&e| e != 0 && e != 1) {
+        return invalid("the events of survival are 0 (censored) or 1; use bart_machine_competing_risks for several causes");
+    }
+    if kind == Kind::CompetingRisks && !event.iter().any(|&c| c > 1) {
+        return invalid("competing risks need at least two causes (1 and 2); use bart_machine_survival for one");
+    }
+    rows("time", time.len(), covariates)?;
+    rows("the events", event.len(), covariates)
+}
+
+pub(crate) fn check_hurdle(covariates: &Table<'_>, y: &[f64]) -> Result<()> {
+    rows("y", y.len(), covariates)
+}
+
+pub(crate) fn check_count(covariates: &Table<'_>, y: &[f64], wrapper: &WrapperOptions) -> Result<()> {
+    rows("y", y.len(), covariates)?;
+    match &wrapper.exposure {
+        Some(exposure) => rows("the exposure", exposure.len(), covariates),
+        None => Ok(()),
+    }
 }
 
 /// The names of the columns a model adds to the covariates, which interaction groups may name
@@ -526,45 +593,30 @@ impl Run<'_> {
         wrapper: &WrapperOptions,
         call: impl FnOnce(*const ffi::bart_table, &ffi::bart_options, &ffi::bart_wrapper_options, i32, ffi::bart_progress, *mut std::ffi::c_void, *mut *mut ffi::bart_wrapper) -> ffi::bart_status,
     ) -> Result<WrapperModel> {
-        self.options.refuse_illustrations("the models built on the fits")?;
-        let table = RawTable::new(covariates)?;
-        let o = RawOptions::with_added_columns(self.options, covariates, false, added_columns(kind, wrapper))?;
-        let w = RawWrapperOptions::new(wrapper)?;
+        let raw = RawWrapperCall::new(self.options, covariates, kind, wrapper)?;
+        let o = &raw.options;
         let mut model = std::ptr::null_mut();
-        with_progress(&mut self.progress, |progress, user| call(table.as_ptr(), &o.options, &w.options, o.num_threads, progress, user, &mut model))?;
-        let mut model = WrapperModel::from_raw(model, self.options.num_threads)?;
-        model.verbose = self.options.verbose;
-        Ok(model)
+        with_progress(&mut self.progress, |progress, user| call(raw.table.as_ptr(), &o.options, raw.wrapper(), o.num_threads, progress, user, &mut model))?;
+        WrapperModel::fitted(model, self.options)
     }
 
     pub fn bart_machine_causal(&mut self, covariates: &Table<'_>, treatment: &[f64], y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
-        rows("treatment", treatment.len(), covariates)?;
-        rows("y", y.len(), covariates)?;
-        if let Propensity::Given(scores) = &wrapper.propensity {
-            rows("the propensity scores", scores.len(), covariates)?;
-        }
+        check_causal(covariates, treatment, y, wrapper)?;
         self.fit_wrapper(covariates, Kind::Causal, wrapper, |t, o, w, threads, progress, user, out| unsafe {
             ffi::bart_fit_causal(t, treatment.as_ptr(), y.as_ptr(), o, w, threads, progress, user, out)
         })
     }
 
     pub fn bart_machine_survival(&mut self, covariates: &Table<'_>, time: &[f64], event: &[i32], wrapper: &WrapperOptions) -> Result<WrapperModel> {
-        if event.iter().any(|&e| e != 0 && e != 1) {
-            return invalid("the events of survival are 0 (censored) or 1; use bart_machine_competing_risks for several causes");
-        }
         self.fit_events(covariates, time, event, Kind::Survival, wrapper)
     }
 
     pub fn bart_machine_competing_risks(&mut self, covariates: &Table<'_>, time: &[f64], cause: &[i32], wrapper: &WrapperOptions) -> Result<WrapperModel> {
-        if !cause.iter().any(|&c| c > 1) {
-            return invalid("competing risks need at least two causes (1 and 2); use bart_machine_survival for one");
-        }
         self.fit_events(covariates, time, cause, Kind::CompetingRisks, wrapper)
     }
 
     fn fit_events(&mut self, covariates: &Table<'_>, time: &[f64], event: &[i32], kind: Kind, wrapper: &WrapperOptions) -> Result<WrapperModel> {
-        rows("time", time.len(), covariates)?;
-        rows("the events", event.len(), covariates)?;
+        check_events(covariates, time, event, kind)?;
         self.fit_wrapper(covariates, kind, wrapper, |t, o, w, threads, progress, user, out| unsafe {
             ffi::bart_fit_events(t, time.as_ptr(), event.as_ptr(), o, w, threads, progress, user, out)
         })
@@ -584,17 +636,14 @@ impl Run<'_> {
     }
 
     pub fn bart_machine_hurdle(&mut self, covariates: &Table<'_>, y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
-        rows("y", y.len(), covariates)?;
+        check_hurdle(covariates, y)?;
         self.fit_wrapper(covariates, Kind::Hurdle, wrapper, |t, o, w, threads, progress, user, out| unsafe {
             ffi::bart_fit_hurdle(t, y.as_ptr(), o, w, threads, progress, user, out)
         })
     }
 
     pub fn bart_machine_count(&mut self, covariates: &Table<'_>, y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
-        rows("y", y.len(), covariates)?;
-        if let Some(exposure) = &wrapper.exposure {
-            rows("the exposure", exposure.len(), covariates)?;
-        }
+        check_count(covariates, y, wrapper)?;
         self.fit_wrapper(covariates, Kind::Count, wrapper, |t, o, w, threads, progress, user, out| unsafe {
             ffi::bart_fit_count(t, y.as_ptr(), o, w, threads, progress, user, out)
         })
@@ -641,6 +690,12 @@ impl WrapperModel {
             Some(pointer) => Ok(WrapperModel { pointer, num_threads, verbose: false }),
             None => Err(Error::Failed("the engine gave no model".into())),
         }
+    }
+    /// One that was just built, with the settings that a model keeps
+    pub(crate) fn fitted(pointer: *mut ffi::bart_wrapper, options: &Options) -> Result<Self> {
+        let mut model = WrapperModel::from_raw(pointer, options.num_threads)?;
+        model.verbose = options.verbose;
+        Ok(model)
     }
     pub(crate) fn raw(&self) -> *const ffi::bart_wrapper {
         self.pointer.as_ptr()
