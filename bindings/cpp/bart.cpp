@@ -3881,7 +3881,8 @@ BcfModel BcfModel::build(const Table& covariates, const double* treatment, const
       check_scores(scores.data(), n);
     }
     // the options are checked now, with any scores, and not after the propensity model
-    const Table any = with_propensity(covariates, estimate ? std::vector<double>(treatment, treatment + n) : scores);
+    const std::vector<double> any_scores = estimate ? std::vector<double>(treatment, treatment + n) : scores;
+    const Table any = with_propensity(covariates, any_scores);  // points to the scores
     const ModelSpec asked = Problem(any, y, o, num_threads).spec;
     internal::BuildPlan plan(o, asked.num_samples, num_threads);
     if (estimate) {

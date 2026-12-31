@@ -150,7 +150,7 @@ if(UNIX)
 endif()
 add_test(NAME plot_gallery COMMAND plot_gallery ${CMAKE_CURRENT_BINARY_DIR})
 # OpenMP's runtime is not instrumented: without this, ThreadSanitizer reports its internal mutexes as races (every C test that fits with threads)
-set_tests_properties(c_interface c_wrappers c_convergence c_nodes c_background PROPERTIES ENVIRONMENT "TSAN_OPTIONS=ignore_noninstrumented_modules=1")
+set_tests_properties(c_interface c_wrappers c_convergence c_nodes c_background c_background_kinds PROPERTIES ENVIRONMENT "TSAN_OPTIONS=ignore_noninstrumented_modules=1")
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND AND NOT BART_SANITIZE)  # a sanitized library cannot be loaded by an ordinary Python
   add_test(NAME python COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_from_python.py $<TARGET_FILE:bart>)
