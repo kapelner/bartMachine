@@ -933,7 +933,8 @@ check(1622, 'natural', [natural.NumSamples, c.Rhat, c.EssBulk, naturalValues.rms
 % computer is and on when you stop, so this page does not print them. But a stopped model is not lost to reproducibility: it is exactly the one that a
 % run with that many draws gives.
 
-again = bartmachine.bartMachine(X, y, 'NumSamples', manual.NumSamples, 'Thin', 100, 'NumChains', manual.NumChains, 'Seed', 1);
+manualValues = summaryValues(manual);
+again = bartmachine.bartMachine(X, y, 'NumSamples', manual.NumSamples, 'Thin', 100, 'NumChains', manualValues.num_chains, 'Seed', 1);
 same = isequal(predict(again, X), predict(manual, X));
 fprintf('the same predictions: %d\n', same);
 check(1646, 'same', same);

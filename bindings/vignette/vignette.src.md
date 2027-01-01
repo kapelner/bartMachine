@@ -6257,7 +6257,8 @@ same
 <!-- end only -->
 <!-- only matlab -->
 ```matlab
-again = bartmachine.bartMachine(X, y, 'NumSamples', manual.NumSamples, 'Thin', 100, 'NumChains', manual.NumChains, 'Seed', 1);
+manualValues = summaryValues(manual);
+again = bartmachine.bartMachine(X, y, 'NumSamples', manual.NumSamples, 'Thin', 100, 'NumChains', manualValues.num_chains, 'Seed', 1);
 same = isequal(predict(again, X), predict(manual, X));
 fprintf('the same predictions: %d\n', same);
 check(1646, 'same', same);
