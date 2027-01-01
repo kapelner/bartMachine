@@ -26,13 +26,15 @@ bart_machine_bcf(
   seed = NULL,
   verbose = getOption("bartMachine.verbose", TRUE),
   keep_leaf_y_avg = FALSE,
+  impute = TRUE,
   wait = TRUE
 )
 
 \method{print}{bartMachineBCF}(x, ...)
 }
 \arguments{
-\item{X}{A data frame of covariates.}
+\item{X}{A data frame of covariates. One of numbers named \code{propensity}, as the column that the model adds, is called \code{x_propensity} in the trees, with a warning;
+new data keep the name.}
 
 \item{treatment}{A vector of 0 and 1 (or \code{FALSE} and \code{TRUE}), one per row of \code{X}.}
 
@@ -46,6 +48,12 @@ bart_machine_bcf(
 \item{num_effect_trees, effect_alpha, effect_beta, effect_k}{The same for the treatment effect \eqn{b(x)}.}
 
 \item{num_burn_in, num_samples, q, nu, num_chains, seed, verbose, keep_leaf_y_avg}{As in \code{\link{build_bart_machine}}.}
+
+\item{impute}{If \code{TRUE} (the default), missing values of a covariate are imputed: each covariate that has some is predicted from the other covariates by a
+\code{\link{bartMachine}} model of the rows that have it, a number by its posterior mean and a factor by its most probable level (among its 10 most frequent levels). Never from the treatment or the
+response, which would bias the effects. These models also impute new data. The uncertainty of the imputed values is not part of that of the effects.
+If \code{FALSE}, missing values are an error. The models are in the object, not in the file of \code{\link{bart_machine_save}}: a model read from it needs new data
+without missing values. (\code{\link{bart_machine_causal}} with its default method can also let the trees use the missing values: \code{use_missing_data = TRUE}.)}
 
 \item{wait}{If \code{FALSE}, the function returns at once and the models are built in the background: see \code{\link{bart_machine_progress}}.}
 
