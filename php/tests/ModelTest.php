@@ -146,7 +146,7 @@ final class ModelTest extends TestCase
             $bytes[] = $other->toBytes();
             self::assertFalse($before === end($bytes), json_encode($change));
         }
-        self::assertTrue($bytes[17] === $bytes[18], 'weights by name are those by place');
+        self::assertTrue($bytes[18] === $bytes[19], 'weights by name are those by place');
     }
 
     public function testConstraintsHold(): void
