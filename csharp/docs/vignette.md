@@ -1475,10 +1475,10 @@ responses are higher than predicted, `spread` is positive if the intervals are t
 of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 53.1%, 81.2% and 91.9% of the
 prices.
 
-The check does not depend on the kind of noise, so it also serves for models with censored responses, unequal noise, quantiles or nonparametric
-errors, where a test of normal residuals does not apply, and for counts. We use counts to show a model that fails. `Bart.BartMachineCount` fits
-Poisson and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts drawn by R with `set.seed(1)` (in
-`data/counts.csv`), vary more than a Poisson distribution allows:
+The check does not depend on the kind of noise, so it also serves for models with censored responses, unequal noise or nonparametric errors, where a
+test of normal residuals does not apply, and for counts. Models of a quantile have no predictive distribution and are refused. We use counts to show a
+model that fails. `Bart.BartMachineCount` fits Poisson and negative binomial models with the log-linear BART of Murray (2021). The data below, 400
+counts drawn by R with `set.seed(1)` (in `data/counts.csv`), vary more than a Poisson distribution allows:
 
 <!-- R: 1860 -->
 ```csharp

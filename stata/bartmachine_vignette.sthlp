@@ -1446,10 +1446,10 @@ of the three squares. None of them finds anything here: the 50%, 80% and 95% int
 prices.{p_end}
 
 {pstd}
-The check does not depend on the kind of noise, so it also serves for models with censored responses, unequal noise, quantiles or nonparametric
-errors, where a test of normal residuals does not apply, and for counts. We use counts to show a model that fails. {cmd:bart_machine_count} fits Poisson
-and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts drawn by R with {cmd:set.seed(1)} (in
-{cmd:data/counts.csv}), vary more than a Poisson distribution allows:{p_end}
+The check does not depend on the kind of noise, so it also serves for models with censored responses, unequal noise or nonparametric errors, where a
+test of normal residuals does not apply, and for counts. Models of a quantile have no predictive distribution and are refused. We use counts to show a
+model that fails. {cmd:bart_machine_count} fits Poisson and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts
+drawn by R with {cmd:set.seed(1)} (in {cmd:data/counts.csv}), vary more than a Poisson distribution allows:{p_end}
 
 {p 8 12 2}{cmd:. preserve}{p_end}
 {p 8 12 2}{cmd:. import delimited using "`data'/counts.csv", clear}{p_end}
