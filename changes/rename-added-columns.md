@@ -34,6 +34,8 @@
 * Predictions from a `data.table` that was changed in place (`set()`, `:=`) were those from before the change; a model fitted to one changed with it.
 * `check_assumption_independence()`: the p-values of the tests by groups and by coordinates were 1 if the response was small (a unit of about 1e-6 or less). In all languages.
 * Prediction intervals of heteroskedastic, linear, censored and nonparametric-error models were imprecise, or had no width, if the response was tiny or far from 0 for its spread. In all languages.
+* **`bartMachine(Xy = ...)` took the last column as the response, whatever its name**, so a data frame whose column `y` was not the last gave a model of another variable, without a warning. The response is
+  the column named `y` now, as documented and as in `bartMachineCV()`; without a column of that name it is still the last one, in both functions.
 * `linearity_test()` read beyond the response if it was shorter than `X`; it is an error now.
 * Arguments that were accepted without a sense or reached R or C++ unchecked are errors with a message: `sig_sq_est = Inf`, `alpha` of several values in `bartMachineCV()`, scores outside 0 to 1 in
   `bcf_effects()`, `pd_plot(j = 1.5)`, missing values in `new_y` and `num_trees_cvs`, an empty `cov_prior_vec`, and others. `bartMachineCV()` and `k_fold_cv()` take `run_in_sample`.
