@@ -11972,7 +11972,7 @@ median.each { |row| p row.map { |v| v.round(6) } }
 <!-- end only -->
 <!-- only javascript -->
 ```js
-const medianTimes = [0, 1, 2].map((i) => [curves.median_estimate[i], curves.median_lower[i], curves.median_upper[i]]);
+const medianTimes = [0, 1, 2].map((i) => [aftCurves.median_estimate[i], aftCurves.median_lower[i], aftCurves.median_upper[i]]);
 check(3001, { median: medianTimes.flat() });
 console.log(medianTimes.map((row) => round(row, 6)));
 ```

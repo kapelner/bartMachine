@@ -1076,7 +1076,7 @@ error in the training data:
 
 ```@example vignette
 c = convergence(natural)
-text = @sprintf("draws rhat ess_bulk rmse_train\n %d %.2f  %.2f      %.3f", num_samples(natural), c.rhat, c.ess_bulk, natural_values.rmse_train)
+text = @sprintf("draws rhat ess_bulk rmse_train\n %d %.2f  %.2f      %.3f", num_samples(natural), c.rhat, c.ess_bulk, natural_values.rmse)
 println(text)
 r_check(1622, text) # hide
 ```
