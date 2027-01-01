@@ -78,6 +78,10 @@ This takes long: ({opt num_replicates()} + {opt num_permutations()}) models are 
 {pstd}
 After {helpb bart_machine:bart_machine, ordinal} the models are ordinal too, with the linear covariates and the random intercepts of the model, which are not among the features. They have a chain per thread, as in R.
 
+{pstd}
+Not selected does not mean unimportant. The proportions sum to 1, so a few strong predictors, which take most of the splits, push the others below their own proportions under permuted responses, however much they matter; and every level of a factor is judged by itself. To ask whether a column matters, use {helpb cov_importance_test}.
+
+
 {title:Examples}
 
 {pstd}

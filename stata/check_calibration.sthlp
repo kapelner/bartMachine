@@ -56,6 +56,8 @@ Stored: {cmd:r(table)} (tests by {cmd:statistic}, {cmd:df}, {cmd:p_value}, {cmd:
 {cmd:lower}, {cmd:upper}) and {cmd:r(coverage)} ({cmd:level}, {cmd:coverage}, {cmd:lower}, {cmd:upper}). {opt generate(stub)}: {it:stub}{cmd:_pit}, or {it:stub}{cmd:_p_hat1}, {it:stub}{cmd:_p_hat2}, ..., the probabilities of the classes in
 the order of {cmd:r(levels)}; {it:stub}{cmd:_folds}.
 
+{pstd}
+A check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large ones can pass it. If the noise may grow with the prediction, also compute the coverage on held-out records by the size of the prediction (by quarters of the predictions, say), or fit a model with {opt heteroskedastic}, whose intervals follow the noise.
 
 {marker log_predictive_density}{...}
 {title:log_predictive_density}

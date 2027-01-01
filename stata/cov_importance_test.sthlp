@@ -46,6 +46,10 @@ The p-value is (b + 1) / (permutations + 1), where b of the permuted models fit 
 After {helpb bart_machine:bart_machine, ordinal} the fits are in-sample ranked probability scores, small for a good fit, and the predictors can also be linear covariates and the variable of the
 random intercepts.
 
+{pstd}
+This is the test for whether a column matters given the others; a factor is permuted as a whole. The p-value does not say how much it matters: for that, compare the error out of sample ({helpb k_fold_cv}) with and without the column.
+
+
 {title:Examples}
 
 {pstd}

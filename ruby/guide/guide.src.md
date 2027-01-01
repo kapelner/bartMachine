@@ -208,6 +208,10 @@ that occur); small p-values speak against it. `check_posterior_predictive` compa
 `check_systematic_error_regions` looks for regions where the predictions are too low or too high on average, `check_extrapolation` for new rows that are unlike the training data, and
 `log_predictive_density` compares models. `check_survival_predictions` and `check_causal_assumptions` are for models of survival and of causal effects.
 
+A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
+predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+
 `puts` prints a check as R does. `table` has the numbers, a Hash with an Array per column, and `figure` is R's plot.
 
 ```ruby

@@ -74,6 +74,10 @@ pip install ./python
 | `bart_machine_extended`, `bart_machine_ordinal`, `ExtendedModel` | a linear part, random intercepts, censored and ordinal responses, noise that varies (below; `bart_machine` makes them too) |
 | `bart_machine_bcf`, `BcfModel` | Bayesian causal forests, R's `bart_machine_bcf()` (below) |
 
+A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
+predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+
 The options of a model have the engine's defaults (`bartmachine.default_options()`). Python's global lock is released while the engine works,
 Ctrl+C stops every long call, models can be pickled, and the package has type hints.
 
