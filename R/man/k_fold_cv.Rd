@@ -11,7 +11,8 @@ k_fold_cv(
   k_folds = 5,
   folds_vec = NULL,
   verbose = FALSE,
-  loss_function = NULL
+  loss_function = NULL,
+  summarize_posterior_via = "mean"
 )
 }
 \arguments{
@@ -32,6 +33,9 @@ Write its name, as that of every argument after \code{y}: \code{k} is the prior'
 
 \item{loss_function}{For regression: \code{"log_density"} returns the log predictive densities of the held-out responses too, which judge the whole predictive
 distribution and not only its mean (see \code{\link{bartMachineCV}}). Default is \code{NULL}, the same as \code{"rmse"}: only the errors of the predictions.}
+
+\item{summarize_posterior_via}{For regression: whether the prediction of a held-out row is the \code{"mean"} (the default), the \code{"median"} or the \code{"mode"} of its posterior
+draws, as in \code{\link{predict.bartMachine}}. The errors are those of these predictions; the models are the same.}
 }
 \value{
 For regression models, a list with the following components is returned:
