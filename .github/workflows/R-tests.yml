@@ -9,7 +9,7 @@
 #                      where the branch left the newest version branch v*, or the last commit but one if it is that branch
 #     skill-recipes    every recipe of skills/bartmachine/references/recipes.md
 #     vignette-outputs what R prints for the examples of its vignette: the artifact r_outputs is the new bindings/vignette/r_outputs.txt, for
-#                      a person to compare and commit. Without the example that takes an hour, unless -f skip="" is given
+#                      a person to commit; the summary of the run says what differs (scripts/vignette/compare_outputs.py). Without the example that takes an hour, unless -f skip="" is given
 #     exact-check      whether the sampler draws from the right posterior (calibration/stationarity/exact_check.R), after a change of the engine;
 #                      -f only=REGEX for some of its checks. It compares frequencies with probabilities: a doubtful result calls for other seeds
 name: R-tests
@@ -121,8 +121,8 @@ jobs:
         with:
           working-directory: R
           cache-version: ${{ matrix.check }}
-          # the vignette's examples of other packages
-          extra-packages: ${{ matrix.check == 'vignette-outputs' && 'any::bartMan, any::bartXViz' || '' }}
+          # the vignette's examples of other packages; what exact_check.R integrates with
+          extra-packages: ${{ matrix.check == 'vignette-outputs' && 'any::bartMan, any::bartXViz' || matrix.check == 'exact-check' && 'any::mvtnorm' || '' }}
 
       - name: bit-identity
         if: env.ASKED == 'true' && matrix.check == 'bit-identity'
@@ -145,20 +145,13 @@ jobs:
         run: |
           scripts/dev/run install "$RUNNER_TEMP/lib"
           Rscript scripts/vignette/run_examples.R "$RUNNER_TEMP/r_outputs.txt" "$RUNNER_TEMP/lib"
-          # the times differ in every run
-          without_times() { sed -E 's/^(##### line [0-9]+) \([0-9.]+ s\)/\1/; s/built in [0-9.]+ [a-z]+/built in TIME/' "$1"; }
-          diff <(without_times bindings/vignette/r_outputs.txt) <(without_times "$RUNNER_TEMP/r_outputs.txt") > "$RUNNER_TEMP/r_outputs.diff" || true
-          { echo "$(grep -c '^[<>]' "$RUNNER_TEMP/r_outputs.diff" || true) lines differ from bindings/vignette/r_outputs.txt, apart from times";
-            echo '```'; head -n 200 "$RUNNER_TEMP/r_outputs.diff"; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
-          ! grep -n '^ERROR:' "$RUNNER_TEMP/r_outputs.txt"
+          python3 scripts/vignette/compare_outputs.py "$RUNNER_TEMP/r_outputs.txt" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7
         if: always() && env.ASKED == 'true' && matrix.check == 'vignette-outputs'
         with:
           name: r_outputs
-          path: |
-            ${{ runner.temp }}/r_outputs.txt
-            ${{ runner.temp }}/r_outputs.diff
+          path: ${{ runner.temp }}/r_outputs.txt
 
       - name: exact-check
         if: env.ASKED == 'true' && matrix.check == 'exact-check'
