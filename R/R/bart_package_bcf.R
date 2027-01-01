@@ -191,10 +191,23 @@ imputation_models = function(X, seed, num_chains){
 		if (length(out$levels) == 2){ #by neutral names, so that the probability is that of the first level: of the levels "0" and "1", bartMachine() predicts the probability of "1"
 			y = factor(ifelse(y == out$levels[1], "first", "second"), levels = c("first", "second"))
 		}
-		out$model = tryCatch(build_bart_machine(as_given(X, -j, !missing), y, num_samples = SAMPLES_TO_IMPUTE, use_missing_data = TRUE, seed = seed, num_chains = num_chains, verbose = FALSE),
-			error = function(e) stop("The missing values of the covariate \"", name, "\" cannot be imputed: ", conditionMessage(e), call. = FALSE))
+		out$model = without_training_data(tryCatch(build_bart_machine(as_given(X, -j, !missing), y, num_samples = SAMPLES_TO_IMPUTE, use_missing_data = TRUE, seed = seed, num_chains = num_chains,
+				run_in_sample = FALSE, verbose = FALSE),
+			error = function(e) stop("The missing values of the covariate \"", name, "\" cannot be imputed: ", conditionMessage(e), call. = FALSE)))
 		out
 	})
+}
+
+##private: the model with what predict() needs of its training data, the names and the levels of the covariates. A causal forest keeps an imputation model for every covariate that has
+##missing values, and each would hold a copy of all the others
+without_training_data = function(bart_machine){
+	X = bart_machine$X
+	for (j in which(vapply(X, is.character, NA))){
+		X[[j]] = as.factor(X[[j]])
+	}
+	bart_machine$X = as_given(X, seq_along(X), 0L)
+	bart_machine[c("y", "model_matrix_training_data")] = NULL
+	bart_machine
 }
 
 ##private: columns of a data frame, and rows of them, with the names that the columns have
