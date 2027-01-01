@@ -207,9 +207,12 @@ def warnings_of(f):
     return [(str(w.message), w.filename) for w in caught]
 
 
-def test_warnings_about_new_data(fitted):
+def test_warnings_about_new_data(name, fitted):
     more = {**first(X, 3), "extra": [1, 2, 3]}
-    assert warnings_of(lambda: fitted.predict(more)) == [] and warnings_of(lambda: fitted.predict(X, verbose=True)) == []
+    assert warnings_of(lambda: fitted.predict(more)) == []
+    said = [text for text, _ in warnings_of(lambda: fitted.predict(X, verbose=True))]
+    assert [text.partition(", so")[0] for text in said] == (
+        ["The predictions of 2 of the 80 rows are posterior means that a few extreme draws rule"] if name == "of_log_mixed" else [])
     (text, where), = warnings_of(lambda: fitted.predict(more, verbose=True))
     assert "    extra" in text.split("\n") and where == __file__
 

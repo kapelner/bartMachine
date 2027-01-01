@@ -208,7 +208,16 @@ public class ExtendedTests
         Assert.Empty(loaded.FitResults());
         Assert.Contains("    extra", StudiesTests.Printed(() => fitted.Predict(Extra(), verbose: true)).Error);
         Assert.Equal(("", ""), StudiesTests.Printed(() => fitted.Predict(Extra())));
-        Assert.Equal(("", ""), StudiesTests.Printed(() => fitted.Predict(All(), verbose: true)));
+        var (said, warned) = StudiesTests.Printed(() => fitted.Predict(All(), verbose: true));
+        Assert.Equal("", said);
+        if (name == "of_log_mixed")
+        {
+            Assert.Contains("The predictions of 2 of the 80 rows are posterior means that a few extreme draws rule", warned); // of two rows
+        }
+        else
+        {
+            Assert.Equal("", warned);
+        }
     }
 
     [Fact]

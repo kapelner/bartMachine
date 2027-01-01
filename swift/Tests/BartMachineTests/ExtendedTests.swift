@@ -198,7 +198,12 @@ final class ExtendedTests: XCTestCase {
             let more = try extra(), every = try all()
             XCTAssertTrue(try StudiesTests.printed { _ = try fitted.predict(more, verbose: true) }.error.contains("    extra"))
             XCTAssertEqual(try StudiesTests.printed { _ = try fitted.predict(more) }.error, "")
-            XCTAssertEqual(try StudiesTests.printed { _ = try fitted.predict(every, verbose: true) }.error, "")
+            let warned = try StudiesTests.printed { _ = try fitted.predict(every, verbose: true) }.error
+            if name == "of_log_mixed" {
+                XCTAssertTrue(warned.contains("The predictions of 2 of the 80 rows are posterior means that a few extreme draws rule"), warned)
+            } else {
+                XCTAssertEqual(warned, "")
+            }
         }
     }
 
