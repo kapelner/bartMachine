@@ -1,4 +1,4 @@
-# bartMachine recipes in JavaScript (the `bartmachine` package, 2.3.0)
+# bartMachine recipes in JavaScript (the `bartmachine` package, 2.4.0)
 
 The JavaScript package (a Node addon, and WebAssembly for browsers) runs the engine of R's bartMachine: for the same data, options and seed
 it gives R's numbers bit for bit, and its model files are those of R's `bart_machine_save()`. Names follow `bindings/LANGUAGES.md`: R's
@@ -220,4 +220,23 @@ const claims = X.map((r, i) => Math.floor(years[i] * Math.exp(r.x1 + r.x2) + uni
 const counts = await bart.bartMachineCount(xTrain, claims.slice(0, 150), { exposure: years.slice(0, 150), family: "negative_binomial", seed: 1, numTrees: 50 });
 const c = await counts.predict(xTest, { exposure: 10 });  // of a new count over 10 years: mean, lower, upper, pi_lower, pi_upper, prob_zero
 assert(Array.from(c.mean).every((m, i) => c.pi_lower[i] <= m && m <= c.pi_upper[i]));
+```
+
+## 15. Building in the background: progress, and stopping early
+
+For a fit of minutes or hours: `wait: false` gives a build at once, threads of the engine work on it, and your program goes on. The model is the one that waiting
+gives. After `bartMachineStop` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and `bartMachineWait` fails.
+The other functions that build a model have it too. Here 1,000,000 draws are asked for, and the build is stopped once there are 1,000.
+In Node only: in a browser `wait: false` is an error, as WebAssembly has one thread there; run the fit in a Web Worker instead.
+
+```javascript
+const build = await bart.bartMachine(xTrain, yTrain, { numSamples: 1_000_000, numChains: 2, seed: 1, numThreads: 2, wait: false });
+while (build.bartMachineProgress({ convergence: false }).numSamplesCompleted < 1000) { // without the convergence, which takes longer
+  await new Promise((resolve) => setTimeout(resolve, 10));                             // or other work
+}
+const soFar = build.bartMachineProgress();                // also timeRemainingEstimate (minutes), convergence (R-hat so far), done
+console.log(soFar.progress, soFar.samplingError);
+build.bartMachineStop();                                  // enough; leave it out for all draws
+const early = await build.bartMachineWait();              // waits for the end, and gives the model
+assert(early.numSamples > 0 && early.numSamples < 1_000_000 && (await early.predict(xTest)).length === xTest.length);
 ```

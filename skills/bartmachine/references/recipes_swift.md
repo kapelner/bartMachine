@@ -1,4 +1,4 @@
-# bartMachine recipes in Swift (the `BartMachine` package, 2.3.0)
+# bartMachine recipes in Swift (the `BartMachine` package, 2.4.0)
 
 The Swift package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model
 files are those of R's `bart_machine_save()`. Names follow `bindings/LANGUAGES.md`: R's statistical names in camel case, `probRuleClass` for
@@ -279,4 +279,26 @@ let predictive = try model.checkPosteriorPredictive(training: train, statistics:
 print(try predictive.table!.texts("statistic"), try predictive.table!.numbers("p_value"))
 let far = try model.checkExtrapolation(training: train, newData: test, run: run).table!.truths("flagged")   // rows unlike the training data
 check(far.count == test.rowCount)
+```
+
+## 16. Building in the background: progress, and stopping early
+
+For a fit of minutes or hours: `Bart.bartMachineNoWait` gives a build at once, threads of the engine work on it, and your program goes on. The model is the one that waiting
+gives. After `bartMachineStop` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and `bartMachineWait` fails.
+The other functions that build a model have such a function too. Here 1,000,000 draws are asked for, and the build is stopped once there are 1,000.
+
+```swift
+var many = options
+many.numSamples = 1_000_000
+let build = try Bart.bartMachineNoWait(train, yTrain, options: many, run: run)
+while try build.bartMachineProgress(convergence: false).numSamplesCompleted < 1000 {     // without the convergence, which takes longer
+    Thread.sleep(forTimeInterval: 0.01)              // or other work
+}
+print(build)                                         // how far it is, as text
+let soFar = try build.bartMachineProgress()          // also timeRemainingEstimate (minutes), convergence (R-hat so far), done
+print(soFar.progress, soFar.samplingError ?? Double.nan)
+try build.bartMachineStop()                          // enough; leave it out for all draws
+let early = try build.bartMachineWait()              // waits for the end, and gives the model
+check(early.numDraws > 0 && early.numDraws < 1_000_000)
+check(try early.predict(test).count == test.rowCount)
 ```

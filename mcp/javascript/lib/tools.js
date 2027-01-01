@@ -23,7 +23,7 @@ const TRUE_TEXTS = ["TRUE", "true", "1", "yes"];
 // The arguments that cross_validate takes for an ordinal model only
 const ORDINAL_PARTS = ["ordinal_link", "linear_covariates", "random_intercepts"];
 // The arguments of fit_model that make the sampler do more than the trees
-const ADDITIONS = ["censored_column", "upper_column", "heteroskedastic", "nonparametric_errors", "error_prior", "linear_covariates", "random_intercepts"];
+const ADDITIONS = ["censored_column", "upper_column", "heteroskedastic", "variance_prior_sd", "nonparametric_errors", "error_prior", "linear_covariates", "random_intercepts"];
 
 // The options of the fits: their names in the tools and in the package
 const BART_OPTIONS = {
@@ -253,6 +253,11 @@ function wantsLog(a, column, regression) {
   }
   return true;
 }
+// The forest of the variance of the noise, if the call asks for it, with its prior
+function noiseOf(a) {
+  if (a.variance_prior_sd !== undefined && !a.heteroskedastic) throw new ToolError("variance_prior_sd needs heteroskedastic true");
+  return a.heteroskedastic ? { heteroskedastic: true, ...(a.variance_prior_sd === undefined ? {} : { variancePriorSd: a.variance_prior_sd }) } : {};
+}
 // The option of a quantile model if the call asks for one, after checking that the other arguments and the response allow it
 function wantsQuantile(a, regression) {
   if (a.quantile === undefined) return {};
@@ -446,7 +451,10 @@ export class Session {
       return this.#add(await this.#fitOrdinal(X, column, parts, settings, a));
     }
     if (a.ordinal_link !== undefined) throw new ToolError("ordinal_link is for an ordinal model: give ordered_levels, the levels of the response from lowest to highest");
-    if (hasParts && a.tune && a.quantile === undefined) throw new ToolError(`tune does not take models with ${partsGiven}: fit without tune`);
+    const notForTune = ADDITIONS.filter((name) => a[name] !== undefined && !["heteroskedastic", "variance_prior_sd"].includes(name)).join(", ");
+    if (Object.keys(parts).some((name) => !["heteroskedastic", "variancePriorSd"].includes(name)) && a.tune && a.quantile === undefined) {
+      throw new ToolError(`tune does not take models with ${notForTune}: fit without tune`);
+    }
     const probRule = a.prob_rule_class ?? 0.5;
     if (task === "regression" || (task === "auto" && !this.#labelled(column))) {
       if (isText(column)) throw new ToolError(`regression needs a numeric response; "${a.response}" is not`);
@@ -488,7 +496,7 @@ export class Session {
     if (a.censored_column !== undefined && a.upper_column !== undefined) throw new ToolError("give censored_column or upper_column, not both");
     if (a.censored_column !== undefined) out.censored = this.#censored(table, a.censored_column);
     if (a.upper_column !== undefined) out.yUpper = numbersOf(table, a.upper_column, "upper_column");
-    if (a.heteroskedastic) out.heteroskedastic = true;
+    Object.assign(out, noiseOf(a));
     if (a.nonparametric_errors) out.nonparametricErrors = true;
     if (a.error_prior) out.errorPrior = Object.fromEntries(Object.entries(a.error_prior).map(([name, v]) => [name.replace(/_[a-z]/g, (c) => c[1].toUpperCase()), v]));
     const linear = a.linear_covariates ?? [], group = a.random_intercepts;
@@ -535,7 +543,7 @@ export class Session {
   }
 
   async #fitPlain(f, a, parts) {
-    if (a.tune) Object.assign(f.settings, await this.#tune(f, a.k_folds ?? 5));
+    if (a.tune) Object.assign(f.settings, await this.#tune(f, a.k_folds ?? 5, noiseOf(a)));
     const options = { ...this.#response(f), ...f.settings };
     f.yUpper = parts.censored ? parts.censored.map((c, i) => (c ? Infinity : f.y[i])) : parts.yUpper; // of a censored regression
     if (f.log || Object.keys(parts).length) {
@@ -557,15 +565,16 @@ export class Session {
     return { confusion_matrix: confusionRows(f.labels, counts), misclassification_error, brier_score, log_loss };
   }
 
-  // R's bartMachineCV: the grid point with the smallest out-of-fold RMSE (of log(y) for a model of it, as in R) or Brier score
-  async #tune(f, kFolds) {
+  // R's bartMachineCV: the grid point with the smallest out-of-fold RMSE (of log(y) for a model of it, as in R) or Brier score. nu and q have
+  // no effect on a heteroskedastic model (noise)
+  async #tune(f, kFolds, noise) {
     this.#checkFolds(kFolds, f.y.length);
     const trees = f.settings.numTrees === undefined ? [50, 200] : [f.settings.numTrees];
     const grid = f.kind === "regression"
-      ? [2, 3, 5].flatMap((k) => [[3, 0.9], [3, 0.99], [10, 0.75]].flatMap(([nu, q]) => trees.map((numTrees) => ({ numTrees, nu, q, k }))))
+      ? [2, 3, 5].flatMap((k) => (noise.heteroskedastic ? [[3, 0.9]] : [[3, 0.9], [3, 0.99], [10, 0.75]]).flatMap(([nu, q]) => trees.map((numTrees) => ({ numTrees, nu, q, k }))))
       : trees.map((numTrees) => ({ numTrees })); // the sampler finds k itself (sampleK, the default for classification)
     const y = modelledOf(f);
-    const { predictions } = await bm.kFoldCv(f.X, y, grid, { kFolds, ...this.#response(f), ...this.#withoutTrees(f) });
+    const { predictions } = await bm.kFoldCv(f.X, y, grid, { kFolds, ...this.#response(f), ...this.#withoutTrees(f), ...noise });
     const loss = f.kind === "regression" ? "rmse" : "brier_score";
     const losses = grid.map((_, j) => this.#errors(f, y, predictions.column(j))[loss]);
     return grid[losses.indexOf(Math.min(...losses))];
@@ -845,10 +854,10 @@ export class Session {
       s.summary = { ...Object.fromEntries(Object.entries(m.summaryValues()).filter(([, v]) => !(v instanceof bm.Matrix))), ...f.errors };
       s.inclusion = m.tidy().slice(0, 20);
     } else if (PLAIN.includes(f.kind)) {
-      const { rhat, rhat_of } = m.summaryValues();
+      const { rhat, rhat_of, sampling_error } = m.summaryValues();
       s.summary = defined({
         version: bm.engineVersion(), pred_type: f.kind, n: s.n, p: m.features.length, num_trees: m.numTrees, num_burn_in: s.num_burn_in, num_samples: m.numSamples,
-        num_chains: s.num_chains, rhat, rhat_of,
+        num_chains: s.num_chains, rhat, rhat_of, sampling_error,
         sigsq_mean: f.kind === "regression" ? mean(m.getSigsqs()) : undefined, ...f.errors,
         normality_p_val: printedNumber(printed, "normality of residuals:"), zero_mean_p_val: printedNumber(printed, "zero-mean noise:"),
       });
@@ -1244,7 +1253,7 @@ export class Session {
     if (noise.length && a.quantile !== undefined) {
       throw new ToolError(`quantile does not take ${noise.join(", ")}: a quantile model is not one of the distribution of the response`);
     }
-    const more = { ...(a.heteroskedastic ? { heteroskedastic: true } : {}), ...(a.log_density ? { lossFunction: "log_density" } : {}), ...(via === "mean" ? {} : { summarizePosteriorVia: via }) };
+    const more = { ...noiseOf(a), ...(a.log_density ? { lossFunction: "log_density" } : {}), ...(via === "mean" ? {} : { summarizePosteriorVia: via }) };
     if (labelled) {
       const classes = this.#classes(column);
       if (classes.length > 2) return { task: "multiclass", ...(await this.#outOfFold(X, column, classes, settings, numFolds)) };

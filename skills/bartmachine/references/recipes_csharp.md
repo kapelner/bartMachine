@@ -1,4 +1,4 @@
-# bartMachine recipes in C# (the `BartMachine` package, 2.3.0)
+# bartMachine recipes in C# (the `BartMachine` package, 2.4.0)
 
 The .NET package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model
 files are those of R's `bart_machine_save()`. Names follow `bindings/LANGUAGES.md`: R's names of functions and arguments
@@ -248,4 +248,26 @@ using ModelCheck ownStatistic = model.CheckPosteriorPredictive(train,
 Console.WriteLine(string.Join(", ", ownStatistic.Table!.Texts("statistic").Zip(ownStatistic.Table.Numbers("p_value"))));
 bool?[] far = model.CheckExtrapolation(train, test).Table!.Truths("flagged");   // rows unlike the training data
 Check(far.Length == test.Rows);
+```
+
+## 16. Building in the background: progress, and stopping early
+
+For a fit of minutes or hours: `Bart.BartMachineNoWait` gives a build at once, threads of the engine work on it, and your program goes on. The model is the one that waiting
+gives. After `BartMachineStop` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and `BartMachineWait` fails.
+The other functions that build a model have such a method too. Here 1,000,000 draws are asked for, and the build is stopped once there are 1,000.
+
+```csharp
+using (var inBackground = Bart.BartMachineNoWait(train, yTrain, options with { NumSamples = 1_000_000 }, numThreads: 2))
+{
+    while (inBackground.BartMachineProgress(convergence: false).NumSamplesCompleted < 1000)   // without the convergence, which takes longer
+    {
+        Thread.Sleep(10);                                                // or other work
+    }
+    Console.WriteLine(inBackground);                                     // how far it is, as text
+    BuildProgress soFar = inBackground.BartMachineProgress();            // also TimeRemainingEstimate (minutes), Convergence (R-hat so far), Done
+    Console.WriteLine($"{soFar.Progress} {soFar.SamplingError}");
+    inBackground.BartMachineStop();                                      // enough; leave it out for all draws
+    using BartModel early = inBackground.BartMachineWait();              // waits for the end, and gives the model
+    Check(early.NumDraws > 0 && early.NumDraws < 1_000_000 && early.Predict(test).Length == test.Rows);
+}
 ```

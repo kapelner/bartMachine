@@ -235,3 +235,25 @@ count if far_flagged == 1
 quietly bart_machine_survival obstime event x1 x2, num_time_points(8) seed(1) num_chains(2) name(times) nolog
 check_survival_predictions, k_folds(3) seed(1) noplot nolog               // concordance, Brier score, observed and expected events by group of risk
 ```
+
+## 15. Building in the background: progress, and stopping early
+
+For a fit of minutes or hours: the option `nowait` gives a build at once, threads of the engine work on it, and your program goes on. The model is the one that waiting
+gives. After `bart_machine_stop` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and `bart_machine_wait` fails.
+The other commands that build a model take it too. Here 1,000,000 draws are asked for, and the build is stopped once there are 1,000.
+`e()` has the results of the model from `bart_machine_wait` on. The data may change meanwhile.
+
+```stata
+bart_machine y x1 x2 x3 g if train, num_samples(1000000) num_chains(2) seed(1) threads(2) name(early) nowait
+local completed 0
+while `completed' < 1000 {
+    sleep 50                                                                 // milliseconds; or other work
+    quietly bart_machine_progress, name(early) noconvergence                 // without the convergence, which takes longer
+    local completed = r(num_samples_completed)
+}
+bart_machine_progress, name(early)                                           // how far it is, and R-hat so far: r(progress), r(convergence), ...
+bart_machine_stop, name(early)                                               // enough; leave it out for all draws
+bart_machine_wait, name(early)                                               // waits for the end, shows the model and makes it the current one
+assert e(num_samples) > 0 & e(num_samples) < 1000000
+predict double yearly if !train
+```

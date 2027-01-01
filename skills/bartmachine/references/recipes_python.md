@@ -1,4 +1,4 @@
-# bartMachine recipes in Python (the `bartmachine` package, 2.3.0)
+# bartMachine recipes in Python (the `bartmachine` package, 2.4.0)
 
 The Python package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model
 files are those of R's `bart_machine_save()`. Names follow `bindings/LANGUAGES.md`: R's names for functions and arguments, and
@@ -237,4 +237,24 @@ a, b = (m.log_predictive_density(X.iloc[train], seed=1).pointwise for m in (coun
 print((a - b).sum(), "se", np.sqrt(len(a)) * (a - b).std(ddof=1))          # above 0: the first predicts better; within about 2 se: no difference to speak of
 print(surv.check_survival_predictions(X, seed=1, plot=False))              # concordance, Brier score, observed and expected events by risk group
 print(causal.check_causal_assumptions(X, seed=1, plot=False))              # overlap, balance, and how strong a confounder would explain the effect away
+```
+
+## 16. Building in the background: progress, and stopping early
+
+For a fit of minutes or hours: `wait=False` gives a build at once, threads of the engine work on it, and your program goes on. The model is the one that waiting
+gives. After `bart_machine_stop` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and `bart_machine_wait` fails.
+The other functions that build a model have it too. Here 1,000,000 draws are asked for, and the build is stopped once there are 1,000.
+
+```python
+import time
+
+build = bartmachine.bart_machine(X.iloc[train], y[train], num_samples=1_000_000, num_chains=2, seed=1, num_threads=2, wait=False)
+while build.bart_machine_progress(convergence=False).num_samples_completed < 1000:    # without the convergence, which takes longer
+    time.sleep(0.01)                                                       # or other work
+print(build)                                                               # how far it is, as text
+now = build.bart_machine_progress()                                        # also time_remaining_estimate (minutes), sampling_error, done
+print(now.progress, now.convergence.diagnostics["rhat"])                   # R-hat of f(x) and sigma^2 of the draws so far
+build.bart_machine_stop()                                                  # enough; leave it out for all draws
+early = build.bart_machine_wait()                                          # waits for the end, and gives the model
+assert 0 < early.num_samples < 1_000_000 and len(early.predict(X.iloc[test])) == len(test)
 ```

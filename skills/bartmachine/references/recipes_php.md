@@ -1,4 +1,4 @@
-# bartMachine recipes in PHP (`kapelner/bartmachine`, 2.3.0)
+# bartMachine recipes in PHP (`kapelner/bartmachine`, 2.4.0)
 
 The PHP package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model
 files are those of R's `bart_machine_save()`. Names follow `bindings/LANGUAGES.md`: R's statistical names in camel case, `probRuleClass` for
@@ -249,4 +249,24 @@ $claims = array_map(static fn (float $t, float $v, float $w): float => floor($t 
 $counts = Bart::bartMachineCount($train, $claims, $options, new WrapperOptions(family: 'negative_binomial', exposure: $years), numThreads: 2);
 $c = $counts->predictCount($test, exposure: 10.0);                                      // of a new count over 10 years: mean, lower, upper, pi_lower, ...
 $check($c['mean'][0] <= $c['pi_upper'][0]);
+```
+
+## 15. Building in the background: progress, and stopping early
+
+For a fit of minutes or hours: `wait: false` gives a build at once, threads of the engine work on it, and your program goes on. The model is the one that waiting
+gives. After `bartMachineStop` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and `bartMachineWait` fails.
+The other functions that build a model have it too. Here 1,000,000 draws are asked for, and the build is stopped once there are 1,000.
+A build ends with the script or the request: it does not outlive a web page.
+
+```php
+$build = Bart::bartMachine($train, $yTrain, $options->with(numSamples: 1000000), numThreads: 2, wait: false);
+while ($build->bartMachineProgress(convergence: false)->numSamplesCompleted < 1000) {    // without the convergence, which takes longer
+    usleep(10000);                                                               // or other work
+}
+echo $build, "\n";                                                               // how far it is, as text
+$soFar = $build->bartMachineProgress();                                          // also timeRemainingEstimate (minutes), convergence (R-hat so far), done
+printf("%.4f done, sampling error %.4f\n", $soFar->progress, $soFar->samplingError);
+$build->bartMachineStop();                                                       // enough; leave it out for all draws
+$early = $build->bartMachineWait();                                              // waits for the end, and gives the model
+$check($early->numDraws > 0 && $early->numDraws < 1000000 && count($early->predict($test)) === 50);
 ```

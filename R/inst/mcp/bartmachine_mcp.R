@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 # bartMachine MCP server: exposes fitting, prediction, intervals, importance, diagnostics, tests and partial dependence, and the
 # causal, survival, hurdle and count models, as tools of the Model Context Protocol, so agents that don't write R can use
-# bartMachine. Transport: stdio (one JSON-RPC message per line). Needs R, bartMachine (>= 2.3.0) and jsonlite. Installed with the
+# bartMachine. Transport: stdio (one JSON-RPC message per line). Needs R, bartMachine (>= 2.4.0) and jsonlite. Installed with the
 # package (inst/mcp/) and started by bartMachine::mcp_serve(); see mcp/README.md in the repository for the client configuration.
 #
 #   Rscript -e "bartMachine::mcp_serve()"    serve on stdin / stdout (or: Rscript <this file>)
@@ -12,14 +12,14 @@
 # objects or an object of columns) or from a CSV file. Nothing but protocol messages is ever written to stdout: the package's own
 # output goes to stderr.
 
-options(bartMachine.verbose = FALSE)   # quiet mode (bartMachine >= 2.3.0): no messages from building or predicting
+options(bartMachine.verbose = FALSE)   # quiet mode: no messages from building or predicting
 suppressPackageStartupMessages({
   library(jsonlite)
   invisible(utils::capture.output(library(bartMachine)))
 })
-SERVER_VERSION <- "0.2.0"
-if (utils::packageVersion("bartMachine") < "2.3.0") {
-  cat("bartmachine_mcp.R needs bartMachine >= 2.3.0; this is ", as.character(utils::packageVersion("bartMachine")), "\n", sep = "", file = stderr())
+SERVER_VERSION <- "0.3.0"
+if (utils::packageVersion("bartMachine") < "2.4.0") {
+  cat("bartmachine_mcp.R needs bartMachine >= 2.4.0; this is ", as.character(utils::packageVersion("bartMachine")), "\n", sep = "", file = stderr())
   quit(status = 1)
 }
 threads <- suppressWarnings(as.integer(Sys.getenv("BARTMACHINE_MCP_THREADS", "2")))
@@ -296,6 +296,11 @@ wants_quantile <- function(a, y) {
   TRUE
 }
 
+# variance_prior_sd is the prior of the forest of the variance.
+check_noise_prior <- function(a) {
+  if (!is.null(a$variance_prior_sd) && !isTRUE(a$heteroskedastic)) stop("variance_prior_sd needs heteroskedastic true")
+}
+
 # The tools for the mean of y refuse a quantile model.
 not_of_quantile <- function(fit, tool) {
   if (!is.null(quantile_of(fit))) stop(tool, " does not take quantile models; this one is of the ", quantile_of(fit), " quantile")
@@ -438,9 +443,10 @@ TOOLS <- list(
                         "(training fit, sigma). Character or boolean columns become factors; a response with two values gives a classification model,",
                         "with more values a multiclass model (see multiclass_method), and with ordered_levels an ordinal model. Also: censored",
                         "regression (e.g. of log survival times; then predict with times gives survival curves), heteroskedastic noise, a linear",
-                        "part, random intercepts and, for a positive right-skewed response, models of log(y) that predict y",
-                        "(response_transform), or of a quantile of y instead of its mean (quantile). For causal effects, survival and zero-inflated responses use fit_causal, fit_survival,",
-                        "fit_recurrent, fit_hurdle and fit_count."),
+                        "part, random intercepts, models of log(y) for a positive right-skewed response (response_transform), errors that are not normal",
+                        "(nonparametric_errors) and models of a quantile of y instead of its mean (quantile). For other questions: fit_causal",
+                        "(the effect of a treatment), fit_survival and fit_recurrent (times to events), fit_count (counts), fit_hurdle (amounts",
+                        "with many zeros)."),
     inputSchema = schema("response", data_props, predictors_prop, list(
       response = list(type = "string", description = "Name of the response column."),
       task = list(type = "string", enum = list("auto", "regression", "classification"), description = "Default auto: classification if the response is text, boolean or has only the values 0/1."),
@@ -451,7 +457,13 @@ TOOLS <- list(
       ordinal_link = list(type = "string", enum = list("probit", "cloglog"), description = "Ordinal models: the link (default probit)."),
       censored_column = list(type = "string", description = "Regression: a column, true (or 1) where the response is right-censored (known only to be at least its value)."),
       upper_column = list(type = "string", description = "Regression with interval censoring: a column with the upper ends of the intervals (the response holds the lower ends)."),
-      heteroskedastic = list(type = "boolean", description = "Regression: the noise variance varies with the predictors (a second forest)."),
+      heteroskedastic = list(type = "boolean", description = paste(
+        "Regression: the noise variance varies with the predictors (a second forest), so the prediction intervals are wider",
+        "where the noise is larger. To see whether it helps, compare log_density of cross_validate with and without it.")),
+      variance_prior_sd = list(type = "number", description = paste(
+        "With heteroskedastic: how much the noise may vary a priori, from 0.01 to 10 (default 1.5). Its standard deviation is",
+        "within a factor of exp(variance_prior_sd) of the overall one with a probability of about 95%. Try 0.75 if a small",
+        "group of rows with responses far from the rest is predicted badly.")),
       nonparametric_errors = list(type = "boolean", description = paste(
         "Regression: do not assume normal errors. Their distribution, the same for every row, is a mixture of normals estimated with the trees",
         "(nonparametric errors, DPMBART), so skewed, multimodal or heavy-tailed errors get prediction intervals of their shape. error_density",
@@ -470,7 +482,7 @@ TOOLS <- list(
       linear_covariates = list(type = "array", items = list(type = "string"), description = "Numeric predictor columns that get a linear part as well."),
       random_intercepts = list(type = "string", description = "A text predictor column whose groups get random intercepts."),
       prob_rule_class = list(type = "number", description = "Binary classification: the probability above which predict type class gives the target level (default 0.5)."),
-      tune = list(type = "boolean", description = "Choose k, nu/q and the number of trees by cross-validation (bartMachineCV), also for multiclass and ordinal models; slower. With response_transform log the errors that choose are those of log(y)."),
+      tune = list(type = "boolean", description = "Choose k, nu/q and the number of trees by cross-validation (bartMachineCV), also for multiclass and ordinal models; slower. With response_transform log the errors that choose are those of log(y). Of the additions to the trees of a regression it takes only heteroskedastic."),
       k_folds = list(type = "integer", description = "With tune: the number of folds (default 5).")
     ), FIT_OPTIONS),
     run = function(a) {
@@ -496,9 +508,10 @@ TOOLS <- list(
         args$censored <- censored_rows(df, a$censored_column)
       }
       if (!is.null(a$upper_column)) args$y_upper <- as.numeric(column_of(df, a$upper_column, "upper_column"))
-      for (opt in c("multiclass_method", "reference_class", "ordinal_link", "heteroskedastic", "nonparametric_errors", "error_prior", "random_intercepts", "prob_rule_class")) {
+      for (opt in c("multiclass_method", "reference_class", "ordinal_link", "heteroskedastic", "variance_prior_sd", "nonparametric_errors", "error_prior", "random_intercepts", "prob_rule_class")) {
         if (!is.null(a[[opt]])) args[[opt]] <- a[[opt]]
       }
+      check_noise_prior(a)
       if (!is.null(a$class_order)) args$class_order <- as.character(unlist(a$class_order))
       if (!is.null(a$linear_covariates)) args$linear_covariates <- as.character(unlist(a$linear_covariates))
       if (isTRUE(a$tune)) {
@@ -755,7 +768,7 @@ TOOLS <- list(
     }),
 
   summarize_model = list(
-    description = "Everything about a model in one answer: its kind, settings, training fit (or causal estimates, event counts, ...), for a plain model summary()'s numbers by name and the share of the splits on each predictor, and R's printed summary as text.",
+    description = "Everything about a model in one answer: its kind, settings, training fit (or causal estimates, event counts, ...), for a plain model summary()'s numbers by name and the share of the splits on each predictor, and R's printed summary as text. summary has sampling_error for two chains or more: the variance of the mean prediction between runs, as a share of the variance of the response; more samples or chains lower it.",
     inputSchema = schema("model_id", model_id_prop, plot_prop("the plot of the fitted against the actual training values (regression only)")),
     run = function(a) {
       fit <- get_model(a$model_id)
@@ -766,7 +779,7 @@ TOOLS <- list(
       s <- model_summary(a$model_id, fit)
       text <- utils::capture.output(numbers <- if (inherits(fit, "bartMachine")) summary(fit) else print(fit))
       if (inherits(fit, "bartMachine")) {
-        s$summary <- numbers                                        # the numbers summary() prints, by name (bartMachine >= 2.3.0)
+        s$summary <- numbers                                        # the numbers summary() prints, by name
         s$inclusion <- safe(utils::head(generics_tidy(fit), 20))
       }
       c(s, list(printed_summary = paste(text, collapse = "\n")))
@@ -1182,6 +1195,7 @@ TOOLS <- list(
         "none (the default).")),
       quantile = list(type = "number", description = "Regression: cross-validates the quantile model of fit_model, for this probability. The error is the check loss, which compares only with that of the same quantile."),
       heteroskedastic = list(type = "boolean", description = "Regression: cross-validates the model with heteroskedastic noise of fit_model. The RMSE hardly tells it from others: compare log_density."),
+      variance_prior_sd = list(type = "number", description = "With heteroskedastic: as in fit_model (default 1.5)."),
       log_density = list(type = "boolean", description = paste(
         "Regression: also the mean log predictive density of the left-out responses (log_density; larger is better), which judges the",
         "whole predictive distribution, the noise included. The models of the folds then have other seeds.")),
@@ -1214,11 +1228,12 @@ TOOLS <- list(
       noise <- Filter(function(opt) isTRUE(a[[opt]]), c("heteroskedastic", "log_density"))
       if (length(noise) && is.factor(y)) stop(paste(noise, collapse = ", "), ": only for a regression")
       only_regression(a, if (is.ordered(y)) "ordinal" else if (is.factor(y)) "classification" else "regression")
+      check_noise_prior(a)
       if (of_quantile && "log_density" %in% noise) stop("quantile does not take log_density: a quantile model is not one of the distribution of the response")
       args <- c(list(df[, setdiff(names(df), a$response), drop = FALSE], y, k_folds = a$k_folds %||% 5L, num_trees = a$num_trees %||% 50L,
                      seed = a$seed %||% 1L, num_chains = 1L, verbose = FALSE), parts, if (of_log) list(response_transform = "log"), if (of_quantile) list(quantile = a$quantile),
-                if ("heteroskedastic" %in% noise) list(heteroskedastic = TRUE), if ("log_density" %in% noise) list(loss_function = "log_density"),
-                list(summarize_posterior_via = a$summarize_posterior_via %||% "mean"))
+                if ("heteroskedastic" %in% noise) c(list(heteroskedastic = TRUE), a["variance_prior_sd"][!is.null(a$variance_prior_sd)]), if ("log_density" %in% noise) list(loss_function = "log_density"),
+                 list(summarize_posterior_via = a$summarize_posterior_via %||% "mean"))
       cv <- quietly(do.call(k_fold_cv, args))
       cv$y_hat <- NULL; cv$folds <- NULL; cv$phat <- NULL; cv$pointwise_log_density <- NULL
       if (of_quantile) cv$quantile <- a$quantile
@@ -1271,7 +1286,7 @@ TOOLS <- list(
       } else {
         if (!isTRUE(a$allow_rds)) stop("the file is not a bartMachine model file; if it is an RDS file you trust, call again with allow_rds true")
         fit <- readRDS(a$path)
-        if (!inherits(fit, c("bartMachine", "bartMachineCausal", "bartMachineBCF", "bartMachineSurvival", "bartMachineHurdle"))) {
+        if (!inherits(fit, c("bartMachine", "bartMachineCausal", "bartMachineBCF", "bartMachineSurvival", "bartMachineHurdle", "bartMachineCount"))) {
           stop("the file does not contain a bartMachine model")
         }
       }
@@ -1306,7 +1321,11 @@ handle <- function(msg) {
       serverInfo = list(name = "bartmachine", version = SERVER_VERSION),
       instructions = paste("Fit BART models (bartMachine, R) and predict with uncertainty. Start with fit_model (or fit_causal, fit_survival,",
                            "fit_recurrent, fit_hurdle, fit_count), then use its model_id with predict, summarize_model, variable_importance,",
-                           "partial_dependence or convergence_diagnostics, and check it with the check_ tools, first check_calibration. save_model writes a file every language of bartMachine reads. bartMachine",
+                           "partial_dependence or convergence_diagnostics, and check it with the check_ tools, first check_calibration.",
+                           "A call answers when its work is done. Time grows with rows x num_trees x (num_burn_in + num_samples) x num_chains, and",
+                           "tune, cross_validate, the permutation tests and most check_ tools refit the model many times: if a client gives up on",
+                           "long calls, begin with fewer rows, trees or folds.",
+                           "save_model writes a file every language of bartMachine reads. bartMachine",
                            as.character(utils::packageVersion("bartMachine"))))),
     ping = reply(id, setNames(list(), character())),
     `tools/list` = reply(id, list(tools = tool_list())),

@@ -1,6 +1,6 @@
 ---
 name: bartmachine
-description: Fit Bayesian additive regression trees (BART) with the bartMachine package, in R or in Python, Julia, JavaScript and 10 other languages that run the same engine, for regression or binary and multiclass classification with uncertainty, and (2.3.0) causal effects, survival, competing risks, recurrent events and hurdle models, (2.4.0) counts with exposures, meaning credible and prediction intervals, plus variable importance and selection, partial dependence, convergence checks, cross-validated tuning, and missing predictor values without imputation. Use when someone wants a flexible nonparametric model with honest intervals, when tree ensembles such as random forests or boosting are on the table but uncertainty matters, or when code calls bartMachine(), bartMachineCV(), bart_machine_causal(), bart_machine_survival() or other functions of this package, or imports bartmachine / BartMachine in another language.
+description: Fit Bayesian additive regression trees (BART) with the bartMachine package, in R or in Python, Julia, JavaScript, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift or Stata, which run the same engine, with credible and prediction intervals for regression and binary, ordinal and multiclass classification, causal effects, survival, competing risks, recurrent events, counts, quantiles and amounts with many zeros, plus variable importance and selection, partial dependence, checks of a fitted model, cross-validated tuning, missing predictor values without imputation, and long fits in the background. Use when someone wants a flexible nonparametric model with honest intervals, when tree ensembles such as random forests or boosting are on the table but uncertainty matters, or when code calls bartMachine(), bartMachineCV(), bart_machine_causal(), bart_machine_survival() or other functions of this package, or imports bartmachine / BartMachine in another language.
 license: MIT
 ---
 
@@ -8,7 +8,8 @@ license: MIT
 
 bartMachine fits BART: a sum of many small regression trees with a prior that keeps each tree weak, sampled by MCMC. Every
 prediction comes with a posterior, so intervals, variable importance and tests come with it. From version 2.0.0 the engine is
-C++ (no Java). This skill targets 2.1.0 and later (recipes 10-13 and the other languages: 2.3.0; recipe 14: 2.4.0).
+C++ (no Java). This skill is for 2.4.0. What came
+after 2.1.0 is marked with its version: in R, recipes 10-13 need 2.3.0 and recipes 14-18 need 2.4.0; the packages for the other languages start with 2.4.0.
 
 ## When BART is a good choice
 
@@ -16,11 +17,15 @@ C++ (no Java). This skill targets 2.1.0 and later (recipes 10-13 and the other l
 - Tabular data with numeric and factor predictors. Run time grows with rows × trees × iterations, so start with the defaults
   and time a fit before scaling up.
 - Missing predictor values, especially when the missingness itself carries information.
-- Since 2.3.0: effects of a binary treatment (`bart_machine_causal`, `bart_machine_bcf`), time-to-event data with censoring,
-  competing risks or recurrent events, and responses with many exact zeros (recipes 11-13).
+- More than two classes (`?bartMachine_multiclass`, recipe 2), effects of a binary treatment (`bart_machine_causal`, `bart_machine_bcf`), time-to-event
+  data with censoring, competing risks or recurrent events, and responses with many exact zeros (2.3.0, recipes 11-13).
+- Quantiles of the response, and counts with or without exposures (2.4.0, recipes 14 and 15).
 
-Prefer something else for count responses, or when a linear model is clearly adequate. More than two classes
-work since 2.3.0 (`?bartMachine_multiclass`, recipe 2).
+Prefer something else when a linear model is clearly adequate.
+
+New in 2.4.0: quantiles, counts, multinomial logistic classification (`multiclass_method = "logit"`), checks of a fitted model (recipe 16), builds in the background
+(recipe 17), cross-validation by the log density of the responses (`loss_function = "log_density"`) and of whether the noise varies (`heteroskedastic_cvs`), the prior of
+that variation (`variance_prior_sd`), `sparse_covariates_only` for causal effects with many covariates, and the sampling error of the predictions in `summary()`.
 
 ## Working rules
 
@@ -41,7 +46,8 @@ work since 2.3.0 (`?bartMachine_multiclass`, recipe 2).
 7. **Convergence**: for anything you will report, fit with `num_chains = 4` and look at the R-hat of f(x) in
    `bart_machine_convergence_diagnostics(fit)` or `summary(fit)`. Above 1.01 is common for BART. Do not raise `num_burn_in` for
    that alone, as it can predict better or worse: compare settings by held-out error, `summary(fit, new_data = , new_y = )` (2.3.0) or
-   `k_fold_cv()`.
+   `k_fold_cv()`. `sampling_error` in `summary()` (2.4.0) says how much the mean prediction would differ in another run, as a share of the variance of `y`: more
+   draws or chains lower it. It is no sign of convergence.
 8. **Tuning**: `bartMachineCV()` cross-validates the prior (`k`, `nu`/`q`) and the number of trees, and returns the refit best
    model. The defaults (`bartMachine()` with 50 trees) are good. Tune when accuracy matters most. When the prediction intervals matter more than the
    mean, `heteroskedastic_cvs = c(FALSE, TRUE)` (2.4.0) also decides by the out-of-fold log density whether to model a varying noise; its RMSE can be worse.
@@ -75,6 +81,9 @@ work since 2.3.0 (`?bartMachine_multiclass`, recipe 2).
     choose between models of the same response, `check_survival_predictions()` for survival models and `check_causal_assumptions()` before an effect is reported. Each refits the
     model 5 times, but the extrapolation and posterior predictive checks. Report what a check finds, also when it is against the model: with many rows a small p-value can be a deviation too small
     to matter, and with few rows a large one is no proof, so look at the sizes (coverage, `mean_error`) too.
+16. **Long fits** (2.4.0): if a fit may take longer than your tool call or the user can wait, build it in the background (`wait = FALSE`, recipe 17): look at
+    `bart_machine_progress()`, tell the user how far it is, and use `bart_machine_stop()` if the draws so far are enough. The build lives in the R session and ends with it, so start it
+    in a session that stays open, not in one `Rscript -e` call. Do not stop as soon as R-hat looks good: that makes it too optimistic.
 
 ## Recipes
 
@@ -98,7 +107,8 @@ checks, so they match the current version:
 | A quantile instead of the mean | 14 | `bartMachine(quantile = )`, `bart_predict_for_test_data`, `k_fold_cv` |
 | Counts, with exposures | 15 | `bart_machine_count` (2.4.0) |
 | Check a model before its numbers are reported | 16 | `check_calibration`, `check_systematic_error_regions`, `check_extrapolation`, `check_posterior_predictive`, `log_predictive_density`, `check_survival_predictions`, `check_causal_assumptions` (2.4.0) |
-| A positive, right-skewed response with varying noise | 17 | `response_transform`, `heteroskedastic`, `predict(summarize_posterior_via = "median")` (2.4.0) |
+| A long fit in the background, with its progress, stopped early | 17 | `bartMachine(wait = FALSE)`, `bart_machine_progress`, `bart_machine_stop`, `bart_machine_wait` (2.4.0) |
+| A positive, right-skewed response with varying noise | 18 | `response_transform`, `heteroskedastic`, `predict(summarize_posterior_via = "median")` (2.4.0) |
 
 ## Other languages
 
@@ -107,6 +117,7 @@ the same data, options and seed they give R's numbers bit for bit, and they read
 [bindings/LANGUAGES.md](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md) lists how to install each, the
 few things only R has, and where each function lives. R's functions have R's names in every language, in its case style: `calc_credible_intervals` is
 `calcCredibleIntervals` in JavaScript, MATLAB, Java, PHP and Swift, `CalcCredibleIntervals` in C# and Go; `bartMachine` is `bart_machine` where words are joined by `_`.
+`wait = FALSE` is the option `wait` in Python, Julia, JavaScript (Node only), MATLAB, Ruby, PHP and Erlang, `nowait` in Stata, and a function of its own in Java, C#, Swift, Go and Rust (`bartMachineNoWait`).
 `summary` is the text that R prints, `summary_values` the numbers. The arguments have R's names too.
 
 Tested recipes for the same tasks, run by the repository's checks (`scripts/dev/run test-lang LANG`):
@@ -145,5 +156,5 @@ pi <- calc_prediction_intervals(fit, X_test, conf_level = 0.95)
 - Vignette: <https://kapelner.github.io/bartMachine/articles/bartMachine.html>.
 - Agents that don't write code can use the MCP server that comes with the package (2.3.0): `Rscript -e "bartMachine::mcp_serve()"`
   (`?mcp_serve`, `mcp/README.md` in the repository): fits, predictions with intervals,
-  causal, survival, hurdle and count models, tests and diagnostics as tools, their plots as images with `plot: true`.
+  causal, survival, hurdle and count models, checks, tests and diagnostics as tools, their plots as images with `plot: true`.
 - Cite: Kapelner and Bleich (2016), Journal of Statistical Software 70(4), doi:10.18637/jss.v070.i04.

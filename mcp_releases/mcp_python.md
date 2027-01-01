@@ -8,7 +8,7 @@ The package is `bartmachine-mcp` on PyPI (`mcp/python/`, started by `uvx bartmac
 
 ## Before the first time
 
-- `bartmachine` 2.3.0 is on PyPI ([python.md](../foreign_language_releases/python.md)): this package depends on it, and so does its extension.
+- `bartmachine` 2.4.0 is on PyPI ([python.md](../foreign_language_releases/python.md)): this package depends on it, and so does its extension.
 - On GitHub, the environment `pypi` exists (made for `foreign_language_releases/python.md`).
 - On PyPI, add a pending trusted publisher: project `bartmachine-mcp`, owner `kapelner`, repository `bartMachine`, workflow `release-mcp.yml`, environment `pypi`.
 - Do the setup of [mcp_javascript.md](mcp_javascript.md) too, since the tag is shared.
@@ -16,21 +16,21 @@ The package is `bartmachine-mcp` on PyPI (`mcp/python/`, started by `uvx bartmac
 ## Step by step
 
 1. For a later version, raise it together in `mcp/python/src/bartmachine_mcp/__init__.py`, `mcp/javascript/package.json` and both `manifest.json`
-   (`mcp/python/tests/test_units.py` compares them). Commit. (The first version is 0.2.0, already set.)
+   (`mcp/python/tests/test_units.py` compares them). Commit. (The first version is 0.3.0, already set.)
 2. Test: `scripts/dev/run mcp-test`; the last `release-mcp` run of the commit on GitHub must have passed.
 3. Tag the commit and push the tag, which must be the version:
 
    ```sh
-   git tag mcp-v0.2.0 && git push origin mcp-v0.2.0
+   git tag mcp-v0.3.0 && git push origin mcp-v0.3.0
    ```
 
    The workflow tests everything again, publishes to PyPI (approve the environment `pypi` if it asks), and makes a GitHub release with both `.mcpb` files.
 4. Check <https://pypi.org/project/bartmachine-mcp/>, and the server itself: `python3 mcp/test_server.py uvx bartmachine-mcp`.
-5. Open `bartmachine-python-0.2.0.mcpb` from the GitHub release in Claude Desktop, and fit a model with it.
+5. Open `bartmachine-python-0.3.0.mcpb` from the GitHub release in Claude Desktop, and fit a model with it.
 6. Add the package to `packages` in `mcp/server.json`. Do it only now: the registry refuses a package that is not published.
 
    ```json
-   { "registryType": "pypi", "identifier": "bartmachine-mcp", "version": "0.2.0", "runtimeHint": "uvx", "transport": { "type": "stdio" } }
+   { "registryType": "pypi", "identifier": "bartmachine-mcp", "version": "0.3.0", "runtimeHint": "uvx", "transport": { "type": "stdio" } }
    ```
 
    The registry checks that it is ours by the line `mcp-name` in `mcp/python/README.md`, which is there. Add the JavaScript entries in the same edit.
