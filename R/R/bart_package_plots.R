@@ -47,6 +47,9 @@ check_assumption_error_normality = function(bart_machine, plot = TRUE){
 		stop("check_assumption_error_normality(): a model with nonparametric_errors = TRUE does not assume normal errors. get_error_density() shows their distribution.", call. = FALSE)
 	}
 	es = bart_machine$residuals
+	if (length(es) < 3 || max(es) == min(es)){
+		stop("check_assumption_error_normality() needs at least 3 residuals that are not all the same.", call. = FALSE)
+	}
 	sample_es = normality_sample(es)
 	shapiro = shapiro.test(sample_es)
 	centered = t.test(es)
@@ -869,7 +872,7 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
 		conf_upper = avg_var_props + 1.96 * sd_var_props / sqrt(num_replicates)
 		conf_lower = avg_var_props - 1.96 * sd_var_props / sqrt(num_replicates)
 		plot_df = data.frame(
-			variable = factor(names(avg_var_props), levels = names(avg_var_props)),
+			variable = factor(make.unique(names(avg_var_props)), levels = make.unique(names(avg_var_props))), #columns of the matrix can share a name
 			value = as.numeric(avg_var_props),
 			conf_lower = as.numeric(conf_lower),
 			conf_upper = as.numeric(conf_upper)
@@ -1168,7 +1171,7 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates = 
 		conf_upper = avg_counts + 1.96 * sd_counts / sqrt(num_replicates)
 		conf_lower = avg_counts - 1.96 * sd_counts / sqrt(num_replicates)
 		plot_df = data.frame(
-			interaction = factor(names(avg_counts), levels = names(avg_counts)),
+			interaction = factor(make.unique(names(avg_counts)), levels = make.unique(names(avg_counts))),
 			value = as.numeric(avg_counts),
 			conf_lower = as.numeric(conf_lower),
 			conf_upper = as.numeric(conf_upper)

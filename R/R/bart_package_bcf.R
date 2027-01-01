@@ -22,7 +22,7 @@
 #' @param num_effect_trees,effect_alpha,effect_beta,effect_k The same for the treatment effect \eqn{b(x)}.
 #' @param num_burn_in,num_samples,q,nu,num_chains,seed,verbose,keep_leaf_y_avg As in \code{\link{build_bart_machine}}.
 #' @param impute If \code{TRUE} (the default), missing values of a covariate are imputed: each covariate that has some is predicted from the other covariates by a
-#'   \code{\link{bartMachine}} model of the rows that have it, a number by its posterior mean and a factor by its most probable level (among its 10 most frequent levels). Never from the treatment or the
+#'   \code{\link{bartMachine}} model (of 250 samples) of the rows that have it, a number by its posterior mean and a factor by its most probable level (among its 10 most frequent levels). Never from the treatment or the
 #'   response, which would bias the effects. These models also impute new data. The uncertainty of the imputed values is not part of that of the effects.
 #'   If \code{FALSE}, missing values are an error. The models are in the object, not in the file of \code{\link{bart_machine_save}}: a model read from it needs new data
 #'   without missing values. (\code{\link{bart_machine_causal}} with its default method can also let the trees use the missing values: \code{use_missing_data = TRUE}.)
@@ -152,6 +152,7 @@ bart_machine_bcf = function(X, treatment, y, propensity = NULL, num_trees = 200,
 is_missing = function(column) if (is.factor(column)) is.na(as.character(column)) else is.na(column)
 
 MOST_LEVELS_TO_IMPUTE = 10 #as in the engine (Imputer::MOST_LEVELS)
+SAMPLES_TO_IMPUTE = 250 #(Imputer::SAMPLES) enough for a posterior mean
 
 ##private: a model for each covariate that has missing values, of the rows that have it, on the other covariates, whose missing values the trees handle (C++: Imputer)
 imputation_models = function(X, seed, num_chains){
@@ -182,7 +183,7 @@ imputation_models = function(X, seed, num_chains){
 				return(out)
 			}
 		}
-		out$model = tryCatch(build_bart_machine(as_given(X, -j, !missing), y, use_missing_data = TRUE, seed = seed, num_chains = num_chains, verbose = FALSE),
+		out$model = tryCatch(build_bart_machine(as_given(X, -j, !missing), y, num_samples = SAMPLES_TO_IMPUTE, use_missing_data = TRUE, seed = seed, num_chains = num_chains, verbose = FALSE),
 			error = function(e) stop("The missing values of the covariate \"", name, "\" cannot be imputed: ", conditionMessage(e), call. = FALSE))
 		out
 	})

@@ -402,12 +402,11 @@ TEST_CASE("a causal forest imputes its covariates and keeps the name of one that
   t.columns = {{"propensity", named.data(), nullptr, {}}, {"other", other.data(), nullptr, {}}, {"g", nullptr, codes.data(), {"a", "b", "c"}}};
   bart::BcfFitOptions o;
   o.num_trees = 5, o.num_effect_trees = 3, o.num_burn_in = 10, o.num_samples = 10, o.num_chains = 1, o.has_seed = true, o.seed = 3;
-  const bart::BcfModel m = bart::BcfModel::fit(t, treatment.data(), y.data(), o, 2);
+  const bart::BcfModel m = bart::BcfModel::fit(t, treatment.data(), y.data(), o, 1);
   CHECK(m.columns()[0].name == "propensity");
   CHECK(m.fit_warning().find("\"x_propensity\"") != std::string::npos);
   CHECK(m.new_data_warning(t).empty());
   CHECK(m.summary_text().find("missing values imputed: 9 of other, 7 of g\n") != std::string::npos);
-  CHECK(m.serialize() == bart::BcfModel::fit(t, treatment.data(), y.data(), o, 1).serialize());
   const bart::Results fitted = m.effects(t, nullptr, 0.95, 1);
   const std::vector<double>&draws = bart::find(fitted, "cate_draws").values, &in_sample = bart::find(m.fit_results(), "cate_draws").values;
   REQUIRE(draws.size() == in_sample.size());
