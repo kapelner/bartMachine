@@ -55,7 +55,7 @@ MODELS <- list(
   soft_splits = list(kind = "bart", fit = fit_bart(as_is, soft_splits = TRUE),
     no = c("use_missing_data", "missing_indicators", "interaction_constraints", "num_cuts", "change_any_node", "dispersed_starts", "num_warm_start", "keep_leaf_y_avg"), save = FALSE),
   censored = list(kind = "bart", fit = function(X, y, args) do.call(bartMachine, c(list(X = X, y = y, censored = flag_of(-seq_along(y)) == 1), args))),
-  linear_and_groups = list(kind = "bart", fit = function(X, y, args) {
+  linear_and_groups = list(kind = "bart", linear = first_numeric, fit = function(X, y, args) {
     args$linear_covariates <- first_numeric(X)
     args$random_intercepts <- first_factor(X)
     args$interaction_constraints <- NULL

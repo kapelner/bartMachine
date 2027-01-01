@@ -578,6 +578,19 @@ std::vector<double> error_mixture_intervals(const ErrorDraws& errors, const std:
   if (!errors.any() || means.size() != static_cast<std::size_t>(n) * samples || !(conf > 0 && conf < 1) || !positive_finite(range)) {
     throw std::invalid_argument("error mixture intervals: wrong sizes or level");
   }
+  if (range < 1e-100 || range > 1e100) {  // squares would underflow or overflow: on a scale of about 1, by a power of 2 and so without rounding
+    int power;
+    const double scaled_range = std::frexp(range, &power);
+    std::vector<double> scaled(means);
+    for (double& m : scaled) {
+      m = std::ldexp(m, -power);
+    }
+    std::vector<double> ends = error_mixture_intervals(errors, scaled, n, scaled_range, conf, num_cores);
+    for (double& end : ends) {
+      end = std::ldexp(end, power);
+    }
+    return ends;
+  }
   const ErrorComponents all(errors, range);
   const int num = static_cast<int>(all.weight.size());
   const double ln_factor = ln_t_factor(errors.nu);
@@ -612,7 +625,7 @@ std::vector<double> error_mixture_intervals(const ErrorDraws& errors, const std:
         const double p = e == 0 ? (1 - conf) / 2 : (1 + conf) / 2;
         // a bracket around the quantile, then the Illinois method (the false position, with the value at an end that stays halved)
         double a = mean + sd * normal_quantile(p), f_a = cdf(a) - p, b = a, f_b = f_a;
-        for (double step = 0.25 * sd; f_b != 0 && (f_a < 0) == (f_b < 0) && step < 1e300; step *= 2) {
+        for (double step = 0.25 * sd; f_b != 0 && (f_a < 0) == (f_b < 0) && step > 0 && step < 1e300; step *= 2) {
           a = b, f_a = f_b;
           b = a + (f_a < 0 ? step : -step);
           f_b = cdf(b) - p;

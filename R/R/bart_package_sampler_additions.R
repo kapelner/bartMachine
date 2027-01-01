@@ -44,6 +44,9 @@ setup_sampler_additions = function(X, y, linear_covariates, random_intercepts, c
 			stop("linear_covariates names columns that X does not have: ", paste(absent, collapse = ", "), call. = FALSE)
 		}
 		for (name in linear_covariates){
+			if (length(which(colnames(X) == name)) > 1){
+				stop("linear_covariates names \"", name, "\", but X has several columns of that name: rename them.", call. = FALSE)
+			}
 			if (!is.numeric(X[[name]]) || anyNA(X[[name]]) || any(!is.finite(X[[name]]))){
 				stop("The linear covariate \"", name, "\" must be numeric, without missing or infinite values.", call. = FALSE)
 			}
@@ -53,6 +56,9 @@ setup_sampler_additions = function(X, y, linear_covariates, random_intercepts, c
 	if (!is.null(random_intercepts)){
 		if (!(random_intercepts %in% colnames(X))){
 			stop("random_intercepts must name a column of X.", call. = FALSE)
+		}
+		if (length(which(colnames(X) == random_intercepts)) > 1){
+			stop("random_intercepts names \"", random_intercepts, "\", but X has several columns of that name: rename them.", call. = FALSE)
 		}
 		if (random_intercepts %in% linear_covariates){
 			stop("The column of the random intercepts cannot be a linear covariate too.", call. = FALSE)

@@ -41,14 +41,37 @@ pre_process_training_data = function(data, use_missing_data_dummies_as_covars = 
 	data_to_model_matrix(data, use_missing_data_dummies_as_covars, factor_orders = factor_orders)
 }
 
+##private: a data frame whose matrices, if it has some as columns, are columns of numbers
+without_matrix_columns = function(data){
+	if (any(vapply(data, function(column) length(dim(column)) == 2, NA))){
+		data = do.call(data.frame, c(as.list(data), list(check.names = FALSE)))
+	}
+	data
+}
+
+##private: the data without the columns of these names. data[, setdiff(names(data), dropped)] would also lose the second of two columns of a name
+without_columns = function(data, dropped){
+	keep = !(names(data) %in% dropped)
+	kept_names = names(data)[keep]
+	data = data[keep]
+	names(data) = kept_names
+	data
+}
+
+##private: which of the names given is each column of the training data, NA if none. Of several columns with the same name the first is the first, and
+##so on, also if R has made their names unique in the meantime (as subsetting columns does)
+match_columns = function(training_names, given_names){
+	numbered = function(names) paste(names, stats::ave(seq_along(names), names, FUN = seq_along), sep = "\r")
+	at = match(numbered(training_names), numbered(given_names))
+	ifelse(is.na(at), match(make.unique(training_names), given_names), at)
+}
+
 ##private: the numeric matrix of a data frame, built in C++: the numeric columns, then the dummies of the factors (and character
 ##columns), then those of the missing values if asked for. With features (the columns the trees split on) it has these columns;
 ##ignored then names the columns of the data that are not among them. data_column is the number (0-based) of the column of the data
 ##behind each column of the matrix.
 data_to_model_matrix = function(data, missing_dummies, features = NULL, factor_orders = 0L){
-	if (any(vapply(data, function(column) length(dim(column)) == 2, NA))){ #a matrix as a column of the data frame
-		data = do.call(data.frame, c(as.list(data), list(check.names = FALSE)))
-	}
+	data = without_matrix_columns(data)
 	columns = lapply(seq_along(data), function(j){
 		column = data[[j]]
 		if (is.character(column)){
@@ -63,7 +86,18 @@ data_to_model_matrix = function(data, missing_dummies, features = NULL, factor_o
 
 
 pre_process_new_data = function(new_data, bart_machine){
-	new_data = as.data.frame(new_data)
+	new_data = without_matrix_columns(as.data.frame(new_data))
+	X = without_matrix_columns(bart_machine$X)
+	#in the order of the training data, then the other columns: columns of the matrix that share a name are told apart by their order
+	at = match_columns(names(X), names(new_data))
+	given = !is.na(at)
+	if (!all(given)){
+		stop("new_data must have the columns of the predictors the model was fitted to; it lacks ", paste(unique(names(X)[!given]), collapse = ", "), ".", call. = FALSE)
+	}
+	others = setdiff(seq_along(new_data), at)
+	names_in_order = c(names(X)[given], names(new_data)[others])
+	new_data = new_data[c(at[given], others)]
+	names(new_data) = names_in_order
 	#only models imported from 1.x can have been built with missing values replaced by the column's mean or modal level
 	for (column in intersect(names(bart_machine$x_j_bar), names(new_data))){
 		missing = is.na(new_data[[column]])
@@ -75,10 +109,11 @@ pre_process_new_data = function(new_data, bart_machine){
 	#(then those not seen in training, whose dummies are ignored with a warning below): a missing value is then missing in the
 	#dummy of every level, as in training. Until 2.3.0 the levels were only those of the new rows, so a missing value was
 	#missing in some dummies and 0 in the others, and a row's prediction depended on which other rows came with it.
-	for (predictor in intersect(names(which(vapply(bart_machine$X, is.factor, NA))), names(new_data))){
-		training_levels = levels(bart_machine$X[[predictor]])
-		values = as.character(new_data[[predictor]])
-		new_data[[predictor]] = factor(values, levels = c(training_levels, setdiff(unique(values[!is.na(values)]), training_levels)))
+	trained = which(given)
+	for (j in which(vapply(X[trained], is.factor, NA))){
+		training_levels = levels(X[[trained[j]]])
+		values = as.character(new_data[[j]])
+		new_data[[j]] = factor(values, levels = c(training_levels, setdiff(unique(values[!is.na(values)]), training_levels)))
 	}
 	features = if (bart_machine$use_missing_data) bart_machine$training_data_features_with_missing_features else bart_machine$training_data_features
 	m = data_to_model_matrix(new_data, bart_machine$use_missing_data_dummies_as_covars, features)

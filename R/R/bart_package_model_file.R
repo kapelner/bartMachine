@@ -165,10 +165,11 @@ loaded_classification = function(model, y_levels, prob_rule_class){
 
 ##private: the columns of training data as the file stores them, the levels of factors sorted by their bytes as every language lists them
 stored_columns = function(X){
-	lapply(names(X), function(name){
-		column = X[[name]]
+	X = without_matrix_columns(X)
+	lapply(seq_along(X), function(j){
+		column = X[[j]]
 		categorical = is.factor(column) || is.character(column)
-		list(name = name, is_factor = categorical, levels = if (categorical) sort(levels(as.factor(column)), method = "radix") else NULL)
+		list(name = names(X)[j], is_factor = categorical, levels = if (categorical) sort(levels(as.factor(column)), method = "radix") else NULL)
 	})
 }
 
@@ -279,7 +280,7 @@ exported_of_file = function(model, f, y_levels, prob_rule_class, pred_type = NUL
 	map = data.frame(name = features, kind = NA_character_, source = NA_character_, level = NA_character_, stringsAsFactors = FALSE)
 	for (j in seq_along(features)){
 		feature = features[j]
-		if (feature %in% names_of_columns[!is_factor]){
+		if (sum(features[seq_len(j)] == feature) <= sum(names_of_columns[!is_factor] == feature)){ #same bits: counts (the columns of numbers come first)
 			map[j, c("kind", "source")] = c("numeric", feature)
 		} else if (startsWith(feature, "M_") && substring(feature, 3) %in% features[seq_len(j - 1)]){
 			map[j, c("kind", "source")] = c("missing_dummy", substring(feature, 3))

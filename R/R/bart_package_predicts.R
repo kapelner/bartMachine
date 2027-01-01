@@ -206,7 +206,7 @@ prepare_prediction_data = function(bart_machine, new_data){
 			stop("The data have no column \"", name, "\" with the groups of the random intercepts.", call. = FALSE)
 		}
 		groups = group_codes(bart_machine$additions, clean_data[[name]])
-		clean_data = clean_data[, setdiff(names(clean_data), name), drop = FALSE]
+		clean_data = without_columns(clean_data, name)
 	}
 	linear = NULL
 	if (!is.null(bart_machine$additions$linear)){ #nor are the linear covariates
@@ -216,7 +216,11 @@ prepare_prediction_data = function(bart_machine, new_data){
 		}
 		linear = as.matrix(clean_data[, names_linear, drop = FALSE])
 		storage.mode(linear) = "double"
-		clean_data = clean_data[, setdiff(names(clean_data), names_linear), drop = FALSE]
+		if (!all(is.finite(linear))){
+			stop("The linear covariate \"", names_linear[which(colSums(!is.finite(linear)) > 0)[1]], "\" must not have missing or infinite values in new_data: the linear part cannot predict such rows.", #same bits: a count of logicals
+				call. = FALSE)
+		}
+		clean_data = without_columns(clean_data, names_linear)
 	}
 	
 	if (identical(clean_data, bart_machine$X) &&

@@ -576,9 +576,17 @@ void BartModel::set_labels(const std::vector<std::string>& labels) {
 
 std::vector<double> BartModel::Data::encode(const Table& data) const {
   EngineTable table(data);
+  // the columns in the order of the training data, then the others: model_matrix() tells columns of the same name apart by their order
+  std::vector<DataColumn> ordered;
+  std::vector<char> taken(table.columns.size(), 0);
   for (const TrainingColumn& c : columns_) {
-    const auto found = std::find_if(table.columns.begin(), table.columns.end(), [&](const DataColumn& d) { return d.name == c.name; });
-    require(found != table.columns.end(), "the data have no column \"" + c.name + "\"");
+    std::size_t j = 0;
+    while (j < table.columns.size() && (taken[j] || table.columns[j].name != c.name)) {
+      j++;
+    }
+    require(j < table.columns.size(), "the data have no column \"" + c.name + "\"");
+    taken[j] = 1;
+    DataColumn* found = &table.columns[j];
     require(found->is_factor == c.is_factor, "column \"" + c.name + "\" must " + (c.is_factor ? "" : "not ") + "be a factor, as in the training data");
     // a missing value is missing in the indicators of all levels of the training data, also of those that the new data do not list
     for (const std::string& level : c.levels) {
@@ -586,8 +594,14 @@ std::vector<double> BartModel::Data::encode(const Table& data) const {
         found->levels.push_back(level);
       }
     }
+    ordered.push_back(*found);
   }
-  ModelMatrix matrix = model_matrix(table.columns, table.n, missing_indicators_, &features_);
+  for (std::size_t j = 0; j < table.columns.size(); j++) {
+    if (!taken[j]) {
+      ordered.push_back(table.columns[j]);
+    }
+  }
+  ModelMatrix matrix = model_matrix(ordered, table.n, missing_indicators_, &features_);
   require(use_missing_data_ || !any_missing(matrix.x), "the data have missing values, and the model was built without use_missing_data");
   return std::move(matrix.x);
 }

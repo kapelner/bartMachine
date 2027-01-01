@@ -18,6 +18,7 @@
 #   fit        the model is fitted, on two threads
 #   predict    predictions of the training rows are finite; those of one row are the same alone and among others (class bartMachine)
 #   new_data   rows with their columns in another order, a level that training did not have, numbers far outside and missing values
+#   columns    new rows that lack a column are refused, and one column too many changes nothing
 #   intervals  credible and prediction intervals are finite and in order (class bartMachine)
 #   save       the model read back from its file predicts exactly the same
 #   print      print() and summary() work
@@ -127,7 +128,8 @@ must_be_same <- function(a, b, what) {
 }
 
 # Rows such as nobody wanted in the training data
-odd_rows <- function(X, rows, missing) {
+# complete: the columns that must stay without missing values
+odd_rows <- function(X, rows, missing, complete = NULL) {
   new <- X[rows, , drop = FALSE]
   for (j in seq_along(new)) {
     column <- new[[j]]
@@ -135,7 +137,7 @@ odd_rows <- function(X, rows, missing) {
     if (is.factor(column)) column <- factor(replace(as.character(column), 1, "never seen"), levels = c(levels(column), "never seen"), ordered = is.ordered(column))
     else if (is.character(column)) column[1] <- "never seen"
     else if (is.double(column) && is.null(attributes(column))) column[length(column)] <- 1e6 * (1 + abs(column[length(column)]))
-    if (missing) column[1 + j %% length(column)] <- NA
+    if (missing && !names(new)[j] %in% complete) column[1 + j %% length(column)] <- NA
     new[[j]] <- column
   }
   new[rev(seq_along(new))]
@@ -203,7 +205,17 @@ run_steps <- function(case, picks, note) {
       must_be_same(one, row, "a row alone and among all")
     }
   })
-  step("new_data", must_be_finite(model$predict(m, odd_rows(X, rows, isTRUE(args$use_missing_data)), rows), "predictions of odd rows"))
+  step("new_data", must_be_finite(model$predict(m, odd_rows(X, rows, isTRUE(args$use_missing_data), if (!is.null(model$linear)) model$linear(X)), rows), "predictions of odd rows"))
+  step("columns", {
+    some <- X[rows, , drop = FALSE]
+    more <- some
+    more[["one too many"]] <- seq_along(rows)
+    must_be_same(model$predict(m, more, rows), model$predict(m, some, rows), "with a column too many and without")
+    if (ncol(X) > 1) {
+      e <- tryCatch({ model$predict(m, some[-1], rows); NULL }, error = identity)
+      if (is.null(e)) failure("mismatch", "rows without the column \"", names(X)[1], "\" were predicted") else if (!is_refusal(e)) stop(e)
+    }
+  })
   if (is_bart) step("intervals", {
     check <- function(ci, what) {
       must_be_finite(ci, what)

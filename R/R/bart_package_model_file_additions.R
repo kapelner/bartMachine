@@ -138,7 +138,7 @@ stored_bcf = function(object){
 		forests$propensity = stored_forest(list(forest = pm$fit$forest, kept_sigsqs = double(0), num_chains = bart_machine_get_num_chains(pm),
 			seed = pm$engine_settings$seed), pm$training_data_features_with_missing_features)
 	}
-	covariates = object$X[, setdiff(colnames(object$X), "propensity"), drop = FALSE]
+	covariates = without_columns(object$X, "propensity")
 	list(kind = MODEL_KINDS[["bcf"]], use_missing_data = FALSE, missing_indicators = FALSE, columns = stored_columns(covariates), forests = forests,
 		numbers = c(augmented_numbers(object$fit$augmented), list(num_units = bcf_count(object, "units"), num_treated = bcf_count(object, "treated"),
 			ate_draws = as.numeric(object$ate_draws), num_effect_trees = as.numeric(object$num_effect_trees))),
