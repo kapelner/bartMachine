@@ -1,0 +1,39 @@
+## 1 against the mean of the two fits at 1.5 (one more seed), over problems
+
+The score of the two fits is averaged on the log scale, so half of the chance in the reference is gone.
+
+| mean trees | problems | CRPS | median | RMSE | trimmed log density |
+|---|---|---|---|---|---|
+| 50 | real data | 1.0017 (0.0009) | 1.0001 | 0.9984 (0.0013) | -1.01 (0.21) |
+| 50 | simulations | 0.9880 (0.0034) | 0.9957 | 0.9692 (0.0096) | 0.26 (0.10) |
+| 200 | real data | 1.0006 (0.0013) | 1.0000 | 0.9965 (0.0028) | -1.25 (0.43) |
+| 200 | simulations | 0.9781 (0.0076) | 0.9944 | 0.9558 (0.0158) | 0.71 (0.22) |
+
+## Where 1 loses, 50 mean trees, real data (same comparison)
+
+| data sets | number | CRPS | RMSE | trimmed log density |
+|---|---|---|---|---|
+| houses | 8 | 0.9999 (0.0012) | 0.9966 (0.0016) | -0.63 (0.21) |
+| body and food | 11 | 1.0043 (0.0032) | 1.0065 (0.0044) | -0.54 (0.31) |
+| money | 11 | 1.0033 (0.0021) | 0.9939 (0.0042) | -1.75 (0.70) |
+| other | 7 | 0.9989 (0.0018) | 0.9933 (0.0026) | -1.66 (0.91) |
+| nature | 9 | 1.0023 (0.0019) | 0.9993 (0.0025) | -1.02 (0.36) |
+| pay | 10 | 1.0028 (0.0029) | 0.9984 (0.0020) | -1.65 (0.72) |
+| schools | 9 | 0.9984 (0.0009) | 0.9990 (0.0006) | 0.21 (0.18) |
+| training rows below 400 | 25 | 1.0028 (0.0020) | 0.9991 (0.0029) | -1.29 (0.40) |
+| 400 and more | 40 | 1.0010 (0.0007) | 0.9980 (0.0009) | -0.83 (0.24) |
+| sd / IQR of the response above 1 | 15 | 1.0040 (0.0024) | 0.9956 (0.0027) | -2.25 (0.65) |
+| up to 1 | 50 | 1.0010 (0.0009) | 0.9993 (0.0014) | -0.64 (0.17) |
+
+rank correlation of sd / IQR of the response with the loss of log density: 0.26
+
+## Fits whose CRPS is over 3 times that of the constant variance on the same split
+
+| problem | value | mean trees | such fits | of | largest ratio |
+|---|---|---|---|---|---|
+| real-supreme | 1 | 50 | 39 | 40 | 6.5e+08 |
+| real-supreme | 1.5 | 50 | 39 | 40 | 4.4e+09 |
+| real-supreme | again | 50 | 40 | 40 | 1.69e+09 |
+| real-supreme | 1 | 200 | 38 | 40 | 1.97e+07 |
+| real-supreme | 1.5 | 200 | 40 | 40 | 4.97e+07 |
+| real-supreme | again | 200 | 40 | 40 | 1.35e+09 |

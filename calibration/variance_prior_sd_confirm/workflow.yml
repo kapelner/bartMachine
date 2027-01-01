@@ -1,0 +1,98 @@
+# The study of calibration/variance_prior_sd_confirm/: the data once, 40 shards of study.R, then analyze.R, whose tables are in the artifact report with the records. Kept here, where it starts nothing: to run it,
+# copy it to .github/workflows/ of a temporary branch variance-prior-sd-confirm-run* and push that. With "quick" in the branch's name one replicate in 100 and 6 shards.
+on:
+  push:
+    branches: ['variance-prior-sd-confirm-run*']
+
+name: variance-prior-sd-confirm
+
+permissions:
+  contents: read
+
+env:
+  GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+  OMP_NUM_THREADS: 1
+
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      share: ${{ steps.plan.outputs.share }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: plan
+        run: |
+          if [[ "$GITHUB_REF_NAME" == *quick* ]]; then n=6; share=0.01; else n=40; share=1; fi
+          echo "shards=$(seq 1 $n | jq -cs .)" >> "$GITHUB_OUTPUT"
+          echo "share=$share" >> "$GITHUB_OUTPUT"
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          extra-packages: local::., any::jsonlite, any::foreign
+          dependencies: '"hard"'
+      - run: Rscript calibration/variance_prior_sd_confirm/fetch.R data
+      - uses: actions/upload-artifact@v7
+        with:
+          name: data
+          path: data/
+          retention-days: 3
+
+  shard:
+    needs: data
+    runs-on: ubuntu-latest
+    name: shard ${{ matrix.shard }}
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 40
+      matrix:
+        shard: ${{ fromJSON(needs.data.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          extra-packages: local::.
+          dependencies: '"hard"'
+      - uses: actions/download-artifact@v8
+        with:
+          name: data
+          path: data
+      - run: Rscript calibration/variance_prior_sd_confirm/study.R "$(Rscript -e 'cat(.libPaths()[1])')" data records ${{ matrix.shard }} ${{ strategy.job-total }} "$(nproc)" ${{ needs.data.outputs.share }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shard-${{ matrix.shard }}
+          path: records/
+
+  analyze:
+    needs: [data, shard]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: shard-*
+          path: records
+      - uses: actions/download-artifact@v8
+        with:
+          name: data
+          path: data
+      - run: Rscript calibration/variance_prior_sd_confirm/analyze.R records data ${{ needs.data.outputs.share }} > results.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: report
+          path: |
+            results.txt
+            records/
+            data/fetched.csv
