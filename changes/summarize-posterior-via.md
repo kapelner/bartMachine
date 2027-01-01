@@ -10,7 +10,7 @@
 ## FINISHED: 2.4.0: for CRAN and the registries of the other languages
 - [x] **Predictions by the posterior median or mode (`summarize_posterior_via`), and a warning where a few draws rule the mean of a model of log(y).** The evidence is in `calibration/posterior_summary/`: the summaries compared on real and simulated data, and
       the check for the warning, which compares the effective number of draws, (sum of D)^2 / sum of D^2, with 10% of them. The engine computes median and mode (`summarize_draws()` in `bart_summaries.cpp`), the same bits for every number of threads and
-      in every language; `bindings/reference/posterior_summary/` has R's numbers, which the tests of the 13 packages compare. With `"mean"` no result changes.
+      in every language; the median by a bracket from a sample of the draws, one pass without branches (with AVX2 where the processor has it) and a selection in what is between; `bindings/reference/posterior_summary/` has R's numbers, which the tests of the 13 packages compare. With `"mean"` no result changes.
 
 ## ROADMAP
 - Remove the item "`predict()` of a model with `response_transform = "log"` and `heteroskedastic = TRUE` gives the posterior mean of exp(f + s^2 / 2), ...": done.

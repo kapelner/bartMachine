@@ -26,8 +26,8 @@ void forest_credible_intervals(const ForestView& forest, const ResponseScale& sc
 enum class PosteriorSummary { mean = 0, median = 1, mode = 2 };
 PosteriorSummary posterior_summary_of(const std::string& name);
 // The median of the draws: the middle one or the mean of the two in the middle, which is their quantile_type7 at 1/2, but also right for infinite draws.
-// NaN if a draw is. Reorders the draws.
-double median_of_draws(std::vector<double>& draws);
+// NaN if a draw is. May reorder the draws. kept: room for numbers, kept from one call to the next.
+double median_of_draws(std::vector<double>& draws, std::vector<double>& kept);
 // The peak of a Gaussian kernel density of the draws, whose bandwidth is Silverman's, 0.9 min(sd, IQR / 1.34) S^(-1/5) (of these two the one that is not 0 if one is): the
 // highest of 512 points, the first of ties, evenly spaced from the 1st to the 99th percentile. Where that grid would be coarser than half a bandwidth, because a few draws are
 // extremely far away, the points are the draws themselves at evenly spaced ranks between the percentiles. The median where the draws do not vary, and if that is infinite;

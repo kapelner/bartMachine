@@ -121,19 +121,54 @@ double standard_deviation(const double* x, int n, double center) {
   return largest * std::sqrt(squares / (n - 1));
 }
 
+// The median by a selection in all draws, which it reorders
+double median_by_selection(double* x, int n) {
+  if (n == 0 || std::any_of(x, x + n, [](double v) { return std::isnan(v); })) {
+    return NaN;
+  }
+  double* const upper = x + n / 2;
+  std::nth_element(x, upper, x + n);
+  return n % 2 == 1 ? *upper : middle(*std::max_element(x, upper), *upper);
+}
+
+constexpr int LARGEST_SAMPLE = 128;
+constexpr int ROWS_TOGETHER = 8;  // whose draws are gathered at once: the 8 numbers of a cache line
+
 constexpr int MODE_POINTS = 512;
 constexpr double MODE_REACH = 10;  // in bandwidths: how far the kernel reaches. What is left out is below exp(-50) of its peak
 
 }  // namespace
 
-double median_of_draws(std::vector<double>& draws) {
+// A sample of the draws says between which two values their median almost certainly is (Floyd and Rivest 1975 select by samples too, but in place). One pass without branches
+// keeps the few draws between them, and a selection in these finds the median. If it is not there after all, or there are few draws, the selection is in all of them.
+double median_of_draws(std::vector<double>& draws, std::vector<double>& kept) {
   const int n = static_cast<int>(draws.size());
-  if (n == 0 || any_nan(draws)) {
+  const int sample_size = n < 4000 ? 64 : LARGEST_SAMPLE, reach = n < 4000 ? 11 : 16;  // the order statistics of the sample that many from its middle: about 2.8 sds
+  if (n < 4 * sample_size) {
+    return median_by_selection(draws.data(), n);
+  }
+  double sample[LARGEST_SAMPLE];
+  for (int i = 0; i < sample_size; i++) {
+    sample[i] = draws[static_cast<std::size_t>(i) * n / sample_size + n / (2 * sample_size)];
+    if (std::isnan(sample[i])) {
+      return NaN;
+    }
+  }
+  std::sort(sample, sample + sample_size);
+  kept.resize(n);
+  int below = 0;
+  const int num_kept = kernels().keep_between(draws.data(), n, sample[sample_size / 2 - reach], sample[sample_size / 2 + reach], kept.data(), &below);
+  if (num_kept < 0) {
     return NaN;
   }
-  const auto upper = draws.begin() + n / 2;
-  std::nth_element(draws.begin(), upper, draws.end());
-  return n % 2 == 1 ? *upper : middle(*std::max_element(draws.begin(), upper), *upper);
+  const int lower = (n - 1) / 2 - below, upper = n / 2 - below;  // the ranks of the two in the middle among those kept
+  if (lower < 0 || upper >= num_kept) {
+    return median_by_selection(draws.data(), n);
+  }
+  double* const x = kept.data();
+  std::nth_element(x, x + upper, x + num_kept);
+  const double median = lower == upper ? x[upper] : middle(*std::max_element(x, x + upper), x[upper]);
+  return median != 0 ? median : median_by_selection(draws.data(), n);  // of zeros of both signs it is the selection that says which one comes out
 }
 
 double mode_of_draws(std::vector<double>& draws) {
@@ -189,15 +224,21 @@ void summarize_draws(const DrawsOfRows& draws, int n, int num_draws, PosteriorSu
   const bool mode = summary == PosteriorSummary::mode;
   const int at_once = mode ? 8 : ROWS_PER_BLOCK;  // a mode takes up to a few milliseconds, and an interrupt waits for the end of a block
   parallel_blocks((n + at_once - 1) / at_once, num_threads, [&]() {
-    return [&, block = std::vector<double>(), row = std::vector<double>(num_draws)](int b) mutable {
+    return [&, block = std::vector<double>(), kept = std::vector<double>(), rows = std::vector<std::vector<double>>(ROWS_TOGETHER, std::vector<double>(num_draws))](int b) mutable {
       const int first = b * at_once, count = std::min(n - first, at_once);
       block.resize(static_cast<std::size_t>(count) * num_draws);
       draws(first, count, block.data());
-      for (int i = 0; i < count; i++) {
+      for (int i = 0; i < count; i += ROWS_TOGETHER) {
+        const int together = std::min(count - i, ROWS_TOGETHER);
         for (int g = 0; g < num_draws; g++) {
-          row[g] = block[static_cast<std::size_t>(g) * count + i];
+          const double* draw = block.data() + static_cast<std::size_t>(g) * count + i;
+          for (int k = 0; k < together; k++) {
+            rows[k][g] = draw[k];
+          }
         }
-        out[first + i] = mode ? mode_of_draws(row) : median_of_draws(row);
+        for (int k = 0; k < together; k++) {
+          out[first + i + k] = mode ? mode_of_draws(rows[k]) : median_of_draws(rows[k], kept);
+        }
       }
     };
   });

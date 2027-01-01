@@ -1,5 +1,6 @@
 #include "bart_core.h"
 
+#include "bart_kernels.h"
 #include "bart_math.h"
 #include "bart_model.h"
 #include "bart_rng.h"
@@ -8,7 +9,11 @@
 #include "catch_amalgamated.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <numeric>
+#include <string>
 
 namespace {
 struct Fitted {
@@ -235,7 +240,10 @@ TEST_CASE("reduce_matrix: plain double sums and means of rows or columns in inde
 // ---- summarize_posterior_via
 
 namespace {
-double median_of(std::vector<double> draws) { return bart::median_of_draws(draws); }
+double median_of(std::vector<double> draws) {
+  std::vector<double> kept;
+  return bart::median_of_draws(draws, kept);
+}
 double mode_of(std::vector<double> draws) { return bart::mode_of_draws(draws); }
 
 // 1000 draws of exp(a Gaussian): skewed, so that mean, median and mode differ
@@ -290,6 +298,79 @@ TEST_CASE("the median of draws is their quantile at 1/2") {
   CHECK(median_of({1, 2, 3, 1e308}) == 2.5);
   CHECK(median_of({1.6e308, 1.7e308}) < bart::INF);
   CHECK(median_of({-1.7e308, 1.7e308}) == 0);
+}
+
+TEST_CASE("the median by a sample, one pass and a selection is that of a full sort, with every kernel") {
+  const std::string in_use = bart::kernels().name;
+  bart::Rng rng(11);
+  const auto uniform = [&](int below) { return std::min(below - 1, static_cast<int>(below * rng.uniform())); };
+  const auto bits = [](double v) {
+    std::uint64_t b;
+    std::memcpy(&b, &v, sizeof b);
+    return b;
+  };
+  std::vector<int> sizes{4000, 4001, 5003, 10000};
+  for (int n = 1; n <= 300; n++) {
+    sizes.push_back(n);
+  }
+  for (int i = 0; i < 300; i++) {
+    sizes.push_back(300 + uniform(1500));
+  }
+  for (const int n : sizes) {
+    for (int kind = 0; kind < 9; kind++) {
+      std::vector<double> x(n);
+      double last = 0;
+      for (int i = 0; i < n; i++) {
+        const double z = rng.gaussian();
+        if (i == 0 || uniform(4) == 0) {
+          last = z;
+        }
+        x[i] = kind == 0   ? z
+               : kind == 1 ? std::exp(5 * z)                       // a heavy tail
+               : kind == 2 ? last                                  // a chain that often stays
+               : kind == 3 ? std::round(z)                         // mostly ties, half of them around 0
+               : kind == 4 ? 2.5                                   // constant
+               : kind == 5 ? (uniform(3) == 0 ? bart::INF : z)     // infinite draws
+               : kind == 6 ? (uniform(2) == 0 ? bart::INF : -bart::INF)
+               : kind == 7 ? (i % std::max(1, n / 64) == n / 128 ? 100 + z : z)  // a sample at even strides that misleads
+                           : i + 0.5 * z;                          // a trend
+      }
+      std::vector<double> sorted = x;
+      std::sort(sorted.begin(), sorted.end());
+      const double a = sorted[(n - 1) / 2], b = sorted[n / 2], expected = a == b ? a : b - a < bart::INF ? a + 0.5 * (b - a) : a / 2 + b / 2;
+      std::vector<double> with_nan = x;
+      with_nan[uniform(n)] = bart::NaN;
+      for (const std::string& name : bart::kernel_names()) {
+        REQUIRE(bart::use_kernels(name));
+        CAPTURE(name, n, kind);
+        const double median = median_of(x);
+        if (std::isnan(expected)) {  // half of the draws -Inf, half Inf
+          CHECK(std::isnan(median));
+        } else if (expected == 0) {
+          CHECK(median == 0);
+        } else {
+          CHECK(bits(median) == bits(expected));
+        }
+        CHECK(std::isnan(median_of(with_nan)));
+      }
+    }
+  }
+  // zeros of both signs: the one that a selection in all of them gives
+  for (const int n : {256, 257, 1000, 1001}) {
+    std::vector<double> x(n);
+    for (double& v : x) {
+      v = uniform(2) == 0 ? 0.0 : -0.0;
+    }
+    std::vector<double> y = x;
+    std::nth_element(y.begin(), y.begin() + n / 2, y.end());
+    const double expected = n % 2 == 1 ? y[n / 2] : *std::max_element(y.begin(), y.begin() + n / 2);
+    for (const std::string& name : bart::kernel_names()) {
+      REQUIRE(bart::use_kernels(name));
+      CHECK(bits(median_of(x)) == bits(expected));
+    }
+    CHECK(bits(median_of(std::vector<double>(n, -0.0))) == bits(-0.0));
+  }
+  bart::use_kernels(in_use);
 }
 
 TEST_CASE("the mode of draws is the peak of their kernel density") {

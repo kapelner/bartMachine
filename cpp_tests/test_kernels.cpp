@@ -320,3 +320,45 @@ TEST_CASE("the highest of simulated utilities and the sums of vectors are the sa
   }
   bart::use_kernels(in_use);
 }
+
+TEST_CASE("the numbers between two bounds, and how many are below them") {
+  const std::string in_use = bart::kernels().name;
+  bart::Rng rng(29);
+  for (int n = 0; n <= 70; n++) {
+    for (int repeat = 0; repeat < 20; repeat++) {
+      std::vector<double> x(n);
+      for (double& v : x) {
+        v = std::round(2 * rng.gaussian()) / 2;  // with ties, also with the bounds
+        v = rng.uniform() < 0.1 ? (v < 0 ? -bart::INF : bart::INF) : v;
+      }
+      const double low = repeat % 5 == 0 ? -bart::INF : -0.5, high = repeat % 7 == 0 ? bart::INF : repeat % 3 == 0 ? low : 1;
+      std::vector<double> expected;
+      int less = 0;
+      for (const double v : x) {
+        less += v < low;
+        if (v >= low && v <= high) {
+          expected.push_back(v);
+        }
+      }
+      std::vector<double> with_nan = x;
+      if (n > 0) {
+        with_nan[repeat % n] = bart::NaN;
+      }
+      for (const std::string& name : bart::kernel_names()) {
+        REQUIRE(bart::use_kernels(name));
+        CAPTURE(name, n, repeat);
+        std::vector<double> kept(n + 1, -7.0);  // the last number is not theirs
+        int below = -1;
+        const int num_kept = bart::kernels().keep_between(x.data(), n, low, high, kept.data(), &below);
+        REQUIRE(num_kept == static_cast<int>(expected.size()));
+        CHECK(below == less);
+        CHECK(std::equal(expected.begin(), expected.end(), kept.begin()));
+        CHECK(kept[n] == -7.0);
+        if (n > 0) {
+          CHECK(bart::kernels().keep_between(with_nan.data(), n, low, high, kept.data(), &below) == -1);
+        }
+      }
+    }
+  }
+  bart::use_kernels(in_use);
+}
