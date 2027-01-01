@@ -124,6 +124,9 @@ func (s *session) diagnose(training *Table, opts *ConvergenceOptions, numThreads
 // sum of trees and f(x) at rows of the training data (for classification on the probit scale), numbers equal to R's. A loaded model, as in R, has
 // the kept draws only. training: the training data, as a model does not keep them; needed only to check f(x) (nil with NumRows 0). opts nil: R's
 // defaults.
+// R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically 1.3 to 1.8
+// in regressions on real data and 1.15 in binary classification. No value separates good fits from bad ones. Worry if
+// the predictions, or their error out of sample, change from seed to seed; then use more chains or draws.
 func (m *Model) BartMachineConvergenceDiagnostics(ctx context.Context, training *Table, opts *ConvergenceOptions) (d *ConvergenceDiagnostics, err error) {
 	if opts == nil {
 		opts = DefaultConvergenceOptions()
@@ -148,6 +151,7 @@ func (m *Model) BartMachineConvergenceDiagnostics(ctx context.Context, training 
 // BartMachineConvergenceDiagnostics is Model.BartMachineConvergenceDiagnostics of the whole model: its f(x) has the linear part and the random intercepts, unlike
 // that of the Trees, so training needs their columns too. It is the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y), for
 // which the result log_response is 1.
+// The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of f(x).
 func (m *ExtendedModel) BartMachineConvergenceDiagnostics(ctx context.Context, training *Table, opts *ConvergenceOptions) (d *ConvergenceDiagnostics, err error) {
 	if opts == nil {
 		opts = DefaultConvergenceOptions()
@@ -473,6 +477,8 @@ func stopAfterOf(stopAlpha float64, numPermutations int) (int, error) {
 //
 // stopAlpha is R's stop_alpha, or 0 for no early stop: the test stops as soon as its p-value must be above stopAlpha (the sequential p-value of Besag and
 // Clifford 1991), so PermutedFits holds the permutations done and the p-value is (b + 1) / (permutations done + 1).
+// This is the test for whether a column matters given the others; a factor is permuted as a whole. The p-value does
+// not say how much it matters: for that, compare the error out of sample (KFoldCv) with and without the column.
 func CovImportanceTest(ctx context.Context, x *Table, y Response, opts *Options, covariates []string, numPermutations int, stopAlpha float64) (*PermutationTest, error) {
 	if opts == nil {
 		opts = DefaultOptions()

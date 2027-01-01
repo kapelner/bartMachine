@@ -14,6 +14,10 @@ function result = investigateVarImportance(X, y, varargin)
 %   bartmachine.bartMachineOrdinal ('OrdinalLink', 'LinearCovariates', 'RandomIntercepts') may then be given too. Its linear covariates
 %   and random intercepts are no features.
 %
+%   The proportions say how the trees use the features, not whether a feature matters: a
+%   factor has a proportion per level (add them up for the column), and strong features
+%   take splits from the others. To ask whether a column matters, use covImportanceTest.
+%
 %   See also bartmachine.plot, bartmachine.varSelectionByPermute, bartmachine.interactionInvestigator.
 own = struct('NumReplicates', 5, 'Type', 'splits');
 ordinal = bartmachine.internal.isOrdinal(y, varargin);

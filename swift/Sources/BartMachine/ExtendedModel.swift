@@ -219,6 +219,8 @@ public final class ExtendedModel: @unchecked Sendable {
 
     /// R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise at every row, a row per row and a column per draw;
     /// R's `sd_hat` is the mean of a row's draws. Only for a heteroskedastic model.
+    /// This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the
+    /// responses, so it can be far above their variance.
     /// - Parameters:
     ///   - newData: new data
     ///   - threads: the most threads the engine uses; `nil`: one per processor
@@ -244,6 +246,7 @@ public final class ExtendedModel: @unchecked Sendable {
     /// R's `bart_machine_convergence_diagnostics()` and its `print()`, as of a ``BartModel``, with f(x) of the whole model: the linear part and the random
     /// intercepts are in it, unlike in that of ``trees()``. It is the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y), for
     /// which the value `log_response` is 1. Without the training data f(x) is not checked.
+    /// The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of f(x).
     /// - Parameters:
     ///   - training: the data the model was fitted to with all their columns, to check f(x) at training rows; `nil` not to
     ///   - numRows: the number of evenly spaced training rows checked (R's `num_rows`)

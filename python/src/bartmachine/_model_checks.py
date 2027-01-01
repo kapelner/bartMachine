@@ -237,6 +237,11 @@ class ModelChecks:
         (``from``, ``to``, ``density``, ``lower``, ``upper``) and ``coverage`` of the prediction intervals (``level``, ``coverage``, ``lower``, ``upper``). Small p-values say that the
         model is not calibrated. ``folds`` has the fold of every training row.
 
+        A check that is passed is an average over the records: prediction intervals that are too wide for
+        small predictions and too narrow for large ones can pass it. If the noise may grow with the
+        prediction, also compute the coverage on held-out records by the size of the prediction (by quarters
+        of the predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+
         :param X: the training data, which the model does not keep; not needed with new_data, nor of use for a model from a file.
         :param new_data: data that the model was not fitted to (this is not checked), with their responses.
         :param new_y: the responses; for classes labels of the model, or 1 and 0 if it has none.

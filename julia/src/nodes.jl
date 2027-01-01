@@ -34,6 +34,10 @@ Returns a [`ConvergenceDiagnostics`](@ref): its `text` is R's `print()` of the d
 `row` (from 1, as `rows`; `NaN` but for f(x)), `rhat`, `ess_bulk`, `ess_tail`, `flag`, `geweke_z_max`, `geweke_flag`, `geweke_z` (quantities × chains); and `max_rhat`, `converged`,
 `num_chains`, `draws_per_chain`, `thin`, `draws_per_chain_f`, `chains_f` (the chains used for f(x), from 1), `rows` (from 1), `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`,
 `dispersed_starts`, `classification`. `NaN` is R's `NA`.
+
+R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically 1.3 to 1.8 in regressions
+on real data and 1.15 in binary classification. No value separates good fits from bad ones. Worry if the predictions, or their
+error out of sample, change from seed to seed; then use more chains or draws.
 """
 function bart_machine_convergence_diagnostics end
 
@@ -47,6 +51,8 @@ bart_machine_convergence_diagnostics(model::BartModel, X = nothing; o...) =
 The diagnostics of a model whose sampler does more than the trees: f(x) is that of the whole model, with the linear part and the random intercepts (`X`
 needs their columns), unlike that of its [`tree_model`](@ref); the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y). The
 results have also `log_response`: 1 for a model of log(y).
+
+The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of f(x).
 """
 bart_machine_convergence_diagnostics(model::BartExtendedModel, X = nothing; o...) =
     diagnostics_of(model, X === nothing ? nothing : Data(X), sym(:bart_extended_convergence_diagnostics); o...)

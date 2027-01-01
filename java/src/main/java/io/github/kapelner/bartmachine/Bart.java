@@ -943,6 +943,9 @@ public final class Bart {
     /**
      * Tests whether some columns help to predict the response: the model is compared with models of data whose rows of these columns are permuted
      * together.
+     * This is the test for whether a column matters given the others; a factor is permuted as a whole. The p-value
+     * does not say how much it matters: for that, compare the error out of sample (kFoldCv) with and without the
+     * column.
      *
      * @param data the predictors
      * @param response what to predict
@@ -1130,6 +1133,9 @@ public final class Bart {
      * in classification 40-65%, where the local rule found 60-90%. The error rates kept to {@code alpha} in every setting. This is a property of
      * the procedures, not of their implementation (run with the models of the R package dbarts they found the same): the global rules guard
      * against any false selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter.
+     * Not selected does not mean unimportant. The proportions sum to 1, so a few strong features, which take most of
+     * the splits, push the others below their own proportions under permuted responses, however much they matter; and
+     * every level of a factor is judged by itself. To ask whether a column matters, use covImportanceTest.
      *
      * @param data the predictors
      * @param response what to predict
@@ -1251,6 +1257,9 @@ public final class Bart {
 
     /**
      * How much models of the same data use each feature, by their splits, with R's 20 trees in every model.
+     * The proportions say how the trees use the features, not whether a feature matters: a factor has a proportion
+     * per level (add them up for the column), and strong features take splits from the others. To ask whether a
+     * column matters, use covImportanceTest.
      *
      * @param data the predictors
      * @param response what to predict

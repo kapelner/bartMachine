@@ -156,6 +156,10 @@ fn diagnose(
 impl MulticlassModel {
     /// [`Model::bart_machine_convergence_diagnostics`] of a multiclass model: the number of leaves of every forest and the probability of every class at rows of the
     /// training data. An error for a loaded model, which has no record of its chains.
+    /// R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically 1.3 to
+    /// 1.8 in regressions on real data and 1.15 in binary classification. No value separates good fits from bad ones.
+    /// Worry if the predictions, or their error out of sample, change from seed to seed; then use more chains or
+    /// draws.
     pub fn bart_machine_convergence_diagnostics(&self, training: Option<&Table<'_>>, options: &ConvergenceOptions) -> Result<ConvergenceDiagnostics> {
         let table = optional_table(training)?;
         let o = options;
@@ -180,6 +184,7 @@ impl ExtendedModel {
     /// [`Model::bart_machine_convergence_diagnostics`] of the whole model: its f(x) has the linear part and the random intercepts, unlike that of the
     /// [`trees`](ExtendedModel::trees), so `training` needs their columns too. It is the latent mean of an ordinal model, and on the scale of log(y) for a
     /// model of log(y).
+    /// The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of f(x).
     pub fn bart_machine_convergence_diagnostics(&self, training: Option<&Table<'_>>, options: &ConvergenceOptions) -> Result<ConvergenceDiagnostics> {
         let table = optional_table(training)?;
         let o = options;

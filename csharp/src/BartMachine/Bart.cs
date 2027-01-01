@@ -870,6 +870,8 @@ public static unsafe partial class Bart
 
     /// <summary>
     /// Tests whether some columns help to predict the response: the model is compared with models of data whose rows of these columns are permuted together.
+    /// This is the test for whether a column matters given the others; a factor is permuted as a whole. The p-value does not say
+    /// how much it matters: for that, compare the error out of sample (KFoldCv) with and without the column.
     /// </summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict.</param>
@@ -1015,7 +1017,10 @@ public static unsafe partial class Bart
         return Matrix(data.Rows, p, values);
     }
 
-    /// <summary>Selects features by comparing how often the trees split on them with how often they do when the response is permuted (Bleich et al. 2014).</summary>
+    /// <summary>Selects features by comparing how often the trees split on them with how often they do when the response is permuted (Bleich et al. 2014).
+    /// Not selected does not mean unimportant. The proportions sum to 1, so a few strong features, which take most of the splits,
+    /// push the others below their own proportions under permuted responses, however much they matter; and every level of a
+    /// factor is judged by itself. To ask whether a column matters, use CovImportanceTest.</summary>
     /// <remarks>
     /// <para>
     /// As in R, the models have one chain for a regression and one per thread for a classification, whatever <c>NumChains</c> says, at most 250
@@ -1135,7 +1140,10 @@ public static unsafe partial class Bart
         return names.Length == 0 ? [] : System.Text.Encoding.UTF8.GetString(names, 0, names.Length - 1).Split('\0');
     }
 
-    /// <summary>How much models of the same data use each feature (R's investigate_var_importance()).</summary>
+    /// <summary>How much models of the same data use each feature (R's investigate_var_importance()).
+    /// The proportions say how the trees use the features, not whether a feature matters: a factor has a proportion per level
+    /// (add them up for the column), and strong features take splits from the others. To ask whether a column matters, use
+    /// CovImportanceTest.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict.</param>
     /// <param name="options">The settings of the models, except for the number of trees; null for the defaults.</param>
