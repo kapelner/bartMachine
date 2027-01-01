@@ -50,7 +50,7 @@ class Options(TypedDict, total=False):
     factor_orders: int | None  #: split a factor of many levels by so many random orders of its levels; 0: an indicator per level
     use_missing_data: bool | None  #: let the trees send missing values left or right; without it they are an error
     missing_indicators: bool | None  #: with use_missing_data, also add a column that says where each column is missing
-    s_sq_y: str | None  #: the estimate for the prior of sigma^2: "mse" of a linear regression, or "var", the variance of y
+    s_sq_y: str | None  #: the estimate for the prior of sigma^2: "mse" of a linear regression ("var" if that leaves fewer than a fifth of the rows as degrees of freedom), "mse_df", its squared residuals divided by the degrees of freedom, or "var", the variance of y
     sig_sq_est: float | None  #: that estimate itself, on the scale of y
     #: ``"none"`` (the default), or ``"log"``: a regression of log(y), y > 0, whose predictions, intervals and errors of :func:`k_fold_cv` are on the scale of y. For
     #: :func:`bart_machine`, :func:`bart_machine_extended`, :func:`bart_machine_cv` and :func:`k_fold_cv`; elsewhere give log(y) as the response
@@ -141,6 +141,18 @@ def _warn_of_new_data(core: Any, X: Any) -> None:
     text = "" if given is None else core.new_data_warning(*given)
     if text:
         warnings.warn(text, stacklevel=4)
+
+
+def _fitted(make: Callable[[Any], Any], stacklevel: int = 3) -> Callable[[Any], Any]:
+    """What makes the model of one that the engine just fitted, with its warning about covariates that are called as a column that the model adds"""
+
+    def complete(core: Any) -> Any:
+        text = core.fit_warning()
+        if text:
+            warnings.warn(text, stacklevel=stacklevel)
+        return make(core)
+
+    return complete
 
 
 def _warn_of_few_permutations(num_permutations: int, alpha: float) -> None:

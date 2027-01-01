@@ -102,7 +102,8 @@ final class Native {
             JAVA_LONG.withName("size"), JAVA_INT.withName("num_effect_trees"), MemoryLayout.paddingLayout(4), JAVA_DOUBLE.withName("effect_alpha"),
             JAVA_DOUBLE.withName("effect_beta"), JAVA_DOUBLE.withName("effect_k"), ADDRESS.withName("propensity_scores"),
             JAVA_INT.withName("overlap_chisq"), MemoryLayout.paddingLayout(4), JAVA_DOUBLE.withName("overlap_cut"),
-            JAVA_INT.withName("exclude_flagged"), MemoryLayout.paddingLayout(4), JAVA_DOUBLE.withName("conf_level"));
+            JAVA_INT.withName("exclude_flagged"), MemoryLayout.paddingLayout(4), JAVA_DOUBLE.withName("conf_level"),
+            JAVA_INT.withName("impute"), MemoryLayout.paddingLayout(4));
 
     /** bart_check_options */
     static final MemoryLayout CHECK_OPTIONS = MemoryLayout.structLayout(
@@ -254,6 +255,7 @@ final class Native {
     static final MethodHandle WRAPPER_EVENT_LEVEL = function("bart_wrapper_event_level", FunctionDescriptor.of(ADDRESS, ADDRESS));
     static final MethodHandle WRAPPER_SUMMARY = returnsInt("bart_wrapper_summary", ADDRESS, ADDRESS);
     static final MethodHandle WRAPPER_SUMMARY_TEXT = returnsInt("bart_wrapper_summary_text", ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle WRAPPER_FIT_WARNING = returnsInt("bart_wrapper_fit_warning", ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle WRAPPER_FIT_RESULTS = returnsInt("bart_wrapper_fit_results", ADDRESS, ADDRESS);
     static final MethodHandle WRAPPER_CAUSAL_EFFECTS =
             returnsInt("bart_wrapper_causal_effects", ADDRESS, ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_INT, ADDRESS);
@@ -432,6 +434,7 @@ final class Native {
     static final MethodHandle BCF_FIT_RESULTS = returnsInt("bart_bcf_fit_results", ADDRESS, ADDRESS);
     static final MethodHandle BCF_EFFECTS = returnsInt("bart_bcf_effects", ADDRESS, ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_INT, ADDRESS);
     static final MethodHandle BCF_SUMMARY_TEXT = returnsInt("bart_bcf_summary_text", ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle BCF_FIT_WARNING = returnsInt("bart_bcf_fit_warning", ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle BCF_NEW_DATA_WARNING = returnsInt("bart_bcf_new_data_warning", ADDRESS, ADDRESS, ADDRESS, ADDRESS);
 
     static final MethodHandle SUMMARY_VALUES = returnsInt("bart_summary_values", ADDRESS, JAVA_DOUBLE, ADDRESS);

@@ -34,6 +34,14 @@ struct ModelMatrix {
 ModelMatrix model_matrix(const std::vector<DataColumn>& columns, int n, bool missing_indicators,
                          const std::vector<std::string>* features, int factor_orders = 0);
 
+// A covariate of numbers with the name of a column that the model adds (reserved) is called "x_<name>" in the matrix, with more "x_" if the data have such a column: the
+// columns with these names. Only the names in the matrix change: the data, also new data, keep theirs.
+std::vector<DataColumn> beside_added_columns(std::vector<DataColumn> columns, const std::vector<std::string>& reserved);
+// The same at new rows, for the features of a fit: a column is renamed if the features have its new name and not its own
+std::vector<DataColumn> beside_added_columns_as_in(std::vector<DataColumn> columns, const std::vector<std::string>& features);
+// What the user is told of it, a line per renamed column; "" if there are none. renamed: what one of the two functions made of the columns
+std::string renamed_columns_warning(const std::vector<DataColumn>& columns, const std::vector<DataColumn>& renamed);
+
 }  // namespace bart
 
 #endif

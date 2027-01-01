@@ -34,7 +34,7 @@ held_out_of_model = function(bart_machine, folds, seed, num_replicates = 0L, tim
 	x = training_design_rows(bart_machine)
 	augment = if (is.null(bart_machine$additions)) list() else additions_for_engine(bart_machine$additions, x, bart_machine$y)
 	bart_held_out_cpp(matrix(as.numeric(x), nrow(x), ncol(x)), engine_response(bart_machine), refit_settings(bart_machine, one_chain = TRUE),
-		prior_variance_settings(bart_machine), identical(bart_machine$s_sq_y, "var"), augment, models_log_response(bart_machine),
+		prior_variance_settings(bart_machine), augment, models_log_response(bart_machine),
 		if (is_soft(bart_machine)) 0.1 else NA_real_, folds, max(folds), as.integer(num_replicates), as.integer(seed), as.numeric(times), log_time,
 		as.integer(bart_machine_num_cores()), verbose)
 }

@@ -83,7 +83,7 @@ fn structs_and_functions_are_those_of_the_header() {
     fields!(of_rust, bart_extended_options: size linear_covariates num_linear_covariates random_intercepts y_upper heteroskedastic num_variance_trees ordinal_link prob_rule
         variance_prior_sd);
     of_rust.push(format!("bart_bcf_options {}", size_of::<bart_bcf_options>()));
-    fields!(of_rust, bart_bcf_options: size num_effect_trees effect_alpha effect_beta effect_k propensity_scores overlap_chisq overlap_cut exclude_flagged conf_level);
+    fields!(of_rust, bart_bcf_options: size num_effect_trees effect_alpha effect_beta effect_k propensity_scores overlap_chisq overlap_cut exclude_flagged conf_level impute);
     of_rust.push(format!("bart_check_options {}", size_of::<bart_check_options>()));
     fields!(of_rust, bart_check_options: size new_data new_y num_new_y new_exposure num_new_exposure new_y_upper num_new_y_upper new_time num_new_time new_event
         num_new_event k_folds folds_vec num_folds_vec conf_level has_seed seed num_bins statistics statistic_names num_statistics
@@ -107,7 +107,7 @@ fn structs_and_functions_are_those_of_the_header() {
         "kinds {BART_KIND_REGRESSION} {BART_KIND_CLASSIFICATION} {BART_KIND_CAUSAL} {BART_KIND_SURVIVAL} {BART_KIND_COMPETING_RISKS} {BART_KIND_RECURRENT} \
          {BART_KIND_HURDLE} {BART_PROPENSITY_NONE} {BART_PROPENSITY_ESTIMATED} {BART_PROPENSITY_GIVEN} {BART_KIND_COUNT}"
     ));
-    of_rust.push(format!("codes {BART_OK} {BART_INVALID} {BART_FAILED} {BART_INTERRUPTED} {BART_OLS} {BART_VARIANCE}"));
+    of_rust.push(format!("codes {BART_OK} {BART_INVALID} {BART_FAILED} {BART_INTERRUPTED} {BART_OLS} {BART_VARIANCE} {BART_OLS_DF}"));
     assert_eq!(of_c.lines().collect::<Vec<_>>(), of_rust);
 }
 

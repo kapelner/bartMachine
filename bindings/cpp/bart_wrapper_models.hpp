@@ -126,6 +126,7 @@ class WrapperModel {
   std::string summary_text() const;
   // R's warning when new covariates have features that the training data did not, which predictions ignore; "": none (see BartModel)
   std::string new_data_warning(const Table& covariates) const;
+  std::string fit_warning() const;  // of covariates with the name of a column that the model adds; "": none
 
   // Causal: the individual effects at new rows. propensity_scores: with Propensity::given, the scores of the rows; else null.
   // cate_draws (n x G), cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1

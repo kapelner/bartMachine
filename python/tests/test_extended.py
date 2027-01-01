@@ -300,13 +300,48 @@ def test_causal_forests_are_rs(name, tmp_path):
     assert pickle.loads(pickle.dumps(fitted)).to_bytes() == file
 
 
+def test_causal_forests_impute_missing_covariates(tmp_path):
+    holes = {**X, "x1": [math.nan if i % 7 == 0 else v for i, v in enumerate(X["x1"])], "g": [None if i % 9 == 0 else v for i, v in enumerate(X["g"])]}
+    few = {**OPTIONS, "num_samples": 20}
+    given = dict(num_effect_trees=5, propensity=SCORES, num_threads=2, **few)  # the last bits of estimated scores differ between the fit and its rows as new data
+    model = bartmachine.bart_machine_bcf(holes, OF["treatment"], Y, **given)
+    missing = [sum(v is None or v != v for v in holes[name]) for name in ("x1", "g")]
+    assert f"missing values imputed: {missing[0]} of x1, {missing[1]} of g" in model.summary()
+    assert np.allclose(model.bcf_effects(holes, propensity=SCORES)["cate_mean"], model.fit_results()["cate_mean"], rtol=0, atol=1e-10)
+    new = {name: values[:3] for name, values in X.items()}
+    gaps = {**new, "x1": [math.nan, 0.5, 0.5], "g": [None, *new["g"][1:]]}
+    scores = SCORES[:3]
+    assert np.isfinite(model.bcf_effects(gaps, propensity=scores)["cate_draws"]).all()
+    with pytest.raises(ValueError, match='"x2" has missing values here and had none'):
+        model.bcf_effects({**new, "x2": [math.nan, 0.5, 0.5]}, propensity=scores)
+    model.bart_machine_save(tmp_path / "m.bart")
+    loaded = bartmachine.bart_machine_load(tmp_path / "m.bart")
+    assert loaded.bcf_effects(new, propensity=scores)["cate_mean"].tolist() == model.bcf_effects(new, propensity=scores)["cate_mean"].tolist()
+    with pytest.raises(ValueError, match="no models to impute"):
+        loaded.bcf_effects(gaps, propensity=scores)
+    assert np.isfinite(model.check_causal_assumptions(holes, k_folds=2, plot=False, seed=1).sensitivity["estimate"]).all()
+
+
+def test_a_covariate_called_propensity(tmp_path):
+    named, text = {**X, "propensity": X["x1"]}, '"propensity" is called "x_propensity"'
+    made = []
+    (warning, where), = warnings_of(lambda: made.append(bartmachine.bart_machine_bcf(named, OF["treatment"], Y, num_effect_trees=5, **OPTIONS)))
+    assert text in warning and where == __file__
+    build = bartmachine.bart_machine_bcf(named, OF["treatment"], Y, num_effect_trees=5, wait=False, **OPTIONS)
+    (warning, where), = warnings_of(build.bart_machine_wait)
+    assert text in warning and where == __file__
+    made[0].bart_machine_save(tmp_path / "m.bart")
+    new = {name: values[:5] for name, values in named.items()}
+    assert warnings_of(lambda: made.append(bartmachine.bart_machine_load(tmp_path / "m.bart"))) == []
+    assert made[1].bcf_effects(new)["cate_mean"].tolist() == made[0].bcf_effects(new)["cate_mean"].tolist()
+    assert warnings_of(lambda: made[0].bcf_effects(new, verbose=True)) == []
+
+
 def test_refusals_of_causal_forests():
     with pytest.raises(ValueError, match="both values"):
         bartmachine.bart_machine_bcf(X, np.ones(N), Y, **OPTIONS)
-    with pytest.raises(ValueError):
-        bartmachine.bart_machine_bcf({**X, "x1": [math.nan, *X["x1"][1:]]}, OF["treatment"], Y, **OPTIONS)
-    with pytest.raises(ValueError, match="propensity"):
-        bartmachine.bart_machine_bcf({**X, "propensity": X["x1"]}, OF["treatment"], Y, **OPTIONS)
+    with pytest.raises(ValueError, match="missing"):
+        bartmachine.bart_machine_bcf({**X, "x1": [math.nan, *X["x1"][1:]]}, OF["treatment"], Y, impute=False, **OPTIONS)
     with pytest.raises(ValueError, match="overlap_rule"):
         forest(True, overlap_rule="max")
     with pytest.raises(bartmachine.Interrupted):

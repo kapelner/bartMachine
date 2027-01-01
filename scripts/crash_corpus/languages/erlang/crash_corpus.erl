@@ -6,6 +6,7 @@
 start() ->
     [Corpus, Results | More] = init:get_plain_arguments(),
     First = case More of [F | _] -> list_to_integer(F); [] -> 0 end,
+    ok = logger:set_primary_config(level, error),
     {ok, Out} = file:open(Results, [append, raw, binary]),  % every line is written at once: a crash must not lose what came before it
     put(out, Out),
     cases(read_lines(filename:join(Corpus, "cases.txt")), Corpus, First, {none, none}),
@@ -57,6 +58,7 @@ say(Fields) ->
 attempt(What, Action) ->
     try Action() of
         {ok, Value} -> {ok, Value};
+        {error, {invalid, <<"there is no option", _/binary>> = Message}} -> say([What, <<"error">>, Message]), failed;  % the runner's
         {error, {Kind, Message}} when Kind =:= invalid; Kind =:= failed -> say([What, <<"refused">>, Message]), failed;
         Other -> say([What, <<"error">>, print(Other)]), failed
     catch
@@ -68,9 +70,12 @@ print(Term) -> unicode:characters_to_binary(io_lib:format("~0tP", [Term, 30])).
 %% ---- the package
 
 fit(#{function := Function, arguments := Given, levels := Levels}, X, Threads) ->
-    A = maps:map(fun(s_sq_y, <<"var">>) -> variance;  % the package's name of R's "var"
-                    (Name, V) when Name =:= s_sq_y; Name =:= family; Name =:= ordinal_link; Name =:= multiclass_method; Name =:= response_transform -> binary_to_atom(V);
+    A = maps:map(fun(s_sq_y, <<"var">>) -> variance;  % the package's names of R's
+                    (s_sq_y, <<"mse">>) -> ols;
+                    (s_sq_y, <<"mse_df">>) -> ols_df;
                     (linear_covariates, V) when is_binary(V) -> [V];
+                    (random_intercepts, V) -> V;
+                    (_, V) when is_binary(V) -> binary_to_atom(V);  % a choice
                     (_, V) -> V
                  end, Given#{num_threads => Threads}),
     Options = fun(Names) -> maps:without(Names, A) end,

@@ -71,6 +71,8 @@ const AugmentedModel = Union{BartExtendedModel, BartBcfModel}
 c_name(::BartExtendedModel, what) = Symbol("bart_extended_", what)
 c_name(::BartBcfModel, what) = Symbol("bart_bcf_", what)
 warning_name(model::AugmentedModel) = c_name(model, "new_data_warning")
+fit_warning_name(::BartBcfModel) = :bart_bcf_fit_warning
+Data(X, model::BartBcfModel) = as_in_training(Data(X), model)
 
 function Base.close(model::AugmentedModel)
     pointer, model.pointer = model.pointer, C_NULL
@@ -422,6 +424,7 @@ struct CBcfOptions
     overlap_cut::Cdouble
     exclude_flagged::Int32
     conf_level::Cdouble
+    impute::Int32
 end
 
 function c_bcf_defaults()
@@ -442,21 +445,24 @@ The options of [`bart_machine_bcf`](@ref) with their defaults, which are the eng
 | `effect_alpha`, `effect_beta`, `effect_k` | their prior, as `alpha`, `beta` and `k` of the others: shallower trees, shrunk more |
 | `propensity` | the propensity scores, one per row; `nothing`: estimated by a probit model of the treatment |
 | `overlap_rule`, `overlap_cut`, `exclude_flagged`, `conf_level` | of the average effects, as in [`default_wrapper_options`](@ref) |
+| `impute` | `true`: missing values of a covariate are imputed: each covariate that has some is predicted from the other covariates by a [`bart_machine`](@ref) model of the rows that have it, a number by its posterior mean and a factor by its most probable level. Never from the treatment or the response, which would bias the effects. These models also impute new data. The uncertainty of the imputed values is not part of that of the effects. `false`: missing values are an error |
 """
 function default_bcf_options()
     o, b = c_bcf_defaults()
     return merge(options_of(o), (;
         num_effect_trees = Int(b.num_effect_trees), b.effect_alpha, b.effect_beta, b.effect_k, propensity = nothing,
         overlap_rule = b.overlap_chisq != 0 ? :chisq : :sd, overlap_cut = isnan(b.overlap_cut) ? nothing : b.overlap_cut,
-        exclude_flagged = b.exclude_flagged != 0, b.conf_level,
+        exclude_flagged = b.exclude_flagged != 0, b.conf_level, impute = b.impute != 0,
     ))
 end
 
 """
     bart_machine_bcf(X, treatment, y; propensity = nothing, progress = nothing, stop = nothing, verbose = false, wait = true, options...)
 
-A Bayesian causal forest (R's `bart_machine_bcf()`): `treatment` is 0 or 1 (or `false`, `true`) per row, both present, and `y` a numeric response. `X` must have no
-missing values and no column named `propensity`. The propensity scores are estimated unless they are given. `options`: see [`default_bcf_options`](@ref).
+A Bayesian causal forest (R's `bart_machine_bcf()`): `treatment` is 0 or 1 (or `false`, `true`) per row, both present, and `y` a numeric response. Missing
+values of `X` are imputed unless `impute = false`; the models that do it are not in the file of [`bart_machine_save`](@ref), so a model read from it needs new data without missing values
+([`bart_machine_causal`](@ref) can also let the trees use them: `use_missing_data = true`). A covariate of numbers named `propensity`, as the column that the model adds, is called
+`x_propensity` in the trees, with a warning; new data keep the name. The propensity scores are estimated unless they are given. `options`: see [`default_bcf_options`](@ref).
 With `verbose = true` it says, as R, that the propensity scores are estimated, if they are. Returns a [`BartBcfModel`](@ref), with [`summary_values`](@ref)
 (the average effects), [`fit_results`](@ref) (the effects at the training rows) and [`bcf_effects`](@ref) (at new rows); or, with `wait = false`, a [`BartMachineBuild`](@ref) at once,
 as [`bart_machine`](@ref).
@@ -481,11 +487,11 @@ function bart_machine_bcf(X, treatment::AbstractVector, y::AbstractVector; progr
             GC.@preserve scores begin
                 b = Ref(CBcfOptions(c_bcf_defaults()[2].size, int32(:num_effect_trees, o.num_effect_trees), o.effect_alpha, o.effect_beta, o.effect_k,
                     scores === nothing ? C_NULL : pointer(scores), o.overlap_rule === :chisq, o.overlap_cut === nothing ? NaN : o.overlap_cut,
-                    o.exclude_flagged, o.conf_level))
+                    o.exclude_flagged, o.conf_level, o.impute))
                 verbose && show_message(engine_text((buffer, size) ->
                     ccall(sym(:bart_bcf_fit_messages), Int32, (Ref{CBcfOptions}, Ptr{UInt8}, Ref{Csize_t}), b, buffer, size)))
                 made = fit_or_start(@both(:bart_fit_bcf, (Ptr{Cvoid}, Ptr{Float64}, Ptr{Float64}, Ref{COptions}, Ref{CBcfOptions}, Int32), table, t, y, c, b, threads)...,
-                    pointer -> BartBcfModel(pointer, o.num_threads), wait, progress, stop)
+                    pointer -> with_fit_warning(BartBcfModel(pointer, o.num_threads)), wait, progress, stop)
             end
         end
     end
@@ -524,10 +530,11 @@ fit_results(model::BartBcfModel) =
 """
     bcf_effects(model::BartBcfModel, X; propensity = nothing, conf_level = 0.95, verbose = false)
 
-R's `bcf_effects()`: the effects at the rows of `X` (`propensity`: their propensity scores, if the model was given scores), with the names of a model of [`bart_machine_causal`](@ref), and `ate_draws`, the draws of their mean over the rows.
+R's `bcf_effects()`: the effects at the rows of `X` (`propensity`: their propensity scores, if the model was given scores), with the names of a model of [`bart_machine_causal`](@ref), and `ate_draws`, the draws of their mean over the rows. Missing values
+are imputed by the models of the fit (`impute` of [`bart_machine_bcf`](@ref)); an error for a covariate that had none there, and for a model read from a file.
 """
 function bcf_effects(model::BartBcfModel, X; propensity = nothing, conf_level::Real = 0.95, verbose::Bool = false)
-    data = Data(X)
+    data = Data(X, model)
     scores = propensity === nothing ? nothing : Vector{Float64}(propensity)
     scores === nothing || rows("propensity", scores, data)
     with_table(data) do table

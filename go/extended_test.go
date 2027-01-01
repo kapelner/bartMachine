@@ -9,6 +9,7 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"math"
 	"path/filepath"
 	"regexp"
@@ -593,6 +594,55 @@ func TestCausalForestsAreRs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCausalForestsImputeMissingCovariates(t *testing.T) {
+	_, d := readColumns(t, "wrappers", "data.csv")
+	treatment, y, x1, g := floats(t, d["treatment"]), floats(t, d["y"]), floats(t, d["x1"]), slices.Clone(d["g"])
+	missing := [2]int{}
+	for i := range y {
+		if i%7 == 0 {
+			x1[i] = math.NaN()
+			missing[0]++
+		}
+		if i%9 == 0 {
+			g[i] = ""
+			missing[1]++
+		}
+	}
+	table := func(rows int) *Table {
+		return NewTable().Numbers("x1", x1[:rows]).Numbers("x2", floats(t, d["x2"][:rows])).Factor("g", g[:rows], "")
+	}
+	b, o := DefaultBCFOptions(), smallExtended(2)
+	b.NumEffectTrees, b.Propensity = 5, floats(t, d["x1"]) // given, as the last bits of estimated scores differ between the fit and its rows as new data
+	for i := range b.Propensity {
+		b.Propensity[i] = 0.3 + 0.4*b.Propensity[i]
+	}
+	model := must(BartMachineBcf(background, table(len(y)), treatment, y, o, b))(t)
+	if text := must(model.Summary())(t); !strings.Contains(text, fmt.Sprintf("missing values imputed: %d of x1, %d of g", missing[0], missing[1])) {
+		t.Error(text)
+	}
+	trained := must(model.FitResults())(t).Values("cate_mean")
+	for i, v := range must(model.BcfEffects(background, table(9), b.Propensity[:9], 0.95))(t).Values("cate_mean") {
+		if !(math.Abs(v-trained[i]) < 1e-10) {
+			t.Error(i, v, trained[i])
+		}
+	}
+	_, err := model.BcfEffects(background, NewTable().Numbers("x1", []float64{0.5}).Numbers("x2", []float64{math.NaN()}).Factor("g", []string{"a"}), b.Propensity[:1], 0.95)
+	wantError(t, err, "\"x2\" has missing values here and had none")
+	check := DefaultCausalAssumptionsOptions()
+	check.KFolds = 2
+	must(model.CheckCausalAssumptions(background, table(len(y)), check))(t)
+	loaded := must(UnmarshalAny(must(model.MarshalBinary())(t)))(t).(*BCFModel)
+	_, err = loaded.BcfEffects(background, table(9), b.Propensity[:9], 0.95)
+	wantError(t, err, "no models to impute")
+	whole := firstOf(t, d, 9)
+	if !slices.Equal(must(loaded.BcfEffects(background, whole, b.Propensity[:9], 0.95))(t).Values("cate_draws"), must(model.BcfEffects(background, whole, b.Propensity[:9], 0.95))(t).Values("cate_draws")) {
+		t.Error("the loaded model predicts something else")
+	}
+	b.Impute = false
+	_, err = BartMachineBcf(background, table(len(y)), treatment, y, o, b)
+	wantError(t, err, "missing")
 }
 
 // The rest of what a verbose fit says, of the options that have a message. A Values response is never integer, so R's line on it does not come.

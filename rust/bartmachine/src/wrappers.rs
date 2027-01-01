@@ -147,6 +147,9 @@ pub enum CountFamily {
 
 /// The settings of the models built on the fits, besides those of [`Options`]. The defaults are the engine's.
 ///
+/// These models add columns to the covariates: `treatment` and `propensity_score`, `time`, or `time`, `num_previous` and `time_since`. A covariate of numbers with the name of one
+/// is called `x_<name>` in the trees, with a warning on the standard error ([`WrapperModel::fit_warning`]); new data keep the name.
+///
 /// ```
 /// use bartmachine::WrapperOptions;
 /// let w = WrapperOptions::new().num_time_points(8);
@@ -701,7 +704,13 @@ impl WrapperModel {
     pub(crate) fn fitted(pointer: *mut ffi::bart_wrapper, options: &Options) -> Result<Self> {
         let mut model = WrapperModel::from_raw(pointer, options.num_threads)?;
         model.verbose = options.verbose;
+        warn(model.fit_warning()?);
         Ok(model)
+    }
+    /// What a fit warns of on the standard error, always: a covariate of numbers with the name of a column that the model adds is called `x_<name>` in the trees; new data
+    /// keep the name. `None`: there is none
+    pub fn fit_warning(&self) -> Result<Option<String>> {
+        some_text(|buffer, size| unsafe { ffi::bart_wrapper_fit_warning(self.raw(), buffer, size) })
     }
     pub(crate) fn raw(&self) -> *const ffi::bart_wrapper {
         self.pointer.as_ptr()

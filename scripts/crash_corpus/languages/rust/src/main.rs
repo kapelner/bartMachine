@@ -109,7 +109,9 @@ fn fit(case: &Case, x: &[Column], num_threads: usize) -> Result<AnyModel, Error>
     let (mut y, mut treatment, mut time, mut end_time, mut event) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (name, v) in &case.arguments {
         let numbers = || parsed::<f64>(v);
-        let size = || parsed::<usize>(v)[0];
+        // a number that the type of an option does not have, which no program could give, counts as refused
+        let typed = |type_name: &str| Error::Invalid(format!("{name} = {} is no {type_name}", v[0]));
+        let size = || v[0].parse::<usize>().map_err(|_| typed("usize"));
         let flag = || v[0] == "1";
         match name.as_str() {
             "y" => y = numbers(),
@@ -117,15 +119,24 @@ fn fit(case: &Case, x: &[Column], num_threads: usize) -> Result<AnyModel, Error>
             "time" => time = numbers(),
             "end_time" => end_time = numbers(),
             "event" => event = parsed(v),
-            "num_trees" => o = o.num_trees(size()),
-            "num_burn_in" => o = o.num_burn_in(size()),
-            "num_samples" => o = o.num_samples(size()),
-            "num_chains" => o = o.num_chains(size()),
-            "num_cuts" => o = o.num_cuts(size()),
-            "num_warm_start" => o = o.num_warm_start(size()),
-            "factor_orders" => o = o.factor_orders(size()),
-            "thin" => o = o.thin(size()),
-            "seed" => o = o.seed(parsed(v)[0]),
+            "num_trees" => o = o.num_trees(size()?),
+            "num_burn_in" => o = o.num_burn_in(size()?),
+            "num_samples" => o = o.num_samples(size()?),
+            "num_chains" => o = o.num_chains(size()?),
+            "num_cuts" => o = o.num_cuts(size()?),
+            "num_warm_start" => o = o.num_warm_start(size()?),
+            "factor_orders" => o = o.factor_orders(size()?),
+            "thin" => o = o.thin(size()?),
+            "seed" => o = o.seed(v[0].parse().map_err(|_| typed("i32"))?),
+            "alpha" => o = o.alpha(numbers()[0]),
+            "beta" => o = o.beta(numbers()[0]),
+            "k" => o = o.k(numbers()[0]),
+            "q" => o = o.q(numbers()[0]),
+            "nu" => o = o.nu(numbers()[0]),
+            "sig_sq_est" => o = o.sig_sq_est(numbers()[0]),
+            "mh_prob_steps" => o = o.mh_prob_steps(numbers().try_into().expect("3 numbers")),
+            "cov_prior_vec" => o = o.cov_prior_vec(numbers()),
+            "keep_leaf_y_avg" => o = o.keep_leaf_y_avg(flag()),
             "quantile" => o = o.quantile(numbers()[0]),
             "change_any_node" => o = o.change_any_node(flag()),
             "dispersed_starts" => o = o.dispersed_starts(flag()),
@@ -135,12 +146,17 @@ fn fit(case: &Case, x: &[Column], num_threads: usize) -> Result<AnyModel, Error>
             "sparse" => o = o.sparse(flag()),
             "use_missing_data" => o = o.use_missing_data(flag()),
             "s_sq_y" if v[0] == "var" => o = o.s_sq_y(VarianceEstimate::Variance),
+            "s_sq_y" if v[0] == "mse_df" => o = o.s_sq_y(VarianceEstimate::OlsDf),
+            "s_sq_y" if v[0] == "mse" => o = o.s_sq_y(VarianceEstimate::Ols),
             "response_transform" if v[0] == "log" => o = o.response_transform(ResponseTransform::Log),
             "censored" => extended = extended.censored(v.iter().map(|c| c == "1").collect::<Vec<_>>()),
             "heteroskedastic" => extended = extended.heteroskedastic(flag()),
+            "num_variance_trees" => extended = extended.num_variance_trees(size()?),
+            "variance_prior_sd" => extended = extended.variance_prior_sd(numbers()[0]),
             "linear_covariates" => extended = extended.linear_covariates(v),
             "random_intercepts" => extended = extended.random_intercepts(&v[0]),
             "ordinal_link" if v[0] == "cloglog" => extended = extended.ordinal_link(OrdinalLink::Cloglog),
+            "ordinal_link" if v[0] == "probit" => extended = extended.ordinal_link(OrdinalLink::Probit),
             "multiclass_method" => {
                 multiclass = multiclass.multiclass_method(match v[0].as_str() {
                     "sequential" => MulticlassMethod::Sequential,
@@ -151,9 +167,19 @@ fn fit(case: &Case, x: &[Column], num_threads: usize) -> Result<AnyModel, Error>
                 })
             }
             "family" if v[0] == "negative_binomial" => wrapper = wrapper.family(CountFamily::NegativeBinomial),
+            "family" if v[0] == "poisson" => wrapper = wrapper.family(CountFamily::Poisson),
+            "prior_sd" => wrapper = wrapper.prior_sd(numbers()[0]),
+            "dispersion_prior" => wrapper = wrapper.dispersion_prior(numbers().try_into().expect("2 numbers")),
+            "log_transform" => wrapper = wrapper.log_transform(flag()),
+            "conf_level" => (wrapper, bcf) = (wrapper.conf_level(numbers()[0]), bcf.conf_level(numbers()[0])),
+            "num_time_points" => wrapper = wrapper.num_time_points(size()?),
             "exposure" => wrapper = wrapper.exposure(numbers()),
-            "num_effect_trees" => bcf = bcf.num_effect_trees(size()),
-            "num_trees_cvs" => cv = cv.num_trees_cvs(parsed::<usize>(v)),
+            "num_effect_trees" => bcf = bcf.num_effect_trees(size()?),
+            "effect_alpha" => bcf = bcf.effect_alpha(numbers()[0]),
+            "effect_beta" => bcf = bcf.effect_beta(numbers()[0]),
+            "effect_k" => bcf = bcf.effect_k(numbers()[0]),
+            "impute" => bcf = bcf.impute(flag()),
+            "num_trees_cvs" => cv = cv.num_trees_cvs(v.iter().map(|n| n.parse::<usize>().map_err(|_| typed("usize"))).collect::<Result<Vec<_>, _>>()?),
             "k_cvs" => cv = cv.k_cvs(numbers()),
             "nu_cvs" => cv = cv.nu_q_cvs([(numbers()[0], parsed(&case.arguments["q_cvs"])[0])]),
             "q_cvs" => {} // with nu_cvs
@@ -225,18 +251,19 @@ fn predictions(case: &Case, model: &AnyModel, x: &[Column]) -> Result<Prediction
 }
 
 fn wrapper_predictions(case: &Case, m: &WrapperModel, x: &Table<'_>) -> Result<Predictions, Error> {
+    let level = case.arguments.get("conf_level").map_or(0.95, |v| parsed(v)[0]); // as R: that of the fit
     Ok(match case.function.as_str() {
-        "bart_machine_causal" => picked(m.predict_causal(x, None, 0.95)?, &["cate_mean", "mu_0", "mu_1"]),
-        "bart_machine_survival" => picked(m.predict_survival(x, None, 0.95)?, &["survival_mean", "survival_lower", "survival_upper"]),
-        "bart_machine_competing_risks" => picked(m.predict_survival(x, None, 0.95)?, &["survival_mean", "incidence_mean"]),
+        "bart_machine_causal" => picked(m.predict_causal(x, None, level)?, &["cate_mean", "mu_0", "mu_1"]),
+        "bart_machine_survival" => picked(m.predict_survival(x, None, level)?, &["survival_mean", "survival_lower", "survival_upper"]),
+        "bart_machine_competing_risks" => picked(m.predict_survival(x, None, level)?, &["survival_mean", "incidence_mean"]),
         "bart_machine_recurrent" => {
             let (histories, ends) = (event_times(case), parsed::<f64>(&case.arguments["end_time"]));
             let histories: Vec<_> = case.rows.iter().map(|&i| histories[i].clone()).collect();
             let ends: Vec<_> = case.rows.iter().map(|&i| ends[i]).collect();
-            picked(m.predict_recurrent(x, &histories, &ends, 0.95)?, &["expected_mean"])
+            picked(m.predict_recurrent(x, &histories, &ends, level)?, &["expected_mean"])
         }
-        "bart_machine_hurdle" => picked(m.predict_hurdle(x, 0.95, None, false)?, &["mean", "lower", "upper", "pi_lower", "pi_upper"]),
-        _ => picked(m.predict_count(x, Some(&[1.0]), 0.95, false)?, &["mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero"]),
+        "bart_machine_hurdle" => picked(m.predict_hurdle(x, level, None, false)?, &["mean", "lower", "upper", "pi_lower", "pi_upper"]),
+        _ => picked(m.predict_count(x, Some(&[1.0]), level, false)?, &["mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero"]),
     })
 }
 

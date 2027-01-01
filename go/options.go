@@ -12,10 +12,12 @@ import (
 type VarianceEstimate int
 
 const (
-	// OLS is the mean squared error of ordinary least squares.
+	// OLS is the mean squared residual of a linear regression or, if that leaves fewer than a fifth of the rows as degrees of freedom, the variance of the response.
 	OLS VarianceEstimate = C.BART_OLS
 	// Variance is the variance of the response.
 	Variance VarianceEstimate = C.BART_VARIANCE
+	// OLSDf is the squared residuals of a linear regression divided by its degrees of freedom.
+	OLSDf VarianceEstimate = C.BART_OLS_DF
 )
 
 // A ResponseTransform is what a regression models: the response or its logarithm.
@@ -104,7 +106,7 @@ type Options struct {
 	Seed *int32
 	// CovPriorVec says how often each column of the table is tried for splits, relative to the others. nil: equally often.
 	CovPriorVec []float64
-	// InteractionConstraints are groups of names of columns that may interact. Empty: all may.
+	// InteractionConstraints are groups of names of columns that may interact. Empty: all may. Of the columns that a model adds to the covariates: WrapperOptions.AddedWeights.
 	InteractionConstraints [][]string
 	// NumThreads is the number of threads; at first GOMAXPROCS.
 	NumThreads int

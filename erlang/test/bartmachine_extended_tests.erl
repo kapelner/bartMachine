@@ -414,3 +414,31 @@ missing_columns_and_infinity_test_() ->
         {ok, [_]} = bartmachine:predict(I, [{i, [infinity]}, {a, [1.0]}, {g, [<<"u">>]}, {h, [<<"p">>]}]),
         {error, _} = bartmachine:bart_machine([{i, [<<"text">> | lists:seq(2, N)]} | X], Y, Opts)
     end).
+
+forest_imputes_test_() ->
+    ?T(begin
+           #{x := [{x1, X1}, {x2, X2}, {g, G}] = X, y := Y, treatment := Treatment} = data(),
+           Few = (options(2))#{num_trees => 5, num_effect_trees => 3, num_burn_in => 10, num_samples => 20, num_chains => 1},
+           #{impute := true} = bartmachine:default_bcf_options(),
+           Rows = fun(From, To) -> [{Name, lists:sublist(V, From, To - From + 1)} || {Name, V} <- X] end,
+           Holes = [{x1, X1}, {x2, lists:duplicate(9, nan) ++ lists:nthtail(9, X2)}, {g, lists:sublist(G, 4) ++ lists:duplicate(8, undefined) ++ lists:nthtail(12, G)}],
+           {ok, Model} = bartmachine:bart_machine_bcf(Holes, Treatment, Y, Few),
+           {ok, Text} = bartmachine:summary(Model),
+           ?assertNotEqual(nomatch, string:find(Text, "missing values imputed: 9 of x2, 8 of g")),
+           {ok, One} = bartmachine:bart_machine_bcf(Holes, Treatment, Y, Few#{num_threads => 1}),
+           ?assertEqual(bartmachine:to_binary(Model), bartmachine:to_binary(One)),
+           {ok, #{cate_mean := Effects}} = bartmachine:bcf_effects(Model, Holes, #{}),
+           {ok, #{cate_mean := Fitted}} = bartmachine:bcf_fit_results(Model),
+           ?assert(lists:all(fun({A, B}) -> abs(A - B) < 1.0e-12 end, lists:zip(Effects, Fitted))),
+           Blank = fun(Missing) -> {ok, #{cate_mean := R}} = bartmachine:bcf_effects(Model, [hd(Rows(1, 3)), {x2, [Missing, Missing, Missing]}, {g, [Missing, Missing, Missing]}], #{}), R end,
+           ?assert(lists:all(fun is_float/1, Blank(nan))),  % the columns keep the types of the training data
+           ?assertEqual(Blank(nan), Blank(undefined)),
+           has(bartmachine:bcf_effects(Model, [{x1, [nan]}, {x2, [0.5]}, {g, [a]}], #{}), "had none"),
+           {ok, _} = bartmachine:check_causal_assumptions(Model, Holes, #{k_folds => 2, seed => 1, plot => false}),
+           has(bartmachine:bart_machine_bcf(Holes, Treatment, Y, Few#{impute => false}), "missing values"),
+           {ok, Bytes} = bartmachine:to_binary(Model),
+           {ok, Loaded} = bartmachine:from_binary(Bytes),
+           Draws = fun(M) -> {ok, #{cate_draws := R}} = bartmachine:bcf_effects(M, Rows(20, 25), #{}), R end,
+           ?assertEqual(Draws(Model), Draws(Loaded)),
+           has(bartmachine:bcf_effects(Loaded, Holes, #{}), "no models to impute")
+       end).

@@ -111,7 +111,7 @@ TEST_CASE("extreme data") {
       run({1, 1, 1, 1}, {0, 1, 2, 3}, 4, 1);                                                       // nothing to split on
       run({bart::NaN, bart::NaN, bart::NaN, 1, 2, 3}, {0, 1, 2}, 3, 2);                            // an all-missing predictor
       run({bart::INF, -bart::INF, 0, 1, bart::INF}, {0, 1, 2, 3, 9}, 5, 1);                        // infinite values
-      run({1e308, -1e308, 1e-308, 0, 5e-324}, {0, 1e300, -1e300, 3, 9}, 5, 1);                     // an overflowing range
+      run({1e308, -1e308, 1e-308, 0, 5e-324}, {0, 1e149, -1e149, 3, 9}, 5, 1);                     // an overflowing range of x, and the largest of y
       run({1, 2, 3, 4, 5, 6}, {2, 2, 2, 2, 2, 7}, 6, 1);
     }
   }
@@ -126,6 +126,8 @@ TEST_CASE("bad input is an error") {
   CHECK_THROWS(chain({1, 2, 3, bart::NaN}));
   CHECK_THROWS(chain({1, 2, 3, bart::INF}));
   CHECK_THROWS(chain({2, 2, 2, 2}));
+  CHECK_THROWS(chain({1, 2, 3, 1e151}));  // the variance would not be a number
+  CHECK_THROWS(chain({0, 0, 0, 1e-151}));
   s.cov_split_prior = {1, 1};
   CHECK_THROWS(chain({1, 2, 3, 4}));
   s.cov_split_prior.clear();

@@ -662,6 +662,8 @@ Results check_causal_assumptions(const AnyModel& model, const Table* training, c
   demand(training != nullptr, what + " needs the training data: give the covariates the model was fitted to, which it does not keep.");
   const std::size_t n = s.treatment.size();
   demand(training->num_rows == static_cast<int>(n), "the training data must have the rows the model was fitted to");
+  const std::shared_ptr<const internal::FilledTable> filled = s.impute ? s.impute(*training) : nullptr;
+  training = filled != nullptr ? &filled->table : training;
   demand(o.estimand >= 0 && o.estimand <= 2, "estimand must be ATE (0), ATT (1) or ATC (2)");
   const double conf = level_of(o, s.conf_level);
   std::vector<double> propensity;

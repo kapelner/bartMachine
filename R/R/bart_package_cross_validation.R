@@ -161,6 +161,7 @@ seed_or_from_r = function(seed){
 ##of every fold model is computed from its training rows, as build_bart_machine computes it. density: for regression, also ln_density, the log predictive
 ##densities of the responses at every point, on the scale of y, by models with the seeds of log_predictive_density().
 cross_validate_grid = function(X, y, folds_vec, grid, args, verbose, chain_share = 1, share_models = TRUE, density = FALSE){
+	args$run_in_sample = NULL #of the last model, not of these
 	first_point = if (is.null(grid)) NULL else as.list(grid[1, c("num_trees", "k", "nu", "q", "alpha")])
 	template = do.call(build_bart_machine_without_gibbs_sampling, c(list(X = X, y = y,
 			run_in_sample = FALSE, verbose = FALSE), first_point, args))
@@ -183,6 +184,7 @@ cross_validate_grid = function(X, y, folds_vec, grid, args, verbose, chain_share
 ##private: a search for the hyperparameters within the ranges of the values in a grid, by the engine. Returns a data frame with a row per
 ##trial in the order in which they were made. Models, folds and seeds are those of cross_validate_grid().
 search_hyperparameters = function(X, y, folds_vec, grid, method, budget, loss, args, verbose, chain_share = 1, share_models = TRUE){
+	args$run_in_sample = NULL #of the last model, not of these
 	template = do.call(build_bart_machine_without_gibbs_sampling, c(list(X = X, y = y,
 			run_in_sample = FALSE, verbose = FALSE), as.list(grid[1, c("num_trees", "k", "nu", "q", "alpha")]), args))
 	assert_numeric(grid$nu, lower = .Machine$double.eps, .var.name = "nu")

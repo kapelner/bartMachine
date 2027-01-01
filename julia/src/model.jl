@@ -339,12 +339,14 @@ end
 
 # ---- predictions
 
-# New data in the form of the training data: a column in which everything is missing is a column of numbers if it was one.
-function Data(X, model::BartModel)
-    data = Data(X)
+# New data in the form of the training data: a column in which everything is missing is of the type that it had there. The other kinds of model that have training_columns() have this method too.
+Data(X, model::BartModel) = as_in_training(Data(X), model)
+function as_in_training(data::Data, model)
     was_factor = Dict(name => !isempty(levels) for (name, levels) in training_columns(model))
     columns = map(data.columns) do c
-        c.is_factor && isempty(c.levels) && !get(was_factor, c.name, true) ? Column(c.name, fill(NaN, data.num_rows), Int32[], String[], false) : c
+        nothing_there = c.is_factor ? isempty(c.levels) : all(isnan, c.numbers)
+        nothing_there && get(was_factor, c.name, c.is_factor) != c.is_factor || return c
+        return c.is_factor ? Column(c.name, fill(NaN, data.num_rows), Int32[], String[], false) : Column(c.name, Float64[], fill(Int32(-1), data.num_rows), String[], true)
     end
     return Data(data.num_rows, columns)
 end

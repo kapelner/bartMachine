@@ -4,7 +4,7 @@
 #
 #   Rscript scripts/crash_corpus/crash_corpus.R [options]      (with the bartMachine under test in R_LIBS)
 #     --seed N        the case set (default 1): the same seed gives the same cases, data and fits
-#     --datasets A,B  only these data sets; "generated" and "real" are all of a group (default: both)
+#     --datasets A,B  only these data sets; "generated", "real" and "large" are all of a group (default: the first two, or any with --case)
 #     --models A,B    only these models
 #     --shard I/K     only cases I, I + K, ... of the set
 #     --case N[,N]    only these cases of the set, by number, to repeat a failure
@@ -20,8 +20,14 @@
 #   new_data   rows with their columns in another order, a level that training did not have, numbers far outside and missing values
 #   columns    new rows that lack a column are refused, and one column too many changes nothing
 #   intervals  credible and prediction intervals are finite and in order (class bartMachine)
-#   save       the model read back from its file predicts exactly the same
+#   save       the model read back from its file predicts exactly the same, also odd rows and credible intervals, and is saved as the same bytes again; for one case in
+#              FRESH_SESSION_EVERY also in a new session of R
+#   export     the same for bart_machine_export() and bart_machine_import() (but for the bytes)
 #   print      print() and summary() work
+#   doubled    fitted again with every number of X twice as large, and for some models also y: the predictions are exactly the same, or twice as large. Only
+#              without the linear regression of s_sq_y = "mse", whose last bits change, and for data that are neither huge nor tiny
+#   background built with wait = FALSE: exactly the same
+#   fn:<name>  three of the functions that analyse a model (functions.R), chosen at random for every case, so that over the cases all meet all kinds of data and models
 #   threads    fitted again on one thread, the predictions are exactly the same
 #
 # Failures: crash, timeout, error (one that R raised, not a message of the package), internal_warning (such as "NaNs produced"), not_finite,
@@ -38,9 +44,11 @@ option <- function(name, default = NULL) {
 listed <- function(text) if (is.null(text)) NULL else strsplit(text, ",", fixed = TRUE)[[1]]
 FAILURES <- c("crash", "timeout", "error", "internal_warning", "not_finite", "mismatch", "bad_interval", "refused_plain", "refused_later")
 SEED <- as.integer(option("seed", "1"))
+FRESH_SESSION_EVERY <- 10L
 here <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])))
 source(file.path(here, "data.R"), encoding = "UTF-8")
 source(file.path(here, "models.R"), encoding = "UTF-8")
+source(file.path(here, "functions.R"), encoding = "UTF-8")
 
 # ---- the cases ---------------------------------------------------------------------------------------------------------------------------------
 
@@ -84,6 +92,11 @@ text_of <- function(args) paste(names(args), vapply(args, function(a) paste(depa
 arguments_of <- function(args, X, model, seed) {
   if (anyNA(X, recursive = TRUE) && !isFALSE(model$missing_values)) args$use_missing_data <- TRUE
   if (!is.null(args$interaction_constraints)) args$interaction_constraints <- as.list(seq_along(X))
+  if (!is.null(args$cov_prior_vec)) { # a weight for every column of the matrix; not where their number depends on more than X
+    columns <- tryCatch(ncol(bartMachine::dummify_data(X)), error = function(e) 0L)
+    known <- columns > 0 && is.null(args$factor_orders) && is.null(args$missing_indicators) && is.null(model$linear)
+    args$cov_prior_vec <- if (known) 10^(-3 * (seq_len(columns) %% 3))
+  }
   out <- SMALL
   out[names(args)] <- args
   c(out, list(seed = seed), if (!isFALSE(model$verbose)) list(verbose = FALSE))
@@ -98,6 +111,7 @@ INTERNAL_MESSAGE <- paste0("^object '|^argument \"|could not find function|unuse
 # Whether an error is a message that the package wrote for the user: stop(call. = FALSE), stop() in one of its functions, or checkmate's
 is_refusal <- function(e) {
   message <- conditionMessage(e)
+  if (grepl("^no applicable method for '(tidy|glance|augment|predict)'", message)) return(TRUE)
   if (grepl("^Assertion on ", message)) return(TRUE)
   if (grepl(INTERNAL_MESSAGE, message)) return(FALSE)
   call <- conditionCall(e)
@@ -108,7 +122,8 @@ is_refusal <- function(e) {
 numbers_in <- function(x) {
   if (is.data.frame(x) || (is.list(x) && !is.null(names(x)))) {
     x <- unclass(x)
-    x <- x[!grepl("median|rmst", names(x))]  # not reached within the follow-up: documented as missing or infinite
+    # not reached within the follow-up: documented as missing or infinite; and the standard deviation of a single draw
+    x <- x[!grepl("median|rmst", names(x)) & !(names(x) == "sd" & vapply(x, function(v) is.numeric(v) && all(is.na(v)), NA))]
   }
   if (is.list(x)) return(unlist(lapply(x, numbers_in), use.names = FALSE))
   if (is.factor(x)) as.numeric(x) else if (is.numeric(x) || is.logical(x)) as.numeric(x) else NULL
@@ -143,15 +158,10 @@ odd_rows <- function(X, rows, missing, complete = NULL) {
   new[rev(seq_along(new))]
 }
 
-read_back <- function(m, args) {
-  file <- tempfile()
-  if (inherits(m, "bartMachine") && !is.null(args$factor_orders)) { # the file of all languages does not have them, as documented
-    bart_machine_export(m, file)
-    return(bart_machine_import(file))
-  }
-  bart_machine_save(m, file)
-  bart_machine_load(file)
-}
+# The ways to keep a model: the file of all languages, which documents that it does not have factor_orders, and for the classes that it takes R's own export
+formats_of <- function(m, args) Filter(Negate(is.null), list(
+  file = if (is.null(args$factor_orders)) list(write = bart_machine_save, read = bart_machine_load),
+  export = if (inherits(m, c("bartMachine", "bartMachineBCF"))) list(write = bart_machine_export, read = bart_machine_import)))
 
 run_steps <- function(case, picks, note) {
   model <- MODELS[[case$model]]
@@ -163,6 +173,7 @@ run_steps <- function(case, picks, note) {
   fit <- function() { set.seed(seed); model$fit(X, data$y, args) }
   rows <- unique(round(seq(1, nrow(X), length.out = min(5, nrow(X)))))
   is_bart <- identical(model$kind, "bart")
+  chosen_functions <- sample(names(FUNCTIONS), 3)
   m <- all <- NULL
   refit <- function() { # refused options are refused on plain data too
     set.seed(seed)
@@ -188,7 +199,7 @@ run_steps <- function(case, picks, note) {
       default <- all(picks == 1L)
       if (default && case$dataset == "plain") status[[1]] <- "refused_plain" else if (!default && refit()) status[[1]] <- "conflict"
     }
-    if (status[[1]] == "refused" && name != "fit") status[[1]] <- "refused_later"
+    if (status[[1]] == "refused" && name != "fit" && !startsWith(name, "fn:")) status[[1]] <- "refused_later"
     note(name, status[[1]], status[[2]], proc.time()[[3]] - start)
     status[[1]]
   }
@@ -224,13 +235,64 @@ run_steps <- function(case, picks, note) {
     check(calc_credible_intervals(m, X[rows, , drop = FALSE]), "credible intervals")
     if (identical(m$pred_type, "regression") && case$model != "quantile") check(calc_prediction_intervals(m, X[rows, , drop = FALSE]), "prediction intervals")
   })
-  if (!is.null(all) && !isFALSE(model$save)) step("save", {
-    loaded <- read_back(m, args)
-    if (case$model == "recurrent") loaded[c("event_times", "end_time")] <- m[c("event_times", "end_time")]
-    new <- X[rows, , drop = FALSE]
-    must_be_same(model$predict(loaded, new, rows), model$predict(m, new, rows), "predictions of the model and of its file")
-  })
+  if (!is.null(all) && !isFALSE(model$save)) {
+    training <- X[rows, , drop = FALSE]
+    odd <- odd_rows(X, rows, isTRUE(args$use_missing_data), if (!is.null(model$linear)) model$linear(X))
+    if (inherits(m, "bartMachineBCF")) { # what is kept has no models to impute
+      training <- bartMachine:::bcf_training_covariates(m)[rows, , drop = FALSE]
+      odd <- odd_rows(training, seq_along(rows), FALSE)
+    }
+    formats <- formats_of(m, args)
+    for (name in names(formats)) step(if (name == "file") "save" else "export", {
+      format <- formats[[name]]
+      file <- tempfile()
+      again <- tempfile()
+      on.exit(unlink(c(file, again)), add = TRUE)
+      format$write(m, file)
+      loaded <- format$read(file)
+      if (case$model == "recurrent") loaded[c("event_times", "end_time")] <- m[c("event_times", "end_time")]
+      must_be_same(model$predict(loaded, training, rows), model$predict(m, training, rows), "predictions of the model and of its file")
+      must_be_same(suppressWarnings(model$predict(loaded, odd, rows)), suppressWarnings(model$predict(m, odd, rows)), "predictions of odd rows of the model and of its file")
+      if (is_bart) must_be_same(calc_credible_intervals(loaded, training), calc_credible_intervals(m, training), "credible intervals of the model and of its file")
+      if (name == "file") { # a loaded model is a whole one
+        bart_machine_save(loaded, again)
+        if (!identical(readBin(again, "raw", file.size(again)), readBin(file, "raw", file.size(file)))) failure("mismatch", "the loaded model is saved as other bytes")
+      }
+      if (case$id %% FRESH_SESSION_EVERY == SEED %% FRESH_SESSION_EVERY && case$model != "recurrent") {
+        data_file <- tempfile()
+        result <- tempfile()
+        on.exit(unlink(c(data_file, result)), add = TRUE)
+        saveRDS(list(X = training, bcf = inherits(m, "bartMachineBCF"), exposure = case$model == "negative_binomial"), data_file)
+        code <- sprintf("suppressMessages(library(bartMachine)); d <- readRDS('%s'); m <- %s('%s'); p <- if (d$bcf) bcf_effects(m, d$X) else if (d$exposure) predict(m, d$X, exposure = rep(1, nrow(d$X))) else if (inherits(m, 'bartMachine')) predict(m, d$X, verbose = FALSE) else predict(m, d$X); saveRDS(p, '%s')",
+          data_file, if (name == "file") "bart_machine_load" else "bart_machine_import", file, result)
+        said <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"), c("-e", shQuote(code)), stdout = TRUE, stderr = TRUE))
+        if (!file.exists(result)) failure("mismatch", "a fresh session of R cannot use the file: ", paste(utils::tail(said, 2), collapse = " "))
+        must_be_same(readRDS(result), model$predict(m, training, rows), "predictions of the model here and in a fresh session of R")
+      }
+    })
+  }
   step("print", utils::capture.output({ print(m); summary(m) }))
+  sizes <- abs(as.numeric(unlist(lapply(X, function(column) if (is.numeric(column)) as.numeric(column)), use.names = FALSE)))
+  ordinary <- all(sizes[is.finite(sizes)] < 1e100) && all(sizes[is.finite(sizes) & sizes > 0] > 1e-100) && max(abs(data$y)) < 1e100 && max(abs(data$y)) > 1e-100
+  scales <- isTRUE(model$scales)
+  if (!is.null(all) && is_bart && ordinary && is.null(args$sig_sq_est) && is.null(model$linear) && case$model != "cv" &&
+      (identical(args$s_sq_y, "var") || identical(m$pred_type, "classification") || identical(m$pred_type, "multiclass") || identical(m$pred_type, "ordinal"))) step("doubled", {
+    twice <- function(X) { for (j in seq_along(X)) if (is.double(X[[j]]) && is.null(attributes(X[[j]]))) X[[j]] <- 2 * X[[j]]; X }
+    set.seed(seed)
+    of_twice <- model$fit(twice(X), if (scales) 2 * data$y else data$y, args)
+    must_be_same(model$predict(of_twice, twice(X), seq_len(nrow(X))), (if (scales) 2 else 1) * all, "the data twice as large")
+  })
+  if (!is.null(all) && case$model != "cv") step("background", {
+    build <- { set.seed(seed); model$fit(X, data$y, c(args, list(wait = FALSE))) }
+    must_be_same(model$predict(bart_machine_wait(build), X, seq_len(nrow(X))), all, "built in the background")
+  })
+  if (nrow(X) <= 1000 && ncol(X) <= 100) for (name in chosen_functions) step(paste0("fn:", name), {
+    response <- attr(model$fit, "response")
+    y <- if (is.null(response)) data$y else response(data$y)
+    grDevices::pdf(NULL)
+    on.exit(grDevices::dev.off(), add = TRUE)
+    utils::capture.output(r <- FUNCTIONS[[name]](m, X, y, rows))
+  })
   if (!is.null(all)) step("threads", {
     set_bart_machine_num_cores(1, verbose = FALSE)
     must_be_same(model$predict(fit(), X, seq_len(nrow(X))), all, "one thread and two")
@@ -325,7 +387,8 @@ if (!is.null(option("from"))) {
   message("bartMachine ", utils::packageVersion("bartMachine"), " in ", dirname(find.package("bartMachine")))
   cases <- make_cases(SEED)
   wanted <- listed(option("datasets"))
-  wanted <- c(setdiff(wanted, c("generated", "real")), if ("generated" %in% wanted) names(GENERATED), if ("real" %in% wanted) names(REAL))
+  if (is.null(wanted) && is.null(option("case"))) wanted <- c("generated", "real")
+  wanted <- c(setdiff(wanted, c("generated", "real", "large")), if ("large" %in% wanted) names(LARGE), if ("generated" %in% wanted) names(GENERATED), if ("real" %in% wanted) names(REAL))
   only <- function(name, among, chosen) {
     if (length(unknown <- setdiff(chosen, among))) stop("unknown ", name, ": ", paste(unknown, collapse = ", "))
     if (length(chosen)) chosen else among

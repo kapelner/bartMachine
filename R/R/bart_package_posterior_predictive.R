@@ -156,6 +156,7 @@ check_posterior_predictive = function(bart_machine, statistics = NULL, predictio
 	}
 	observed = vapply(names(statistics), function(s) statistic_of_columns(matrix(y, ncol = 1), statistics[[s]], s), 0)
 	values = vapply(names(statistics), function(s) statistic_of_columns(replicated, statistics[[s]], s), numeric(ncol(replicated)))
+	values = matrix(values, ncol = length(statistics), dimnames = list(NULL, names(statistics))) #also of a single simulated set
 	if (anyNA(observed) || anyNA(values)){
 		stop("These statistics are not defined for the data or for a simulated set: ", paste(names(statistics)[is.na(observed) | colSums(is.na(values)) > 0], collapse = ", "), ".", call. = FALSE) #same bits: a count of missing values
 	}

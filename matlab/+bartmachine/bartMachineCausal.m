@@ -16,6 +16,8 @@ function model = bartMachineCausal(X, treatment, y, varargin)
 %                       For observational studies with a numeric response and many covariates of which few are expected to matter; false by default. It cannot be combined with 'Sparse', false or 'AddedWeights'
 %   The groups of 'InteractionConstraints' may name the columns the model adds ('treatment', 'propensity_score'), or number them after the
 %   covariates; an added column that no group names interacts with every column.
+%   A covariate of numbers with the name of a column that the model adds ('treatment', 'propensity_score'; 'time', 'num_previous' and 'time_since' of the models of survival,
+%   competing risks and recurrent events) is called x_<name> in the trees, with a warning. New data keep the name; the groups name the covariate by it, and the added column by its number.
 %   Empty values keep the engine's defaults.
 %
 %   See also bartmachine.WrapperModel, bartmachine.bartMachine.

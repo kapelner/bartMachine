@@ -179,6 +179,24 @@ func fit(c *testCase, columns []column, numThreads int) (bart.AnyModel, error) {
 			o.Thin = integer(v[0])
 		case "seed":
 			o.Seed = bart.Seed(integer32(v[0]))
+		case "alpha":
+			o.Alpha = float(v[0])
+		case "beta":
+			o.Beta = float(v[0])
+		case "k":
+			o.K = float(v[0])
+		case "q":
+			o.Q = float(v[0])
+		case "nu":
+			o.Nu = float(v[0])
+		case "sig_sq_est":
+			o.SigSqEst = float(v[0])
+		case "mh_prob_steps":
+			o.MHProbSteps = [3]float64(each(v, float))
+		case "cov_prior_vec":
+			o.CovPriorVec = each(v, float)
+		case "keep_leaf_y_avg":
+			o.KeepLeafYAvg = flag
 		case "quantile":
 			o.Quantile = float(v[0])
 		case "change_any_node":
@@ -196,29 +214,58 @@ func fit(c *testCase, columns []column, numThreads int) (bart.AnyModel, error) {
 		case "use_missing_data":
 			o.UseMissingData = flag
 		case "s_sq_y":
-			o.SSqY, unknown = bart.Variance, v[0] != "var"
+			kind, known := map[string]bart.VarianceEstimate{"mse": bart.OLS, "mse_df": bart.OLSDf, "var": bart.Variance}[v[0]]
+			o.SSqY, unknown = kind, !known
 		case "response_transform":
 			o.ResponseTransform, unknown = bart.LogTransform, v[0] != "log"
 		case "censored":
 			e.Censored = each(v, func(s string) bool { return s == "1" })
 		case "heteroskedastic":
 			e.Heteroskedastic = flag
+		case "num_variance_trees":
+			e.NumVarianceTrees = integer(v[0])
+		case "variance_prior_sd":
+			e.VariancePriorSD = float(v[0])
 		case "linear_covariates":
 			e.LinearCovariates = v
 		case "random_intercepts":
 			e.RandomIntercepts = v[0]
 		case "ordinal_link":
-			e.OrdinalLink, unknown = bart.CloglogLink, v[0] != "cloglog"
+			e.OrdinalLink, unknown = bart.CloglogLink, v[0] != "cloglog" && v[0] != "probit"
+			if v[0] == "probit" {
+				e.OrdinalLink = bart.ProbitLink
+			}
 		case "multiclass_method":
 			methods := map[string]bart.MulticlassMethod{"sequential": bart.Sequential, "probit_independent": bart.ProbitIndependent, "probit": bart.Probit, "logit": bart.Logit}
 			method, known := methods[v[0]]
 			m.MulticlassMethod, unknown = method, !known
 		case "family":
-			w.Family, unknown = bart.NegativeBinomial, v[0] != "negative_binomial"
+			w.Family, unknown = bart.NegativeBinomial, v[0] != "negative_binomial" && v[0] != "poisson"
+			if v[0] == "poisson" {
+				w.Family = bart.Poisson
+			}
+		case "prior_sd":
+			w.PriorSD = float(v[0])
+		case "dispersion_prior":
+			w.DispersionPrior = [2]float64(each(v, float))
+		case "log_transform":
+			w.LogTransform = flag
+		case "conf_level":
+			w.ConfLevel, b.ConfLevel = float(v[0]), float(v[0])
+		case "num_time_points":
+			w.NumTimePoints = integer(v[0])
 		case "exposure":
 			w.Exposure = each(v, float)
 		case "num_effect_trees":
 			b.NumEffectTrees = integer(v[0])
+		case "effect_alpha":
+			b.EffectAlpha = float(v[0])
+		case "effect_beta":
+			b.EffectBeta = float(v[0])
+		case "effect_k":
+			b.EffectK = float(v[0])
+		case "impute":
+			b.Impute = flag
 		case "num_trees_cvs":
 			cv.NumTreesCVs = each(v, integer)
 		case "k_cvs":
@@ -232,7 +279,7 @@ func fit(c *testCase, columns []column, numThreads int) (bart.AnyModel, error) {
 			unknown = true
 		}
 		if unknown {
-			must(0, fmt.Errorf("the corpus has the argument %s = %q", name, v))
+			panic(fmt.Sprintf("the runner does not know the argument %s = %q", name, v))
 		}
 	}
 	x, response := table(columns), bart.Values(y)
@@ -342,16 +389,19 @@ func predictions(c *testCase, model bart.AnyModel, columns []column) ([]predicti
 		r, err := m.BcfEffects(ctx, x, nil, 0.95)
 		return picked(r, err, "cate_mean", "cate_lower", "cate_upper")
 	}
-	m := model.(*bart.WrapperModel)
+	m, level := model.(*bart.WrapperModel), 0.95
+	if v := c.arguments["conf_level"]; v != nil { // as R: that of the fit
+		level = float(v[0])
+	}
 	switch c.function {
 	case "bart_machine_causal":
-		r, err := m.PredictCausal(ctx, x, nil, 0.95)
+		r, err := m.PredictCausal(ctx, x, nil, level)
 		return picked(r, err, "cate_mean", "mu_0", "mu_1")
 	case "bart_machine_survival":
-		r, err := m.PredictSurvival(ctx, x, math.NaN(), 0.95)
+		r, err := m.PredictSurvival(ctx, x, math.NaN(), level)
 		return picked(r, err, "survival_mean", "survival_lower", "survival_upper")
 	case "bart_machine_competing_risks":
-		r, err := m.PredictSurvival(ctx, x, math.NaN(), 0.95)
+		r, err := m.PredictSurvival(ctx, x, math.NaN(), level)
 		return picked(r, err, "survival_mean", "incidence_mean")
 	case "bart_machine_recurrent":
 		var histories [][]float64
@@ -359,13 +409,13 @@ func predictions(c *testCase, model bart.AnyModel, columns []column) ([]predicti
 		for _, i := range c.rows {
 			histories, endTime = append(histories, c.eventTimes[i]), append(endTime, float(c.arguments["end_time"][i]))
 		}
-		r, err := m.PredictRecurrent(ctx, x, histories, endTime, 0.95)
+		r, err := m.PredictRecurrent(ctx, x, histories, endTime, level)
 		return picked(r, err, "expected_mean")
 	case "bart_machine_hurdle":
-		r, err := m.PredictHurdle(ctx, x, 0.95, nil, false)
+		r, err := m.PredictHurdle(ctx, x, level, nil, false)
 		return picked(r, err, "mean", "lower", "upper", "pi_lower", "pi_upper")
 	}
-	r, err := m.PredictCount(ctx, x, []float64{1}, 0.95, false)
+	r, err := m.PredictCount(ctx, x, []float64{1}, level, false)
 	return picked(r, err, "mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero")
 }
 

@@ -446,19 +446,24 @@ module BartMachine
 
     # A Bayesian causal forest (R: bart_machine_bcf()): the effect of a binary treatment by a forest of its own.
     #
-    # @param x the covariates, as for {bart_machine}, without missing values
+    # @param x the covariates, as for {bart_machine}. Missing values are imputed (see impute). A column of numbers called "propensity", as the column that the model adds, is called
+    #   "x_propensity" in the trees, with a warning; new data keep the name
     # @param treatment [Array<Numeric>] 0 or 1 per row (both must occur)
     # @param y [Array<Numeric>] the response
     # @param propensity [Array<Float>, nil] the propensity scores of the rows; nil: estimated by a probit model of the treatment
     # @param num_effect_trees [Integer, nil] of the effect (50), with their prior effect_alpha (0.25), effect_beta (3) and effect_k (2)
     # @param overlap_rule [String, nil] which units lack overlap, as in {bart_machine_causal}, with overlap_cut and exclude_flagged
     # @param conf_level [Float, nil] of the intervals at the training rows (0.95)
+    # @param impute [Boolean, nil] true (the default): each covariate that has missing values is predicted from the other covariates by a {bart_machine} model of the rows that have it, a
+    #   number by its posterior mean and a factor by its most probable level; never from the treatment or the response, which would bias the effects. These models also impute new data. The
+    #   uncertainty of the imputed values is not part of that of the effects. They are in the model, not in its file: a model that was loaded needs new data without missing values.
+    #   false: missing values are an error
     # @param options those of {bart_machine}, for mu, whose defaults are here those of {default_bcf_options}. `verbose: true` says that the propensity scores are
     #   estimated, if they are, as R.
     # @param wait as in {bart_machine}: false returns a {BartMachineBuild} at once
     # @return [BcfModel, BartMachineBuild]
     def bart_machine_bcf(x, treatment, y, propensity: nil, num_effect_trees: nil, effect_alpha: nil, effect_beta: nil, effect_k: nil, overlap_rule: nil,
-                overlap_cut: nil, exclude_flagged: nil, conf_level: nil, num_threads: nil, progress: nil, wait: true, **options)
+                overlap_cut: nil, exclude_flagged: nil, conf_level: nil, impute: nil, num_threads: nil, progress: nil, wait: true, **options)
       refuse_in_background(wait, progress)
       raise ArgumentError, 'overlap_rule must be "sd" or "chisq"' unless [nil, "sd", "chisq"].include?(overlap_rule&.to_s)
 
@@ -466,13 +471,13 @@ module BartMachine
       bcf = { "propensity_scores" => propensity && WrapperModel.vector("propensity", propensity, rows), "num_effect_trees" => num_effect_trees,
               "effect_alpha" => effect_alpha, "effect_beta" => effect_beta, "effect_k" => effect_k,
               "overlap_chisq" => overlap_rule && overlap_rule.to_s == "chisq", "overlap_cut" => overlap_cut, "exclude_flagged" => exclude_flagged,
-              "conf_level" => conf_level }.compact
+              "conf_level" => conf_level, "impute" => impute }.compact
       said = options[:verbose] ? Core.bcf_fit_messages(given, bcf) : ""
       say(said) unless said.empty?
       arguments = [table, WrapperModel.vector("treatment", treatment, rows), WrapperModel.vector("y", y, rows), given, bcf, threads(num_threads)]
-      return BartMachineBuild.new(Core::Build.fit_bcf(*arguments)) { |core| BcfModel.new(core) } unless wait
+      return BartMachineBuild.new(Core::Build.fit_bcf(*arguments)) { |core| just_fitted(BcfModel, core) } unless wait
 
-      BcfModel.new(Core::Bcf.fit(*arguments, progress))
+      just_fitted(BcfModel, Core::Bcf.fit(*arguments, progress))
     end
 
     private
