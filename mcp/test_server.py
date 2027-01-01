@@ -273,12 +273,29 @@ check(not err and sv["kind"] == "survival", "fit_survival")
 new_x = [{"x1": 0.1, "x2": 0.5}, {"x1": 0.9, "x2": 0.5}]
 err, p = tool("predict", model_id=sv["model_id"], data=new_x)
 check(not err and len(p["survival"]) == 2 and len(p["survival"][0]) == len(p["times"]) and "median_survival" in p, "predict survival curves")
+err, c = tool("check_survival_predictions", model_id=sv["model_id"], times=[3, 6], k_folds=2)  # R's $ would take times for time, which is for data only
+check(not err and c["brier"], "check_survival_predictions with times alone")
+check(len(p["average_survival"]) == len(p["times"]) and "average_rmst" in p and all(name in tool_definitions["predict"]["description"] for name in ("average_survival", "average_incidence")),
+      "the average curve, which predict's description names")
 err, hr = tool("hazard_ratio", model_id=sv["model_id"], data_1=new_x[1:], data_0=new_x[:1])
 check(not err and hr["hazard_ratio"][-1]["time"] == "average", "hazard_ratio")
 cr = [{k: r[k] for k in ("x1", "x2", "time", "cause")} for r in surv_rows]
 err, crf = tool("fit_survival", data=cr, time="time", event="cause", num_time_points=8, num_trees=10, num_burn_in=50, num_samples=200)
 err2, p = tool("predict", model_id=crf["model_id"], data=new_x)
 check(not err and crf["kind"] == "competing_risks" and not err2 and set(p["incidence"]) == {"cause_1", "cause_2"}, "competing risks")
+with tempfile.TemporaryDirectory() as d:
+    for m, columns in ((sv, []), (crf, ["incidence_cause_1", "incidence_cause_2"])):
+        csv = os.path.join(d, m["model_id"] + ".csv")
+        err, all_of_it = tool("predict", model_id=m["model_id"], data=new_x)
+        err2, q = tool("predict", model_id=m["model_id"], data=new_x, output_csv_path=csv)
+        lines = [line.replace('"', "").split(",") for line in open(csv, encoding="utf-8").read().splitlines()]
+        last = dict(zip(lines[0], lines[-1]))
+        check(not err and not err2 and lines[0] == ["row", "time", "survival", "survival_lower", "survival_upper", *columns] == q["columns"] and len(lines) == 1 + q["rows"] == 1 + 2 * len(all_of_it["times"])
+              and last["row"] == "2" and abs(float(last["survival"]) - all_of_it["survival"][1][-1]) < 1e-6 and all(abs(float(last["incidence_" + c]) - v[1][-1]) < 1e-6 for c, v in all_of_it.get("incidence", {}).items())
+              and "survival" not in q and q["average_survival"] == all_of_it["average_survival"] and ("average_incidence" in q) == bool(columns), f"the curves of a {m['kind']} model in a CSV file")
+for name, t in tool_definitions.items():
+    if "num_chains" in t["inputSchema"]["properties"]:
+        check(("does not take this kind" in t["inputSchema"]["properties"]["num_chains"]["description"]) == (name != "fit_model"), f"{name}: whether convergence_diagnostics takes its models")
 rec_rows, histories = [], []
 for r in rows:
     end = random.randint(10, 20)
