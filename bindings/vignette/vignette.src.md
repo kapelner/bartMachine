@@ -13099,6 +13099,7 @@ logFit := Must(bartmachine.BartMachineExtended(ctx, xGrowing, bartmachine.Values
 ofLogFit := Must(logFit.Predict(ctx, xGrowingTest, 0.95, false))
 fmt.Println(ofLogFit.Names())
 ```
+<!-- output -->
 
 <!-- end only -->
 <!-- only rust -->
@@ -16809,7 +16810,7 @@ console.log(mcSequential.classes, ofThree.map((row) => round(row, 3)));
 ```swift
 let irisTrain = try Frame.read(data.appendingPathComponent("iris_train.csv")), irisTest = try Frame.read(data.appendingPathComponent("iris_test.csv"))
 let xIris = try irisTrain.without("Species").table(), xIrisTest = try irisTest.without("Species").table()
-let species = Response.classes(irisTrain.texts("Species").map { $0! })
+let species = try Response.classes(irisTrain.texts("Species").map { $0! })
 var sequential = MulticlassOptions()
 sequential.multiclassMethod = .sequential
 let mcSequential = try Bart.bartMachineMulticlass(xIris, species, options: chainOf(1), multiclassOptions: sequential, run: run)
@@ -20207,7 +20208,7 @@ RisksData = ReadCSV(filename:join(Data, "competing_risks.csv")),
 {ok, #{times := RiskTimes, incidence_mean := IncidenceRows}} = bartmachine:predict(Risks, [{x1, [0.9, 0.1]}, {x2, [0.1, 0.9]}], #{}),
 Shown = fun(L) -> [lists:nth(K, L) || K <- [5, 10, 15]] end,
 [begin
-     io:format(", , event_~b~n~n~s~n", [C, lists:join(" ", RColumn(Shown(RiskTimes), 7, significant))]),
+     io:format(", , event_~b~n~n~s~n", [C, lists:join(" ", RColumn(Shown(RiskTimes), 7, decimals))]),
      [io:format("[~b,] ~s~n", [I, lists:join(" ", RColumn(Shown([lists:nth((C - 1) * 2 + I, Row) || Row <- IncidenceRows]), 3, decimals))])
       || I <- [1, 2]],
      io:format("~n")
@@ -20227,7 +20228,7 @@ let (times, k) = (&pred["times"].values, pred["times"].values.len());
 let incidence = &pred["incidence_mean"].values; // a column per new row, cause after cause
 for c in 0..2 {
     println!(", , event_{}\n", c + 1);
-    println!("{}", column(&[times[4], times[9], times[14]], 7, true).join(" "));
+    println!("{}", column(&[times[4], times[9], times[14]], 7, false).join(" "));
     for i in 0..2 {
         let at = |t: usize| incidence[t + k * (c * 2 + i)];
         println!("[{},] {}", i + 1, column(&[at(4), at(9), at(14)], 3, false).join(" "));
@@ -20252,7 +20253,7 @@ riskTimes := riskPred.Values("times")
 incidence := riskPred.Get("incidence_mean").Matrix() // a column per new row, cause after cause
 for c := range 2 {
 	fmt.Printf(", , event_%d\n\n", c+1)
-	fmt.Println(strings.Join(RColumn([]float64{riskTimes[4], riskTimes[9], riskTimes[14]}, 7, true), " "))
+	fmt.Println(strings.Join(RColumn([]float64{riskTimes[4], riskTimes[9], riskTimes[14]}, 7, false), " "))
 	for i := range 2 {
 		at := incidence.Col(c*2 + i)
 		fmt.Printf("[%d,] %s\n", i+1, strings.Join(RColumn([]float64{at[4], at[9], at[14]}, 3, false), " "))

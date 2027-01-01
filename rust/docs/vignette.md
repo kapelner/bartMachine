@@ -3354,27 +3354,13 @@ let (times, k) = (&pred["times"].values, pred["times"].values.len());
 let incidence = &pred["incidence_mean"].values; // a column per new row, cause after cause
 for c in 0..2 {
     println!(", , event_{}\n", c + 1);
-    println!("{}", column(&[times[4], times[9], times[14]], 7, true).join(" "));
+    println!("{}", column(&[times[4], times[9], times[14]], 7, false).join(" "));
     for i in 0..2 {
         let at = |t: usize| incidence[t + k * (c * 2 + i)];
         println!("[{},] {}", i + 1, column(&[at(4), at(9), at(14)], 3, false).join(" "));
     }
     println!("");
 }
-```
-```text
-, , event_1
-
-0.6254741 1.6173695 12.7674382
-[1,] 0.332 0.633 0.814
-[2,] 0.120 0.223 0.291
-
-, , event_2
-
-0.6254741 1.6173695 12.7674382
-[1,] 0.062 0.112 0.169
-[2,] 0.267 0.531 0.700
-
 ```
 <!-- R: 4419 -->
 

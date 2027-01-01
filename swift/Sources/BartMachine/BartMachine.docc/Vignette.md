@@ -2801,7 +2801,7 @@ virginica at three test rows:
 ```swift
 let irisTrain = try Frame.read(data.appendingPathComponent("iris_train.csv")), irisTest = try Frame.read(data.appendingPathComponent("iris_test.csv"))
 let xIris = try irisTrain.without("Species").table(), xIrisTest = try irisTest.without("Species").table()
-let species = Response.classes(irisTrain.texts("Species").map { $0! })
+let species = try Response.classes(irisTrain.texts("Species").map { $0! })
 var sequential = MulticlassOptions()
 sequential.multiclassMethod = .sequential
 let mcSequential = try Bart.bartMachineMulticlass(xIris, species, options: chainOf(1), multiclassOptions: sequential, run: run)

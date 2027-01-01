@@ -2685,7 +2685,7 @@ risks = bart_machine_competing_risks((x1 = risks_data.x1, x2 = risks_data.x2), r
     num_chains = 4, num_threads)
 pred = predict(risks, (x1 = [0.9, 0.1], x2 = [0.1, 0.9]))
 shown = [5, 10, 15]
-text = join((", , event_$c\n\n" * join(r_column(pred.times[shown], 7; significant = true), " ") * "\n" *
+text = join((", , event_$c\n\n" * join(r_column(pred.times[shown], 7), " ") * "\n" *
              join(("[$i,] " * join(r_column(pred.incidence_mean[shown, (c - 1) * 2 + i], 3), " ") for i in 1:2), "\n") for c in 1:2), "\n\n")
 println(text)
 r_check(4419, text) # hide

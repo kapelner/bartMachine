@@ -563,7 +563,7 @@ fmt.Println(Must(bartMachine.Summary()))
 bartMachine v2.4.0 for regression
 
 training data size: n = 160 and p = 41 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.014 
 avg sigsq estimate after burn-in: 0.00756 
@@ -608,10 +608,10 @@ func KFoldCV(ctx context.Context, x *bartmachine.Table, y []float64, o *bartmach
 fmt.Println(KFoldCV(ctx, x, y, options(1, 1), 10))
 ```
 ```text
-L1_err 15.78809
-L2_err 2.656846
-rmse 0.1288615
-PseudoRsq 0.9141678
+L1_err 15.82445
+L2_err 2.639056
+rmse 0.1284294
+PseudoRsq 0.9147425
 ```
 <!-- R: 694 -->
 
@@ -693,10 +693,10 @@ cvSettings := func(o *bartmachine.Options) { o.K, o.Nu, o.Q, o.NumTrees = best.K
 fmt.Println(KFoldCV(ctx, x, y, options(1, 1, cvSettings), 10))
 ```
 ```text
-L1_err 15.1241
-L2_err 2.38429
-rmse 0.122073
-PseudoRsq 0.922973
+L1_err 15.1047
+L2_err 2.382758
+rmse 0.1220338
+PseudoRsq 0.9230225
 ```
 <!-- R: 804 -->
 
@@ -713,7 +713,7 @@ fmt.Printf("      0.5      0.95\n%s\n", RVector([]float64{lowest[0.5], lowest[0.
 ```
 ```text
       0.5      0.95
-0.1362750 0.1283312
+0.1362750 0.1281597
 ```
 <!-- R: 819 -->
 
@@ -912,7 +912,7 @@ SavePNG("residuals.png", variance.Figure, nil, 800, 600)
             test     statistic  df      p_value    n
    breusch_pagan    45.5803200  33   0.07127775  160
            white     1.1537656   2   0.56164641  160
-            bart     0.2003305  NA   0.49019608  160
+            bart     0.1970375  NA   0.50980392  160
 ```
 <!-- R: 981 -->
 
@@ -1015,7 +1015,7 @@ PrintTests(Must(bartMachineCV.Model.CheckAssumptionIndependence(ctx, byBodyStyle
 ```text
             test     statistic  df      p_value    n
           groups  -0.000748279  NA        0.390  160
-     bart_groups   0.019265876  NA        0.575  160
+     bart_groups   0.018469780  NA        0.625  160
 ```
 <!-- R: 1119 -->
 
@@ -1337,6 +1337,9 @@ is of at most 20,000 of its draws.)
 naturalValues := Must(natural.SummaryValues(0.5)).Values
 fmt.Printf("rhat %.6e sampling_error %.6e\n", naturalValues.Values("rhat")[0], naturalValues.Values("sampling_error")[0])
 ```
+```text
+rhat 1.009105e+00 sampling_error 7.623546e-06
+```
 <!-- R: 1553 -->
 
 `BartMachineProgress` also returns these numbers. `BartMachineWatch` plots the draws of $\sigma^2$ so far and renews the plot every five seconds until
@@ -1394,6 +1397,10 @@ sigsq := Must(natural.Convergence())
 fmt.Println("draws  rhat  ess_bulk  rmse_train")
 fmt.Printf(" %d  %.2f   %.2f       %.3f\n", natural.NumSamples(), sigsq.RHat, sigsq.ESSBulk, naturalValues.Values("rmse")[0])
 ```
+```text
+draws  rhat  ess_bulk  rmse_train
+ 4000  1.00   1187.91       0.059
+```
 <!-- R: 1622 -->
 
 When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an $\hat{R}$ of 1.02 and an effective sample size of 314, and the
@@ -1405,6 +1412,9 @@ run with that many draws gives.
 shorter := func(o *bartmachine.Options) { o.NumSamples, o.Thin = manual.NumSamples(), 100 }
 again := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, manual.NumChains(), shorter)))
 fmt.Println(slices.Equal(Must(again.Predict(ctx, x)), Must(manual.Predict(ctx, x))))
+```
+```text
+true
 ```
 <!-- R: 1646 -->
 
@@ -1567,10 +1577,10 @@ fmt.Println(Must(bartMachineCV.Model.CheckCalibration(ctx, x, checking)))
 ```
 ```text
       test  statistic df   p_value   n
-1 location  0.6240070 NA 0.5326230 160
-2   spread -0.7411229 NA 0.4586189 160
-3 skewness -1.0195363 NA 0.3079484 160
-4  omnibus  1.9781021  3 0.5769641 160
+1 location  0.6445189 NA 0.5192390 160
+2   spread -0.6759022 NA 0.4991028 160
+3 skewness -0.9290196 NA 0.3528789 160
+4  omnibus  1.7353259  3 0.6291088 160
 ```
 <!-- R: 1839 -->
 
@@ -1805,7 +1815,7 @@ for _, test := range []*bartmachine.PermutationTest{width, bodyStyle, top10, omn
 ```
 ```text
 p_val =  0.980198
-p_val =  0.5247525
+p_val =  0.5346535
 p_val =  0.02970297
 p_val =  0.00990099
 ```
@@ -1975,7 +1985,7 @@ bartMachine v2.4.0 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
-built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.3 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.016 
 avg sigsq estimate after burn-in: 0.00879 
@@ -2341,12 +2351,18 @@ mixed := Must(bartmachine.BartMachineExtended(ctx, clinics.Without("y").Table(),
 linearPart := Must(mixed.GetLinearPart())
 fmt.Println(RVector(Quantiles(linearPart.Values("beta"), 0.025, 0.5, 0.975)))
 ```
+```text
+2.822310 2.975146 3.119302
+```
 <!-- R: 2919 -->
 
 ```go
 trueIntercepts := ReadCSV(filepath.Join(data, "random_intercepts_groups.csv")).Column("intercept").Numbers
 intercepts := Must(bartmachine.Reduce(linearPart.Get("random_intercepts").Matrix(), false, true, false)) // the means of the columns
 fmt.Println(Round(Correlation(trueIntercepts, intercepts), 3))
+```
+```text
+1
 ```
 <!-- R: 2936 -->
 
@@ -2374,6 +2390,11 @@ ofAft, ofNaive := Must(aft.Predict(ctx, threePoints, 0.95, false)).Values("mean"
 atX1 := func(i int) []float64 { return []float64{ofAft[i], ofNaive[i]} }
 PrintRounded(2, []string{"low", "middle", "high"}, []string{"aft", "naive"}, atX1(0), atX1(1), atX1(2))
 ```
+```text
+                        low     middle       high
+aft                    1.11       2.03       2.80
+naive                  1.12       1.85       2.29
+```
 <!-- R: 2959 -->
 
 `BartMachineAftSurvival` gives the survival curves of such a model with the summaries of *Survival times*. In every posterior draw the log-time is
@@ -2386,12 +2407,24 @@ aftCurves := Must(aft.BartMachineAftSurvival(ctx, threePoints, []float64{5, 10, 
 survivalAt := aftCurves.Get("survival_mean").Matrix() // a row per time
 PrintRounded(3, []string{"S(5)", "S(10)", "S(20)", "S(40)"}, nil, survivalAt.Row(0), survivalAt.Row(1), survivalAt.Row(2), survivalAt.Row(3))
 ```
+```text
+       S(5)      S(10)      S(20)      S(40)
+      0.058      0.000      0.000      0.000
+      0.907      0.192      0.001      0.000
+      1.000      0.940      0.273      0.003
+```
 <!-- R: 2991 -->
 
 and the median survival times with their intervals:
 
 ```go
 PrintRounded(6, []string{"estimate", "lower", "upper"}, nil, aftCurves.Values("median_estimate"), aftCurves.Values("median_lower"), aftCurves.Values("median_upper"))
+```
+```text
+   estimate      lower      upper
+   3.049146   2.490416   3.664041
+   7.581713   6.354699   9.220342
+  16.441463  13.348138  20.547744
 ```
 <!-- R: 3001 -->
 
@@ -2417,6 +2450,9 @@ noisyRows := bartmachine.NewTable().Numbers("x1", []float64{0.5, 0.5, 0.5}).Numb
 sdHat := Must(bartmachine.Reduce(Must(noisyModel.BartMachineGetSdPosterior(ctx, noisyRows)), true, true, false)) // the means of the rows
 fmt.Println(strings.Join(RColumn(sdHat, 2, false), " "))
 ```
+```text
+0.16 0.60 0.96
+```
 <!-- R: 3031 -->
 
 and the prediction intervals there:
@@ -2424,6 +2460,12 @@ and the prediction intervals there:
 ```go
 ofNoisy := Must(noisyModel.Predict(ctx, noisyRows, 0.95, false))
 PrintRounded(2, []string{"pi_lower", "pi_upper"}, nil, ofNoisy.Values("prediction_lower"), ofNoisy.Values("prediction_upper"))
+```
+```text
+   pi_lower   pi_upper
+       1.50       2.73
+       0.83       3.45
+       0.16       4.13
 ```
 <!-- R: 3044 -->
 
@@ -2468,6 +2510,9 @@ errorOfMean := func(yHat []float64) float64 {
 hetTest := Must(het.Predict(ctx, xGrowingTest, 0.95, false))
 fmt.Printf("plain %v, heteroskedastic %v\n", Round(errorOfMean(Must(plain.Predict(ctx, xGrowingTest))), 3), Round(errorOfMean(hetTest.Values("mean")), 3))
 ```
+```text
+plain 0.504, heteroskedastic 0.302
+```
 <!-- R: 3106 -->
 
 and its 95% prediction intervals hold near 95% of new responses wherever they are, while those of the model with one $\sigma^2$ hold all of them where
@@ -2496,6 +2541,11 @@ for third := range 3 {
 }
 PrintRounded(3, []string{"low", "middle", "high"}, []string{"plain", "heteroskedastic"}, coverages[:]...)
 ```
+```text
+                        low     middle       high
+plain                 1.000      0.992      0.711
+heteroskedastic       0.946      0.973      0.906
+```
 <!-- R: 3121 -->
 
 **The tests on these data.** The three tests of `CheckAssumptionHomoskedasticity` are described, with their error rates, in *Constant variance*. On
@@ -2506,6 +2556,12 @@ allThree := bartmachine.DefaultHomoskedasticityOptions()
 allThree.Seed = bartmachine.Seed(6)
 PrintTests(Must(plain.CheckAssumptionHomoskedasticity(ctx, xGrowing, allThree)))
 ```
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan    98.6986820   3 2.959951e-21  500
+           white    74.8543705   2 5.566471e-17  500
+            bart     0.5242429  NA 1.960784e-02  500
+```
 <!-- R: 3144 -->
 
 and with the same predictors and constant noise none does:
@@ -2513,6 +2569,12 @@ and with the same predictors and constant noise none does:
 ```go
 plainFlat := Must(bartmachine.BartMachine(ctx, xGrowing, bartmachine.Values(growing.Column("y_flat").Numbers), options(6, 1)))
 PrintTests(Must(plainFlat.CheckAssumptionHomoskedasticity(ctx, xGrowing, allThree)))
+```
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan     1.1065051   3    0.7755040  500
+           white     2.0114700   2    0.3657757  500
+            bart     0.1661536  NA    0.5098039  500
 ```
 <!-- R: 3158 -->
 
@@ -2528,6 +2590,9 @@ ofLog := func(o *bartmachine.Options) { o.ResponseTransform = bartmachine.LogTra
 logFit := Must(bartmachine.BartMachineExtended(ctx, xGrowing, bartmachine.Values(growing.Column("y_mult").Numbers), options(8, 1, ofLog), nil))
 ofLogFit := Must(logFit.Predict(ctx, xGrowingTest, 0.95, false))
 fmt.Println(ofLogFit.Names())
+```
+```text
+[mean lower upper prediction_lower prediction_upper sd_mean]
 ```
 
 `Predict` gives the conditional mean of $y$, which is $\exp(f(\mathbf{x}) + \sigma^2 / 2)$, averaged over the posterior draws; the exponential of a
@@ -2587,6 +2652,12 @@ truth := func(p float64) []float64 {
 }
 PrintRounded(2, []string{"q05", "true_q05", "q95", "true_q95"}, nil, meanOf(q05, threePoints), truth(0.05), meanOf(q95, threePoints), truth(0.95))
 ```
+```text
+        q05   true_q05        q95   true_q95
+       0.50       0.43       2.25       2.20
+       2.18       2.05       4.38       5.00
+       3.92       3.67       6.77       7.79
+```
 <!-- R: 3236 -->
 
 The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the lower
@@ -2596,6 +2667,9 @@ and above the upper one:
 ySkewFresh, lowEnd, highEnd := fresh.Column("y_skew").Numbers, meanOf(q05, xFresh), meanOf(q95, xFresh)
 fmt.Println("below", Round(Share(5000, func(i int) bool { return ySkewFresh[i] < lowEnd[i] }), 3),
 	"above", Round(Share(5000, func(i int) bool { return ySkewFresh[i] > highEnd[i] }), 3))
+```
+```text
+below 0.087 above 0.079
 ```
 <!-- R: 3260 -->
 
@@ -2627,6 +2701,14 @@ for i, e := range errorsAt {
 ends := density.Get("intervals").Matrix()
 PrintRounded(3, []string{"error", "truth", "estimate", "ci_lower", "ci_upper"}, nil, errorsAt, trueDensity, density.Values("density"), ends.Col(0), ends.Col(1))
 ```
+```text
+      error      truth   estimate   ci_lower   ci_upper
+      -1.50      0.000      0.016      0.005      0.030
+      -0.75      0.779      0.594      0.506      0.691
+       0.00      0.368      0.404      0.308      0.512
+       1.00      0.135      0.126      0.092      0.159
+       3.00      0.018      0.019      0.011      0.027
+```
 <!-- R: 3286 -->
 
 We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
@@ -2639,6 +2721,11 @@ yExpFresh, shapeLower, shapeUpper := fresh.Column("y_exp").Numbers, shapeEnds.Va
 below := []float64{Share(5000, func(i int) bool { return yExpFresh[i] < shapeLower[i] }), Share(5000, func(i int) bool { return yExpFresh[i] < normalEnds[i].Lower })}
 above := []float64{Share(5000, func(i int) bool { return yExpFresh[i] > shapeUpper[i] }), Share(5000, func(i int) bool { return yExpFresh[i] > normalEnds[i].Upper })}
 PrintRounded(3, []string{"below", "above"}, []string{"any shape", "normal"}, below, above)
+```
+```text
+                      below      above
+any shape             0.008      0.020
+normal                0.000      0.046
 ```
 <!-- R: 3304 -->
 
@@ -2664,11 +2751,20 @@ trueCounts := []float64{math.Exp(1.1), math.Exp(1.5), 4 * math.Exp(1.9)}
 PrintRounded(2, []string{"truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"}, nil, trueCounts, expectedVisits.Values("mean"),
 	expectedVisits.Values("lower"), expectedVisits.Values("upper"), expectedVisits.Values("pi_lower"), expectedVisits.Values("pi_upper"), expectedVisits.Values("prob_zero"))
 ```
+```text
+      truth      y_hat   ci_lower   ci_upper   pi_lower   pi_upper  prob_zero
+       3.00       3.10       2.17       4.15          0         10       0.15
+       4.48       4.77       3.46       6.13          0         15       0.08
+      26.74      37.74      24.28      54.91          4        109       0.00
+```
 <!-- R: 3333 -->
 
 ```go
 kappa := Quantiles(Must(visitModel.SummaryValues()).Values("dispersion"), 0.025, 0.5, 0.975)
 fmt.Println(strings.Join(RColumn(kappa, 2, false), " "))
+```
+```text
+1.85 2.18 2.55
 ```
 <!-- R: 3349 -->
 
@@ -2906,7 +3002,7 @@ bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+built in 2.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 sampling error of the mean prediction: 0.00018 of the variance of y (4 chains)
@@ -2955,7 +3051,7 @@ bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
+built in 0.7 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 sampling error of the mean prediction: 0.00044 of the variance of y (4 chains)
@@ -3109,6 +3205,12 @@ mcSequential := Must(bartmachine.BartMachineMulticlass(ctx, xIris, species, opti
 ofThree := Must(mcSequential.Predict(ctx, irisTest.Rows([]int{0, 19, 39}).Without("Species").Table()))
 PrintRounded(3, mcSequential.ClassLabels(), nil, ofThree.Col(0), ofThree.Col(1), ofThree.Col(2))
 ```
+```text
+     setosa versicolor  virginica
+      0.965      0.033      0.002
+      0.026      0.907      0.066
+      0.007      0.113      0.880
+```
 <!-- R: 3915 -->
 
 and the share of misclassified test rows, the multiclass Brier score and the log loss:
@@ -3119,6 +3221,9 @@ printTestErrors := func(model *bartmachine.MulticlassModel) {
 	fmt.Printf("error %.3f  brier %.3f  log_loss %.3f\n", e.Values("misclassified")[0], e.Values("brier")[0], e.Values("log_loss")[0])
 }
 printTestErrors(mcSequential)
+```
+```text
+error 0.040  brier 0.065  log_loss 0.158
 ```
 <!-- R: 3929 -->
 
@@ -3139,6 +3244,9 @@ alike and needs no integration. On the same split:
 logLinear := bartmachine.DefaultMulticlassOptions()
 logLinear.MulticlassMethod = bartmachine.Logit
 printTestErrors(Must(bartmachine.BartMachineMulticlass(ctx, xIris, species, options(1, 1), logLinear)))
+```
+```text
+error 0.040  brier 0.059  log_loss 0.135
 ```
 <!-- R: 3964 -->
 
@@ -3161,6 +3269,13 @@ irisCV := Must(bartmachine.BartMachineMulticlassCV(ctx, xIris, species, options(
 PrintRounded(3, []string{"k", "num_trees", "brier", "log_loss"}, nil, irisCV.CVStats.Values("k"), irisCV.CVStats.Values("num_trees"),
 	irisCV.CVStats.Values("brier_score"), irisCV.CVStats.Values("log_loss"))
 ```
+```text
+          k  num_trees      brier   log_loss
+          1         20      0.091      0.173
+          1         50      0.093      0.178
+          2         20      0.103      0.221
+          2         50      0.115      0.242
+```
 <!-- R: 3995 -->
 
 The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
@@ -3181,6 +3296,12 @@ for class := range 3 {
 }
 PrintRounded(3, mcDefault.ClassLabels(), nil, averages...)
 ```
+```text
+     setosa versicolor  virginica
+      0.501      0.355      0.143
+      0.259      0.495      0.245
+      0.168      0.168      0.664
+```
 <!-- R: 4008 -->
 
 And the $p$-value of the test of the petal width:
@@ -3188,6 +3309,9 @@ And the $p$-value of the test of the petal width:
 ```go
 petalWidth := Must(bartmachine.CovImportanceTestMulticlass(ctx, xIris, species, options(1, 1), nil, []string{"Petal.Width"}, 20))
 fmt.Println(R7(petalWidth.PValue))
+```
+```text
+0.04761905
 ```
 <!-- R: 4021 -->
 
@@ -3217,6 +3341,11 @@ lowAndHigh := bartmachine.NewTable().Numbers("x1", []float64{0.1, 0.9}).Numbers(
 levelProbs := Must(ordinal.Predict(ctx, lowAndHigh, 0.95, false)).Get("class_probs").Matrix()
 PrintRounded(3, levels, nil, levelProbs.Col(0), levelProbs.Col(1), levelProbs.Col(2), levelProbs.Col(3))
 ```
+```text
+       poor       fair       good  excellent
+       0.44      0.364      0.166      0.030
+       0.01      0.082      0.290      0.618
+```
 <!-- R: 4060 -->
 
 The posterior means of the cutpoints, which `GetCutpoints` gives:
@@ -3224,6 +3353,9 @@ The posterior means of the cutpoints, which `GetCutpoints` gives:
 ```go
 cutpoints := Must(bartmachine.Reduce(Must(ordinal.GetCutpoints()), false, true, false)) // the means of the columns
 fmt.Println(strings.Join(RColumn(cutpoints, 2, false), " "))
+```
+```text
+0.00 1.05 2.12
 ```
 <!-- R: 4075 -->
 
@@ -3429,6 +3561,13 @@ fmt.Println(TableText(estimands, NamedColumn{"estimate", RColumn(bcfEstimates.Co
 	NamedColumn{"lower_95", RColumn(bcfEstimates.Col(2), 3, false)}, NamedColumn{"upper_95", RColumn(bcfEstimates.Col(3), 3, false)},
 	NamedColumn{"n", Format(averaged)}))
 ```
+```text
+n = 500 (263 treated), overlap rule "sd" flags 33 units
+           estimate        sd  lower_95  upper_95         n
+      ATE     1.283   0.09757     1.094     1.473       500
+      ATT     1.302   0.10416     1.094     1.506       263
+      ATC     1.261   0.11016     1.054     1.480       237
+```
 <!-- R: 4252 -->
 
 The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the
@@ -3441,6 +3580,9 @@ known.Propensity = bcfData.Column("propensity").Numbers
 forest := Must(bartmachine.BartMachineBcf(ctx, bcfData.Without("propensity", "z", "y").Table(), bcfData.Column("z").Numbers, bcfData.Column("y").Numbers, ofForest(5, 1), known))
 fmt.Println(strings.Join(RColumn(Quantiles(Must(forest.SummaryValues()).Values("ate_draws"), 0.025, 0.5, 0.975), 2, false), " "))
 ```
+```text
+1.87 1.96 2.05
+```
 <!-- R: 4284 -->
 
 `BcfEffects` gives the effects at new rows:
@@ -3448,6 +3590,9 @@ fmt.Println(strings.Join(RColumn(Quantiles(Must(forest.SummaryValues()).Values("
 ```go
 twoRows := bartmachine.NewTable().Numbers("x1", []float64{0.5, 0.5}).Numbers("x2", []float64{0.1, 0.9})
 fmt.Println(strings.Join(RColumn(Must(forest.BcfEffects(ctx, twoRows, []float64{0.5, 0.5}, 0.95)).Values("cate_mean"), 2, false), " "))
+```
+```text
+1.00 2.75
 ```
 <!-- R: 4299 -->
 
@@ -3589,17 +3734,17 @@ Survival predictions of 227 subjects (164 events), out of fold (5 folds)
 
 summary:
              measure estimate lower upper
-         concordance   0.6180 0.567 0.669
-    integrated_brier   0.1751    NA    NA
+         concordance   0.6171 0.566 0.669
+    integrated_brier   0.1752    NA    NA
  integrated_brier_km   0.1841    NA    NA
-        scaled_brier   0.0491    NA    NA
+        scaled_brier   0.0483    NA    NA
 
 risk groups:
             group   n observed expected statistic p_value
- 1 (highest risk)  75       59     73.1   -1.7784  0.0753
-                2  76       62     48.4    2.0491  0.0405
-  3 (lowest risk)  76       43     42.9    0.0239  0.9809
-              all 227      164    164.4   -0.0331  0.9736
+ 1 (highest risk)  75       59     73.2   -1.7894  0.0735
+                2  76       61     49.2    1.7804  0.0750
+  3 (lowest risk)  76       44     41.9    0.3459  0.7294
+              all 227      164    164.2   -0.0188  0.9850
 ```
 <!-- R: 4380 -->
 
@@ -3639,7 +3784,7 @@ riskTimes := riskPred.Values("times")
 incidence := riskPred.Get("incidence_mean").Matrix() // a column per new row, cause after cause
 for c := range 2 {
 	fmt.Printf(", , event_%d\n\n", c+1)
-	fmt.Println(strings.Join(RColumn([]float64{riskTimes[4], riskTimes[9], riskTimes[14]}, 7, true), " "))
+	fmt.Println(strings.Join(RColumn([]float64{riskTimes[4], riskTimes[9], riskTimes[14]}, 7, false), " "))
 	for i := range 2 {
 		at := incidence.Col(c*2 + i)
 		fmt.Printf("[%d,] %s\n", i+1, strings.Join(RColumn([]float64{at[4], at[9], at[14]}, 3, false), " "))
@@ -3650,13 +3795,13 @@ for c := range 2 {
 ```text
 , , event_1
 
-0.6254741 1.6173695 12.7674382
+0.6254740 1.6173690 12.7674382
 [1,] 0.332 0.633 0.814
 [2,] 0.120 0.223 0.291
 
 , , event_2
 
-0.6254741 1.6173695 12.7674382
+0.6254740 1.6173690 12.7674382
 [1,] 0.062 0.112 0.169
 [2,] 0.267 0.531 0.700
 
@@ -3691,9 +3836,9 @@ fmt.Println(TableText([]string{"1", "2", "3"}, NamedColumn{"x", RColumn(subjects
 ```
 ```text
                   x  end_time  observed  estimate        sd     lower     upper
-        1     0.168        23         1     0.828     0.161     0.499     1.133
-        2     0.808        29         2     3.651     0.377     2.955     4.391
-        3     0.385        42         1     2.121     0.393     1.281     2.857
+        1     0.168        23         1     0.830     0.167     0.499     1.147
+        2     0.808        29         2     3.667     0.376     2.955     4.438
+        3     0.385        42         1     2.149     0.394     1.281     2.876
 ```
 <!-- R: 4456 -->
 

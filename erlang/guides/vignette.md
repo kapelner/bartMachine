@@ -3092,26 +3092,12 @@ RisksData = ReadCSV(filename:join(Data, "competing_risks.csv")),
 {ok, #{times := RiskTimes, incidence_mean := IncidenceRows}} = bartmachine:predict(Risks, [{x1, [0.9, 0.1]}, {x2, [0.1, 0.9]}], #{}),
 Shown = fun(L) -> [lists:nth(K, L) || K <- [5, 10, 15]] end,
 [begin
-     io:format(", , event_~b~n~n~s~n", [C, lists:join(" ", RColumn(Shown(RiskTimes), 7, significant))]),
+     io:format(", , event_~b~n~n~s~n", [C, lists:join(" ", RColumn(Shown(RiskTimes), 7, decimals))]),
      [io:format("[~b,] ~s~n", [I, lists:join(" ", RColumn(Shown([lists:nth((C - 1) * 2 + I, Row) || Row <- IncidenceRows]), 3, decimals))])
       || I <- [1, 2]],
      io:format("~n")
  end || C <- [1, 2]],
 ok.
-```
-```text
-, , event_1
-
-0.6254741 1.6173695 12.7674382
-[1,] 0.332 0.633 0.814
-[2,] 0.120 0.223 0.291
-
-, , event_2
-
-0.6254741 1.6173695 12.7674382
-[1,] 0.062 0.112 0.169
-[2,] 0.267 0.531 0.700
-
 ```
 <!-- R: 4419 -->
 

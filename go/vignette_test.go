@@ -1612,7 +1612,7 @@ func vignette() {
 	incidence := riskPred.Get("incidence_mean").Matrix() // a column per new row, cause after cause
 	for c := range 2 {
 		fmt.Printf(", , event_%d\n\n", c+1)
-		fmt.Println(strings.Join(RColumn([]float64{riskTimes[4], riskTimes[9], riskTimes[14]}, 7, true), " "))
+		fmt.Println(strings.Join(RColumn([]float64{riskTimes[4], riskTimes[9], riskTimes[14]}, 7, false), " "))
 		for i := range 2 {
 			at := incidence.Col(c*2 + i)
 			fmt.Printf("[%d,] %s\n", i+1, strings.Join(RColumn([]float64{at[4], at[9], at[14]}, 3, false), " "))
