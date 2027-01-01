@@ -1,10 +1,17 @@
 # Model files of older versions: models that a released version fitted to the awkward data and wrote must predict here what that version predicted. First, with the old version in R_LIBS:
 #   Rscript scripts/crash_corpus/suites/old_files.R FOLDER [SEED]
 # then with this version: crash_corpus.R --suite old_files --old FOLDER. A case is a data set and a model; its steps are the kinds of files: file (bart_machine_save), export (bart_machine_export) and
-# rds (saveRDS of the model, read and, if it asks for that, given to bart_machine_upgrade). NEWS.md's corrections of predictions are in CORRECTED.
+# rds (saveRDS of the model, read and, if it asks for that, given to bart_machine_upgrade). Left out is what NEWS.md says was
+# wrong until 2.4.0 (corrected()).
 OLD_MODELS <- c("regression", "log_response", "quantile", "heteroskedastic", "nonparametric_errors", "censored", "linear_and_groups", "binary", "ordinal", "ordinal_cloglog", "multiclass", "multiclass_probit", "multiclass_logit",
   "multiclass_sequential", "poisson", "negative_binomial", "hurdle", "survival", "competing_risks", "recurrent", "causal", "causal_binary", "bcf")
-NEW_DATA <- c("training", "odd")
+# The predictions of new data that have a text column with missing values, or columns with the names of dummies (or orders) of factors or of each other
+corrected <- function(new, trained) {
+  texts <- vapply(trained, is.character, NA)
+  levels <- unlist(lapply(which(!vapply(trained, is.numeric, NA)), function(j) paste0(names(trained)[j], "_", c(unique(as.character(trained[[j]])), "order_1"))))
+  if (any(texts & vapply(trained, anyNA, NA)) || any(vapply(new, function(v) is.character(v) && anyNA(v), NA))) "a text column with missing values" else
+    if (anyDuplicated(c(names(trained), levels))) "columns that share a name"
+}
 
 if (!exists("SUITES")) { # the old version writes
   arguments <- commandArgs(trailingOnly = TRUE)
@@ -20,6 +27,7 @@ if (!exists("SUITES")) { # the old version writes
   for (e in parse(file.path(corpus, "crash_corpus.R"), keep.source = FALSE)) # odd_rows() and the small arguments of a fit
     if (is.call(e) && identical(e[[1]], as.name("<-")) && as.character(e[[2]])[1] %in% c("odd_rows", "arguments_of")) eval(e)
   cases <- expand.grid(model = if (java) c("regression", "binary") else OLD_MODELS, dataset = names(DATASETS), stringsAsFactors = FALSE)
+  if (java) cases <- cases[!cases$dataset %in% c("list_column", "complex_column", "raw_column", "time_as_list"), ] # columns that were taken by mistake and are refused now
   seed <- if (length(arguments) > 1) as.integer(arguments[2]) else 1L
   set_bart_machine_num_cores(if (java) 1 else 2)
   grDevices::pdf(NULL)
@@ -74,9 +82,9 @@ SUITES$old_files <- list(
       step(paste0(kind, ":read"), m <- readers[[kind]](file))
       if (is.null(m)) next
       if (case$model == "recurrent") m[names(old$more)] <- old$more
-      for (what in NEW_DATA) step(paste0(kind, ":", what), {
+      for (what in names(old$new)) step(paste0(kind, ":", what), {
         before <- old$predictions[[what]]
-        if (!is.character(before)) {
+        if (!is.null(why <- corrected(old$new[[what]], old$X))) warning("not compared, as corrected: ", why) else if (!is.character(before)) {
           now <- model$predict(m, old$new[[what]], old$rows)
           if (startsWith(case$version, "1.")) { # its means are sums in another order
             if (!isTRUE(all.equal(numbers_in(now), numbers_in(before), tolerance = 1e-9))) failure("mismatch", "version ", case$version, " predicted something else: ", all.equal(numbers_in(now), numbers_in(before)))

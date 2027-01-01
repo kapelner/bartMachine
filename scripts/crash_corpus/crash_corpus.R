@@ -110,7 +110,7 @@ arguments_of <- function(args, X, model, seed) {
   if (!is.null(args$cov_prior_vec)) { # a weight for every column of the matrix; not where their number depends on more than X
     columns <- tryCatch(ncol(bartMachine::dummify_data(X)), error = function(e) 0L)
     known <- columns > 0 && is.null(args$factor_orders) && is.null(args$missing_indicators) && is.null(model$linear)
-    args$cov_prior_vec <- if (known) 10^(-3 * (seq_len(columns) %% 3))
+    args$cov_prior_vec <- if (known) c(1, 1e-3, 1e-6)[1 + seq_len(columns) %% 3]
   }
   out <- SMALL
   out[names(args)] <- args
@@ -201,10 +201,28 @@ stepper <- function(note, refused = function(name) "refused") function(name, cod
   status[[1]]
 }
 
+# The random numbers of R differ in their last bits from system to system (log() and exp() do), so those of the generated data keep 40 bits, unless this makes values equal
+same_everywhere <- function(v) {
+  if (!is.double(v) || !is.null(attributes(v)) || !any(ok <- is.finite(v) & abs(v) > 1e-290)) return(v)
+  unit <- 2^(floor(log2(abs(v[ok]))) - 39)
+  rounded <- replace(v, ok, round(v[ok] / unit) * unit)
+  if (length(unique(rounded)) == length(unique(v))) rounded else v
+}
+data_of <- function(name) {
+  data <- DATASETS[[name]]()
+  if (name %in% names(GENERATED)) {
+    for (j in seq_along(data$X)) if (is.double(data$X[[j]]) && is.null(attributes(data$X[[j]]))) data$X[[j]] <- same_everywhere(data$X[[j]])
+    data$y <- same_everywhere(data$y)
+  }
+  data
+}
+
 # The numbers of a step, to be compared with those of other systems: a checksum, and the first numbers, so that a difference can be judged
 TOLD <- new.env()
 tell <- function(x) {
-  v <- numbers_in(x) + 0 # no negative zeros
+  v <- numbers_in(x)
+  if (is.null(v)) return(invisible())
+  v <- v + 0 # no negative zeros
   TOLD$checksum <- paste(unname(tools::md5sum(bytes = writeBin(v, raw(), endian = "little"))), paste(sprintf("%.17g", utils::head(v, 3)), collapse = " "))
 }
 
@@ -238,8 +256,10 @@ check_model <- function(step, case, model, m, X, args, rows) {
       must_be_finite(ci, what)
       if (is.matrix(ci) && ncol(ci) == 2 && any(ci[, 1] > ci[, 2])) failure("bad_interval", what, ": the lower end is above the upper one")
     }
-    check(calc_credible_intervals(m, X[rows, , drop = FALSE]), "credible intervals")
-    if (identical(m$pred_type, "regression") && case$model != "quantile") check(calc_prediction_intervals(m, X[rows, , drop = FALSE]), "prediction intervals")
+    check(ci <- calc_credible_intervals(m, X[rows, , drop = FALSE]), "credible intervals")
+    pi <- if (identical(m$pred_type, "regression") && case$model != "quantile") calc_prediction_intervals(m, X[rows, , drop = FALSE])
+    if (!is.null(pi)) check(pi, "prediction intervals")
+    tell(list(ci, pi))
   })
   if (!is.null(all) && !isFALSE(model$save)) {
     training <- X[rows, , drop = FALSE]
@@ -283,6 +303,15 @@ check_model <- function(step, case, model, m, X, args, rows) {
   all
 }
 
+# What a function returns without its plots, models and times
+results_in <- function(x) {
+  if (is.list(x) && !is.object(x) || inherits(x, c("bartMachine_check", "bartMachine_convergence", "data.frame"))) {
+    x <- unclass(x)
+    return(lapply(x[!grepl("time|cores|plot|seconds", if (is.null(names(x))) rep("", length(x)) else names(x))], results_in))
+  }
+  if (is.numeric(x) || is.logical(x)) x
+}
+
 # Some of the functions that analyse a model
 analyse <- function(step, model, m, X, y, rows, names) {
   if (nrow(X) <= 1000 && ncol(X) <= 100) for (name in names) step(paste0("fn:", name), {
@@ -290,6 +319,7 @@ analyse <- function(step, model, m, X, y, rows, names) {
     grDevices::pdf(NULL)
     on.exit(grDevices::dev.off(), add = TRUE)
     utils::capture.output(r <- FUNCTIONS[[name]](m, X, if (is.null(response)) y else response(y), rows))
+    tell(results_in(r))
   })
 }
 
@@ -297,7 +327,7 @@ run_steps <- function(case, picks, note) {
   model <- MODELS[[case$model]]
   seed <- SEED * 10000L + case$id
   set.seed(seed)
-  data <- DATASETS[[case$dataset]]()
+  data <- data_of(case$dataset)
   X <- data$X
   args <- arguments_of(options_of(picks), X, model, seed)
   fit <- function() { set.seed(seed); model$fit(X, data$y, args) }

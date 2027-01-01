@@ -60,7 +60,7 @@ NO_FOREST_EXTRAS <- c("sample_k", "num_warm_start", "dispersed_starts")
 NO_WRAPPER <- c("factor_orders", "use_xoshiro", "flush_indices_to_save_RAM", "run_in_sample") # what bart_machine_survival() and the like do not take, nor verbose
 MODELS <- list(
   regression = list(kind = "bart", fit = fit_bart(as_is), scales = TRUE),
-  log_response = list(kind = "bart", fit = fit_bart(function(y) (y - min(y)) / max(diff(range(y)), 1e-300) + 0.01, response_transform = "log"), no = "sig_sq_est"), # an enormous variance of the logarithm has an infinite mean
+  log_response = list(kind = "bart", fit = fit_bart(function(y) (y - min(y)) / max(diff(range(y)), 1e-300) + 0.01, response_transform = "log"), no = c("sig_sq_est", "k")), # an enormous variance of the logarithm has an infinite mean
   quantile = list(kind = "bart", fit = fit_bart(as_is, quantile = 0.9), scales = TRUE, no = "num_warm_start"),
   heteroskedastic = list(kind = "bart", fit = fit_bart(as_is, heteroskedastic = TRUE), scales = TRUE, no = "num_warm_start"),
   nonparametric_errors = list(kind = "bart", fit = fit_bart(as_is, nonparametric_errors = TRUE), no = "num_warm_start"),

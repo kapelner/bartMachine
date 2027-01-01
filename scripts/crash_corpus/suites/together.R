@@ -1,6 +1,7 @@
 # Several models at once: two to four models, three data frames, and CALLS_AT_ONCE calls in any order, between which the data frames are changed. R keeps the data, the draws and the trees of the last
 # prediction (.bartMachine_pred_cache and UnpackedTrees). Each call must give exactly what it gives after the cache was cleared, on a copy of the data frame that shares no memory with it.
-# "by_reference": the data frames are data.tables, whose set() changes a column where it is, so that whoever kept the data frame has the new values too
+# data.table: the data frames, also those of the fit, are data.tables. by_reference: they are changed by set(), which changes a column where it is, so that whoever kept the data frame has the
+# new values too
 CALLS_AT_ONCE <- 40L
 KINDS <- c("regression", "quantile", "heteroskedastic", "nonparametric_errors", "soft_splits", "log_response", "linear_and_groups", "binary", "ordinal", "multiclass", "multiclass_logit", "poisson", "survival", "causal", "bcf")
 TOGETHER_DATA <- c("plain", "unused_levels", "types", "missing_everywhere", "matrix_column", "many_levels", "odd_names", "ordered_factor", "named_column", "negative_zero", "duplicated_columns", "one_column", "MASS::cats", "datasets::CO2", "survival::veteran")
@@ -31,9 +32,9 @@ change <- function(d, by_reference) {
     if (simple) data.table::set(d, i = i[1], j = j, value = column[i[2]])
     return(d)
   }
-  if (kind == "cell" && simple) d[i[1], j] <- column[i[2]]
-  if (kind == "rows") d[i, ] <- d[rev(i), ]
-  if (kind == "columns") d <- d[rev(seq_along(d))]
+  if (kind == "cell" && simple) d[[j]][i[1]] <- column[i[2]]
+  if (kind == "rows") { order <- replace(seq_len(nrow(d)), i, rev(i)); d <- if (data.table::is.data.table(d)) d[order, ] else d[order, , drop = FALSE] }
+  if (kind == "columns") d <- if (data.table::is.data.table(d)) d[, rev(seq_along(d)), with = FALSE] else d[rev(seq_along(d))]
   if (kind == "levels" && is.factor(column) && nlevels(column) > 1) { l <- levels(column); l[1:2] <- l[2:1]; levels(d[[j]]) <- l }
   if (kind == "copy") d <- copy_of(d)
   d
@@ -43,18 +44,19 @@ SUITES$together <- list(
   cases = function(seed) {
     set.seed(seed)
     n <- 20 * length(TOGETHER_DATA)
-    data.frame(id = seq_len(n), dataset = rep(TOGETHER_DATA, 20), model = replicate(n, paste(sample(KINDS, sample(2:3, 1)), collapse = "+")), options = rep(c("", "by_reference"), each = length(TOGETHER_DATA), length.out = n))
+    data.frame(id = seq_len(n), dataset = rep(TOGETHER_DATA, 20), model = replicate(n, paste(sample(KINDS, sample(2:3, 1)), collapse = "+")), options = rep(c("", "data.table", "by_reference"), each = length(TOGETHER_DATA), length.out = n))
   },
   run = function(case, note) {
     seed <- SEED * 10000L + case$id
     by_reference <- case$options == "by_reference"
+    tables <- nzchar(case$options)
     set.seed(seed)
     data <- DATASETS[[case$dataset]]()
     set_bart_machine_num_cores(2, verbose = FALSE)
     step <- stepper(note)
     kinds <- strsplit(case$model, "+", fixed = TRUE)[[1]]
-    X <- if (by_reference) data.table::as.data.table(data$X) else data$X
-    frame <- function(rows) if (by_reference) X[rows, ] else X[rows, , drop = FALSE]
+    X <- if (tables) data.table::as.data.table(data$X) else data$X
+    frame <- function(rows) if (tables) X[rows, ] else X[rows, , drop = FALSE]
     models <- list()
     of_kind <- list()
     add <- function(m, kind) if (!is.null(m)) { models[[length(models) + 1L]] <<- m; of_kind[[length(models)]] <<- MODELS[[kind]] }
@@ -69,16 +71,20 @@ SUITES$together <- list(
     if (by_reference && stats::runif(1) < 0.5) frames[[1]] <- X # the very data of the fit
     grDevices::pdf(NULL)
     on.exit(grDevices::dev.off(), add = TRUE)
+    unclear <- NULL
     answer <- function(call, X) {
       set.seed(1)
-      tryCatch(suppressWarnings(REQUESTS[[call$what]](of_kind[[call$model]], models[[call$model]], X, seq_len(nrow(X)))), error = function(e) if (is_refusal(e)) conditionMessage(e) else stop(e))
+      tryCatch(suppressWarnings(REQUESTS[[call$what]](of_kind[[call$model]], models[[call$model]], X, seq_len(nrow(X)))), error = function(e) {
+        if (!is_refusal(e)) unclear <<- e
+        conditionMessage(e)
+      })
     }
     calls <- list()
     step("calls", for (i in seq_len(CALLS_AT_ONCE)) {
       f <- sample(3, 1)
       if (i > 1 && stats::runif(1) < 0.4) frames[[f]] <- change(frames[[f]], by_reference)
       call <- list(model = sample(length(models), 1), what = sample(names(REQUESTS), 1, prob = c(6, rep(1, length(REQUESTS) - 1))), frame = f)
-      call$X <- copy_of(as.data.frame(frames[[f]]))
+      call$X <- as.data.frame(copy_of(frames[[f]]))
       rng <- .Random.seed
       call$answer <- copy_of(answer(call, frames[[f]]))
       assign(".Random.seed", rng, globalenv())
@@ -92,4 +98,5 @@ SUITES$together <- list(
       if (!same) failure("mismatch", call$what, " of model ", call$model, " (", class(models[[call$model]])[1], ") on data frame ", call$frame, ", call ", i, ": not what it is afresh: ",
         if (is.character(fresh)) fresh else { a <- numbers_in(fresh); b <- numbers_in(call$answer); if (length(a) == length(b)) paste("differences up to", format(max(abs(a - b), na.rm = TRUE))) else "another number of values" })
     })
+    step("errors", if (!is.null(unclear)) stop(unclear))
   })

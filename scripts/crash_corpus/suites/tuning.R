@@ -19,6 +19,13 @@ SUITES$tuning <- list(
       p$search <- TUNING$search[[1 + (i + i %/% 9) %% 4]]
       p$loss_function <- sample(LOSSES[[cases$model[i]]], 1)[[1]]
       if (cases$model[i] != "regression") p[c("nu_q_cvs", "heteroskedastic_cvs")[c(cases$model[i] != "log_response", TRUE)]] <- NULL
+      # what is refused, in one case of ten all the same
+      if (stats::runif(1) < 0.9) {
+        if (startsWith(cases$model[i], "multiclass")) p[c("search", "num_cuts_cvs")] <- list("grid", NULL)
+        if (cases$model[i] == "multiclass_logit") p[c("dispersed_starts", "sample_k_cvs")] <- NULL
+        if (cases$model[i] == "ordinal_cloglog") p[c("k_cvs", "sample_k_cvs")] <- NULL
+        if (p$search == "grid") p["search_budget"] <- NULL
+      }
       if (isTRUE(p$k_folds == Inf) && !cases$dataset[i] %in% c("five_rows", "wide")) p$k_folds <- 3
       Filter(Negate(is.null), p)
     })
@@ -28,7 +35,7 @@ SUITES$tuning <- list(
   run = function(case, note) {
     seed <- SEED * 10000L + case$id
     set.seed(seed)
-    data <- DATASETS[[case$dataset]]()
+    data <- data_of(case$dataset)
     X <- data$X
     model <- MODELS[[case$model]]
     fixed <- environment(model$fit)$fixed

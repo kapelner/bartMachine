@@ -26,7 +26,7 @@ run_stopped <- function(case, note) {
   seed <- SEED * 10000L + case$id
   set.seed(seed)
   model <- MODELS[[case$model]]
-  data <- DATASETS[[case$dataset]]()
+  data <- data_of(case$dataset)
   X <- data$X
   args <- arguments_of(list(num_samples = LONG, num_chains = sample(3, 1), thin = sample(2, 1)), X, model, seed)
   if (case$model == "cv") args$num_samples <- 2000L # its models of the folds are as long
@@ -76,7 +76,7 @@ run_stopped <- function(case, note) {
 run_interrupted <- function(case, note) {
   seed <- SEED * 10000L + case$id
   set.seed(seed)
-  data <- DATASETS[[case$dataset]]()
+  data <- data_of(case$dataset)
   X <- data$X
   y <- data$y
   work <- function() WORK[[case$model]](X, y, seed)

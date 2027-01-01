@@ -57,7 +57,7 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           working-directory: R
-          extra-packages: local::., any::jsonlite, any::processx
+          extra-packages: local::., any::jsonlite, any::processx, any::generics
           dependencies: '"hard"'
       - name: Run the cases
         run: |
@@ -85,7 +85,7 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           working-directory: R
-          extra-packages: local::., any::jsonlite, any::processx, any::data.table, any::generics
+          extra-packages: local::., any::jsonlite, any::processx, any::generics, any::data.table
           dependencies: '"hard"'
       - name: Run the cases
         run: Rscript scripts/crash_corpus/crash_corpus.R --suite "${{ matrix.suite }}" --seed "$SEED" --cores "$(nproc)" --out "crash-corpus-${{ matrix.suite }}.csv"
@@ -115,7 +115,7 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           working-directory: R
-          extra-packages: local::., any::jsonlite, any::processx
+          extra-packages: local::., any::jsonlite, any::processx, any::generics
           dependencies: '"hard"'
       - name: Run the cases
         run: |
@@ -144,12 +144,12 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           working-directory: R
-          extra-packages: any::jsonlite, any::processx, any::data.table, any::generics
+          extra-packages: any::jsonlite, any::processx, any::generics, any::data.table
           dependencies: '"hard"'
       - name: Build the package with AddressSanitizer and UndefinedBehaviorSanitizer
         run: |
-          scripts/copy_package.sh build
           mkdir -p build/lib
+          scripts/copy_package.sh build
           flags="-fsanitize=address,undefined"
           printf 'CXXFLAGS=-g -O1 -fno-omit-frame-pointer -Wno-ignored-attributes %s\nCXX17FLAGS=$(CXXFLAGS)\nCXX20FLAGS=$(CXXFLAGS)\nLDFLAGS=%s\nMAKEFLAGS=-j4\n' "$flags" "$flags" > build/Makevars
           runtime="$(gcc -print-file-name=libasan.so) $(gcc -print-file-name=libubsan.so)"
@@ -198,13 +198,13 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           working-directory: R
-          extra-packages: local::., any::jsonlite, any::processx${{ matrix.packages }}
+          extra-packages: local::., any::jsonlite, any::processx, any::generics${{ matrix.packages }}
           dependencies: '"hard"'
       - name: The old version writes its models
         run: |
           mkdir old_lib
           scripts/export_package.sh "${{ matrix.commit }}" old
-          if git cat-file -e "${{ matrix.commit }}:bartMachineJARs" 2>/dev/null; then
+          if [ "${{ matrix.version }}" = 1.4.5 ]; then
             sudo R CMD javareconf > /dev/null
             git archive "${{ matrix.commit }}" bartMachineJARs | tar -x -C old
             R CMD INSTALL --no-docs -l old_lib old/bartMachineJARs

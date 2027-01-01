@@ -39,7 +39,7 @@ folds <- or_null(function(v) is.integer(v) && length(v) == ROWS && !anyNA(v) && 
 
 # By the name of the argument, or as function$argument. The functions are so consistent that few need the second
 DOMAINS <- list(
-  num_trees = whole(1), num_burn_in = whole(0), num_samples = or_null(whole(1)), alpha = number(0, 1), beta = function(v) one_number(v) && v >= 0 && v < Inf, k = positive, q = below_one, nu = positive,
+  num_trees = whole(1), num_burn_in = whole(0), num_samples = or_null(whole(1)), num_iterations_after_burn_in = whole(1), alpha = number(0, 1), beta = function(v) one_number(v) && v >= 0 && v < Inf, k = positive, q = below_one, nu = positive,
   prob_rule_class = number(0, 1), mh_prob_steps = function(v) numbers(positive)(v) && length(v) == 3, debug_log = flag, run_in_sample = flag, s_sq_y = among("mse", "var"), sig_sq_est = or_null(positive),
   print_tree_illustrations = flag, cov_prior_vec = or_null(function(v) numbers(positive)(v) && length(v) == 6), interaction_constraints = or_null(function(v) identical(v, list(1))), use_missing_data = flag,
   missing_indicators = flag, impute_for_lm = flag, mem_cache_for_speed = flag, flush_indices_to_save_RAM = flag, serialize = flag, seed = or_null(whole(-.Machine$integer.max)), use_xoshiro = flag, verbose = flag,
@@ -57,7 +57,7 @@ DOMAINS <- list(
   new_data = new_rows_ok, type = among("prob", "class"), keep_in_memory = flag, conf_level = conf_level, num_draws_per_row = or_null(whole(1)),
   new_y = function(v) is.numeric(v) && length(v) == ROWS && !anyNA(v) && all(is.finite(v)), plot = flag, R = whole(1), times = numbers(function(v) one_number(v) && v >= 0 && v < Inf), log_scale = flag,
   rmst_horizon = or_null(positive), keep_draws = flag, treatment = of_rows(function(v) (is.numeric(v) || is.logical(v)) && all(v %in% 0:1) && length(unique(v)) == 2), propensity = or_null(of_rows(function(v) is.numeric(v) && all(v > 0 & v < 1))),
-  num_effect_trees = whole(1), effect_alpha = number(0, 1), effect_beta = function(v) one_number(v) && v >= 0 && v < Inf, effect_k = positive, impute = flag, event_level = or_null(none),
+  new_propensity = or_null(of_rows(function(v) is.numeric(v) && all(v > 0 & v < 1))), num_effect_trees = whole(1), effect_alpha = number(0, 1), effect_beta = function(v) one_number(v) && v >= 0 && v < Inf, effect_k = positive, impute = flag, event_level = or_null(none),
   overlap_rule = among("sd", "chisq", "none"), overlap_cut = or_null(positive), exclude_flagged = flag, method = among("s_learner", "t_learner", "x_learner", "dr_learner"), sparse_covariates_only = flag,
   time = of_rows(function(v) is.numeric(v) && all(v > 0 & v < Inf)), event = of_rows(function(v) (is.numeric(v) || is.logical(v)) && all(v %in% 0:1) && any(v == 1)), num_time_points = or_null(whole(1)),
   num_rows = whole(1), rows = or_null(numbers(whole(1, ROWS))), rhat_threshold = function(v) one_number(v) && v >= 1, geweke_frac1 = below_one, geweke_frac2 = below_one, geweke_z_threshold = positive,
