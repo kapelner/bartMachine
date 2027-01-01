@@ -92,7 +92,9 @@ jobs:
       # two at a time, for the memory
       - name: Run the cases
         run: |
-          Rscript scripts/crash_corpus/crash_corpus.R --seed "$SEED" --datasets large --shard "${{ matrix.shard }}/6" --cores 2 --timeout 1500 \
+          # a case that needs more than this gets an error of its own, instead of taking the runner down
+          ulimit -v 7300000
+          Rscript scripts/crash_corpus/crash_corpus.R --seed "$SEED" --datasets large --shard "${{ matrix.shard }}/6" --cores 2 --timeout 3000 \
             --out "crash-corpus-large-${{ matrix.shard }}.csv"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
@@ -114,7 +116,7 @@ jobs:
           pattern: crash-corpus-*
           merge-multiple: true
       - name: One report of all the cases
-        run: Rscript scripts/crash_corpus/crash_corpus.R --seed "$SEED" --from "$(ls crash-corpus-*.csv | paste -sd,)" --report report.md; s=$?; cat report.md >> "$GITHUB_STEP_SUMMARY"; exit $s
+        run: Rscript scripts/crash_corpus/crash_corpus.R --seed "$SEED" --from "$(ls crash-corpus-*.csv | paste -sd,)" --jobs "${{ needs.large.result == 'skipped' && 8 || 14 }}" --report report.md; s=$?; cat report.md >> "$GITHUB_STEP_SUMMARY"; exit $s
         shell: bash {0}
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

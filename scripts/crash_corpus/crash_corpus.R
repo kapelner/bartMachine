@@ -12,6 +12,7 @@
 #     --timeout S     limit of a case in seconds (default 120)
 #     --out FILE      the results, one row per step of a case (default crash_corpus.csv)
 #     --from A,B      no run: read these results files, write the report of all of them
+#     --jobs N        with --from: the number of files there should be; fewer is a failure, as cases are missing
 #     --report FILE   the report in Markdown (default: $GITHUB_STEP_SUMMARY, else the console)
 #
 # A case is a data set, a model and its options. It runs in a process of its own, so a crash of R is one failed case. Its steps:
@@ -119,7 +120,7 @@ arguments_of <- function(args, X, model, seed) {
 
 INTERNAL_WARNING <- "NaNs produced|NAs introduced|longer object length|number of items to replace|not a multiple|out-of-range|no non-missing arguments|partial match|the condition has length"
 INTERNAL_MESSAGE <- paste0("^object '|^argument \"|could not find function|unused argument|subscript|non-conformable|undefined columns|std::|vector::|basic_string|bad_alloc|bad allocation|",
-  "Eigen|index out of|Index out of|not compatible with requested type|Not compatible|expecting a|internal error|invalid '|missing value where")
+  "cannot allocate|Eigen|index out of|Index out of|not compatible with requested type|Not compatible|expecting a|internal error|invalid '|missing value where")
 
 # Whether an error is a message that the package wrote for the user: stop(call. = FALSE), stop() in one of its functions, or checkmate's
 is_refusal <- function(e) {
@@ -404,7 +405,7 @@ run_all <- function(cases, cores, limit) {
 # ---- the report --------------------------------------------------------------------------------------------------------------------------------
 
 # The same failure of many cases is one line: messages are compared without their numbers
-report <- function(results, seed) {
+report <- function(results, seed, lost = 0L) {
   key <- function(d) paste(d$status, d$step, gsub("[-+]?[0-9.]+(e[-+]?[0-9]+)?|\"[^\"]*\"", "#", d$message))
   grouped <- function(d) {
     if (nrow(d) == 0) return("None.")
@@ -417,7 +418,7 @@ report <- function(results, seed) {
         some(g$dataset), some(g$model), some(g$case)), ""))
   }
   failed <- results[results$status %in% FAILURES, ]
-  c("# Crash corpus", "",
+  c("# Crash corpus", "", if (lost > 0) c(sprintf("**INCOMPLETE: %d of the jobs handed in no results, so their cases are missing here.**", lost), ""),
     sprintf("bartMachine %s, seed %s: %d cases (%d data sets, %d kinds of model), %d steps. **%d cases failed.**", results$version[1], seed,
       length(unique(results$case)), length(unique(results$dataset)), length(unique(results$model)), nrow(results), length(unique(failed$case))), "",
     sprintf("To repeat a case: `Rscript scripts/crash_corpus/crash_corpus.R --seed %s --case NUMBER`", seed), "",
@@ -425,7 +426,9 @@ report <- function(results, seed) {
     grouped(results[results$status == "refused", ]), "", "## Options that a model does not take", "", grouped(results[results$status == "conflict", ]))
 }
 
+lost <- 0L
 if (!is.null(option("from"))) {
+  lost <- max(0L, as.integer(option("jobs", "0")) - length(listed(option("from"))))
   results <- do.call(rbind, lapply(listed(option("from")), utils::read.csv, encoding = "UTF-8"))
 } else {
   suppressMessages(library(bartMachine))
@@ -448,8 +451,9 @@ if (!is.null(option("from"))) {
   utils::write.csv(results, option("out", "crash_corpus.csv"), row.names = FALSE, fileEncoding = "UTF-8")
 }
 target <- option("report", Sys.getenv("GITHUB_STEP_SUMMARY"))
-text <- enc2utf8(report(results, SEED))
+text <- enc2utf8(report(results, SEED, lost))
 if (nzchar(target)) cat(text, file = target, sep = "\n", append = TRUE) else writeLines(text)
 failures <- length(unique(results$case[results$status %in% FAILURES]))
 message(failures, " of ", length(unique(results$case)), " cases failed")
-quit(status = if (failures > 0) 1L else 0L)
+if (lost > 0) message(lost, " jobs handed in no results")
+quit(status = if (failures > 0 || lost > 0) 1L else 0L)
