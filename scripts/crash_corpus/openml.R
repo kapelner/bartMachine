@@ -54,7 +54,8 @@ sampled_arff <- function(path, max_n) {
   header[attribute] <- sub("\\s+integer\\s*$", " NUMERIC", header[attribute], ignore.case = TRUE)
   small <- tempfile(fileext = ".arff")
   on.exit(unlink(small), add = TRUE)
-  writeLines(c(header, kept[order(at)]), small, useBytes = TRUE)
+  # nor quotes and percent signs with a backslash, as in 'Dinki\'s'
+  writeLines(gsub("\\%", "%", gsub("\\'", "", c(header, kept[order(at)]), fixed = TRUE), fixed = TRUE), small, useBytes = TRUE)
   foreign::read.arff(small)
 }
 

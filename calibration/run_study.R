@@ -725,6 +725,8 @@ read_arff <- function(path) {
   header <- seq_len(grep("^[[:space:]]*@(?i)data", lines, perl = TRUE)[1L])
   attr_lines <- header[grepl("^[[:space:]]*@(?i)attribute", lines[header], perl = TRUE)]
   lines[attr_lines] <- sub("(?i)[[:space:]]+integer[[:space:]]*$", " NUMERIC", lines[attr_lines], perl = TRUE)
+  # nor does it know quotes and percent signs with a backslash, as in 'Dinki\'s'
+  lines <- gsub("\\%", "%", gsub("\\'", "", lines, fixed = TRUE), fixed = TRUE)
   con <- textConnection(lines)
   on.exit(close(con))
   foreign::read.arff(con)
