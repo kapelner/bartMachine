@@ -40,8 +40,10 @@ def read(path):
     return cases
 
 
-def same(a, b):
+def same(a, b, no_infinity=False):
     a, b = [float(v) for v in a], [float(v) for v in b]
+    if no_infinity:  # Stata has missing values in their place
+        b = [math.nan if math.isinf(v) else v for v in b]
     if len(a) != len(b):
         return f"{len(a)} numbers, not {len(b)}"
     wrong = [(x, y) for x, y in zip(a, b) if not (x == y or math.isnan(x) and math.isnan(y))]
@@ -58,7 +60,7 @@ def message(step):
     return None, ""
 
 
-def check(r, got):
+def check(r, got, language):
     """(step, kind, text) of everything that is wrong"""
     for how in ("crash", "timeout"):
         if how in got:
@@ -92,7 +94,7 @@ def check(r, got):
             if name not in ours:
                 yield step, "result missing", name
                 continue
-            difference = same(ours[name], values)
+            difference = same(ours[name], values, language == "stata")
             if difference:
                 yield step, f"{name} differs from R's", difference
             elif any(math.isnan(float(v)) for v in values):
@@ -129,7 +131,7 @@ for argument in sys.argv[3:]:
     got = read(path) if os.path.exists(path) else {}
     groups, bad, refused, meant = collections.OrderedDict(), set(), 0, 0
     for number, r in expected.items():
-        found = list(check(r, got[number])) if number in got else [("fit", "the case was not run", "")]
+        found = list(check(r, got[number], language)) if number in got else [("fit", "the case was not run", "")]
         wrong = [w for w in found if not known(language, r["case"], w[0], w[2]) or w[1] in ("crash", "timeout", "the case was not run")]
         meant += len(found) > 0 and not wrong
         refused += not found and "refused" in r["fit"]
