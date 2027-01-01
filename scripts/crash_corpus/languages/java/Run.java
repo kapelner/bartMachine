@@ -1,0 +1,358 @@
+// The crash corpus in Java: runs the cases and writes what the package makes of them (../README.md has the format).
+//   java --enable-native-access=ALL-UNNAMED -cp <the package's classes> Run.java CORPUS_DIR RESULTS_FILE [FIRST_CASE]
+import io.github.kapelner.bartmachine.*;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.IntStream;
+
+public class Run {
+    /** A column as the files have it: the numbers, or the values of a factor (null is missing) and its levels. */
+    record Column(String name, double[] numbers, List<String> values, List<String> levels) {}
+
+    static class Case {
+        String id, dataset, model, function;
+        final Map<String, String[]> arguments = new LinkedHashMap<>(); // of classes, the label of every row
+        final Map<String, List<String[]>> lists = new HashMap<>(); // events and groups
+        final Map<String, List<Column>> tables = new HashMap<>(); // training and odd
+        List<String> levels; // of a response of classes
+        int[] rows;
+    }
+
+    interface Action<T> {
+        T run() throws Exception;
+    }
+
+    static OutputStream out;
+
+    static void say(Object... fields) throws IOException {
+        List<String> clean = Arrays.stream(fields).map(f -> String.valueOf(f).replaceAll("[\t\n\r]", " ")).toList();
+        out.write((String.join("\t", clean) + "\n").getBytes(StandardCharsets.UTF_8)); // not buffered: a crash must not lose what came before it
+    }
+
+    static List<String[]> read(Path file) throws IOException {
+        return Arrays.stream(Files.readString(file).split("\n")).map(line -> line.split("\t", -1)).toList();
+    }
+
+    static double number(String v) {
+        return v.equals("Inf") ? Double.POSITIVE_INFINITY : v.equals("-Inf") ? Double.NEGATIVE_INFINITY : Double.parseDouble(v);
+    }
+
+    static String text(double v) {
+        return Double.isInfinite(v) ? v > 0 ? "Inf" : "-Inf" : Double.toString(v);
+    }
+
+    static double[] numbers(String... v) {
+        return Arrays.stream(v).mapToDouble(Run::number).toArray();
+    }
+
+    static int[] integers(String... v) {
+        return Arrays.stream(v).mapToInt(Integer::parseInt).toArray();
+    }
+
+    static String[] from(String[] v, int first) {
+        return Arrays.copyOfRange(v, first, v.length);
+    }
+
+    /** The values that the codes after the levels stand for. */
+    static List<String> labels(String[] f, int k) {
+        return Arrays.stream(f, 3 + k, f.length).map(c -> c.equals("-1") ? null : f[3 + Integer.parseInt(c)]).toList();
+    }
+
+    /** The columns from the line at on, until a line that is none. */
+    static List<Column> readTable(List<String[]> lines, int at) {
+        List<Column> columns = new ArrayList<>();
+        for (String[] f = lines.get(at); f[0].equals("number") || f[0].equals("factor"); f = lines.get(++at)) {
+            if (f[0].equals("number")) {
+                columns.add(new Column(f[1], numbers(from(f, 2)), null, null));
+            } else {
+                int k = Integer.parseInt(f[2]);
+                columns.add(new Column(f[1], null, labels(f, k), Arrays.asList(f).subList(3, 3 + k)));
+            }
+        }
+        return columns;
+    }
+
+    static DataTable table(List<Column> columns) {
+        DataTable.Builder b = DataTable.builder();
+        for (Column c : columns) {
+            if (c.numbers != null) {
+                b.numbers(c.name, c.numbers);
+            } else {
+                b.factor(c.name, c.values, c.levels);
+            }
+        }
+        return b.build();
+    }
+
+    static List<Case> cases(List<String[]> lines) {
+        List<Case> all = new ArrayList<>();
+        for (int at = 0; at < lines.size(); at++) {
+            Case c = new Case();
+            String[] f = lines.get(at);
+            c.id = f[1];
+            c.dataset = f[2];
+            c.model = f[3];
+            c.function = f[4];
+            for (f = lines.get(++at); !f[0].equals("end"); f = lines.get(++at)) {
+                switch (f[0]) {
+                    case "training", "odd" -> {
+                        c.tables.put(f[0], readTable(lines, at + 1));
+                        at += c.tables.get(f[0]).size();
+                    }
+                    case "rows" -> c.rows = integers(from(f, 1));
+                    case "events", "groups" -> {
+                        int n = Integer.parseInt(f[2]);
+                        c.lists.put(f[1], lines.subList(at + 1, at + 1 + n).stream().map(v -> from(v, 1)).toList());
+                        at += n;
+                    }
+                    case "classes" -> {
+                        int k = Integer.parseInt(f[2]);
+                        c.levels = Arrays.asList(f).subList(3, 3 + k);
+                        c.arguments.put(f[1], labels(f, k).toArray(String[]::new));
+                    }
+                    default -> c.arguments.put(f[1], from(f, 2));
+                }
+            }
+            all.add(c);
+        }
+        return all;
+    }
+
+    static SavedModel fit(Case c, DataTable x, int threads) {
+        BartOptions.Builder o = c.function.equals("bart_machine_bcf") ? BcfModel.defaultOptions().toBuilder() : BartOptions.builder();
+        ExtendedOptions.Builder e = ExtendedOptions.builder();
+        MulticlassOptions.Builder m = MulticlassOptions.builder();
+        WrapperOptions.Builder w = WrapperOptions.builder();
+        BcfOptions.Builder bcf = BcfOptions.builder();
+        CvOptions.Builder cv = CvOptions.builder();
+        Map<String, String[]> a = c.arguments;
+        a.forEach((name, v) -> {
+            boolean flag = v[0].equals("1");
+            switch (name) {
+                case "y", "treatment", "time", "event", "end_time", "q_cvs" -> { }
+                case "num_trees" -> o.numTrees(Integer.parseInt(v[0]));
+                case "num_burn_in" -> o.numBurnIn(Integer.parseInt(v[0]));
+                case "num_samples" -> o.numSamples(Integer.parseInt(v[0]));
+                case "num_chains" -> o.numChains(Integer.parseInt(v[0]));
+                case "num_cuts" -> o.numCuts(Integer.parseInt(v[0]));
+                case "num_warm_start" -> o.numWarmStart(Integer.parseInt(v[0]));
+                case "factor_orders" -> o.factorOrders(Integer.parseInt(v[0]));
+                case "thin" -> o.thin(Integer.parseInt(v[0]));
+                case "seed" -> o.seed(Integer.parseInt(v[0]));
+                case "change_any_node" -> o.changeAnyNode(flag);
+                case "dispersed_starts" -> o.dispersedStarts(flag);
+                case "missing_indicators" -> o.missingIndicators(flag);
+                case "use_missing_data" -> o.useMissingData(flag);
+                case "sample_k" -> o.sampleK(flag);
+                case "sparse" -> o.sparse(flag);
+                case "nonparametric_errors" -> o.nonparametricErrors(flag);
+                case "quantile" -> o.quantile(number(v[0]));
+                case "s_sq_y" -> o.varianceEstimate(Map.of("mse", BartOptions.VarianceEstimate.OLS, "var", BartOptions.VarianceEstimate.VARIANCE).get(v[0]));
+                case "response_transform" -> o.responseTransform(BartOptions.ResponseTransform.valueOf(v[0].toUpperCase()));
+                case "heteroskedastic" -> e.heteroskedastic(flag);
+                case "linear_covariates" -> e.linearCovariates(v);
+                case "random_intercepts" -> e.randomIntercepts(v[0]);
+                case "censored" -> {
+                    boolean[] censored = new boolean[v.length];
+                    for (int i = 0; i < v.length; i++) {
+                        censored[i] = v[i].equals("1");
+                    }
+                    e.censored(censored);
+                }
+                case "ordinal_link" -> e.ordinalLink(ExtendedOptions.OrdinalLink.valueOf(v[0].toUpperCase()));
+                case "multiclass_method" -> m.multiclassMethod(MulticlassOptions.Method.valueOf(v[0].toUpperCase()));
+                case "family" -> w.family(WrapperOptions.CountFamily.valueOf(v[0].toUpperCase()));
+                case "exposure" -> w.exposure(numbers(v));
+                case "num_effect_trees" -> bcf.numEffectTrees(Integer.parseInt(v[0]));
+                case "num_trees_cvs" -> cv.numTreesCvs(integers(v));
+                case "k_cvs" -> cv.kCvs(numbers(v));
+                case "nu_cvs" -> cv.nuQCvs(new double[] {number(v[0]), number(a.get("q_cvs")[0])});
+                case "folds_vec" -> cv.kFolds(2).foldsVec(integers(v));
+                default -> throw new AssertionError("the runner does not know the argument " + name);
+            }
+        });
+        if (c.lists.containsKey("interaction_constraints")) {
+            o.interactionConstraints(c.lists.get("interaction_constraints").stream().map(List::of).toList());
+        }
+        BartOptions options = o.build();
+        RunOptions run = RunOptions.threads(threads);
+        String[] y = a.get("y");
+        return switch (c.function) {
+            // R predicts the probability of the first level
+            case "bart_machine" -> Bart.bartMachine(x, c.levels == null ? Response.numeric(numbers(y)) : Response.classes(y, c.levels.get(0)), options, run);
+            case "bart_machine_cv" -> Bart.bartMachineCV(x, Response.numeric(numbers(y)), options, cv.build(), run).model();
+            case "bart_machine_extended" -> Bart.bartMachineExtended(x, Response.numeric(numbers(y)), options, e.build(), run);
+            case "bart_machine_multiclass" -> Bart.bartMachineMulticlass(x, Response.classes(y), options, m.build(), run);
+            case "bart_machine_ordinal" -> Bart.bartMachineOrdinal(x, y, c.levels, options, e.build(), run);
+            case "bart_machine_count" -> Bart.bartMachineCount(x, numbers(y), options, w.build(), run);
+            case "bart_machine_hurdle" -> Bart.bartMachineHurdle(x, numbers(y), options, w.build(), run);
+            case "bart_machine_survival" -> Bart.bartMachineSurvival(x, numbers(a.get("time")), integers(a.get("event")), options, w.build(), run);
+            case "bart_machine_competing_risks" -> Bart.bartMachineCompetingRisks(x, numbers(a.get("time")), integers(a.get("event")), options, w.build(), run);
+            case "bart_machine_recurrent" -> Bart.bartMachineRecurrent(x, histories(c), numbers(a.get("end_time")), options, w.build(), run);
+            case "bart_machine_causal" -> Bart.bartMachineCausal(x, numbers(a.get("treatment")), numbers(y), options, w.build(), run);
+            case "bart_machine_bcf" -> Bart.bartMachineBcf(x, numbers(a.get("treatment")), numbers(y), options, bcf.build(), run);
+            default -> throw new AssertionError("the runner does not know " + c.function);
+        };
+    }
+
+    static double[][] histories(Case c) {
+        return c.lists.get("event_times").stream().map(Run::numbers).toArray(double[][]::new);
+    }
+
+    /** The results of these names that there are. */
+    static Map<String, double[]> pick(Results r, String... names) {
+        Map<String, double[]> picked = new LinkedHashMap<>();
+        for (String name : names) {
+            if (r.has(name)) {
+                picked.put(name, r.get(name));
+            }
+        }
+        return picked;
+    }
+
+    static double[] rowByRow(Matrix m) {
+        return IntStream.range(0, m.rows()).mapToObj(m::row).flatMapToDouble(Arrays::stream).toArray();
+    }
+
+    static Map<String, double[]> predictions(Case c, SavedModel model, DataTable x) {
+        double level = 0.95;
+        RunOptions run = RunOptions.threads(2);
+        Map<String, double[]> r = new LinkedHashMap<>();
+        switch (model) {
+            case BartModel m -> {
+                Intervals ci = m.calcCredibleIntervals(x, level, run);
+                r.put("mean", m.predict(x, run));
+                r.put("lower", ci.lower());
+                r.put("upper", ci.upper());
+                if (!m.isClassification()) {
+                    Intervals pi = m.calcPredictionIntervals(x, level, 0, run);
+                    r.put("prediction_lower", pi.lower());
+                    r.put("prediction_upper", pi.upper());
+                }
+            }
+            case MulticlassModel m -> r.put("mean", rowByRow(m.predict(x, run)));
+            case BcfModel m -> r = pick(m.bcfEffects(x, null, level, run), "cate_mean", "cate_lower", "cate_upper");
+            case ExtendedModel m -> {
+                Results p = m.predict(x, level, false, run);
+                if (c.function.equals("bart_machine_ordinal")) {
+                    r.put("class_probs", rowByRow(p.matrix("class_probs")));
+                } else {
+                    r = pick(p, "mean", "lower", "upper", "prediction_lower", "prediction_upper");
+                }
+            }
+            case WrapperModel m -> r = switch (c.function) {
+                case "bart_machine_causal" -> pick(m.predictCausal(x, null, level, run), "cate_mean", "mu_0", "mu_1");
+                case "bart_machine_count" -> pick(m.predictCount(x, new double[] {1}, level, false, run), "mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero");
+                case "bart_machine_hurdle" -> pick(m.predictHurdle(x, level, null, false, run), "mean", "lower", "upper", "pi_lower", "pi_upper");
+                case "bart_machine_recurrent" -> {
+                    double[][] times = histories(c);
+                    double[] end = numbers(c.arguments.get("end_time"));
+                    yield pick(m.predictRecurrent(x, Arrays.stream(c.rows).mapToObj(i -> times[i]).toArray(double[][]::new),
+                            Arrays.stream(c.rows).mapToDouble(i -> end[i]).toArray(), level, run), "expected_mean");
+                }
+                // times x (rows, for every event), column by column: all times of the first row come first
+                case "bart_machine_survival" -> pick(m.predictSurvival(x, Double.NaN, level, run), "survival_mean", "survival_lower", "survival_upper");
+                default -> pick(m.predictSurvival(x, Double.NaN, level, run), "survival_mean", "incidence_mean");
+            };
+        }
+        return r;
+    }
+
+    static <T> T attempt(String what, Action<T> action) throws IOException {
+        try {
+            return action.run();
+        } catch (IllegalArgumentException | BartException e) { // the package's own errors; a crash ends the process
+            say(what, "refused", e.getMessage());
+        } catch (Exception | Error e) {
+            say(what, "error", e);
+        }
+        return null;
+    }
+
+    static SavedModel saved(SavedModel m, String what) throws Exception {
+        Path file = Files.createTempFile("crash_corpus", ".bart");
+        try {
+            m.bartMachineSave(file);
+            say(what, "sha256", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file))));
+            return Bart.bartMachineLoad(file);
+        } finally {
+            Files.delete(file);
+        }
+    }
+
+    static Void writePredictions(String what, Case c, SavedModel m, DataTable x) throws IOException {
+        for (Map.Entry<String, double[]> r : predictions(c, m, x).entrySet()) {
+            List<Object> fields = new ArrayList<>(List.of(what, r.getKey()));
+            Arrays.stream(r.getValue()).mapToObj(Run::text).forEach(fields::add);
+            say(fields.toArray());
+        }
+        return null;
+    }
+
+    static String summary(SavedModel model) {
+        return switch (model) {
+            case BartModel m -> m.summary();
+            case MulticlassModel m -> m.summary();
+            case ExtendedModel m -> m.summary();
+            case WrapperModel m -> m.summary();
+            case BcfModel m -> m.summary();
+        };
+    }
+
+    public static void main(String[] args) throws Exception {
+        Path corpus = Path.of(args[0]);
+        int first = args.length > 2 ? Integer.parseInt(args[2]) : 0;
+        out = Files.newOutputStream(Path.of(args[1]), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        Map<String, List<Column>> data = new HashMap<>();
+        for (Case c : cases(read(corpus.resolve("cases.txt")))) {
+            if (Integer.parseInt(c.id) < first) {
+                continue;
+            }
+            say("case", c.id, c.dataset, c.model);
+            if (!data.containsKey(c.dataset)) {
+                data.put(c.dataset, readTable(read(corpus.resolve("data").resolve(c.dataset + ".txt")), 1));
+            }
+            List<Column> x = data.get(c.dataset), training = c.tables.get("training");
+            try (SavedModel m = attempt("fit", () -> fit(c, table(x), 2))) {
+                if (m != null) {
+                    say("fit", "ok");
+                    for (String what : List.of("training", "odd")) {
+                        attempt(what, () -> writePredictions(what, c, m, table(c.tables.get(what))));
+                    }
+                    if (!c.arguments.containsKey("factor_orders")) { // no language can write a model with them
+                        try (SavedModel loaded = attempt("saved", () -> saved(m, "saved"))) {
+                            if (loaded != null) {
+                                attempt("loaded", () -> writePredictions("loaded", c, loaded, table(training)));
+                            }
+                        }
+                        try (SavedModel again = attempt("threads", () -> fit(c, table(x), 1))) {
+                            if (again != null) {
+                                try (SavedModel unused = attempt("threads", () -> saved(again, "threads"))) { }
+                            }
+                        }
+                    }
+                    if (x.size() > 1 && attempt("lacking", () -> predictions(c, m, table(training.subList(1, training.size())))) != null) {
+                        say("lacking", "ok");
+                    }
+                    if (attempt("text", () -> summary(m)) != null) {
+                        say("text", "ok");
+                    }
+                }
+            }
+            say("end");
+        }
+        say("finished");
+    }
+}
