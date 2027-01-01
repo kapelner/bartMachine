@@ -82,7 +82,7 @@ MODELS <- list(
   multiclass_logit = list(kind = "bart", fit = fit_bart(function(y) classes_of(y, 3), multiclass_method = "logit"), no = NO_FOREST_EXTRAS),
   multiclass_sequential = list(kind = "bart", fit = fit_bart(function(y) classes_of(y, 3), multiclass_method = "sequential")),
   cv = list(kind = "bart", fit = function(X, y, args) {
-    args[c("num_trees", "sample_k", "sparse", "num_cuts", "k", "q", "nu")] <- NULL
+    args[c("num_trees", "sample_k", "sparse", "num_cuts", "k", "q", "nu", "run_in_sample")] <- NULL
     do.call(bartMachineCV, c(list(X = X, y = y, num_trees_cvs = c(5, 10), k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), k_folds = 2), args))
   }),
   poisson = list(fit = function(X, y, args) do.call(bart_machine_count, c(list(X = X, y = counts_of(y)), args)), no = c(NO_WRAPPER, NO_FOREST_EXTRAS, "s_sq_y", "q", "nu", "sig_sq_est", "impute_for_lm"), verbose = FALSE),

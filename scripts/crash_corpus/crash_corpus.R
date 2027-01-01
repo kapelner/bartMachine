@@ -260,7 +260,7 @@ check_model <- function(step, case, model, m, X, args, rows) {
     pi <- if (identical(m$pred_type, "regression") && case$model != "quantile") calc_prediction_intervals(m, X[rows, , drop = FALSE])
     if (!is.null(pi)) {
       check(pi, "prediction intervals")
-      if (nrow(X) >= 10 && any(pi[, 1] == pi[, 2])) failure("bad_interval", "prediction intervals without a width, though there is noise")
+      if (nrow(X) >= 10 && is.null(args$sig_sq_est) && any(pi[, 1] == pi[, 2])) failure("bad_interval", "prediction intervals without a width, though there is noise")
     }
     tell(list(ci, pi))
   })

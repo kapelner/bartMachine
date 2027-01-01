@@ -109,6 +109,7 @@ GENERATED <- c(GENERATED, list(
   thousand_columns = function() with_X(as.data.frame(matrix(stats::rnorm(20 * 1000), 20))),
   many_rows = function() with_X(plain_X(5000)),
   square = function() with_X(as.data.frame(matrix(stats::rnorm(900), 30))),
+  one_column_fewer_than_rows = function() with_X(as.data.frame(matrix(stats::rnorm(870), 30))), # a linear regression leaves no residuals
   only_factors = function() with_X(as.data.frame(lapply(stats::setNames(2:25, paste0("f", 2:25)), function(k) factor(sample(seq_len(k), 80, TRUE), levels = seq_len(k))))),
   one_factor = function() with_X(plain_X()["g"]),
   one_binary_column = function() with_X(data.frame(b = rep(0:1, 30))),
