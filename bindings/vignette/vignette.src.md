@@ -4924,7 +4924,7 @@ System.out.print(bartMachineFr.bartMachineConvergenceDiagnostics(xFr, Convergenc
 
 <!-- end only -->
 Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so $\hat{R}$ is often
-above 1.01 at the default chain lengths. A longer burn-in and longer chains lower it, but need not lower the error, so compare settings by their error on held-out data. The plot of the draws of $\sigma^2$ shows their slow
+above 1.01 at the default chain lengths. A longer burn-in and longer chains lower it, but need not lower the error, so compare settings by their error on held-out data. In our calibration study (4 chains of the default lengths) the largest $\hat{R}$ of a fit, over $\sigma^2$, the number of leaves and $f(x)$, had a median of 1.8 and 1.3 in two collections of real regressions and of 1.15 in binary classification. No value separates good fits from bad ones. Worry if the predictions you report, or the held-out error, change noticeably with the seed, and then use more chains or more draws. The plot of the draws of $\sigma^2$ shows their slow
 descent in the first {{go rust java csharp php erlang ruby javascript swift python matlab: chain:}} {{stata: chain.}}
 
 <!-- only matlab -->
@@ -9864,7 +9864,7 @@ How much the rules find depends on the data, and not always in the expected dire
 fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful predictors and in classification
 40-65%, where the local rule found 60-90%. The error rates kept to $\alpha$ in every setting. This is a property of the rules, not of their
 implementation (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection,
-which costs power for weak effects, so the local rule is the one to use when weak effects matter.
+which costs power for weak effects, so the local rule is the one to use when weak effects matter. Not selected does not mean unimportant: a few strong predictors take most of the splits and push the others below the cutoffs, however much these matter. To ask whether a predictor matters, use the test of *Does a variable matter?*.
 
 <!-- end only -->
 Which rule is best depends on how sparse the problem is, which is usually unknown. {{go: `VarSelectionByPermuteCv`}} {{rust: [`Options::var_selection_by_permute_cv`]}} {{java swift: `Bart.varSelectionByPermuteCv`}} {{csharp: `Bart.VarSelectionByPermuteCv`}} {{php: `Bart::varSelectionByPermuteCv`}} {{erlang: `bartmachine:var_selection_by_permute_cv`}} {{ruby: `BartMachine.var_selection_by_permute_cv`}} {{javascript: `bm.varSelectionByPermuteCv`}} {{python: `bm.var_selection_by_permute_cv`}} {{matlab: `bartmachine.varSelectionByPermuteCv`}} {{stata: [`var_selection_by_permute_cv`](help:var_selection_by_permute_cv)}} (R's `var_selection_by_permute_cv`) chooses the rule by cross-validation
@@ -12397,7 +12397,7 @@ list x2 pi_lower pi_upper
 <!-- R: 3044 -->
 
 <!-- end only -->
-The true standard deviations are 0.2, 0.6 and 1.0.
+The true standard deviations are 0.2, 0.6 and 1.0. The line on the average $\sigma^2$ in the printed summary is not an estimate for such a model but a constant, the squared range of the response; the noise of every row is what {{sd_posterior}} gives.
 
 When the noise grows with a predictor, a model with one $\sigma^2$ is wrong in two ways. Its prediction intervals have one width everywhere, too wide where the noise is small and too narrow where it is large; and the noisiest rows pull its estimate of the mean as hard as the quietest ones. Here the mean is linear, $5x_1 + 3x_2$, and the standard deviation is $0.05 + 2.5x_1^2$, growing with $x_1$; $x_3$ is noise:
 

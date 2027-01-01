@@ -525,7 +525,7 @@ With $B$ permutations, the first two rules select a proportion if at most $\alph
 
 The models built for the selection, on the data and on the permuted responses, always have uniform split probabilities (\code{sparse = FALSE}), whatever the prior of the model: the sparse prior, the default since version 2.3.0 (Section~\ref{subsec:cov_prior}), piles the splits of every model, the null ones included, onto a few predictors, which raises the thresholds until hardly anything is selected.
 
-The Local procedure is the least stringent in terms of selection and the Global Max procedure the most. How much each finds depends on the data, and not always in the expected direction. In the package's calibration study (\code{calibration/inference/var\_selection\_study.R}, 50 data sets per setting), the Local procedure found all five useful predictors of the \citet{Friedman1991} function (Equation~\ref{eq:friedman}) with $n = 250$ and with $n = 500$, but the Global Max procedure found 95\% of them with $n = 250$ and 89\% with $n = 500$: with more observations the weakest useful predictor fell below the global threshold more often. With small linear effects the global procedures found 30--40\% of the useful predictors and in classification 40--65\%, where the Local procedure found 60--90\%. The error rates kept to $\alpha$ in every setting. This is a property of the procedures, not of their implementation (the same procedures run with the models of \pkg{dbarts} found the same): the global procedures guard against any false selection, which costs power for weak effects, so the Local procedure is the one to use when weak effects matter.
+The Local procedure is the least stringent in terms of selection and the Global Max procedure the most. How much each finds depends on the data, and not always in the expected direction. In the package's calibration study (\code{calibration/inference/var\_selection\_study.R}, 50 data sets per setting), the Local procedure found all five useful predictors of the \citet{Friedman1991} function (Equation~\ref{eq:friedman}) with $n = 250$ and with $n = 500$, but the Global Max procedure found 95\% of them with $n = 250$ and 89\% with $n = 500$: with more observations the weakest useful predictor fell below the global threshold more often. With small linear effects the global procedures found 30--40\% of the useful predictors and in classification 40--65\%, where the Local procedure found 60--90\%. The error rates kept to $\alpha$ in every setting. This is a property of the procedures, not of their implementation (the same procedures run with the models of \pkg{dbarts} found the same): the global procedures guard against any false selection, which costs power for weak effects, so the Local procedure is the one to use when weak effects matter. Not selected does not mean unimportant: a few strong predictors take most of the splits and push the others below the cutoffs, however much these matter. To ask whether a predictor matters, use \code{cov\_importance\_test} (Section~\ref{subsec:variable_effects}).
 
 The Global SE procedure is a compromise, but behaves more similarly to the Global Max. \citet{Bleich2014} demonstrate that the best procedure depends on the underlying sparsity of the problem, which is often unknown. Therefore, the authors include an additional procedure that chooses the best of these thresholds via cross-validation and this method is also implemented in \pkg{bartMachine}.  As highlighted in \citet{Bleich2014}, this method performs favorably compared to variable selection using random forests' \qu{importance scores}, which rely on the reduction in out-of-bag forecasting accuracy that occurs from shuffling the values for a particular predictor and dropping the out-of-bag observations down each tree.  Examples of these procedures for variable selection are provided in Section~\ref{subsec:variable_selection_regression}.
 
@@ -1365,7 +1365,7 @@ iterations are not enough for chains that start far apart, and the
 diagnostics recommend comparing settings by their held-out error. BART chains mix
 slowly, so $\hat{R}$ is often above 1.01 at the default chain lengths
 (Section~\ref{subsec:calibration_results} compares this with other BART
-implementations). Chains that all
+implementations). In our calibration study (4 chains of the default lengths) the largest $\hat{R}$ of a fit, over $\sigsq$, the number of leaves and $f(\x)$, had a median of 1.8 and 1.3 in two collections of real regressions and of 1.15 in binary classification. No value separates good fits from bad ones. Worry if the predictions you report, or the held-out error, change noticeably with the seed, and then use more chains or more draws. Chains that all
 start from stumps could in principle agree and still share the same
 bias; in the package's study on the calibration datasets, however,
 chains started from stumps forgot their start within about 25
@@ -1585,7 +1585,7 @@ the subtitle gives the $\hat{R}$ and the effective sample size of the draws afte
 \end{figure}
 
 These numbers only inform; nothing stops by itself. The sampling error does not see what is left of the burn-in. A small $\hat{R}$ does not prove convergence, and a large one, which is
-common for BART, does not mean that the model predicts badly. In our study, rules that ended the burn-in by the convergence
+common for BART, does not mean that the model predicts badly (Section~\ref{subsec:chains} says which values are usual). In our study, rules that ended the burn-in by the convergence
 of the chains hardly ever ended it except where the chains were already good after 250 iterations, and where they did not, the longer burn-in made the
 predictions worse for one function and better for another (\code{vignette("burn-in")} has these studies). If you stop when $\hat{R}$ looks good, that is optional stopping: the
 $\hat{R}$ of the stopped model is then too optimistic.
@@ -3052,7 +3052,7 @@ R> round(calc_prediction_intervals(het, new), 2)
 \end{CodeOutput}
 \end{CodeChunk}
 %
-\noindent The true standard deviations are 0.2, 0.6 and 1.0.
+\noindent The true standard deviations are 0.2, 0.6 and 1.0. The line on the average $\sigsq$ in the printed summary is not an estimate for such a model but a constant, the squared range of the response; the noise of every row is what \code{bart\_machine\_get\_sd\_posterior} gives.
 
 When the noise grows with a predictor, a model with one $\sigma^2$ is wrong in
 two ways. Its prediction intervals have one width everywhere, too wide where
