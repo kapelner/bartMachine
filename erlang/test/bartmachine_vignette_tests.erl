@@ -25,24 +25,24 @@ repository() ->
 
 %% the numbers of a text, without the indices of R's vectors and matrices ([1], [1,]) and the digits in names (X1, M_bore)
 number_tokens(Text) ->
-    Cleaned = re:replace(Text, "\\[\\d*,?\\d*\\]", " ", [global, {return, list}]),
-    case re:run(Cleaned, "(?<![\\w.\\-])-?\\d+(?:\\.\\d+)?(?:[eE][-+]?\\d+)?(?![\\w\\-\\]]|\\.\\w)", [global, {capture, first, list}]) of
+    Cleaned = re:replace(Text, "\\[\\d*,?\\d*\\]", " ", [unicode, global, {return, list}]),
+    case re:run(Cleaned, "(?<![\\w.\\-])-?\\d+(?:\\.\\d+)?(?:[eE][-+]?\\d+)?(?![\\w\\-\\]]|\\.\\w)", [unicode, global, {capture, first, list}]) of
         {match, Found} -> [T || [T] <- Found];
         nomatch -> []
     end.
 
 %% the text with the time of a summary's "built in X secs" (or mins) replaced, as it differs from run to run
-mask_build_time(Text) -> re:replace(Text, "built in [0-9.]+ (secs|mins)", "built in TIME", [global, {return, list}]).
+mask_build_time(Text) -> re:replace(Text, "built in [0-9.]+ (secs|mins)", "built in TIME", [unicode, global, {return, list}]).
 
 %% a line may have a header without code too (the file lists the blocks again): the block is the header followed by code and outputs
 r_tokens(ROutputs, Line) -> number_tokens(mask_build_time(r_output(ROutputs, Line))).
 
 %% the names in an output of R: its strings (a rule of selection as the package names it, "local"), or the values of a factor
 r_words(Text) ->
-    case re:run(Text, "\"([^\"]+)\"", [global, {capture, all_but_first, list}]) of
+    case re:run(Text, "\"([^\"]+)\"", [unicode, global, {capture, all_but_first, list}]) of
         {match, Found} -> [re:replace(S, "^important_vars_(\\w+)_names$", "\\1", [{return, list}]) || [S] <- Found];
         nomatch ->
-            case re:run(Text, "^\\[1\\] (.*)\\nLevels:", [multiline, {capture, all_but_first, list}]) of
+            case re:run(Text, "^\\[1\\] (.*)\\nLevels:", [unicode, multiline, {capture, all_but_first, list}]) of
                 {match, [Values]} -> string:lexemes(Values, " ");
                 nomatch -> []
             end
@@ -50,7 +50,7 @@ r_words(Text) ->
 
 %% the names that a block prints; what stands before a colon is a label
 printed_words(Text) ->
-    case re:run(re:replace(Text, "^[^:\\n]*:", "", [global, multiline, {return, list}]), "[A-Za-z_]\\w*", [global, {capture, first, list}]) of
+    case re:run(re:replace(Text, "^[^:\\n]*:", "", [unicode, global, multiline, {return, list}]), "[A-Za-z_]\\w*", [unicode, global, {capture, first, list}]) of
         {match, Found} -> [W || [W] <- Found];
         nomatch -> []
     end.
@@ -78,7 +78,7 @@ r_output(ROutputs, Line) ->
 %% {Code, Output, RLines} of every block of Erlang of the vignette
 blocks(Markdown) ->
     {match, Found} = re:run(Markdown, "^```erlang\\n(.*?)^```\\n(?:```text\\n(.*?)^```\\n)?(?:<!-- R: ([\\d ]+) -->\\n)?",
-                            [global, multiline, dotall, {capture, all_but_first, list}]),
+                            [unicode, global, multiline, dotall, {capture, all_but_first, list}]),
     [case B of
          [Code] -> {Code, "", []};
          [Code, Output] -> {Code, Output, []};
@@ -161,7 +161,8 @@ run() ->
               end,
     case os:getenv("VIGNETTE_OUTPUTS") of
         false -> ok;
-        File -> ok = file:write_file(File, [io_lib:format("----- block ~b~n~s", [I, T]) || {I, T} <- lists:zip(lists:seq(1, length(Printed)), Printed)])
+        File -> ok = file:write_file(File, unicode:characters_to_binary([io_lib:format("----- block ~b~n~ts", [I, T])
+                                                                     || {I, T} <- lists:zip(lists:seq(1, length(Printed)), Printed)]))
     end,
     Problems = lists:append(
                  [[{block, I, shown, Shown, printed, Text} || mask_build_time(Text) =/= mask_build_time(Shown)] ++
