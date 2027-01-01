@@ -160,10 +160,12 @@ return the model, as in YARF, for every kind of model and in all 14 languages (F
 
 ### Heteroskedastic models: a floor on the noise, and the error of the mean
 
-- [ ] (For the maintainer to decide, no version planned.) Whether to test 1 against 1.5 as the default of `variance_prior_sd` once more, on data not used so far and with a bounded score in the rule (`calibration/variance_prior_sd/README.md`, "The rule").
-- [ ] (No version planned.) A floor on s(x) of 0.01 of the prior estimate of sigma (prototype: `calibration/hetero_noise_collapse/floor_prototype.patch`). Where many responses are equal, s(x) can shrink to almost 0. The floor did not pass the
-      rules fixed beforehand, but looked at afterwards it left 1 of 1,600 fits with huge intervals or a CRPS over twice that of the constant variance, instead of 83, and changed nothing on the 66 problems without a collapse. To test with a new rule on data that this study did not use.
-- [ ] (No version planned.) Find out why the held-out RMSE of the heteroskedastic model on `auction_verification` (OpenML-CTR23) is 3.1 times that of the constant variance, with the floor too. Its responses have no ties.
+- [ ] (2.4.0) `predict()` of a model with `response_transform = "log"` and `heteroskedastic = TRUE` gives the posterior mean of exp(f + s^2 / 2), which a few extreme draws of s can make astronomically large, without a sign of it
+      (`calibration/hetero_auction/README.md`; the median stays sensible). Find a remedy or warn, in all languages.
+- [ ] (After 2.4.0, no version planned.) An option for a floor of 0.01 of the prior estimate of sigma on s(x), off by default, in all languages. By a rule fixed beforehand, on data not used before, it leaves 35 instead of 377 of 1,920 fits with huge intervals or a CRPS over
+      twice that of the constant variance where many responses are equal, and changes nothing elsewhere; not always on, as it harms where the noise is truly tiny or the prior estimate much too large. What it takes is in `calibration/hetero_noise_floor/README.md`.
+- [ ] (No version planned; decided against on 2026-12-30.) New evidence for `constant_variance_share` (branch `hetero-mean-first`): on `auction_verification`, where short chains take a cliff of the mean for noise, it gives an RMSE of 0.70 instead of 2.68 times that of
+      the constant variance at a burn-in of 2,500, and it was lower on 8 of 10 data sets (`calibration/hetero_auction/README.md`). The harm on r_cpu stands.
 
 ## 2.5.0: GPU backend
 

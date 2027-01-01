@@ -1,0 +1,90 @@
+--- a/R/src/bart_augment.cpp
++++ b/R/src/bart_augment.cpp
+@@ -8,7 +8,10 @@
+ #include "bart_summaries.h"
+ 
+ #include <algorithm>
++#include <cmath>
++#include <cstdio>
+ #include <cstdlib>
++#include <fstream>
+ #include <stdexcept>
+ 
+ namespace bart {
+@@ -296,6 +299,14 @@
+       std::vector<double> w(n_, 1 / (base_ + floor_));
+       chain.set_weights(w);
+       precision_.assign(n_, 1 / (base_ + floor_));
++      if (const char* held = std::getenv("BART_HOLD_VARIANCE")) {  // DIAGNOSTIC: a text file, the variances of the training responses in their squared unit
++        std::ifstream in(held);
++        const double range = y_->scale.y_max - y_->scale.y_min;
++        for (double v; in >> v;) { held_.push_back(v / (range * range)); }
++        if (static_cast<int>(held_.size()) != n_) { fail("BART_HOLD_VARIANCE has the wrong length"); }
++        for (int i = 0; i < n_; i++) { s2_[i] = held_[i]; precision_[i] = 1 / held_[i]; }
++        chain.set_weights(precision_);
++      }
+     }
+     if (mixture_) {
+       chain.fix_sigsq(1);
+@@ -376,7 +387,10 @@
+         effect_[i] = a_->treatment[i] * second_fit_[i];
+       }
+     }
+-    if (hetero_) {
++    if (hetero_ && !held_.empty()) {  // DIAGNOSTIC: the variances are given and stay
++      chain.set_weights(precision_);
++    } else if (hetero_) {
++      old_ = s2_;
+       for (int i = 0; i < n_; i++) {
+         double e = ystar_[i] - offset_[i] - fit_[i];
+         if (floor_ > 0) {  // e1 given e1 + e2 = e; the mean's trees and the linear part see e with the variance s^2(x) + floor_
+@@ -393,6 +407,18 @@
+       second_->iterate();
+       second_->tree_fits(second_fit_);
+       kernels().exps(second_fit_.data(), s2_.data(), n_);
++      static std::FILE* trace = std::getenv("BART_TRACE") ? std::fopen(std::getenv("BART_TRACE"), "w") : nullptr;  // TRACE: one chain only
++      static long iteration = 0;
++      if (trace) {  // the record whose residual is largest against the noise it had, and the one whose noise is now largest
++        int r = 0, b = 0; double zmax = -1, smax = -1;
++        for (int i = 0; i < n_; i++) {
++          const double e = ystar_[i] - offset_[i] - fit_[i], z = e * e / old_[i], t = second_fit_[i];
++          if (z > zmax) { zmax = z; r = i; }
++          if (i == 0 || t > smax) { smax = t; b = i; }
++        }
++        const double er = ystar_[r] - offset_[r] - fit_[r], eb = ystar_[b] - offset_[b] - fit_[b];
++        std::fprintf(trace, "I %ld %d %.3e %.3e %.3e %d %.3e %.3e %.3e\n", iteration++, r, zmax, er * er / base_, old_[r] / base_, b, std::exp(smax), eb * eb / base_, old_[b] / base_);
++      }
+       for (int i = 0; i < n_; i++) {
+         s2_[i] = base_ * s2_[i];
+         precision_[i] = 1 / (s2_[i] + floor_);
+@@ -698,6 +724,7 @@
+   std::vector<double> terms_, proposal_terms_;  // of ln_likelihood
+   std::vector<int> tries_, accepted_;
+   double base_ = 1, ln_base_ = 0, floor_ = 0;
++  std::vector<double> old_, held_;
+   std::unique_ptr<const QuantileErrors> errors_;  // null: not a quantile model
+   double scale_shape_ = 0, scale_rate_ = 0;       // the prior of the scale of its errors
+   std::unique_ptr<Chain> second_;
+--- a/R/src/bart_chain.cpp
++++ b/R/src/bart_chain.cpp
+@@ -1,3 +1,6 @@
++#include <cstdio>
++#include <cstdlib>
++#include <algorithm>
+ #include "bart_core.h"
+ #include "bart_chain.h"
+ 
+@@ -2274,6 +2277,13 @@
+     // the logarithm of s^2 ~ InvGamma(a + n / 2, b + sum / 2)
+     node->y_avg = portable_log(sum / weight);
+     node->leaf_value = portable_log(s_.variance_leaf_rate + 0.5 * sum) - rng_.ln_gamma(s_.variance_leaf_shape + 0.5 * weight);
++    if (std::getenv("BART_TRACE_LEAVES") && node->leaf_value > 3) {  // TRACE: a leaf that multiplies s^2 by more than 20
++      double top = 0, median = 0; int at = -1;
++      std::vector<double> all;
++      for (int i : node->records()) { all.push_back(exps_[i]); if (exps_[i] > top) { top = exps_[i]; at = i; } }
++      std::sort(all.begin(), all.end()); median = all[all.size() / 2];
++      std::fprintf(stderr, "L %.2f n %d sum %.3e top %.3e record %d median %.3e\n", node->leaf_value, (int)weight, sum, top, at, median);
++    }
+   } else {
+     const double variance = 1 / (1 / sigsq_mu_ + weight / sigsq_);
+     node->y_avg = weight > 0 ? sum / weight : NaN;

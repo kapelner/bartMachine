@@ -1,0 +1,95 @@
+name,collection,id,target,drop,kind,what,left_out
+cloud,PMLB,210_cloud,target,,nature,rainfall in a cloud seeding experiment,
+tecator,PMLB,505_tecator,target,,body and food,fat of meat samples from their spectra,
+pm10,PMLB,522_pm10,target,,nature,"particles at a road in Oslo, 500 hours drawn at random",
+no2,PMLB,547_no2,target,,nature,"nitrogen dioxide at a road in Oslo, 500 hours drawn at random",
+bodyfat,PMLB,560_bodyfat,target,,body and food,body fat of men,
+house_16H,PMLB,574_house_16H,target,,houses,median house values of US census places,
+sleuth_case2002,PMLB,665_sleuth_case2002,target,,body and food,"birds and lung cancer, 147 people",
+galaxy,PMLB,690_visualizing_galaxy,target,,nature,velocities in the galaxy NGC 7531,
+nikuradse_1,PMLB,nikuradse_1,target,,nature,"friction in rough pipes, Nikuradse's experiments",
+ESL,PMLB,1027_ESL,target,,ratings,ratings of job applicants,
+SWD,PMLB,1028_SWD,target,,ratings,ratings by social workers,
+LEV,PMLB,1029_LEV,target,,ratings,ratings of lecturers,
+ERA,PMLB,1030_ERA,target,,ratings,ratings of job applicants,
+vinnie,PMLB,519_vinnie,target,,ratings,points of a basketball player by game,
+topo_2_1,OpenML,422,oz267,,nature,activity of chemical compounds,
+house_prices,OpenML,42563,SalePrice,Id,houses,"houses in Ames, Iowa",
+Allstate,OpenML,42571,loss,id,money,insurance claims,
+OnlineNews,OpenML,42724,shares,url;timedelta,other,shares of articles,
+us_crime,OpenML,42730,ViolentCrimesPerPop,communityname;fold;county;community,other,violent crime of US communities,
+SGEMM,OpenML,44069,Run1,Run2;Run3;Run4,other,run times of matrix products on a GPU,
+medical_charges,OpenML,45048,AverageTotalPayments,,money,payments of US hospitals,
+quake,OpenML,550,col_4,,ratings,Richter magnitudes of earthquakes,
+supreme,OpenML,44055,Log_exposure,,ratings,decisions of the US Supreme Court,
+CPS1985,Rdatasets,AER/CPS1985,wage,,pay,"wages, US 1985",
+SLID,Rdatasets,carData/SLID,wages,,pay,"wages, Ontario 1994",
+Bwages,Rdatasets,Ecdat/Bwages,wage,,pay,"wages, Belgium 1994",
+Wage,Rdatasets,ISLR/Wage,wage,logwage;region,pay,"wages of men, US Mid-Atlantic 2003-2009",
+card,Rdatasets,wooldridge/card,wage,id;weight;lwage;expersq,pay,"wages of young men, US 1976",
+htv,Rdatasets,wooldridge/htv,wage,lwage;expersq;ctuit,pay,"wages of men, US 1991",
+nbasal,Rdatasets,wooldridge/nbasal,wage,lwage;expersq;agesq;marrblck,pay,salaries of basketball players,
+Salaries,Rdatasets,carData/Salaries,salary,,pay,salaries of professors,
+ceosal1,Rdatasets,wooldridge/ceosal1,salary,lsalary;lsales;pcsalary,pay,salaries of chief executives,
+Hitters,Rdatasets,ISLR/Hitters,Salary,,pay,"salaries of baseball players, 1987",
+HousePrices,Rdatasets,AER/HousePrices,price,,houses,"houses in Windsor, Canada",
+SaratogaHouses,Rdatasets,mosaicData/SaratogaHouses,price,,houses,"houses in Saratoga, New York",
+LAhomes,Rdatasets,openintro/LAhomes,price,,houses,houses in Los Angeles,
+Sacramento,Rdatasets,modeldata/Sacramento,price,zip,houses,houses in Sacramento,
+GrinnellHouses,Rdatasets,Stat2Data/GrinnellHouses,SalePrice,Date;Address;MonthSold;DaySold;CostPerSqFt;OrigPrice;ListPrice;SPLPPct,houses,"houses in Grinnell, Iowa",
+kielmc,Rdatasets,wooldridge/kielmc,price,agesq;lintst;lprice;ldist;larea;lland;y81ldist;lintstsq;y81nrinc;rprice;lrprice;y81,houses,houses near an incinerator,
+airbnb,Rdatasets,bayesrules/airbnb,price,,houses,"rents of lodgings, Chicago",
+Gestation,Rdatasets,mosaicData/Gestation,wt,id;date;plurality;outcome;sex,body and food,"birth weights, Oakland 1961-62",
+births14,Rdatasets,openintro/births14,weight,lowbirthweight;premie;mature,body and food,"birth weights, US 2014",
+bwght2,Rdatasets,wooldridge/bwght2,bwght,lbw;vlbw;lbwght;magesq;npvissq;omaps;fmaps,body and food,"birth weights, US 1988",
+bdims,Rdatasets,openintro/bdims,wgt,,body and food,weight from body measurements,
+ais,Rdatasets,DAAG/ais,pcBfat,,body and food,body fat of Australian athletes,
+penguins,Rdatasets,palmerpenguins/penguins,body_mass_g,year,nature,weight of penguins,
+Hawks,Rdatasets,Stat2Data/Hawks,Weight,Month;Day;Year;CaptureTime;ReleaseTime;BandNumber,nature,weight of hawks,
+nhefs,Rdatasets,causaldata/nhefs_complete,wt82_71,seqn;id;wt82;censored;death;yrdth;modth;dadth;smkintensity82_71;price82;tax82;price71_82;tax71_82;hightax82,body and food,"change of weight, US 1971-82",
+CollegeDistance,Rdatasets,AER/CollegeDistance,score,,schools,test scores of pupils,
+CASchools,Rdatasets,AER/CASchools,math,district;school;read,schools,"test scores of school districts, California",
+MASchools,Rdatasets,AER/MASchools,score4,district;municipality;score8,schools,"test scores of school districts, Massachusetts",
+College,Rdatasets,ISLR/College,Outstate,,schools,tuition of US colleges,
+econmath,Rdatasets,wooldridge/econmath,score,,schools,marks in an economics course,
+gpa2,Rdatasets,wooldridge/gpa2,colgpa,hsizesq,schools,marks of college students,
+FirstYearGPA,Rdatasets,Stat2Data/FirstYearGPA,GPA,,schools,marks of college students,
+meap01,Rdatasets,wooldridge/meap01,math4,dcode;bcode;read4;lenroll;lexpend;lexppp,schools,"test scores of schools, Michigan 2001",
+meap93,Rdatasets,wooldridge/meap93,math10,sci11;totcomp;ltotcomp;lexpend;lenroll;lstaff;bensal;lsalary,schools,"test scores of high schools, Michigan 1993",
+BudgetFood,Rdatasets,Ecdat/BudgetFood,wfood,,money,"share of food in the budget, Spain",
+BudgetItaly,Rdatasets,Ecdat/BudgetItaly,wfood,whouse;wmisc,money,"share of food in the budget, Italy",
+BudgetUK,Rdatasets,Ecdat/BudgetUK,wfood,wfuel;wcloth;walc;wtrans;wother,money,"share of food in the budget, UK",
+Clothing,Rdatasets,Ecdat/Clothing,tsales,sales,money,"sales of clothing stores, Netherlands",
+Diamond,Rdatasets,Ecdat/Diamond,price,,money,"diamonds, Singapore",
+loans,Rdatasets,openintro/loans_full_schema,interest_rate,emp_title;grade;sub_grade;installment;issue_month;loan_status;initial_listing_status;disbursement_method;balance;paid_total;paid_principal;paid_interest;paid_late_fees,money,interest rates of loans,
+AutoBi,Rdatasets,insuranceData/AutoBi,LOSS,CASENUM,money,injury claims after car accidents,
+AutoClaims,Rdatasets,insuranceData/AutoClaims,PAID,,money,car insurance claims,
+Forbes2000,Rdatasets,HSAUR/Forbes2000,marketvalue,rank;name,money,market values of companies,
+county,Rdatasets,usdatasets/county_tbl_df,median_hh_income,name;per_capita_income,other,income of US counties,
+UN,Rdatasets,carData/UN,infantMortality,,other,infant mortality of countries,
+TenMileRace,Rdatasets,mosaicData/TenMileRace,net,time,body and food,times of a run,
+biomass,Rdatasets,modeldata/biomass,HHV,sample;dataset,nature,heating value of biomass,
+fastfood,Rdatasets,openintro/fastfood,calories,item;cal_fat;salad,body and food,energy of fast food,
+cars04,Rdatasets,openintro/cars04,msrp,name;dealer_cost,other,"prices of cars, 2004",
+Auto,Rdatasets,ISLR/Auto,mpg,name,other,"fuel consumption of cars, 1970-82",
+coffee,Rdatasets,bayesrules/coffee_ratings,total_cup_points,owner;farm_name;mill;in_country_partner;altitude_low_meters;altitude_high_meters;bag_weight;aroma;flavor;aftertaste;acidity;body;balance;uniformity;clean_cup;sweetness,body and food,ratings of coffee,
+wind,PMLB,503_wind,target,,,,time series
+rmftsa_ladata,PMLB,666_rmftsa_ladata,target,,,,time series
+chatfield_4,PMLB,695_chatfield_4,target,,,,time series
+geyser1,PMLB,712_chscase_geyser1,target,,,,time series
+supernovae_zg,PMLB,first_principles_supernovae_zg,target,,,,time series
+satellite_image,PMLB,294_satellite_image,target,,,,a class label as the response
+neavote,PMLB,523_analcatdata_neavote,target,,,,repeated votes of the same people: grouped
+rabe_266,PMLB,663_rabe_266,target,,,,origin not clear
+elevators,OpenML,216,Goal,,,,records of a flight: serial
+Ailerons,OpenML,44137,goal,,,,records of a flight: serial
+yprop_4_1,OpenML,416,oz252,,,,the compounds of topo_2_1
+sensory,OpenML,546,Score,,,,the same judges rate repeatedly: grouped
+black_friday,OpenML,41540,Purchase,,,,several purchases of a customer: grouped
+SAT11.HAND,OpenML,41980,runtime,,,,several solvers on a problem: grouped
+MIP.2016,OpenML,43071,PAR10,,,,several solvers on a problem: grouped
+visualizing_soil,OpenML,44056,track,,,,the response is the number of the track: grouped
+Bike_Sharing_Demand,OpenML,44063,count,,,,time series
+sulfur,OpenML,44145,y1,,,,time series
+apnea1,PMLB,557_analcatdata_apnea1,target,,,,several records of a person: grouped
+seattlecrime6,OpenML,45043,ReportedTime,,,,the response is a time of day in 29 values
