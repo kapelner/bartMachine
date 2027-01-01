@@ -1268,6 +1268,10 @@ Results naturalValues = natural.summaryValues().values();
 System.out.printf("rhat %.6e, sampling_error %.6e%n", naturalValues.scalar("rhat"), naturalValues.scalar("sampling_error"));
 ```
 
+```text
+rhat 1.009105e+00, sampling_error 7.623546e-06
+```
+
 `bartMachineProgress` also returns these numbers. `bartMachineWatch` plots the draws of $\sigma^2$ so far and renews the plot every five seconds until
 the build has ended; your function gets each plot, and here the last one is saved:
 
@@ -1322,6 +1326,11 @@ System.out.println("draws rhat ess_bulk rmse_train");
 System.out.printf("%5d %.2f %8.2f %10.3f%n", natural.numDraws(), sigsq.rhat(), sigsq.essBulk(), naturalValues.scalar("rmse"));
 ```
 
+```text
+draws rhat ess_bulk rmse_train
+ 4000 1.00  1187.91      0.059
+```
+
 When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an $\hat{R}$ of 1.02 and an effective sample size of 314, and the
 same error in the training data. So its intervals are a little less precise. How many draws there are at a manual stop depends on how fast the
 computer is and on when you stop, so this page does not print them. But a stopped model is not lost to reproducibility: it is exactly the one that a
@@ -1331,6 +1340,10 @@ run with that many draws gives.
 ```java
 BartModel again = Bart.bartMachine(x, Response.numeric(y), longChains.toBuilder().numSamples(manual.numDraws()).numChains(manual.numChains()).build(), run);
 System.out.println(Arrays.equals(again.predict(x), manual.predict(x)));
+```
+
+```text
+true
 ```
 
 Four more things are good to know:
@@ -2214,10 +2227,18 @@ Results linearPart = mixed.getLinearPart();
 System.out.println(Rounded.vector(6, Quantiles.of(linearPart.get("beta"), new double[] {0.025, 0.5, 0.975})));
 ```
 
+```text
+2.82231 2.975146 3.119302
+```
+
 <!-- R: 2936 -->
 ```java
 double[] trueIntercepts = Frame.read(data.resolve("random_intercepts_groups.csv")).numbers("intercept");
 System.out.println(Rounded.vector(3, Rounded.correlation(trueIntercepts, linearPart.matrix("random_intercepts").columnMeans())));
+```
+
+```text
+1
 ```
 
 The true slope is 3, and the second number is the correlation of the estimated with the true intercepts. The same works for classification, where the
@@ -2247,6 +2268,11 @@ System.out.println("aft   " + Rounded.vector(2, aft.predict(threeRows, 0.95, fal
 System.out.println("naive " + Rounded.vector(2, naive.predict(threeRows)));
 ```
 
+```text
+aft   1.11 2.03 2.8
+naive 1.12 1.85 2.29
+```
+
 `bartMachineAftSurvival` gives the survival curves of such a model with the summaries of *Survival times*. In every posterior draw the log-time is
 normal with the draw's mean $f(\mathbf{x})$ and standard deviation $\sigma$, so $S(t \mid \mathbf{x})$ is the mean over the draws of
 $1 - \Phi((\log t - f(\mathbf{x}))/\sigma)$, the median survival time of a draw is $\exp(f(\mathbf{x}))$, and the restricted mean survival time is the
@@ -2261,11 +2287,24 @@ for (int i = 0; i < 3; i++) {
 }
 ```
 
+```text
+0.058 0 0 0
+0.907 0.192 0.001 0
+1 0.94 0.273 0.003
+```
+
 and the median survival times with their intervals:
 
 <!-- R: 3001 -->
 ```java
 Rounded.print(6, List.of("estimate", "lower", "upper"), List.of(), aftCurves.get("median_estimate"), aftCurves.get("median_lower"), aftCurves.get("median_upper"));
+```
+
+```text
+   estimate      lower      upper
+   3.049146   2.490416   3.664041
+   7.581713   6.354699   9.220342
+  16.441463  13.348138  20.547744
 ```
 
 The true median survival times are $\exp(1.2) = 3.3$, $\exp(2) = 7.4$ and $\exp(2.8) = 16.4$.
@@ -2290,12 +2329,23 @@ DataTable noisyRows = DataTable.builder().numbers("x1", new double[] {0.5, 0.5, 
 System.out.println(Rounded.vector(2, noisyModel.bartMachineGetSdPosterior(noisyRows, run).rowMeans()));
 ```
 
+```text
+0.16 0.6 0.96
+```
+
 and the prediction intervals there:
 
 <!-- R: 3044 -->
 ```java
 Results ofNoisy = noisyModel.predict(noisyRows, 0.95, false, run);
 Rounded.print(2, List.of("pi_lower", "pi_upper"), List.of(), ofNoisy.get("prediction_lower"), ofNoisy.get("prediction_upper"));
+```
+
+```text
+   pi_lower   pi_upper
+        1.5       2.73
+       0.83       3.45
+       0.16       4.13
 ```
 
 The true standard deviations are 0.2, 0.6 and 1.0.
@@ -2334,6 +2384,10 @@ System.out.println("plain " + Report.round(Bart.regressionErrors(trueMean, plain
         + ", heteroskedastic " + Report.round(Bart.regressionErrors(trueMean, hetTest.get("mean")).rmse(), 3));
 ```
 
+```text
+plain 0.504, heteroskedastic 0.302
+```
+
 and its 95% prediction intervals hold near 95% of new responses wherever they are, while those of the model with one $\sigma^2$ hold all of them where
 the noise is low and 0.711 where it is high (the three groups of new rows have the lowest, the middle and the highest third of the standard
 deviations):
@@ -2353,6 +2407,11 @@ for (Intervals ends : List.of(plainEnds, hetEnds)) {
 }
 ```
 
+```text
+plain:           low, middle, high 1 0.992 0.711
+heteroskedastic: low, middle, high 0.946 0.973 0.906
+```
+
 **The tests on these data.** The three tests of `checkAssumptionHomoskedasticity` are described, with their error rates, in *Constant variance*. On
 the data of the example, all three reject constant variance, the BART test with the smallest $p$-value that 50 permutations allow:
 
@@ -2361,12 +2420,26 @@ the data of the example, all three reject constant variance, the BART test with 
 Tests.print(plain.checkAssumptionHomoskedasticity(xGrowing, HomoskedasticityOptions.defaults().withSeed(6), run));
 ```
 
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan    98.6986820   3 2.959951e-21  500
+           white    74.8543705   2 5.566471e-17  500
+            bart     0.5242429  NA 1.960784e-02  500
+```
+
 and with the same predictors and constant noise none does:
 
 <!-- R: 3158 -->
 ```java
 BartModel plainFlat = Bart.bartMachine(xGrowing, Response.numeric(growing.numbers("y_flat")), oneChain.apply(6), run);
 Tests.print(plainFlat.checkAssumptionHomoskedasticity(xGrowing, HomoskedasticityOptions.defaults().withSeed(6), run));
+```
+
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan     1.1065051   3    0.7755040  500
+           white     2.0114700   2    0.3657757  500
+            bart     0.1661536  NA    0.5098039  500
 ```
 
 ## Transforming the response
@@ -2433,6 +2506,13 @@ Rounded.print(2, List.of("q05", "true_q05", "q95", "true_q95"), List.of(), q05.p
         q95.predict(threeRows, 0.95, false, run).get("mean"), truth.apply(0.95));
 ```
 
+```text
+        q05   true_q05        q95   true_q95
+        0.5       0.43       2.25        2.2
+       2.18       2.05       4.38          5
+       3.92       3.67       6.77       7.79
+```
+
 The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the lower
 and above the upper one:
 
@@ -2443,6 +2523,10 @@ double[] lowEnd = q05.predict(xFresh, 0.95, false, run).get("mean"), highEnd = q
 int[] freshRows = IntStream.range(0, ySkewFresh.length).toArray();
 System.out.println("below " + Report.round(Rounded.share(freshRows, i -> ySkewFresh[i] < lowEnd[i]), 3)
         + ", above " + Report.round(Rounded.share(freshRows, i -> ySkewFresh[i] > highEnd[i]), 3));
+```
+
+```text
+below 0.087, above 0.079
 ```
 
 About 8.7% of the responses are below the lower end and 7.9% above the upper one instead of 5%, so the interval contains 83% of them, not 90%. With
@@ -2470,6 +2554,15 @@ Rounded.print(3, List.of("error", "truth", "estimate", "ci_lower", "ci_upper"), 
         density.matrix("intervals").column(0), density.matrix("intervals").column(1));
 ```
 
+```text
+      error      truth   estimate   ci_lower   ci_upper
+       -1.5          0      0.016      0.005       0.03
+      -0.75      0.779      0.594      0.506      0.691
+          0      0.368      0.404      0.308      0.512
+          1      0.135      0.126      0.092      0.159
+          3      0.018      0.019      0.011      0.027
+```
+
 We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
 intervals:
 
@@ -2483,6 +2576,11 @@ for (Intervals ends : List.of(shapeEnds, normalEnds)) {
     System.out.println((ends == shapeEnds ? "any shape: " : "normal:    ") + "below " + Report.round(Rounded.share(freshRows, i -> yExpFresh[i] < ends.lower()[i]), 3)
             + ", above " + Report.round(Rounded.share(freshRows, i -> yExpFresh[i] > ends.upper()[i]), 3));
 }
+```
+
+```text
+any shape: below 0.008, above 0.02
+normal:    below 0, above 0.046
 ```
 
 The estimate follows the skewed density, smoothed where the true one jumps from 0 to its peak at $-1$. The 95% prediction intervals of both models
@@ -2508,9 +2606,20 @@ Rounded.print(2, List.of("truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "
         expectedVisits.get("lower"), expectedVisits.get("upper"), expectedVisits.get("pi_lower"), expectedVisits.get("pi_upper"), expectedVisits.get("prob_zero"));
 ```
 
+```text
+      truth      y_hat   ci_lower   ci_upper   pi_lower   pi_upper  prob_zero
+          3        3.1       2.17       4.15          0         10       0.15
+       4.48       4.77       3.46       6.13          0         15       0.08
+      26.74      37.74      24.28      54.91          4        109          0
+```
+
 <!-- R: 3349 -->
 ```java
 System.out.println(Rounded.vector(2, Quantiles.of(visitModel.summaryValues().get("dispersion"), new double[] {0.025, 0.5, 0.975})));
+```
+
+```text
+1.85 2.18 2.55
 ```
 
 `y_hat` is the expected count at the given exposure, with its credible interval; `pi_lower` and `pi_upper` are the ends of the prediction interval of
@@ -2936,6 +3045,13 @@ Matrix ofThree = mcSequential.predict(irisTest.rows(0, 19, 39).without("Species"
 Rounded.print(3, mcSequential.classLabels(), List.of(), ofThree.column(0), ofThree.column(1), ofThree.column(2));
 ```
 
+```text
+     setosa versicolor  virginica
+      0.965      0.033      0.002
+      0.026      0.907      0.066
+      0.007      0.113       0.88
+```
+
 and the share of misclassified test rows, the multiclass Brier score and the log loss:
 
 <!-- R: 3929 -->
@@ -2945,6 +3061,11 @@ Consumer<MulticlassModel> printTestErrors = model -> {
     Rounded.print(3, List.of("error", "brier", "log_loss"), List.of(), e.get("misclassified"), e.get("brier"), e.get("log_loss"));
 };
 printTestErrors.accept(mcSequential);
+```
+
+```text
+      error      brier   log_loss
+       0.04      0.065      0.158
 ```
 
 With `probit_independent` the same split gives misclassification 0.040, Brier score 0.068 and log loss 0.166, and with `probit` 0.040, 0.058 and
@@ -2964,6 +3085,11 @@ alike and needs no integration. On the same split:
 ```java
 MulticlassOptions logLinear = MulticlassOptions.builder().multiclassMethod(MulticlassOptions.Method.LOGIT).build();
 printTestErrors.accept(Bart.bartMachineMulticlass(xIris, species, oneChain.apply(1), logLinear, run));
+```
+
+```text
+      error      brier   log_loss
+       0.04      0.059      0.135
 ```
 
 In the calibration study it had a lower log loss than the default on five of the seven real data sets, but was slightly worse in six of seven
@@ -2986,6 +3112,14 @@ Rounded.print(3, List.of("k", "num_trees", "brier", "log_loss"), List.of(), iris
         irisStats.get("log_loss"));
 ```
 
+```text
+          k  num_trees      brier   log_loss
+          1         20      0.091      0.173
+          1         50      0.093      0.178
+          2         20      0.103      0.221
+          2         50      0.115      0.242
+```
+
 The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
 
 <!-- R: 4008 -->
@@ -2996,12 +3130,23 @@ Map<String, Matrix> averageByClass = mcDefault.pdPlot(xIris, "Petal.Length", pet
 Rounded.print(3, mcDefault.classLabels(), List.of(), mcDefault.classLabels().stream().map(c -> averageByClass.get(c).rowMeans()).toArray(double[][]::new));
 ```
 
+```text
+     setosa versicolor  virginica
+      0.501      0.355      0.143
+      0.259      0.495      0.245
+      0.168      0.168      0.664
+```
+
 And the $p$-value of the test of the petal width:
 
 <!-- R: 4021 -->
 ```java
 PermutationTest width = MulticlassModel.covImportanceTest(xIris, species, oneChain.apply(1), MulticlassOptions.defaults(), List.of("Petal.Width"), 20, run);
 System.out.println(Report.round(width.pValue(), 8));
+```
+
+```text
+0.04761905
 ```
 
 All 20 models with the petal width permuted fit the training data worse than the model (the smallest possible p-value with 20 permutations, 1/21).
@@ -3032,11 +3177,21 @@ Matrix levelProbs = ordinal.predict(lowAndHigh, 0.95, false, run).matrix("class_
 Rounded.print(3, gradeLevels, List.of(), levelProbs.column(0), levelProbs.column(1), levelProbs.column(2), levelProbs.column(3));
 ```
 
+```text
+       poor       fair       good  excellent
+       0.44      0.364      0.166       0.03
+       0.01      0.082       0.29      0.618
+```
+
 The posterior means of the cutpoints, which `getCutpoints` gives:
 
 <!-- R: 4075 -->
 ```java
 System.out.println(Rounded.vector(2, ordinal.getCutpoints().columnMeans()));
+```
+
+```text
+0 1.05 2.12
 ```
 
 
@@ -3243,6 +3398,15 @@ for (int i = 0; i < 3; i++) {
 }
 ```
 
+```text
+n = 500 (263 treated), overlap rule "sd" flags 33 units
+
+ estimand estimate      sd lower_95 upper_95   n
+      ATE    1.283 0.09757    1.094    1.473 500
+      ATT    1.302 0.10416    1.094    1.506 263
+      ATC    1.261 0.11016    1.054     1.48 237
+```
+
 The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the
 average effect:
 
@@ -3254,12 +3418,20 @@ BcfModel forest = Bart.bartMachineBcf(bcfData.without("propensity", "z", "y").ta
 System.out.println(Rounded.vector(2, Quantiles.of(forest.summaryValues().get("ate_draws"), new double[] {0.025, 0.5, 0.975})));
 ```
 
+```text
+1.87 1.96 2.05
+```
+
 `bcfEffects` gives the effects at new rows:
 
 <!-- R: 4299 -->
 ```java
 DataTable bcfRows = DataTable.builder().numbers("x1", new double[] {0.5, 0.5}).numbers("x2", new double[] {0.1, 0.9}).build();
 System.out.println(Rounded.vector(2, forest.bcfEffects(bcfRows, new double[] {0.5, 0.5}, 0.95, run).get("cate_mean")));
+```
+
+```text
+1 2.75
 ```
 
 The true average effect over the rows is about 2, and the true effects at the two new rows are 1.2 and 2.8.
@@ -3452,13 +3624,13 @@ for (int c = 0; c < 2; c++) {
 ```text
 , , event_1
 
-       0.6254741  1.6173695 12.7674382
+        0.625474   1.617369 12.7674382
 [1,]       0.332      0.633      0.814
 [2,]        0.12      0.223      0.291
 
 , , event_2
 
-       0.6254741  1.6173695 12.7674382
+        0.625474   1.617369 12.7674382
 [1,]       0.062      0.112      0.169
 [2,]       0.267      0.531        0.7
 
@@ -4268,6 +4440,10 @@ try (BartModel received = (BartModel) Bart.bartMachineLoad(shared)) { // the fil
 }
 Files.delete(shared);
 Files.delete(xNew);
+```
+
+```text
+11.786411 22.810381 17.655042 4.929971
 ```
 
 

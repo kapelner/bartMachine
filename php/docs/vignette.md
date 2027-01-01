@@ -1299,6 +1299,10 @@ $naturalValues = $natural->summaryValues()->values;
 printf("rhat %.6e, sampling_error %.6e\n", $naturalValues->scalar('rhat'), $naturalValues->scalar('sampling_error'));
 ```
 
+```text
+rhat 1.009105e+0, sampling_error 7.623546e-6
+```
+
 `bartMachineProgress` also returns these numbers. `bartMachineWatch` plots the draws of $\sigma^2$ so far and renews the plot every five seconds until
 the build has ended; your function gets each plot, here to save it:
 
@@ -1350,6 +1354,11 @@ echo "draws rhat ess_bulk rmse_train\n";
 printf("%5d %.2f %8.2f %10.3f\n", $natural->numDraws, $sigsq->rhat, $sigsq->essBulk, $naturalValues->scalar('rmse'));
 ```
 
+```text
+draws rhat ess_bulk rmse_train
+ 4000 1.00  1187.91      0.059
+```
+
 When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an $\hat{R}$ of 1.02 and an effective sample size of 314, and the
 same error in the training data. So its intervals are a little less precise. How many draws there are at a manual stop depends on how fast the
 computer is and on when you stop, so this page does not print them. But a stopped model is not lost to reproducibility: it is exactly the one that a
@@ -1359,6 +1368,10 @@ run with that many draws gives.
 ```php
 $again = Bart::bartMachine($x, $y, $longChains->with(numSamples: $manual->numDraws, numChains: $manual->numChains()), $threads);
 var_dump($again->predict($x) === $manual->predict($x));
+```
+
+```text
+bool(true)
 ```
 
 Four more things are good to know:
@@ -2212,10 +2225,18 @@ $linearPart = $mixed->getLinearPart();
 echo Rounded::vector(6, Report::quantiles($linearPart->values('beta'), [0.025, 0.5, 0.975])), "\n";
 ```
 
+```text
+2.82231 2.975146 3.119302
+```
+
 <!-- R: 2936 -->
 ```php
 $trueIntercepts = Frame::read("$data/random_intercepts_groups.csv")->numbers('intercept');
 echo Report::round(Rounded::correlation($trueIntercepts, $linearPart->matrix('random_intercepts')->columnMeans()), 3), "\n";
+```
+
+```text
+1
 ```
 
 The true slope is 3, and the second number is the correlation of the estimated with the true intercepts. The same works for classification, where the
@@ -2239,6 +2260,11 @@ $threeRows = DataTable::builder()->numbers('x1', [0.1, 0.5, 0.9])->numbers('x2',
 echo 'aft   ', Rounded::vector(2, $aft->predict($threeRows)['mean']), "\nnaive ", Rounded::vector(2, $naive->predict($threeRows)), "\n";
 ```
 
+```text
+aft   1.11 2.03 2.8
+naive 1.12 1.85 2.29
+```
+
 `bartMachineAftSurvival` gives the survival curves of such a model with the summaries of *Survival times*. In every posterior draw the log-time is
 normal with the draw's mean $f(\mathbf{x})$ and standard deviation $\sigma$, so $S(t \mid \mathbf{x})$ is the mean over the draws of
 $1 - \Phi((\log t - f(\mathbf{x}))/\sigma)$, the median survival time of a draw is $\exp(f(\mathbf{x}))$, and the restricted mean survival time is the
@@ -2253,11 +2279,24 @@ foreach ([0, 1, 2] as $i) {
 }
 ```
 
+```text
+0.058 0 0 0
+0.907 0.192 0.001 0
+1 0.94 0.273 0.003
+```
+
 and the median survival times with their intervals:
 
 <!-- R: 3001 -->
 ```php
 Rounded::print(6, ['estimate' => $aftCurves['median_estimate'], 'lower' => $aftCurves['median_lower'], 'upper' => $aftCurves['median_upper']]);
+```
+
+```text
+  estimate      lower      upper
+  3.049146   2.490416   3.664041
+  7.581713   6.354699   9.220342
+ 16.441463  13.348138  20.547744
 ```
 
 The true median survival times are $\exp(1.2) = 3.3$, $\exp(2) = 7.4$ and $\exp(2.8) = 16.4$.
@@ -2282,12 +2321,23 @@ $noisyRows = DataTable::builder()->numbers('x1', [0.5, 0.5, 0.5])->numbers('x2',
 echo Rounded::vector(2, $noisyModel->bartMachineGetSdPosterior($noisyRows)->rowMeans()), "\n";
 ```
 
+```text
+0.16 0.6 0.96
+```
+
 and the prediction intervals there:
 
 <!-- R: 3044 -->
 ```php
 $ofNoisy = $noisyModel->predict($noisyRows);
 Rounded::print(2, ['pi_lower' => $ofNoisy['prediction_lower'], 'pi_upper' => $ofNoisy['prediction_upper']]);
+```
+
+```text
+  pi_lower   pi_upper
+       1.5       2.73
+      0.83       3.45
+      0.16       4.13
 ```
 
 The true standard deviations are 0.2, 0.6 and 1.0.
@@ -2324,6 +2374,10 @@ printf("plain %s, heteroskedastic %s\n", Report::round(Bart::regressionErrors($t
     Report::round(Bart::regressionErrors($trueMean, $hetTest['mean'])->rmse, 3));
 ```
 
+```text
+plain 0.504, heteroskedastic 0.302
+```
+
 and its 95% prediction intervals hold near 95% of new responses wherever they are, while those of the model with one $\sigma^2$ hold all of them where
 the noise is low and 0.711 where it is high (the three groups of new rows have the lowest, the middle and the highest third of the standard
 deviations):
@@ -2344,6 +2398,12 @@ echo "                 low   middle high\nplain            ", $coverage($plainEn
 echo 'heteroskedastic  ', $coverage($hetTest['prediction_lower'], $hetTest['prediction_upper']), "\n";
 ```
 
+```text
+                 low   middle high
+plain            1 0.992 0.711
+heteroskedastic  0.946 0.973 0.906
+```
+
 **The tests on these data.** The three tests of `checkAssumptionHomoskedasticity()` are described, with their error rates, in *Constant variance*. On
 the data of the example, all three reject constant variance, the BART test with the smallest $p$-value that 50 permutations allow:
 
@@ -2352,12 +2412,26 @@ the data of the example, all three reject constant variance, the BART test with 
 Tests::print($plain->checkAssumptionHomoskedasticity($xGrowing, seed: 6, numThreads: $threads));
 ```
 
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan    98.6986820   3 2.959951e-21  500
+           white    74.8543705   2 5.566471e-17  500
+            bart     0.5242429  NA  1.960784e-2  500
+```
+
 and with the same predictors and constant noise none does:
 
 <!-- R: 3158 -->
 ```php
 $plainFlat = Bart::bartMachine($xGrowing, $growing->numbers('y_flat'), $oneChain(6), $threads);
 Tests::print($plainFlat->checkAssumptionHomoskedasticity($xGrowing, seed: 6, numThreads: $threads));
+```
+
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan     1.1065051   3    0.7755040  500
+           white     2.0114700   2    0.3657757  500
+            bart     0.1661536  NA    0.5098039  500
 ```
 
 ## Transforming the response
@@ -2422,6 +2496,13 @@ $truth = static fn (float $p): array => array_map(static fn (float $v): float =>
 Rounded::print(2, ['q05' => $q05->predict($threeRows)['mean'], 'true_q05' => $truth(0.05), 'q95' => $q95->predict($threeRows)['mean'], 'true_q95' => $truth(0.95)]);
 ```
 
+```text
+       q05   true_q05        q95   true_q95
+       0.5       0.43       2.25        2.2
+      2.18       2.05       4.38          5
+      3.92       3.67       6.77       7.79
+```
+
 The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the lower
 and above the upper one:
 
@@ -2432,6 +2513,10 @@ $ySkewFresh = $fresh->numbers('y_skew');
 $freshRows = range(0, 4999);
 printf("below %s, above %s\n", Report::round(Rounded::share($freshRows, static fn (int $i): bool => $ySkewFresh[$i] < $lowEnd[$i]), 3),
     Report::round(Rounded::share($freshRows, static fn (int $i): bool => $ySkewFresh[$i] > $highEnd[$i]), 3));
+```
+
+```text
+below 0.087, above 0.079
 ```
 
 About 8.7% of the responses are below the lower end and 7.9% above the upper one instead of 5%, so the interval contains 83% of them, not 90%. With
@@ -2458,6 +2543,15 @@ $band = $density->matrix('intervals');
 Rounded::print(3, ['error' => $errorsAt, 'truth' => $trueDensity, 'estimate' => $density['density'], 'ci_lower' => $band->column(0), 'ci_upper' => $band->column(1)]);
 ```
 
+```text
+     error      truth   estimate   ci_lower   ci_upper
+      -1.5          0      0.016      0.005       0.03
+     -0.75      0.779      0.594      0.506      0.691
+         0      0.368      0.404      0.308      0.512
+         1      0.135      0.126      0.092      0.159
+         3      0.018      0.019      0.011      0.027
+```
+
 We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
 intervals:
 
@@ -2471,6 +2565,11 @@ $misses = static fn (array $lower, array $upper): string => sprintf('below %s, a
 $ofShape = $anyShape->predict($xFresh, numThreads: $threads);
 $normalEnds = $normalErrors->calcPredictionIntervals($xFresh, 0.95, numThreads: $threads);
 echo 'any shape: ', $misses($ofShape['prediction_lower'], $ofShape['prediction_upper']), "\nnormal:    ", $misses($normalEnds->lower, $normalEnds->upper), "\n";
+```
+
+```text
+any shape: below 0.008, above 0.02
+normal:    below 0, above 0.046
 ```
 
 The estimate follows the skewed density, smoothed where the true one jumps from 0 to its peak at $-1$. The 95% prediction intervals of both models
@@ -2498,9 +2597,20 @@ foreach (['pi_lower', 'pi_upper', 'prob_zero'] as $name) {
 Rounded::print(2, $columns);
 ```
 
+```text
+     truth      y_hat   ci_lower   ci_upper   pi_lower   pi_upper  prob_zero
+         3        3.1       2.17       4.15          0         10       0.15
+      4.48       4.77       3.46       6.13          0         15       0.08
+     26.74      37.74      24.28      54.91          4        109          0
+```
+
 <!-- R: 3349 -->
 ```php
 echo Rounded::vector(2, Report::quantiles($visitModel->summaryValues()->values('dispersion'), [0.025, 0.5, 0.975])), "\n";
+```
+
+```text
+1.85 2.18 2.55
 ```
 
 `y_hat` is the expected count at the given exposure, with its credible interval; `pi_lower` and `pi_upper` are the ends of the prediction interval of
@@ -2920,6 +3030,13 @@ $ofThree = $mcSequential->predict($irisTest->selectRows([0, 19, 39])->without('S
 Rounded::print(3, array_combine($mcSequential->classLabels, array_map($ofThree->column(...), [0, 1, 2])));
 ```
 
+```text
+    setosa versicolor  virginica
+     0.965      0.033      0.002
+     0.026      0.907      0.066
+     0.007      0.113       0.88
+```
+
 and the share of misclassified test rows, the multiclass Brier score and the log loss:
 
 <!-- R: 3929 -->
@@ -2929,6 +3046,11 @@ $printTestErrors = static function (MulticlassModel $model) use ($xIrisTest, $ir
     Rounded::print(3, ['error' => $e['misclassified'], 'brier' => $e['brier'], 'log_loss' => $e['log_loss']]);
 };
 $printTestErrors($mcSequential);
+```
+
+```text
+     error      brier   log_loss
+      0.04      0.065      0.158
 ```
 
 With `probit_independent` the same split gives misclassification 0.040, Brier score 0.068 and log loss 0.166, and with `probit` 0.040, 0.058 and
@@ -2950,6 +3072,11 @@ $logLinear = new MulticlassOptions(multiclassMethod: 'logit');
 $printTestErrors(Bart::bartMachineMulticlass($xIris, $species, $oneChain(1), $logLinear, $threads));
 ```
 
+```text
+     error      brier   log_loss
+      0.04      0.059      0.135
+```
+
 In the calibration study it had a lower log loss than the default on five of the seven real data sets, but was slightly worse in six of seven
 simulations, took longer, and with 26 classes its 95% credible intervals held the true probability only 90% of the time. So consider it when good
 class probabilities matter most, and compare it with the default on your own data.
@@ -2969,6 +3096,14 @@ $irisStats = Bart::bartMachineMulticlassCV($xIris, $species, $oneChain(1), null,
 Rounded::print(3, ['k' => $irisStats['k'], 'num_trees' => $irisStats['num_trees'], 'brier' => $irisStats['brier_score'], 'log_loss' => $irisStats['log_loss']]);
 ```
 
+```text
+         k  num_trees      brier   log_loss
+         1         20      0.091      0.173
+         1         50      0.093      0.178
+         2         20      0.103      0.221
+         2         50      0.115      0.242
+```
+
 The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
 
 <!-- R: 4008 -->
@@ -2979,12 +3114,23 @@ $averages = $mcDefault->pdPlot($xIris, 'Petal.Length', $petalLengths, plot: fals
 Rounded::print(3, array_map(static fn (Matrix $ofClass): array => $ofClass->rowMeans(), $averages));
 ```
 
+```text
+    setosa versicolor  virginica
+     0.501      0.355      0.143
+     0.259      0.495      0.245
+     0.168      0.168      0.664
+```
+
 And the $p$-value of the test of the petal width:
 
 <!-- R: 4021 -->
 ```php
 $width = MulticlassModel::covImportanceTest($xIris, $species, $oneChain(1), null, ['Petal.Width'], 20, $threads);
 echo Report::round($width->pValue, 8), "\n";
+```
+
+```text
+0.04761905
 ```
 
 All 20 models with the petal width permuted fit the training data worse than the model (the smallest possible p-value with 20 permutations, 1/21).
@@ -3015,11 +3161,21 @@ $levelProbs = $ordinal->predict($lowAndHigh)->matrix('class_probs');
 Rounded::print(3, array_combine($gradeLevels, array_map($levelProbs->column(...), [0, 1, 2, 3])));
 ```
 
+```text
+      poor       fair       good  excellent
+      0.44      0.364      0.166       0.03
+      0.01      0.082       0.29      0.618
+```
+
 The posterior means of the cutpoints, which `getCutpoints` gives:
 
 <!-- R: 4075 -->
 ```php
 echo Rounded::vector(2, $ordinal->getCutpoints()->columnMeans()), "\n";
+```
+
+```text
+0 1.05 2.12
 ```
 
 
@@ -3218,6 +3374,12 @@ foreach ($estimands as $i => $estimand) {
 }
 ```
 
+```text
+n = 500 (263 treated), overlap rule "sd" flags 33 units
+
+ estimand estimate      sd lower_95 upper_95   n
+```
+
 The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the
 average effect:
 
@@ -3229,12 +3391,20 @@ $forest = Bart::bartMachineBcf($bcfData->without('propensity', 'z', 'y')->table(
 echo Rounded::vector(2, Report::quantiles($forest->summaryValues()->values('ate_draws'), [0.025, 0.5, 0.975])), "\n";
 ```
 
+```text
+1.87 1.96 2.05
+```
+
 `bcfEffects` gives the effects at new rows:
 
 <!-- R: 4299 -->
 ```php
 $twoRows = DataTable::builder()->numbers('x1', [0.5, 0.5])->numbers('x2', [0.1, 0.9])->build();
 echo Rounded::vector(2, $forest->bcfEffects($twoRows, [0.5, 0.5])['cate_mean']), "\n";
+```
+
+```text
+1 2.75
 ```
 
 The true average effect over the rows is about 2, and the true effects at the two new rows are 1.2 and 2.8.
@@ -3416,13 +3586,13 @@ for ($c = 0; $c < 2; $c++) {
 ```text
 , , event_1
 
-       0.6254741  1.6173695 12.7674382
+        0.625474   1.617369 12.7674382
 [1,]       0.332      0.633      0.814
 [2,]        0.12      0.223      0.291
 
 , , event_2
 
-       0.6254741  1.6173695 12.7674382
+        0.625474   1.617369 12.7674382
 [1,]       0.062      0.112      0.169
 [2,]       0.267      0.531        0.7
 
@@ -4223,6 +4393,10 @@ $received = Bart::bartMachineLoad($shared); // the file of bart_machine_save, fr
 echo implode(' ', array_map(static fn (float $v): string => Report::round($v, 6), $received->predict(Frame::read($xNew)->table()))), "\n";
 unlink($shared);
 unlink($xNew);
+```
+
+```text
+11.786411 22.810381 17.655042 4.929971
 ```
 
 

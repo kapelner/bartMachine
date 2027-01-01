@@ -1130,6 +1130,9 @@ is of at most 20,000 of its draws.)
 {ok, #{rhat := NaturalRHat, sampling_error := NaturalError, rmse := NaturalRmse}} = bartmachine:summary_values(Natural),
 io:format("rhat ~s sampling_error ~s~n", [float_to_list(V, [{scientific, 6}]) || V <- [NaturalRHat, NaturalError]]).
 ```
+```text
+rhat 1.009105e+00 sampling_error 7.623546e-06
+```
 <!-- R: 1553 -->
 
 `bartmachine:bart_machine_progress/1` also returns these numbers. `bartmachine:bart_machine_watch/2` plots the draws of $\sigma^2$ so far and renews
@@ -1182,6 +1185,10 @@ the training data:
 {ok, #{rhat := SigsqRHat, ess_bulk := SigsqBulk}} = bartmachine:convergence(Natural),
 io:format("draws  rhat ess_bulk rmse_train~n ~b  ~s  ~s      ~s~n", [NaturalSamples, Fixed(SigsqRHat, 2), Fixed(SigsqBulk, 2), Fixed(NaturalRmse, 3)]).
 ```
+```text
+draws  rhat ess_bulk rmse_train
+ 4000  1.00  1187.91      0.059
+```
 <!-- R: 1622 -->
 
 When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an $\hat{R}$ of 1.02 and an effective sample size of 314, and the
@@ -1193,6 +1200,9 @@ run with that many draws gives.
 {ok, AgainModel} = bartmachine:bart_machine(X, Y, Options(1, ManualChains, #{num_samples => ManualSamples, thin => 100})),
 {{ok, OfAgain}, {ok, OfManual}} = {bartmachine:predict(AgainModel, X), bartmachine:predict(Manual, X)},
 io:format("~p~n", [OfAgain =:= OfManual]).
+```
+```text
+true
 ```
 <!-- R: 1646 -->
 
@@ -1978,11 +1988,17 @@ Clinics = ReadCSV(filename:join(Data, "random_intercepts.csv")),
 {ok, #{beta := Beta, random_intercepts := InterceptDraws}} = bartmachine:get_linear_part(Mixed),
 io:format("~s~n", [RVector([Quantile(lists:flatten(Beta), P) || P <- [0.025, 0.5, 0.975]])]).
 ```
+```text
+2.822310 2.975146 3.119302
+```
 <!-- R: 2919 -->
 
 ```erlang
 TrueIntercepts = Column(<<"intercept">>, ReadCSV(filename:join(Data, "random_intercepts_groups.csv"))),
 io:format("~s~n", [Show(Round(Correlation(TrueIntercepts, Means(Transposed(InterceptDraws))), 3))]).
+```
+```text
+1
 ```
 <!-- R: 2936 -->
 
@@ -2006,6 +2022,11 @@ ThreeRows = [{x1, [0.1, 0.5, 0.9]}, {x2, [0.5, 0.5, 0.5]}],
 {{ok, #{mean := OfAft}}, {ok, OfNaive}} = {bartmachine:predict(Aft, ThreeRows, #{}), bartmachine:predict(Naive, ThreeRows)},
 PrintRounded(2, ["low", "middle", "high"], ["aft", "naive"], Transposed([OfAft, OfNaive])).
 ```
+```text
+                       low     middle       high
+aft                   1.11       2.03       2.80
+naive                 1.12       1.85       2.29
+```
 <!-- R: 2959 -->
 
 `bartmachine:bart_machine_aft_survival/4` gives the survival curves of such a model with the summaries of *Survival times*. In every posterior draw
@@ -2017,12 +2038,24 @@ area under $S$ (computed by the trapezoid rule on the given times). The probabil
 {ok, #{survival_mean := SurvivalAt} = AftCurves} = bartmachine:bart_machine_aft_survival(Aft, ThreeRows, [5, 10, 20, 40], #{}),   % a row per time
 PrintRounded(3, ["S(5)", "S(10)", "S(20)", "S(40)"], [], SurvivalAt).
 ```
+```text
+       S(5)      S(10)      S(20)      S(40)
+      0.058      0.000      0.000      0.000
+      0.907      0.192      0.001      0.000
+      1.000      0.940      0.273      0.003
+```
 <!-- R: 2991 -->
 
 and the median survival times with their intervals:
 
 ```erlang
 PrintRounded(6, ["estimate", "lower", "upper"], [], [maps:get(Key, AftCurves) || Key <- [median_estimate, median_lower, median_upper]]).
+```
+```text
+   estimate      lower      upper
+   3.049146   2.490416   3.664041
+   7.581713   6.354699   9.220342
+  16.441463  13.348138  20.547744
 ```
 <!-- R: 3001 -->
 
@@ -2046,6 +2079,9 @@ NoisyRows = [{x1, [0.5, 0.5, 0.5]}, {x2, [0.1, 0.5, 0.9]}],
 {ok, SdDraws} = bartmachine:bart_machine_get_sd_posterior(NoisyModel, NoisyRows),
 io:format("~s~n", [lists:join(" ", RColumn(Means(SdDraws), 2, decimals))]).
 ```
+```text
+0.16 0.60 0.96
+```
 <!-- R: 3031 -->
 
 and the prediction intervals there:
@@ -2053,6 +2089,12 @@ and the prediction intervals there:
 ```erlang
 {ok, #{prediction_lower := NoisyLower, prediction_upper := NoisyUpper}} = bartmachine:predict(NoisyModel, NoisyRows, #{}),
 PrintRounded(2, ["pi_lower", "pi_upper"], [], [NoisyLower, NoisyUpper]).
+```
+```text
+   pi_lower   pi_upper
+       1.50       2.73
+       0.83       3.45
+       0.16       4.13
 ```
 <!-- R: 3044 -->
 
@@ -2090,6 +2132,9 @@ ErrorOfMean = fun(YHat) -> {ok, #{rmse := Rmse}} = bartmachine:regression_errors
 {ok, #{mean := OfHet, prediction_lower := HetLower, prediction_upper := HetUpper}} = bartmachine:predict(Het, XGrowingTest, #{}),
 io:format("plain ~s, heteroskedastic ~s~n", [ErrorOfMean(OfPlain), ErrorOfMean(OfHet)]).
 ```
+```text
+plain 0.504, heteroskedastic 0.302
+```
 <!-- R: 3106 -->
 
 and its 95% prediction intervals hold near 95% of new responses wherever they are, while those of the model with one $\sigma^2$ hold all of them where
@@ -2108,6 +2153,11 @@ end,
 PrintRounded(3, ["low", "middle", "high"], ["plain", "heteroskedastic"],
              [[Coverage(PlainEnds, Which), Coverage(lists:zip(HetLower, HetUpper), Which)] || Which <- [low, middle, high]]).
 ```
+```text
+                       low     middle       high
+plain                1.000      0.992      0.711
+heteroskedastic      0.946      0.973      0.906
+```
 <!-- R: 3121 -->
 
 **The tests on these data.** The three tests of `bartmachine:check_assumption_homoskedasticity/3` are described, with their error rates, in *Constant
@@ -2116,6 +2166,12 @@ variance*. On the data of the example, all three reject constant variance, the B
 ```erlang
 PrintTests(bartmachine:check_assumption_homoskedasticity(Plain, XGrowing, #{seed => 6})).
 ```
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan    98.6986820   3 2.959951e-21  500
+           white    74.8543705   2 5.566471e-17  500
+            bart     0.5242429  NA 1.960784e-02  500
+```
 <!-- R: 3144 -->
 
 and with the same predictors and constant noise none does:
@@ -2123,6 +2179,12 @@ and with the same predictors and constant noise none does:
 ```erlang
 {ok, PlainFlat} = bartmachine:bart_machine(XGrowing, Column(<<"y_flat">>, Growing), Options(6, 1, #{})),
 PrintTests(bartmachine:check_assumption_homoskedasticity(PlainFlat, XGrowing, #{seed => 6})).
+```
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan     1.1065051   3    0.7755040  500
+           white     2.0114700   2    0.3657757  500
+            bart     0.1661536  NA    0.5098039  500
 ```
 <!-- R: 3158 -->
 
@@ -2190,6 +2252,12 @@ end,
 Truth = fun(P) -> [4 * X1 - (0.5 + X1) * math:log(1 - P) || X1 <- [0.1, 0.5, 0.9]] end,
 PrintRounded(2, ["q05", "true_q05", "q95", "true_q95"], [], [Q05(ThreeRows), Truth(0.05), Q95(ThreeRows), Truth(0.95)]).
 ```
+```text
+        q05   true_q05        q95   true_q95
+       0.50       0.43       2.25       2.20
+       2.18       2.05       4.38       5.00
+       3.92       3.67       6.77       7.79
+```
 <!-- R: 3236 -->
 
 The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the lower
@@ -2199,6 +2267,9 @@ and above the upper one:
 YSkewFresh = Column(<<"y_skew">>, Fresh),
 io:format("below ~s above ~s~n", [Show(Round(Share(fun(V, Q) -> V < Q end, YSkewFresh, Q05(XFresh)), 3)),
                                   Show(Round(Share(fun(V, Q) -> V > Q end, YSkewFresh, Q95(XFresh)), 3))]).
+```
+```text
+below 0.087 above 0.079
 ```
 <!-- R: 3260 -->
 
@@ -2225,6 +2296,14 @@ ErrorsAt = [-1.5, -0.75, 0.0, 1.0, 3.0],
 TrueDensity = [case E >= -1 of true -> math:exp(-(E + 1)); false -> 0.0 end || E <- ErrorsAt],
 PrintRounded(3, ["error", "truth", "estimate", "ci_lower", "ci_upper"], [], [ErrorsAt, TrueDensity, Density | Transposed(Band)]).
 ```
+```text
+      error      truth   estimate   ci_lower   ci_upper
+      -1.50      0.000      0.016      0.005      0.030
+      -0.75      0.779      0.594      0.506      0.691
+       0.00      0.368      0.404      0.308      0.512
+       1.00      0.135      0.126      0.092      0.159
+       3.00      0.018      0.019      0.011      0.027
+```
 <!-- R: 3286 -->
 
 We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
@@ -2239,6 +2318,11 @@ YExpFresh = Column(<<"y_exp">>, Fresh),
 PrintRounded(3, ["below", "above"], ["any shape", "normal"],
              [[Share(fun(V, L) -> V < L end, YExpFresh, Lower) || Lower <- [ShapeLower, NormalLower]],
               [Share(fun(V, U) -> V > U end, YExpFresh, Upper) || Upper <- [ShapeUpper, NormalUpper]]]).
+```
+```text
+                     below      above
+any shape            0.008      0.020
+normal               0.000      0.046
 ```
 <!-- R: 3304 -->
 
@@ -2263,11 +2347,20 @@ TrueVisits = [math:exp(1.1), math:exp(1.5), 4 * math:exp(1.9)],
 PrintRounded(2, ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"], [],
              [TrueVisits | [maps:get(Key, ExpectedVisits) || Key <- [mean, lower, upper, pi_lower, pi_upper, prob_zero]]]).
 ```
+```text
+      truth      y_hat   ci_lower   ci_upper   pi_lower   pi_upper  prob_zero
+       3.00       3.10       2.17       4.15          0         10       0.15
+       4.48       4.77       3.46       6.13          0         15       0.08
+      26.74      37.74      24.28      54.91          4        109       0.00
+```
 <!-- R: 3333 -->
 
 ```erlang
 {ok, #{dispersion := Kappa}} = bartmachine:summary_values(VisitModel),
 io:format("~s~n", [lists:join(" ", RColumn([Quantile(Kappa, P) || P <- [0.025, 0.5, 0.975]], 2, decimals))]).
+```
+```text
+1.85 2.18 2.55
 ```
 <!-- R: 3349 -->
 
@@ -2643,6 +2736,12 @@ virginica at three test rows:
 {ok, OfThree} = bartmachine:predict(McSequential, Rows([1, 20, 40], XIrisTest)),
 PrintRounded(3, IrisClasses, [], Transposed(OfThree)).
 ```
+```text
+     setosa versicolor  virginica
+      0.965      0.033      0.002
+      0.026      0.907      0.066
+      0.007      0.113      0.880
+```
 <!-- R: 3915 -->
 
 and the share of misclassified test rows, the multiclass Brier score and the log loss:
@@ -2653,6 +2752,9 @@ PrintTestErrors = fun(Model) ->
     io:format("error ~s  brier ~s  log_loss ~s~n", [Fixed(E, 3) || E <- lists:flatten([Misclassified, Brier, LogLoss])])
 end,
 PrintTestErrors(McSequential).
+```
+```text
+error 0.040  brier 0.065  log_loss 0.158
 ```
 <!-- R: 3929 -->
 
@@ -2673,6 +2775,9 @@ alike and needs no integration. On the same split:
 {ok, McLogit} = bartmachine:bart_machine_multiclass(XIris, Species, Options(1, 1, #{multiclass_method => logit})),
 PrintTestErrors(McLogit).
 ```
+```text
+error 0.040  brier 0.059  log_loss 0.135
+```
 <!-- R: 3964 -->
 
 In the calibration study it had a lower log loss than the default on five of the seven real data sets, but was slightly worse in six of seven
@@ -2691,6 +2796,13 @@ The grid, with $k$, the number of trees, the Brier score and the log loss, the b
 {ok, #{cv_stats := IrisStats}} = bartmachine:bart_machine_cv(XIris, Species, Options(1, 1, #{num_trees_cvs => [20, 50], k_cvs => [1, 2], k_folds => 3})),
 PrintRounded(3, ["k", "num_trees", "brier", "log_loss"], [], [maps:get(Key, IrisStats) || Key <- [k, num_trees, brier_score, log_loss]]).
 ```
+```text
+          k  num_trees      brier   log_loss
+          1         20      0.091      0.173
+          1         50      0.093      0.178
+          2         20      0.103      0.221
+          2         50      0.115      0.242
+```
 <!-- R: 3995 -->
 
 The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
@@ -2701,6 +2813,12 @@ PetalLengths = [Quantile(Column(<<"Petal.Length">>, XIris), P) || P <- [0.1, 0.5
 {ok, #{averages := IrisAverages}} = bartmachine:pd_plot(McDefault, XIris, <<"Petal.Length">>, PetalLengths, #{plot => false}),
 PrintRounded(3, IrisClasses, [], [Means(DrawsByValue) || {_, DrawsByValue} <- IrisAverages]).
 ```
+```text
+     setosa versicolor  virginica
+      0.501      0.355      0.143
+      0.259      0.495      0.245
+      0.168      0.168      0.664
+```
 <!-- R: 4008 -->
 
 And the $p$-value of the test of the petal width:
@@ -2708,6 +2826,9 @@ And the $p$-value of the test of the petal width:
 ```erlang
 {ok, #{p_value := WidthP}} = bartmachine:cov_importance_test(XIris, Species, Options(1, 1, #{covariates => [<<"Petal.Width">>], num_permutations => 20})),
 io:format("~s~n", [Show(R7(WidthP))]).
+```
+```text
+0.04761905
 ```
 <!-- R: 4021 -->
 
@@ -2736,6 +2857,11 @@ GradeLevels = [<<"poor">>, <<"fair">>, <<"good">>, <<"excellent">>],
 {ok, #{class_probs := LevelProbs}} = bartmachine:predict(Ordinal, [{x1, [0.1, 0.9]}, {x2, [0.5, 0.5]}], #{}),
 PrintRounded(3, GradeLevels, [], Transposed(LevelProbs)).
 ```
+```text
+       poor       fair       good  excellent
+       0.44      0.364      0.166      0.030
+       0.01      0.082      0.290      0.618
+```
 <!-- R: 4060 -->
 
 The posterior means of the cutpoints, which `bartmachine:get_cutpoints/1` gives:
@@ -2743,6 +2869,9 @@ The posterior means of the cutpoints, which `bartmachine:get_cutpoints/1` gives:
 ```erlang
 {ok, Cutpoints} = bartmachine:get_cutpoints(Ordinal),
 io:format("~s~n", [lists:join(" ", RColumn(Means(Transposed(Cutpoints)), 2, decimals))]).
+```
+```text
+0.00 1.05 2.12
 ```
 <!-- R: 4075 -->
 
@@ -2925,6 +3054,13 @@ io:format("n = ~s (~s treated), overlap rule \"sd\" flags ~s units~n~s~n",
            RTable(["ATE", "ATT", "ATC"], [{"estimate", BcfColumn(1, 3)}, {"sd", BcfColumn(2, 5)}, {"lower_95", BcfColumn(3, 3)},
                                           {"upper_95", BcfColumn(4, 3)}, {"n", [Integer(A) || A <- BcfAveraged]}])]).
 ```
+```text
+n = 500 (263 treated), overlap rule "sd" flags 33 units
+           estimate        sd  lower_95  upper_95         n
+      ATE     1.283   0.09757     1.094     1.473       500
+      ATT     1.302   0.10416     1.094     1.506       263
+      ATC     1.261   0.11016     1.054     1.480       237
+```
 <!-- R: 4252 -->
 
 The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the
@@ -2937,6 +3073,9 @@ BcfData = ReadCSV(filename:join(Data, "bcf.csv")),
 {ok, #{ate_draws := AteDraws}} = bartmachine:summary_values(Forest),
 io:format("~s~n", [lists:join(" ", RColumn([Quantile(AteDraws, P) || P <- [0.025, 0.5, 0.975]], 2, decimals))]).
 ```
+```text
+1.87 1.96 2.05
+```
 <!-- R: 4284 -->
 
 `bartmachine:bcf_effects/3` gives the effects at new rows:
@@ -2944,6 +3083,9 @@ io:format("~s~n", [lists:join(" ", RColumn([Quantile(AteDraws, P) || P <- [0.025
 ```erlang
 {ok, #{cate_mean := Effects}} = bartmachine:bcf_effects(Forest, [{x1, [0.5, 0.5]}, {x2, [0.1, 0.9]}], #{propensity => [0.5, 0.5]}),
 io:format("~s~n", [lists:join(" ", RColumn(Effects, 2, decimals))]).
+```
+```text
+1.00 2.75
 ```
 <!-- R: 4299 -->
 
