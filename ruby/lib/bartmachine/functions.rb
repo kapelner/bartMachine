@@ -411,6 +411,20 @@ module BartMachine
     # @private
     def threads(number) = number || Etc.nprocessors
 
+    # How the posterior draws of a row become its prediction (R's summarize_posterior_via), as the engine numbers it
+    # @private
+    def summary_code(name)
+      code = %w[mean median mode].index(name.to_s)
+      code.nil? ? raise(ArgumentError, "summarize_posterior_via must be mean, median or mode; it is #{name}") : code
+    end
+
+    # R's warning about means of a model of log(y) that a few extreme draws rule, if the results have any
+    # @private
+    def warn_unreliable_means(results, rows)
+      text = Core.unreliable_means_warning((results["unreliable_means"] || [0]).max.to_i, rows)
+      warn(text) unless text.empty?
+    end
+
     # @private whether R's argument type asks for the trees that use a feature, and not for its splits
     def count_trees?(type)
       raise ArgumentError, 'type must be "splits" or "trees"' unless %w[splits trees].include?(type.to_s)

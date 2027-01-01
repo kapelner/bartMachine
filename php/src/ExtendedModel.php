@@ -127,17 +127,24 @@ final class ExtendedModel
      *
      * @param DataTable $data new data with every column of the training data
      * @param bool $keepDraws whether to return the draws too
-     * @param bool $verbose whether to raise R's warning (E_USER_WARNING) about columns and levels that the training data did not have
+     * @param bool $verbose whether to raise R's warnings (E_USER_WARNING): about columns and levels that the training data did not have and, of a model of log(y), about means that a few
+     *     extreme draws rule
+     * @param string $summarizePosteriorVia what "y_hat" is of the posterior draws of a regression: "mean", "median" or "mode", the peak of a kernel density of them (R's
+     *     summarize_posterior_via). For a model of log(y) whose noise depends on the predictors take "median": a few extreme draws can make the mean far too large
      * @return Results "mean" (the response, the probability of the positive class, or the latent mean of an ordinal model), "lower" and "upper" (its credible
-     *     interval); regression: "prediction_lower", "prediction_upper" (the interval of a new response) and "sd_mean" (the standard deviation of the noise), but not of a $quantile;
+     *     interval); regression: "y_hat" (the prediction) and, of a model of log(y) with "mean", "unreliable_means" (one number: of how many rows a few extreme draws rule the
+     *     mean), "prediction_lower", "prediction_upper" (the interval of a new response) and "sd_mean" (the standard deviation of the noise), but not of a $quantile;
      *     ordinal: "class_probs" (rows x labels) and "class" (the place of the most probable label in $labels, from 0). With $keepDraws also "draws" (rows x
      *     draws), "sd_draws", "class_draws" (rows x (draws * labels), label after label)
      */
     public function predict(DataTable $data, float $confLevel = 0.95, bool $keepDraws = false, int $numThreads = 1, ?float $timeLimit = null,
-        bool $verbose = false): Results
+        bool $verbose = false, string $summarizePosteriorVia = 'mean'): Results
     {
-        return $this->takeAt($data, $timeLimit, $verbose, fn (CData $model, CData $table, CData $out): int =>
-            $this->ffi->bart_extended_predict($model, $table, $confLevel, (int) $keepDraws, Native::threads($numThreads), $out));
+        $via = Native::summarizePosteriorVia($summarizePosteriorVia);
+        $results = $this->takeAt($data, $timeLimit, $verbose, fn (CData $model, CData $table, CData $out): int =>
+            $this->ffi->bart_extended_predict_via($model, $table, $confLevel, (int) $keepDraws, $via, Native::threads($numThreads), $out));
+        Native::warnOfUnreliableMeans($results, $data->rows, $verbose);
+        return $results;
     }
 
     /**
@@ -146,8 +153,10 @@ final class ExtendedModel
      *
      * @param list<int|float> $newY the responses, one per row
      * @param bool $verbose as for predict()
+     * @param string $summarizePosteriorVia as for predict(), of the draws of the quantile; the errors are those of these predictions
      */
-    public function bartPredictForTestData(DataTable $newData, array $newY, int $numThreads = 1, ?float $timeLimit = null, bool $verbose = false): QuantileTestPredictions
+    public function bartPredictForTestData(DataTable $newData, array $newY, int $numThreads = 1, ?float $timeLimit = null, bool $verbose = false,
+        string $summarizePosteriorVia = 'mean'): QuantileTestPredictions
     {
         if ($this->quantile === null) {
             throw new \LogicException('bartPredictForTestData is for quantile models here: summaryValues() with newData and newY has the errors of the others');
@@ -155,7 +164,7 @@ final class ExtendedModel
         if (count($newY) !== $newData->rows) {
             throw new \InvalidArgumentException('there are ' . count($newY) . " responses and $newData->rows rows");
         }
-        $yHat = $this->predict($newData, 0.95, false, $numThreads, $timeLimit, $verbose)->values('mean');
+        $yHat = $this->predict($newData, 0.95, false, $numThreads, $timeLimit, $verbose, $summarizePosteriorVia)->values('y_hat');
         $e = array_map(static fn (int|float $y, float $p): float => $y - $p, array_values($newY), $yHat);
         return new QuantileTestPredictions($yHat, $e, Bart::quantileErrors($newY, $yHat, $this->quantile));
     }

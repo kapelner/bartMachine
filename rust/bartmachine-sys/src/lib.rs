@@ -202,6 +202,11 @@ pub const BART_LOSS_RMSE: i32 = 4;
 /// minus the mean log predictive density of the held-out responses
 pub const BART_LOSS_LOG_DENSITY: i32 = 5;
 
+/// for `summarize_posterior_via` of `bart_predict_via`, `bart_extended_predict_via` and `bart_k_fold_cv_via`
+pub const BART_SUMMARIZE_VIA_MEAN: i32 = 0;
+pub const BART_SUMMARIZE_VIA_MEDIAN: i32 = 1;
+pub const BART_SUMMARIZE_VIA_MODE: i32 = 2;
+
 /// for `bart_cv_options::search`
 pub const BART_SEARCH_GRID: i32 = 0;
 pub const BART_SEARCH_RANDOM: i32 = 1;
@@ -398,6 +403,13 @@ extern "C" {
     pub fn bart_feature_name(model: *const bart_model, feature: i32) -> *const c_char;
 
     pub fn bart_predict(model: *const bart_model, data: *const bart_table, num_threads: i32, out: *mut c_double) -> bart_status;
+    pub fn bart_predict_via(
+        model: *const bart_model,
+        data: *const bart_table,
+        summarize_posterior_via: i32,
+        num_threads: i32,
+        out: *mut c_double,
+    ) -> bart_status;
     pub fn bart_average_prediction(
         models: *const *const bart_model,
         num_models: i32,
@@ -894,6 +906,7 @@ extern "C" {
         size: *mut usize,
     ) -> bart_status;
     pub fn bart_permutations_warning(num_permutations: i32, alpha: c_double, buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_unreliable_means_warning(num_unreliable: i32, num_rows: i32, buffer: *mut c_char, size: *mut usize) -> bart_status;
     pub fn bart_new_data_warning(model: *const bart_model, data: *const bart_table, buffer: *mut c_char, size: *mut usize) -> bart_status;
     pub fn bart_wrapper_new_data_warning(
         model: *const bart_wrapper,
@@ -1057,6 +1070,22 @@ extern "C" {
         user: *mut c_void,
         out: *mut *mut bart_results,
     ) -> bart_status;
+    pub fn bart_k_fold_cv_via(
+        data: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        grid: *const bart_grid,
+        fold: *const i32,
+        num_folds: i32,
+        loss: i32,
+        prob_rule: c_double,
+        summarize_posterior_via: i32,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
     pub fn bart_fit_extended(
         data: *const bart_table,
         y: *const c_double,
@@ -1107,6 +1136,15 @@ extern "C" {
         data: *const bart_table,
         conf_level: c_double,
         keep_draws: i32,
+        num_threads: i32,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_extended_predict_via(
+        model: *const bart_extended,
+        data: *const bart_table,
+        conf_level: c_double,
+        keep_draws: i32,
+        summarize_posterior_via: i32,
         num_threads: i32,
         out: *mut *mut bart_results,
     ) -> bart_status;

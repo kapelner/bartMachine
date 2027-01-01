@@ -218,16 +218,16 @@ function model_quantile(model::BartExtendedModel)
 end
 
 """
-    bart_predict_for_test_data(model::BartExtendedModel, new_data, new_y; verbose = false)
+    bart_predict_for_test_data(model::BartExtendedModel, new_data, new_y; summarize_posterior_via = :mean, verbose = false)
 
 Of a quantile model ([`model_quantile`](@ref)): `y_hat`, the predicted quantiles, `e` (the errors `new_y - y_hat`), `check_loss`, the mean check loss, `pseudo_r1`, 1 minus
 its ratio to that of the sample quantile of `new_y`, and `share_below`, the share of the responses at most their predictions. The errors of the other models are those
 of [`summary_values`](@ref) with `new_data` and `new_y`.
 """
-function bart_predict_for_test_data(model::BartExtendedModel, new_data, new_y::AbstractVector; verbose::Bool = false)
+function bart_predict_for_test_data(model::BartExtendedModel, new_data, new_y::AbstractVector; summarize_posterior_via::Symbol = :mean, verbose::Bool = false)
     p = model_quantile(model)
     p === nothing && throw(ArgumentError("bart_predict_for_test_data is for quantile models here: summary_values(model; new_data, new_y) has the errors of the others"))
-    y_hat = predict(model, new_data; verbose)
+    y_hat = predict(model, new_data; summarize_posterior_via, verbose)
     return merge((; y_hat, e = new_y .- y_hat), quantile_errors(new_y, y_hat, p))
 end
 
@@ -272,29 +272,38 @@ end
 classes_from_one(r::NamedTuple) = haskey(r, :class) ? merge(r, (; class = Int.(r.class) .+ 1)) : r
 
 """
-    extended_predictions(model::BartExtendedModel, X; conf_level = 0.95, keep_draws = false, verbose = false)
+    extended_predictions(model::BartExtendedModel, X; conf_level = 0.95, keep_draws = false, summarize_posterior_via = :mean, verbose = false)
 
 Everything that the model predicts at the rows of `X`, which needs every column of the training data, as a `NamedTuple`: `mean` (the response, the probability
-of the target class, or the latent mean of an ordinal model) and `lower`, `upper`, its central credible interval; for a regression, but not of a quantile, `prediction_lower`,
+of the target class, or the latent mean of an ordinal model) and `lower`, `upper`, its central credible interval; for a regression `y_hat`, the prediction, which is the mean, or by `summarize_posterior_via` the `:median` or the `:mode` of
+the same draws; for a regression, but not of a quantile, `prediction_lower`,
 `prediction_upper`, the interval of a new response, and `sd_mean`, the posterior mean of the standard deviation of the noise; for an ordinal model `class_probs`
 (rows × levels) and `class`, the number of the most probable level, from 1. With `keep_draws` also `draws` (rows × draws), `sd_draws` (regression) and
 `class_draws` (ordinal: rows × draws × levels).
 
+For a model of log(y) whose noise depends on the predictors (`response_transform = :log` and `heteroskedastic = true`) use `:median`: a few extreme draws can make the mean far too large.
+`unreliable_means`, of a model of log(y) with `:mean`, is the number of rows where they do; with `verbose = true` R's warning says so.
+
 A group that the training data did not have has the intercept 0, and the variance of the intercepts as further noise. [`predict`](@ref),
 [`bart_machine_get_posterior`](@ref), [`calc_credible_intervals`](@ref), [`calc_prediction_intervals`](@ref), [`class_probabilities`](@ref) and [`predict_class`](@ref) give single parts.
 """
-function extended_predictions(model::BartExtendedModel, X; conf_level::Real = 0.95, keep_draws::Bool = false, verbose::Bool = false)
+function extended_predictions(model::BartExtendedModel, X; conf_level::Real = 0.95, keep_draws::Bool = false, summarize_posterior_via::Symbol = :mean, verbose::Bool = false)
+    via = code_of(:summarize_posterior_via, POSTERIOR_SUMMARIES, summarize_posterior_via)
     r = with_table(Data(X)) do table
         results(model; new_data = verbose ? (table,) : ()) do m, threads, out
-            ccall(sym(:bart_extended_predict), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Cdouble, Int32, Int32, Ref{Ptr{Cvoid}}),
-                m, table, conf_level, keep_draws, threads, out)
+            ccall(sym(:bart_extended_predict_via), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Cdouble, Int32, Int32, Int32, Ref{Ptr{Cvoid}}),
+                m, table, conf_level, keep_draws, via, threads, out)
         end
     end
+    verbose && haskey(r, :unreliable_means) && warn_unreliable_means(r.unreliable_means, length(r.mean))
     haskey(r, :class_draws) && (r = merge(r, (; class_draws = reshape(r.class_draws, size(r.class_probs, 1), num_samples(model), size(r.class_probs, 2)))))
     return classes_from_one(r)
 end
 
-StatsAPI.predict(model::BartExtendedModel, X; verbose::Bool = false) = extended_predictions(model, X; verbose).mean
+function StatsAPI.predict(model::BartExtendedModel, X; summarize_posterior_via::Symbol = :mean, verbose::Bool = false)
+    r = extended_predictions(model, X; summarize_posterior_via, verbose)
+    return haskey(r, :y_hat) ? r.y_hat : r.mean
+end
 bart_machine_get_posterior(model::BartExtendedModel, X; verbose::Bool = false) = extended_predictions(model, X; keep_draws = true, verbose).draws
 function calc_credible_intervals(model::BartExtendedModel, X; conf_level::Real = 0.95, verbose::Bool = false)
     r = extended_predictions(model, X; conf_level, verbose)

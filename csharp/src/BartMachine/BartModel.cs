@@ -359,14 +359,16 @@ public sealed unsafe class BartModel : ISavedModel
         return results;
     }
 
-    /// <summary>The posterior mean at every row.</summary>
+    /// <summary>The posterior mean at every row or, of a regression, the median or the mode of its posterior draws.</summary>
     /// <param name="data">New data.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
+    /// <param name="summarizePosteriorVia">What is given of the posterior draws of a regression; classification takes only the mean.</param>
     /// <returns>A value per row.</returns>
-    public double[] Predict(BartData data, int numThreads = 0, CancellationToken cancellationToken = default, bool verbose = false) =>
-        Results(data, 1, verbose, cancellationToken, (table, to) => Native.bart_predict(model, table, Bart.Threads(numThreads), to));
+    public double[] Predict(BartData data, int numThreads = 0, CancellationToken cancellationToken = default, bool verbose = false,
+        SummarizePosteriorVia summarizePosteriorVia = SummarizePosteriorVia.Mean) =>
+        Results(data, 1, verbose, cancellationToken, (table, to) => Native.bart_predict_via(model, table, (int)summarizePosteriorVia, Bart.Threads(numThreads), to));
 
     /// <summary>The class of every row: the positive one if its probability is above <paramref name="probRuleClass"/>.</summary>
     /// <param name="data">New data.</param>
@@ -399,15 +401,16 @@ public sealed unsafe class BartModel : ISavedModel
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
+    /// <param name="summarizePosteriorVia">What the predictions are of the posterior draws; the errors are those of these predictions.</param>
     /// <returns><see cref="TestPredictions.YHat"/> and <see cref="TestPredictions.RegressionErrors"/>.</returns>
     public TestPredictions BartPredictForTestData(BartData newData, IReadOnlyList<double> newY, int numThreads = 0, CancellationToken cancellationToken = default,
-        bool verbose = false)
+        bool verbose = false, SummarizePosteriorVia summarizePosteriorVia = SummarizePosteriorVia.Mean)
     {
         if (IsClassification)
         {
             throw new ArgumentException("the response of a classification model is a list of labels", nameof(newY));
         }
-        double[] yHat = Predict(newData, numThreads, cancellationToken, verbose);
+        double[] yHat = Predict(newData, numThreads, cancellationToken, verbose, summarizePosteriorVia);
         RegressionErrors errors = Bart.RegressionErrors(newY, yHat);
         return new TestPredictions(yHat, null, null, newY.Zip(yHat, (y, p) => y - p).ToArray(), errors, null);
     }

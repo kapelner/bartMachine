@@ -96,6 +96,10 @@ classdef ExtendedModel < bartmachine.CheckedModel
         function r = predict(obj, X, varargin)
             %PREDICT What the model predicts at the rows of X, a struct:
             %     mean, lower, upper   the response, the probability of Classes(2) or the latent mean of an ordinal model, and its credible interval
+            %     y_hat                regression: the prediction, which is the mean, or by 'SummarizePosteriorVia' the 'median' or the 'mode' (the peak of a kernel density)
+            %                          of the posterior draws of the row, as R's summarize_posterior_via. For a model of log(y) whose noise depends on the predictors
+            %                          ('ResponseTransform', 'log' and 'Heteroskedastic', true) use 'median': a few extreme draws can make the mean far too large
+            %     unreliable_means     of a model of log(y) with 'mean': the number of rows whose mean a few extreme draws rule; 'Verbose', true warns of them
             %     prediction_lower, prediction_upper, sd_mean   regression: the interval of a new response, and the posterior mean of the standard deviation
             %                          of the noise; a model of a quantile has none of these: for an interval that contains a new response with probability
             %                          0.9, fit two models, with 'Quantile' 0.05 and 0.95, and take the predictions of both
@@ -103,9 +107,11 @@ classdef ExtendedModel < bartmachine.CheckedModel
             %     draws, sd_draws, class_draws   with 'KeepDraws', true: rows x draws, and for an ordinal model rows x draws x levels
             %   'ConfLevel' is 0.95 by default. 'NumThreads'; 'Verbose', true warns of columns and levels that the training data did not have. A group that
             %   the training data did not have has the intercept 0, and the variance of the intercepts as further noise.
-            call = bartmachine.internal.ownOptions(varargin, struct('ConfLevel', 0.95, 'KeepDraws', false, 'NumThreads', [], 'Verbose', false));
+            call = bartmachine.internal.ownOptions(varargin, struct('ConfLevel', 0.95, 'KeepDraws', false, 'NumThreads', [], ...
+                                                                    'SummarizePosteriorVia', 'mean', 'Verbose', false));
             data = bartmachine.internal.newData(obj.Id, X, [], call.Verbose);
-            r = bartmachine.internal.bartmex('xpredict', obj.Id, data, double(call.ConfLevel), logical(call.KeepDraws), call.NumThreads);
+            r = bartmachine.internal.bartmex('xpredict', obj.Id, data, double(call.ConfLevel), logical(call.KeepDraws), call.NumThreads, char(call.SummarizePosteriorVia));
+            if call.Verbose, bartmachine.internal.warnOfUnreliableMeans(r, numel(r.mean)); end
             if isfield(r, 'class_draws'), r.class_draws = reshape(r.class_draws, size(r.class_probs, 1), obj.NumSamples, []); end
             r = classesFromOne(r);
         end
@@ -123,13 +129,13 @@ classdef ExtendedModel < bartmachine.CheckedModel
             %BARTPREDICTFORTESTDATA Of a quantile model: the predictions at the rows of X, whose responses y are known, and their errors (R: bart_predict_for_test_data).
             %   r = BARTPREDICTFORTESTDATA(model, X, y) has r.YHat, the predicted quantiles, r.e = y - r.YHat, r.check_loss, the mean check loss, r.PseudoR1, 1 minus its
             %   ratio to that of the sample quantile of y, and r.share_below, the share of the responses at most their predictions. The errors of the other models
-            %   are those of summaryValues with 'NewData' and 'NewY'. 'NumThreads', 'Verbose' as in predict.
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Verbose', false));
+            %   are those of summaryValues with 'NewData' and 'NewY'. 'NumThreads', 'Verbose' and 'SummarizePosteriorVia' (of the draws of the quantile) as in predict.
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'SummarizePosteriorVia', 'mean', 'Verbose', false));
             if isempty(obj.Quantile)
                 bartmachine.internal.fail('bartPredictForTestData is for quantile models here: summaryValues(model, ''NewData'', X, ''NewY'', y) has the errors of the others');
             end
-            p = obj.predict(X, 'NumThreads', call.NumThreads, 'Verbose', call.Verbose);
-            r = struct('YHat', p.mean);
+            p = obj.predict(X, 'NumThreads', call.NumThreads, 'SummarizePosteriorVia', call.SummarizePosteriorVia, 'Verbose', call.Verbose);
+            r = struct('YHat', p.y_hat);
             r.e = double(y(:)) - r.YHat;
             v = bartmachine.internal.bartmex('quantile_errors', double(y(:)), r.YHat, obj.Quantile);
             r.check_loss = v(1);

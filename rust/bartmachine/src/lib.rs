@@ -110,8 +110,8 @@ pub use plot::{ConvergencePlots, Figure};
 pub use run::{Folds, Grid, GridPoint, PermutationTest, ReplicateInclusion, ReplicateInteractions, RmseByNumTrees, Run, SelectedVariables, Selection};
 pub use table::{IntoNumbers, Response, Table};
 pub use tuning::{
-    permutations_warning, ConfusionMatrix, CrossValidation, CvClassificationErrors, CvFit, CvOptions, Loss, Search, SelectedVariablesCv, SelectionCv,
-    SelectionRule,
+    permutations_warning, unreliable_means_warning, ConfusionMatrix, CrossValidation, CvClassificationErrors, CvFit, CvOptions, Loss, Search, SelectedVariablesCv, SelectionCv,
+    SelectionRule, SummarizePosteriorVia,
 };
 pub use wrappers::{bart_machine_load, from_bytes, AnyModel, CountFamily, Kind, NamedArray, OverlapRule, Propensity, Results, Role, WrapperModel, WrapperOptions};
 

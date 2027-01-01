@@ -751,11 +751,15 @@ public static unsafe partial class Bart
     /// regression only. Nu and q have no effect on such models.</param>
     /// <param name="numVarianceTrees">The number of trees of the forest of the variance; null: 50.</param>
     /// <param name="variancePriorSd">The prior of that forest, <see cref="ExtendedOptions.VariancePriorSd"/>; null: 1.5. Heteroskedastic models only.</param>
+    /// <param name="summarizePosteriorVia">What the predictions of a regression are of the posterior draws; the errors are those of these predictions. Classification takes only the mean.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about means of models of log(y) that a few extreme draws rule.</param>
     /// <returns>The predictions and their errors.</returns>
     public static CrossValidation KFoldCv(BartData data, Response response, BartOptions options, Grid grid, int kFolds, int numThreads = 0,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default, CvLoss lossFunction = CvLoss.Brier, double probRuleClass = 0.5,
-        bool heteroskedastic = false, int? numVarianceTrees = null, double? variancePriorSd = null) =>
-        RunFolds(data, response, options, grid, null, kFolds, numThreads, progress, cancellationToken, lossFunction, probRuleClass, heteroskedastic, numVarianceTrees, variancePriorSd);
+        bool heteroskedastic = false, int? numVarianceTrees = null, double? variancePriorSd = null,
+        SummarizePosteriorVia summarizePosteriorVia = SummarizePosteriorVia.Mean, bool verbose = false) =>
+        RunFolds(data, response, options, grid, null, kFolds, numThreads, progress, cancellationToken, lossFunction, probRuleClass, heteroskedastic, numVarianceTrees, variancePriorSd,
+            summarizePosteriorVia, verbose);
 
     /// <summary>R's k_fold_cv() at every point of a grid, with given folds.</summary>
     /// <param name="data">The predictors.</param>
@@ -773,13 +777,17 @@ public static unsafe partial class Bart
     /// regression only. Nu and q have no effect on such models.</param>
     /// <param name="numVarianceTrees">The number of trees of the forest of the variance; null: 50.</param>
     /// <param name="variancePriorSd">The prior of that forest, <see cref="ExtendedOptions.VariancePriorSd"/>; null: 1.5. Heteroskedastic models only.</param>
+    /// <param name="summarizePosteriorVia">What the predictions of a regression are of the posterior draws; the errors are those of these predictions. Classification takes only the mean.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about means of models of log(y) that a few extreme draws rule.</param>
     /// <returns>The predictions and their errors.</returns>
     public static CrossValidation KFoldCv(BartData data, Response response, BartOptions options, Grid grid, int[] foldsVec, int numThreads = 0,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default, CvLoss lossFunction = CvLoss.Brier, double probRuleClass = 0.5,
-        bool heteroskedastic = false, int? numVarianceTrees = null, double? variancePriorSd = null)
+        bool heteroskedastic = false, int? numVarianceTrees = null, double? variancePriorSd = null,
+        SummarizePosteriorVia summarizePosteriorVia = SummarizePosteriorVia.Mean, bool verbose = false)
     {
         int[] fromOne = FoldsFromOne(foldsVec, data.Rows);
-        return RunFolds(data, response, options, grid, fromOne, fromOne.Max(), numThreads, progress, cancellationToken, lossFunction, probRuleClass, heteroskedastic, numVarianceTrees, variancePriorSd);
+        return RunFolds(data, response, options, grid, fromOne, fromOne.Max(), numThreads, progress, cancellationToken, lossFunction, probRuleClass, heteroskedastic, numVarianceTrees, variancePriorSd,
+            summarizePosteriorVia, verbose);
     }
 
     /// <summary>Folds are numbered from 0 here and from 1 in the engine (as R's).</summary>
@@ -799,7 +807,7 @@ public static unsafe partial class Bart
 
     private static CrossValidation RunFolds(BartData data, Response response, BartOptions options, Grid grid, int[]? folds, int numFolds, int numThreads,
         IProgress<double>? progress, CancellationToken cancellationToken, CvLoss loss, double probRuleClass, bool heteroskedastic, int? numVarianceTrees,
-        double? variancePriorSd)
+        double? variancePriorSd, SummarizePosteriorVia summarizePosteriorVia, bool verbose)
     {
         bool ofNoise = heteroskedastic || variancePriorSd != null; // the engine refuses the prior without heteroskedastic models
         if (ofNoise && (response.Labels != null || response.ManyClasses != null))
@@ -833,13 +841,24 @@ public static unsafe partial class Bart
             fixed (int* trees = numTrees, fold = folds)
             {
                 var g = new Native.NativeGrid { NumPoints = points.Count, K = ks, Q = qs, Nu = nus, Alpha = alphas, NumTrees = trees };
-                int status = e == null ? Native.bart_k_fold_cv(table, y, o, &g, fold, numFolds, (int)loss, probRuleClass, Threads(numThreads), run.Progress, user, &r)
-                    : Native.bart_regression_k_fold_cv(table, y, o, e, &g, fold, numFolds, (int)loss, Threads(numThreads), run.Progress, user, &r);
+                int status = Native.bart_k_fold_cv_via(table, y, o, e, &g, fold, numFolds, (int)loss, probRuleClass, (int)summarizePosteriorVia, Threads(numThreads),
+                    run.Progress, user, &r);
                 results = r;
                 return status;
             }
         })));
-        return new CrossValidation(new NamedArrays(results), response.Labels);
+        var found = new NamedArrays(results);
+        WarnOfUnreliableMeans(found, data.Rows, verbose);
+        return new CrossValidation(found, response.Labels);
+    }
+
+    /// <summary>R's warning about means of a model of log(y) that a few extreme draws rule.</summary>
+    internal static void WarnOfUnreliableMeans(NamedArrays results, int rows, bool verbose)
+    {
+        if (verbose && results.VectorOrNull("unreliable_means") is double[] counts)
+        {
+            Native.Warning(true, (buffer, size) => Native.bart_unreliable_means_warning((int)counts.Max(), rows, buffer, size));
+        }
     }
 
     /// <summary>R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one: a <see cref="BartModel"/> for

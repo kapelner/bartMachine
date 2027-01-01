@@ -970,6 +970,9 @@ final class Bart
      *     bartMachineOrdinal()
      * @param ?ExtendedOptions $extendedOptions of an ordinal response, as in bartMachineOrdinal(). For regression, with $heteroskedastic the models have a noise whose standard
      *     deviation depends on the predictors, by a forest of $numVarianceTrees trees with the prior $variancePriorSd; nu and q have no effect on them. The other parts are not cross-validated
+     * @param string $summarizePosteriorVia for regression: whether the prediction of a row is the "mean", the "median" or the "mode" of its posterior draws, as for Model::predict(). The
+     *     errors are those of these predictions
+     * @param bool $verbose whether to raise R's warning (E_USER_WARNING) if a few extreme draws rule some of the means of models of log(y)
      */
     public static function kFoldCv(
         DataTable $data,
@@ -985,7 +988,10 @@ final class Bart
         ?array $foldsVec = null,
         ?array $labels = null,
         ?ExtendedOptions $extendedOptions = null,
+        string $summarizePosteriorVia = 'mean',
+        bool $verbose = false,
     ): CrossValidation {
+        $via = Native::summarizePosteriorVia($summarizePosteriorVia);
         $parts = $grid !== [] && array_is_list($grid) ? $grid : [$grid];
         $points = [];
         foreach ($parts as $part) {
@@ -1009,6 +1015,9 @@ final class Bart
         [$fold, $numFolds] = $foldsVec !== null ? Native::folds($foldsVec, $data->rows) : [null, $kFolds];
         $lossCode = CvOptions::lossCode($lossFunction ?? ($labels === null ? 'brier' : 'rps'));
         if ($labels !== null) {
+            if ($via !== 0) {
+                throw new \InvalidArgumentException('summarizePosteriorVia is for regression: the predictions of this model are the posterior means of class probabilities');
+            }
             return (new OrdinalFits($data, $response, $labels, $options, $extendedOptions))->kFoldCv($g, $points, $fold, $numFolds, $lossCode, $numThreads, $progress, $timeLimit);
         }
         $response = self::response($response);
@@ -1020,13 +1029,13 @@ final class Bart
         if ($extendedOptions !== null && $response->labels === null) {
             [$e, $keep[]] = $extendedOptions->forCall($response->values, $data->rows);
         }
-        self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int => $e !== null
-            ? $ffi->bart_regression_k_fold_cv($table, $y, FFI::addr($o), FFI::addr($e), FFI::addr($g), $fold, $numFolds, $lossCode, Native::threads($numThreads), $callback,
-                null, FFI::addr($out))
-            : $ffi->bart_k_fold_cv($table, $y, FFI::addr($o), FFI::addr($g), $fold, $numFolds, $lossCode, $probRuleClass, Native::threads($numThreads), $callback,
-                null, FFI::addr($out)));
+        self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
+            $ffi->bart_k_fold_cv_via($table, $y, FFI::addr($o), $e === null ? null : FFI::addr($e), FFI::addr($g), $fold, $numFolds, $lossCode, $probRuleClass, $via,
+                Native::threads($numThreads), $callback, null, FFI::addr($out)));
         unset($keep);
-        return CrossValidation::of(new Results($out), $response->labels, array_map(static fn (array $point): Options => $options->with(...$point), $points));
+        $results = new Results($out);
+        Native::warnOfUnreliableMeans($results, $data->rows, $verbose);
+        return CrossValidation::of($results, $response->labels, array_map(static fn (array $point): Options => $options->with(...$point), $points));
     }
 
     /**

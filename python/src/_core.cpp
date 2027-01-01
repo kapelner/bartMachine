@@ -713,11 +713,12 @@ PYBIND11_MODULE(_core, m) {
                              })
       .def_property_readonly("sigsqs", [](const bart::BartModel& model) { return py::array_t<double>(model.sigsqs().size(), model.sigsqs().data()); })
       .def("predict",
-           [](const bart::BartModel& model, const py::list& columns, int num_rows, int num_threads) {
+           [](const bart::BartModel& model, const py::list& columns, int num_rows, int num_threads, const std::string& summarize_posterior_via) {
              const Data data(columns, num_rows);
+             const bart::SummarizePosteriorVia via = bart::summarize_posterior_via_of(summarize_posterior_via);
              Numbers out(num_rows);
              double* to = out.mutable_data();
-             run([&] { model.predict(data.table, num_threads, to); });
+             run([&] { model.predict(data.table, num_threads, to, via); });
              return out;
            })
       .def("posterior",
@@ -951,10 +952,12 @@ PYBIND11_MODULE(_core, m) {
     return bart::fit_messages(data.table, options(given, classification), target_level, integer_response);
   });
   m.def("permutations_warning", &bart::permutations_warning);
+  m.def("unreliable_means_warning", [](int num_unreliable, int num_rows) { return bart::unreliable_means_warning(num_unreliable, num_rows); });
 
   // R's k_fold_cv() at every point of a grid
   m.def("k_fold_cv", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, const py::dict& grid, int num_points,
-                        const std::vector<int>& fold, int num_folds, int loss, double prob_rule, int num_threads, const py::object& progress) {
+                        const std::vector<int>& fold, int num_folds, int loss, double prob_rule, int num_threads, const py::object& progress,
+                        const std::string& summarize_posterior_via) {
     check_length(y, static_cast<int>(y.size()));
     const Data data(columns, static_cast<int>(y.size()));
     const bart::FitOptions o = options(given, classification);
@@ -962,7 +965,8 @@ PYBIND11_MODULE(_core, m) {
     const double* response = y.data();
     const bart::CvLoss by = loss_of(loss);
     const bart::ShareDone report = with_lock(progress);
-    return results(run([&] { return bart::k_fold_cv(data.table, response, o, g, fold, num_folds, by, prob_rule, num_threads, report); }));
+    const bart::SummarizePosteriorVia via = bart::summarize_posterior_via_of(summarize_posterior_via);
+    return results(run([&] { return bart::k_fold_cv(data.table, response, o, g, fold, num_folds, by, prob_rule, num_threads, report, via); }));
   });
 
   // R's bartMachineCV(): the model, its statistics, and the messages of the choice and of the fit (R's verbose = TRUE)
@@ -1007,7 +1011,8 @@ PYBIND11_MODULE(_core, m) {
   });
   // and k_fold_cv() of a regression that may be heteroskedastic
   m.def("regression_k_fold_cv", [](const py::list& columns, const Numbers& y, const py::dict& given, const py::dict& extended, const py::dict& grid, int num_points,
-                                   const std::vector<int>& fold, int num_folds, int loss, int num_threads, const py::object& progress) {
+                                   const std::vector<int>& fold, int num_folds, int loss, int num_threads, const py::object& progress,
+                                   const std::string& summarize_posterior_via) {
     check_length(y, static_cast<int>(y.size()));
     const Data data(columns, static_cast<int>(y.size()));
     const bart::ExtendedFitOptions o = extended_options(given, extended, false);
@@ -1015,7 +1020,8 @@ PYBIND11_MODULE(_core, m) {
     const double* response = y.data();
     const bart::CvLoss by = loss_of(loss);
     const bart::ShareDone report = with_lock(progress);
-    return results(run([&] { return bart::regression_k_fold_cv(data.table, response, o, g, fold, num_folds, by, num_threads, report); }));
+    const bart::SummarizePosteriorVia via = bart::summarize_posterior_via_of(summarize_posterior_via);
+    return results(run([&] { return bart::regression_k_fold_cv(data.table, response, o, g, fold, num_folds, by, num_threads, report, via); }));
   });
   m.def("cv_try_messages", [](bool classification, const py::dict& given, const py::dict& cv_given) {
     return bart::cv_try_messages(options(given, classification), cv_options(cv_given));
@@ -1439,9 +1445,11 @@ PYBIND11_MODULE(_core, m) {
       .def_property_readonly("groups", &bart::ExtendedModel::groups)
       .def("trees", [](const bart::ExtendedModel& model) { return bart::BartModel(model.trees()); })
       .def("predict",
-           [](const bart::ExtendedModel& model, const py::list& columns, int num_rows, double conf_level, bool keep_draws, int num_threads) {
+           [](const bart::ExtendedModel& model, const py::list& columns, int num_rows, double conf_level, bool keep_draws, int num_threads,
+              const std::string& summarize_posterior_via) {
              const Data data(columns, num_rows);
-             return results(run([&] { return model.predict(data.table, conf_level, keep_draws, num_threads); }));
+             const bart::SummarizePosteriorVia via = bart::summarize_posterior_via_of(summarize_posterior_via);
+             return results(run([&] { return model.predict(data.table, conf_level, keep_draws, num_threads, via); }));
            })
       // as BartModel.convergence_diagnostics; convergence_text prints them
       .def("convergence_diagnostics",

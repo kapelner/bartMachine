@@ -32,9 +32,10 @@ report what fails, and what works, at
 {synopt:{opt num_draws_per_row(#)}}with {opt prediction}: the interval from so many simulated responses per observation, and not the exact quantiles (R's {cmd:num_draws_per_row}){p_end}
 {synopt:{opt level(#)}}coverage of the intervals in percent; default {cmd:c(level)}{p_end}
 {synopt:{opt prob_rule_class(#)}}with {opt class}: the probability above which the class is {cmd:e(class1)}; default 0.5{p_end}
+{synopt:{opt summarize_posterior_via(name)}}for a regression: {cmd:mean} (the default), {cmd:median} or {cmd:mode} (the peak of a kernel density) of the posterior draws as the prediction, as in R{p_end}
 {synopt:{opt average(names)}}with {opt mean} or {opt pr}: the average of the posterior means (or probabilities) of these models, which have the predictors of the current one (name it to include it), by the engine, as R's {cmd:predict()} of a {cmd:bartMachineArr}{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
-{synopt:{opt verbose}}show R's warning about levels of factors that the training data did not have, which predictions ignore; after every kind of model{p_end}
+{synopt:{opt verbose}}show R's warnings: about levels of factors that the training data did not have, which predictions ignore, after every kind of model; and about means of a model of the logarithm of the response that a few extreme draws rule{p_end}
 {synoptline}
 {p 4 6 2}
 Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
@@ -52,6 +53,9 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 (the latent mean), {opt credible} (its interval) and {opt draws}, with {opt outcome(#)} those of the probability of that value. A level of {opt random_intercepts()} that the training data did
 not have gets the intercept 0 and more noise. After {opt response_transform(log)} all are on the scale of the response, but {opt sd} and {opt sddraws} on that of its logarithm. After {opt quantile(#)} all are of that quantile of the response, and there are no
 {opt prediction}, {opt sd} and {opt sddraws}.
+
+{pstd}
+After {opt response_transform(log)} with {opt heteroskedastic}, use {cmd:summarize_posterior_via(median)}: the posterior mean of such a model does not exist, and a few extreme draws can make the average far too large.
 
 {pstd}
 {bf:After a model of three or more classes}: {opt pr} (a new variable per class), {opt class}, and of the probability of the value {opt outcome(#)} of the response {opt credible} and

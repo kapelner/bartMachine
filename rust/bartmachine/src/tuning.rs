@@ -84,6 +84,45 @@ impl Search {
     }
 }
 
+/// How the posterior draws of a row become the one number that is predicted (R's `summarize_posterior_via`), for regression: the last argument of [`Model::predict_via`](crate::Model::predict_via)
+/// and its relatives. Of a model of the logarithm of the response the draws are those of E(y | x), on the scale of y. For most models the three are close; for a model of the logarithm whose
+/// noise depends on the predictors use the median, as a few extreme draws can make the mean far too large.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SummarizePosteriorVia {
+    /// Their mean (R's default)
+    #[default]
+    Mean,
+    /// Their median: the middle draw, or the mean of the two in the middle
+    Median,
+    /// Their mode: the peak of a kernel density of the draws, which takes some milliseconds per row
+    Mode,
+}
+
+impl SummarizePosteriorVia {
+    pub(crate) fn code(self) -> i32 {
+        match self {
+            SummarizePosteriorVia::Mean => ffi::BART_SUMMARIZE_VIA_MEAN,
+            SummarizePosteriorVia::Median => ffi::BART_SUMMARIZE_VIA_MEDIAN,
+            SummarizePosteriorVia::Mode => ffi::BART_SUMMARIZE_VIA_MODE,
+        }
+    }
+}
+
+/// R's warning that a few extreme draws rule the posterior means of a model of the logarithm of the response at `num_unreliable` of `num_rows` rows, so that they can be far too large;
+/// `None`: at none. The number is `unreliable_means` of the results of [`ExtendedModel::predict`](crate::ExtendedModel::predict). Written to the standard error with `verbose`.
+pub fn unreliable_means_warning(num_unreliable: usize, num_rows: usize) -> Result<Option<String>> {
+    let (unreliable, rows) = (int("num_unreliable", num_unreliable)?, int("num_rows", num_rows)?);
+    some_text(|buffer, size| unsafe { ffi::bart_unreliable_means_warning(unreliable, rows, buffer, size) })
+}
+
+/// With `verbose`, the warning about results that have `unreliable_means`
+pub(crate) fn warn_of_unreliable_means(verbose: bool, r: &Results, num_rows: usize) -> Result<()> {
+    if let (true, Some(counts)) = (verbose, r.get("unreliable_means")) {
+        warn(unreliable_means_warning(counts.values.iter().fold(0.0, |a: f64, b| a.max(*b)) as usize, num_rows)?);
+    }
+    Ok(())
+}
+
 /// The errors of a classification by the actual and the predicted class, as R's `k_fold_cv()` gives them
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConfusionMatrix {
@@ -553,6 +592,24 @@ impl Options {
         self.run().k_fold_cv_extended(data, response, extended, grid, folds, loss_function)
     }
 
+    /// [`k_fold_cv`](Options::k_fold_cv) with every argument of R's. `extended`: as for [`k_fold_cv_extended`](Options::k_fold_cv_extended), or `None`; `summarize_posterior_via`: whether the
+    /// prediction of a row of a regression is the mean, the median or the mode of its posterior draws. The errors are those of these predictions. With
+    /// [`verbose`](Options#structfield.verbose) R's warning is written to the standard error if a few extreme draws rule some means of models of the logarithm of the response.
+    #[allow(clippy::too_many_arguments)]
+    pub fn k_fold_cv_via<'y>(
+        &self,
+        data: &Table<'_>,
+        response: impl Into<Response<'y>>,
+        extended: Option<&ExtendedOptions>,
+        grid: &Grid,
+        folds: &Folds,
+        loss_function: Loss,
+        prob_rule_class: f64,
+        summarize_posterior_via: SummarizePosteriorVia,
+    ) -> Result<CrossValidation> {
+        self.run().k_fold_cv_via(data, response, extended, grid, folds, loss_function, prob_rule_class, summarize_posterior_via)
+    }
+
     /// R's `bartMachineCV()`: tries settings by cross-validation, on a grid or by a [`Search`], and builds the model of all rows with the best one.
     /// Heteroskedastic models are another kind: [`bart_machine_regression_cv`](Options::bart_machine_regression_cv) tries them too.
     ///
@@ -643,7 +700,7 @@ impl Run<'_> {
         loss_function: Loss,
         prob_rule_class: f64,
     ) -> Result<CrossValidation> {
-        self.k_fold_of(data, checked(data, response)?, None, grid, folds, loss_function, prob_rule_class)
+        self.k_fold_cv_via(data, response, None, grid, folds, loss_function, prob_rule_class, SummarizePosteriorVia::Mean)
     }
 
     pub fn k_fold_cv_extended<'y>(
@@ -655,12 +712,27 @@ impl Run<'_> {
         folds: &Folds,
         loss_function: Loss,
     ) -> Result<CrossValidation> {
+        self.k_fold_cv_via(data, response, Some(extended), grid, folds, loss_function, raw_default().prob_rule, SummarizePosteriorVia::Mean)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn k_fold_cv_via<'y>(
+        &mut self,
+        data: &Table<'_>,
+        response: impl Into<Response<'y>>,
+        extended: Option<&ExtendedOptions>,
+        grid: &Grid,
+        folds: &Folds,
+        loss_function: Loss,
+        prob_rule_class: f64,
+        summarize_posterior_via: SummarizePosteriorVia,
+    ) -> Result<CrossValidation> {
         let response = checked(data, response)?;
-        if response.classes.is_some() {
+        if extended.is_some() && response.classes.is_some() {
             return invalid("heteroskedastic needs a numeric response");
         }
-        let extended = RawExtendedOptions::new(extended, Some(&response.y), data.num_rows())?;
-        self.k_fold_of(data, response, Some(&extended), grid, folds, loss_function, raw_default().prob_rule)
+        let extended = extended.map(|e| RawExtendedOptions::new(e, Some(&response.y), data.num_rows())).transpose()?;
+        self.k_fold_of(data, response, extended.as_ref(), grid, folds, loss_function, prob_rule_class, summarize_posterior_via)
     }
 
     /// `extended`: `None` for plain models
@@ -674,6 +746,7 @@ impl Run<'_> {
         folds: &Folds,
         loss_function: Loss,
         prob_rule_class: f64,
+        summarize_posterior_via: SummarizePosteriorVia,
     ) -> Result<CrossValidation> {
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, response.classes.is_some())?;
@@ -681,38 +754,25 @@ impl Run<'_> {
         let (fold, num_folds) = raw_folds(folds, data.num_rows())?;
         let mut out = RawResults::none();
         with_progress(&mut self.progress, |progress, user| unsafe {
-            match extended {
-                Some(e) => ffi::bart_regression_k_fold_cv(
-                    table.as_ptr(),
-                    response.y.as_ptr(),
-                    &o.options,
-                    &e.options,
-                    &raw.grid,
-                    pointer(&fold),
-                    num_folds,
-                    loss_function.code(),
-                    o.num_threads,
-                    progress,
-                    user,
-                    out.place(),
-                ),
-                None => ffi::bart_k_fold_cv(
-                    table.as_ptr(),
-                    response.y.as_ptr(),
-                    &o.options,
-                    &raw.grid,
-                    pointer(&fold),
-                    num_folds,
-                    loss_function.code(),
-                    prob_rule_class,
-                    o.num_threads,
-                    progress,
-                    user,
-                    out.place(),
-                ),
-            }
+            ffi::bart_k_fold_cv_via(
+                table.as_ptr(),
+                response.y.as_ptr(),
+                &o.options,
+                extended.map_or(std::ptr::null(), |e| &e.options),
+                &raw.grid,
+                pointer(&fold),
+                num_folds,
+                loss_function.code(),
+                prob_rule_class,
+                summarize_posterior_via.code(),
+                o.num_threads,
+                progress,
+                user,
+                out.place(),
+            )
         })?;
         let r = out.copy();
+        warn_of_unreliable_means(self.options.verbose, &r, data.num_rows())?;
         let of = |name: &str| r[name].values.clone();
         let mut cv = CrossValidation {
             predictions: Matrix::from_columns(data.num_rows(), raw.points.len(), of("y_hat")),

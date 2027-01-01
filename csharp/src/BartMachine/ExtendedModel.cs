@@ -474,15 +474,23 @@ public sealed unsafe class ExtendedModel : ISavedModel
     /// <param name="keepDraws">Whether to return the draws too.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
-    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warnings: about columns and levels that the training data did not have and, of a model of log(y), about means that a
+    /// few extreme draws rule.</param>
+    /// <param name="summarizePosteriorVia">What "y_hat" is of the posterior draws of a regression: for a model of log(y) whose noise depends on the predictors take the median, as a few
+    /// extreme draws can make the mean far too large. Classification and ordinal models take only the mean.</param>
     /// <returns>"mean" (the response, the probability of the positive class, or the latent mean of an ordinal model), "lower" and "upper" (its credible interval);
-    /// regression: "prediction_lower", "prediction_upper" (the interval of a new response) and "sd_mean" (the standard deviation of the noise), but not of a <see cref="Quantile"/>; ordinal:
+    /// regression: "y_hat" (the prediction, which is the mean unless summarizePosteriorVia says otherwise) and, of a model of log(y) with the mean, "unreliable_means" (one number: of how many rows
+    /// a few extreme draws rule the mean), "prediction_lower", "prediction_upper" (the interval of a new response) and "sd_mean" (the standard deviation of the noise), but not of a <see cref="Quantile"/>; ordinal:
     /// "class_probs" (rows x labels) and "class" (the place of the most probable label in <see cref="Labels"/>, from 0). With keepDraws also "draws" (rows x draws),
     /// "sd_draws", "class_draws" (rows x (draws * labels), label after label).</returns>
     public NamedArrays Predict(BartData data, double confLevel = 0.95, bool keepDraws = false, int numThreads = 0, CancellationToken cancellationToken = default,
-        bool verbose = false) =>
-        Take(data, verbose, cancellationToken,
-            (table, result) => Native.bart_extended_predict(model, table, confLevel, keepDraws ? 1 : 0, Bart.Threads(numThreads), result));
+        bool verbose = false, SummarizePosteriorVia summarizePosteriorVia = SummarizePosteriorVia.Mean)
+    {
+        NamedArrays results = Take(data, verbose, cancellationToken,
+            (table, result) => Native.bart_extended_predict_via(model, table, confLevel, keepDraws ? 1 : 0, (int)summarizePosteriorVia, Bart.Threads(numThreads), result));
+        Bart.WarnOfUnreliableMeans(results, data.Rows, verbose);
+        return results;
+    }
 
     /// <summary>R's bart_predict_for_test_data() of a model of a <see cref="Quantile"/>: the predictions for data whose response is known, and their errors. Those of the other models
     /// are in <see cref="SummaryValues"/> with test data.</summary>
@@ -491,9 +499,10 @@ public sealed unsafe class ExtendedModel : ISavedModel
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">As for <see cref="Predict"/>.</param>
+    /// <param name="summarizePosteriorVia">What the predictions are of the posterior draws of the quantile; the errors are those of these predictions.</param>
     /// <returns>The predicted quantiles and their errors.</returns>
     public QuantileTestPredictions BartPredictForTestData(BartData newData, IReadOnlyList<double> newY, int numThreads = 0, CancellationToken cancellationToken = default,
-        bool verbose = false)
+        bool verbose = false, SummarizePosteriorVia summarizePosteriorVia = SummarizePosteriorVia.Mean)
     {
         if (Quantile is not double quantile)
         {
@@ -503,7 +512,7 @@ public sealed unsafe class ExtendedModel : ISavedModel
         {
             throw new ArgumentException($"there are {newY.Count} responses and {newData.Rows} rows");
         }
-        double[] yHat = Predict(newData, 0.95, false, numThreads, cancellationToken, verbose).Vector("mean");
+        double[] yHat = Predict(newData, 0.95, false, numThreads, cancellationToken, verbose, summarizePosteriorVia).Vector("y_hat");
         return new QuantileTestPredictions(yHat, newY.Zip(yHat, (y, p) => y - p).ToArray(), Bart.QuantileErrors(newY, yHat, quantile));
     }
 

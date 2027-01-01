@@ -162,16 +162,18 @@ final class Model
     }
 
     /**
-     * The posterior mean at every row.
+     * The posterior mean at every row or, of a regression, the median or the mode of its posterior draws.
      *
      * @param bool $verbose whether to raise R's warning (E_USER_WARNING) about columns and levels that the training data did not have
+     * @param string $summarizePosteriorVia "mean", "median" or "mode", the peak of a kernel density of the draws (R's summarize_posterior_via); classification takes only "mean"
      * @return list<float>
      */
-    public function predict(DataTable $data, int $numThreads = 1, ?float $timeLimit = null, bool $verbose = false): array
+    public function predict(DataTable $data, int $numThreads = 1, ?float $timeLimit = null, bool $verbose = false, string $summarizePosteriorVia = 'mean'): array
     {
+        $via = Native::summarizePosteriorVia($summarizePosteriorVia);
         $this->warn($data, $verbose);
         return Native::unpackDoubles($this->results($data, $data->rows, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
-            $this->ffi->bart_predict($model, $table, Native::threads($numThreads), $out)));
+            $this->ffi->bart_predict_via($model, $table, $via, Native::threads($numThreads), $out)));
     }
 
     /**
@@ -289,22 +291,23 @@ final class Model
      * @param list<int|float|string|bool> $newY the response of every row: numbers, or the classes of a classification model
      * @param float $probRuleClass classification: the positive class is predicted where its probability is above this
      * @param bool $verbose as for predict()
+     * @param string $summarizePosteriorVia as for predict(); the errors are those of these predictions
      */
     public function bartPredictForTestData(DataTable $newData, array $newY, float $probRuleClass = 0.5, int $numThreads = 1, ?float $timeLimit = null,
-        bool $verbose = false): TestPredictions
+        bool $verbose = false, string $summarizePosteriorVia = 'mean'): TestPredictions
     {
         if (count($newY) !== $newData->rows) {
             throw new \InvalidArgumentException('newY has ' . count($newY) . " values, the data {$newData->rows} rows");
         }
         if (!$this->isClassification) {
-            $yHat = $this->predict($newData, $numThreads, $timeLimit, $verbose);
+            $yHat = $this->predict($newData, $numThreads, $timeLimit, $verbose, $summarizePosteriorVia);
             $e = array_map(static fn (int|float $y, float $p): float => $y - $p, array_values($newY), $yHat);
             return new TestPredictions($yHat, null, null, $e, Bart::regressionErrors($newY, $yHat), null);
         }
         [$negative, $positive] = $this->classLabels ?? throw new \LogicException(self::NO_LABELS);
         $names = Response::knownNames($newY, [$negative, $positive]);
         $ones = array_map(static fn (string $name): int => (int) ($name === $positive), $names);
-        $pHat = $this->predict($newData, $numThreads, $timeLimit, $verbose);
+        $pHat = $this->predict($newData, $numThreads, $timeLimit, $verbose, $summarizePosteriorVia);
         return new TestPredictions(null, $this->labelled($pHat, $probRuleClass), $pHat, null, null, Bart::classificationErrors($ones, $pHat, $probRuleClass));
     }
 

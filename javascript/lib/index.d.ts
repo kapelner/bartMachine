@@ -158,6 +158,9 @@ export interface PredictOptions extends CallOptions {
   verbose?: boolean;
 }
 
+/** What the prediction at a row is of its posterior draws (R's `summarize_posterior_via`): their mean, their median, or the peak of a kernel density of them */
+export type SummarizePosteriorVia = "mean" | "median" | "mode";
+
 /** Of everything that fits models */
 export interface VerboseOptions {
   /**
@@ -516,8 +519,11 @@ export class BartMachine {
    * The result has the normal QQ plot of the residuals as `figure`, unless `plot` is false.
    */
   checkAssumptionErrorNormality(options?: { plot?: boolean }): AssumptionCheck;
-  /** The posterior mean at each row: of the response or, for classification, of the probability of `classes[1]` */
-  predict(x: Data, options?: PredictOptions): Promise<Float64Array>;
+  /**
+   * The posterior mean at each row: of the response or, for classification, of the probability of `classes[1]`. summarizePosteriorVia ("mean"), for a regression: "median" or
+   * "mode" of the posterior draws instead, as in R. The three are close for these models; they can differ much for one of log(y) ({@link ExtendedModel.predict}).
+   */
+  predict(x: Data, options?: PredictOptions & { summarizePosteriorVia?: SummarizePosteriorVia }): Promise<Float64Array>;
   /** The label of each row: `classes[1]` where its probability is above `probRuleClass` (0.5) */
   predictClass(x: Data, options?: PredictOptions & { probRuleClass?: number }): Promise<Label[]>;
   /** R's `bart_machine_get_posterior()`: every posterior draw of f, or of the probability: rows x draws */
@@ -536,9 +542,12 @@ export class BartMachine {
   pdPlot(x: Data, j: string | number, values: ArrayLike<number>, options?: PdPlotOptions): Promise<PartialDependence>;
   /**
    * R's `bart_predict_for_test_data()`: the predictions for data whose response is known, and their errors. newY: the responses; for classification the labels of
-   * `classes`, or 1 and 0 if the model has none (1 is the class whose probability is predicted). probRuleClass: as in {@link predictClass}.
+   * `classes`, or 1 and 0 if the model has none (1 is the class whose probability is predicted). probRuleClass: as in {@link predictClass}. summarizePosteriorVia: as in
+   * {@link predict}; the errors are those of these predictions.
    */
-  bartPredictForTestData(newData: Data, newY: ArrayLike<Label>, options?: PredictOptions & { probRuleClass?: number }): Promise<TestPredictions>;
+  bartPredictForTestData(
+    newData: Data, newY: ArrayLike<Label>, options?: PredictOptions & { probRuleClass?: number; summarizePosteriorVia?: SummarizePosteriorVia },
+  ): Promise<TestPredictions>;
   /** The depth of the deepest leaf of every tree: draws x trees */
   treeDepths(): Matrix<Int32Array>;
   /** The number of nodes of every tree: draws x trees */
@@ -1401,12 +1410,13 @@ export interface OrdinalResponse extends PartOptions {
  * default at random. lossFunction ("brier"): what decides the best point of a classification; probRuleClass (0.5): the class is predicted where its probability is above
  * it. For a regression it is "rmse" (the default) or "log_density" ({@link RegressionLoss}), and heteroskedastic: true makes the standard deviation of the noise
  * depend on the predictors by a forest of numVarianceTrees (50) trees with the prior variancePriorSd (1.5), as in {@link bartMachineExtended}; nu and q have no effect then. As in R, the models of the folds of a regression have one chain unless numChains is given. {@link bartMachineCV} also builds the model with the best setting.
+ * summarizePosteriorVia ("mean"), for a regression: what the prediction of a row is of its posterior draws, as in {@link BartMachine.predict}; the errors are those of these predictions.
  */
 export function kFoldCv(
   x: Data,
   y: ArrayLike<Label>,
   grid?: Grid | { [K in keyof Grid]?: number }[],
-  options?: FitOptions & { kFolds?: number; foldsVec?: ArrayLike<number>; lossFunction?: Loss | RegressionLoss; probRuleClass?: number; heteroskedastic?: boolean; numVarianceTrees?: number; variancePriorSd?: number },
+  options?: FitOptions & { kFolds?: number; foldsVec?: ArrayLike<number>; lossFunction?: Loss | RegressionLoss; probRuleClass?: number; heteroskedastic?: boolean; numVarianceTrees?: number; variancePriorSd?: number; summarizePosteriorVia?: SummarizePosteriorVia },
 ): Promise<CrossValidation>;
 /** Of an ordinal response: the grid has no nu and q, and lossFunction is "rps" by default */
 export function kFoldCv(
@@ -1842,6 +1852,12 @@ export interface ExtendedPredictOptions extends PredictOptions {
   confLevel?: number;
   /** Also the draws */
   keepDraws?: boolean;
+  /**
+   * Of a regression: what `y_hat` is of the posterior draws of a row ("mean"). For a model of log(y) whose noise depends on the predictors (`responseTransform: "log"`,
+   * `heteroskedastic: true`) use "median": a few extreme draws can make the mean far too large. `unreliable_means`, of a model of log(y) with "mean", is the number of rows where
+   * they do; with `verbose` R's warning says so.
+   */
+  summarizePosteriorVia?: SummarizePosteriorVia;
 }
 
 /**
@@ -1926,7 +1942,7 @@ export class ExtendedModel {
   glance(): Glance;
   /**
    * At the rows of x: `mean` (the response, the probability of `classes[1]`, or the latent mean of an ordinal model) and its credible interval `lower`, `upper`.
-   * Regression: `prediction_lower`, `prediction_upper`, the interval of a new response, and `sd_mean`, the posterior mean of the standard deviation of the
+   * Regression: `y_hat`, the prediction, which is the mean unless `summarizePosteriorVia` says otherwise; `prediction_lower`, `prediction_upper`, the interval of a new response, and `sd_mean`, the posterior mean of the standard deviation of the
    * noise; a quantile model has none of these three: for an interval that contains a new response with probability 0.9, fit two models, with `quantile` 0.05 and 0.95, and
    * take the predictions of both. Ordinal: `class_probs` (rows x levels) and `class` (the most probable level, from 0). With `keepDraws` also `draws` (rows x numSamples), `sd_draws`
    * (regression, the same shape) and `class_draws` (ordinal, rows x (numSamples * levels), level after level).
@@ -1937,7 +1953,7 @@ export class ExtendedModel {
    * ratio to that of the sample quantile of newY; `share_below`, the share of the responses at most their prediction. The errors of the other models are those of
    * {@link summaryValues} with newData and newY.
    */
-  bartPredictForTestData(newData: Data, newY: ArrayLike<number>, options?: PredictOptions): Promise<QuantileTestPredictions>;
+  bartPredictForTestData(newData: Data, newY: ArrayLike<number>, options?: PredictOptions & { summarizePosteriorVia?: SummarizePosteriorVia }): Promise<QuantileTestPredictions>;
   /**
    * R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise of a heteroskedastic model at each row, rows x numSamples. Their
    * mean over the draws is R's `sd_hat`.

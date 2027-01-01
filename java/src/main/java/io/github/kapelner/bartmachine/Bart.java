@@ -815,7 +815,7 @@ public final class Bart {
      */
     public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, Grid grid, int kFolds, CvOptions.Loss lossFunction,
             double probRuleClass, RunOptions run) {
-        return runFolds(data, response, options, null, grid, null, kFolds, lossFunction, probRuleClass, run);
+        return runFolds(data, response, options, null, grid, null, kFolds, lossFunction, probRuleClass, SummarizePosteriorVia.MEAN, run);
     }
 
     /**
@@ -835,7 +835,7 @@ public final class Bart {
     public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, Grid grid, int[] foldsVec, CvOptions.Loss lossFunction,
             double probRuleClass, RunOptions run) {
         int[] fromOne = foldsFromOne(foldsVec, data.rows());
-        return runFolds(data, response, options, null, grid, fromOne, numFolds(fromOne), lossFunction, probRuleClass, run);
+        return runFolds(data, response, options, null, grid, fromOne, numFolds(fromOne), lossFunction, probRuleClass, SummarizePosteriorVia.MEAN, run);
     }
 
     /**
@@ -854,7 +854,7 @@ public final class Bart {
      */
     public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, Grid grid, int kFolds,
             CvOptions.Loss lossFunction, RunOptions run) {
-        return runFolds(data, response, options, extendedOptions, grid, null, kFolds, lossFunction, 0.5, run);
+        return runFolds(data, response, options, extendedOptions, grid, null, kFolds, lossFunction, 0.5, SummarizePosteriorVia.MEAN, run);
     }
 
     /**
@@ -873,12 +873,56 @@ public final class Bart {
     public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, Grid grid, int[] foldsVec,
             CvOptions.Loss lossFunction, RunOptions run) {
         int[] fromOne = foldsFromOne(foldsVec, data.rows());
-        return runFolds(data, response, options, extendedOptions, grid, fromOne, numFolds(fromOne), lossFunction, 0.5, run);
+        return runFolds(data, response, options, extendedOptions, grid, fromOne, numFolds(fromOne), lossFunction, 0.5, SummarizePosteriorVia.MEAN, run);
+    }
+
+    /**
+     * The same with random folds and every argument of R's: the predictions of a regression can also be the medians or the modes of the posterior draws (R's
+     * {@code summarize_posterior_via}), and the errors are those of these predictions.
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings that the grid does not change
+     * @param extendedOptions {@code heteroskedastic}, {@code numVarianceTrees} and {@code variancePriorSd} of a regression, or {@code null}
+     * @param grid the settings to compare
+     * @param kFolds the number of folds, such as 5
+     * @param lossFunction the error that decides ({@link CvOptions.Loss#BRIER}: the default of the kind of response)
+     * @param probRuleClass the probability above which the positive class is predicted, such as 0.5
+     * @param summarizePosteriorVia what the predictions of a regression are of the draws; classification takes only the mean
+     * @param run the number of threads, the progress function and whether R's warning about means of models of log(y) that a few extreme draws rule is printed
+     *     ({@link RunOptions#withVerbose})
+     * @return the predictions and their errors
+     */
+    public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, Grid grid, int kFolds,
+            CvOptions.Loss lossFunction, double probRuleClass, SummarizePosteriorVia summarizePosteriorVia, RunOptions run) {
+        return runFolds(data, response, options, extendedOptions, grid, null, kFolds, lossFunction, probRuleClass, summarizePosteriorVia, run);
+    }
+
+    /**
+     * The same with given folds.
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings that the grid does not change
+     * @param extendedOptions {@code heteroskedastic}, {@code numVarianceTrees} and {@code variancePriorSd} of a regression, or {@code null}
+     * @param grid the settings to compare
+     * @param foldsVec the fold of every row, from 0 to the number of folds - 1
+     * @param lossFunction the error that decides ({@link CvOptions.Loss#BRIER}: the default of the kind of response)
+     * @param probRuleClass the probability above which the positive class is predicted, such as 0.5
+     * @param summarizePosteriorVia what the predictions of a regression are of the draws; classification takes only the mean
+     * @param run the number of threads, the progress function and whether R's warning about means of models of log(y) that a few extreme draws rule is printed
+     *     ({@link RunOptions#withVerbose})
+     * @return the predictions and their errors
+     */
+    public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, Grid grid, int[] foldsVec,
+            CvOptions.Loss lossFunction, double probRuleClass, SummarizePosteriorVia summarizePosteriorVia, RunOptions run) {
+        int[] fromOne = foldsFromOne(foldsVec, data.rows());
+        return runFolds(data, response, options, extendedOptions, grid, fromOne, numFolds(fromOne), lossFunction, probRuleClass, summarizePosteriorVia, run);
     }
 
     /** The folds are numbered from 1; extendedOptions is null for plain models. */
     private static CrossValidation runFolds(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, Grid grid, int[] folds,
-            int numFolds, CvOptions.Loss loss, double probRuleClass, RunOptions run) {
+            int numFolds, CvOptions.Loss loss, double probRuleClass, SummarizePosteriorVia summarizePosteriorVia, RunOptions run) {
         if (extendedOptions != null && response.isClassification()) {
             throw new IllegalArgumentException("heteroskedastic needs a numeric response");
         }
@@ -887,15 +931,13 @@ public final class Bart {
             MemorySegment g = grid.forCall(arena);
             MemorySegment fold = folds == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_INT, folds);
             MemorySegment out = arena.allocate(ADDRESS);
-            if (extendedOptions != null) {
-                MemorySegment e = extendedOptions.forCall(response.values(), data.rows(), arena);
-                Native.call(() -> (int) Native.REGRESSION_K_FOLD_CV.invokeExact(table, y, o, e, g, fold, numFolds, loss.ordinal(), run.numThreads(), stub,
-                        MemorySegment.NULL, out), progress);
-            } else {
-                Native.call(() -> (int) Native.K_FOLD_CV.invokeExact(table, y, o, g, fold, numFolds, loss.ordinal(), probRuleClass, run.numThreads(), stub,
-                        MemorySegment.NULL, out), progress);
-            }
-            result[0] = CrossValidation.of(Results.take(out.get(ADDRESS, 0)), response);
+            MemorySegment e = extendedOptions == null ? MemorySegment.NULL : extendedOptions.forCall(response.values(), data.rows(), arena);
+            int via = summarizePosteriorVia.ordinal();
+            Native.call(() -> (int) Native.K_FOLD_CV_VIA.invokeExact(table, y, o, e, g, fold, numFolds, loss.ordinal(), probRuleClass, via, run.numThreads(), stub,
+                    MemorySegment.NULL, out), progress);
+            Results results = Results.take(out.get(ADDRESS, 0));
+            warnOfUnreliableMeans(results, data.rows(), run);
+            result[0] = CrossValidation.of(results, response);
         });
         return result[0];
     }
@@ -1202,6 +1244,15 @@ public final class Bart {
         return new VariableSelectionCv(SelectionRule.values()[(int) r.scalar("best_method")],
                 Arrays.stream(r.integers("important_vars_cv")).mapToObj(features::get).toList(), r.matrix("error_by_method"), r.integers("folds"),
                 features, r.get("inclusion"), chosen);
+    }
+
+    /** R's warning about means of a model of log(y) that a few extreme draws rule. */
+    static void warnOfUnreliableMeans(Results results, int rows, RunOptions run) {
+        double[] counts = results.getOrNull("unreliable_means");
+        if (run.verbose() && counts != null) {
+            int numUnreliable = (int) Arrays.stream(counts).max().orElse(0);
+            Native.warning((buffer, size) -> (int) Native.UNRELIABLE_MEANS_WARNING.invokeExact(numUnreliable, rows, buffer, size));
+        }
     }
 
     static void warnOfPermutations(int numPermutations, double alpha, RunOptions run) {

@@ -1,7 +1,7 @@
 use crate::engine::{all_threads, c_text, check, int, text, warn, RawTable};
 use crate::error::{invalid, Error, Result};
 use crate::plot::Figure;
-use crate::{classification_errors, regression_errors, ClassificationErrors, Matrix, RegressionErrors, Response, Table};
+use crate::{classification_errors, regression_errors, ClassificationErrors, Matrix, RegressionErrors, Response, SummarizePosteriorVia, Table};
 use bartmachine_sys as ffi;
 use std::path::Path;
 use std::ptr::NonNull;
@@ -291,6 +291,11 @@ impl Model {
         self.at_rows(data, 1, |t, threads, out| unsafe { ffi::bart_predict(self.raw(), t, threads, out) })
     }
 
+    /// The mean, the median or the mode of the posterior draws at every row of a regression (R's `summarize_posterior_via`); a classification takes only the mean
+    pub fn predict_via(&self, data: &Table<'_>, summarize_posterior_via: SummarizePosteriorVia) -> Result<Vec<f64>> {
+        self.at_rows(data, 1, |t, threads, out| unsafe { ffi::bart_predict_via(self.raw(), t, summarize_posterior_via.code(), threads, out) })
+    }
+
     pub(crate) fn named_classes(&self) -> Result<[&str; 2]> {
         if !self.is_classification() {
             return invalid("a regression model has no classes");
@@ -332,6 +337,17 @@ impl Model {
         new_y: impl Into<Response<'y>>,
         prob_rule_class: f64,
     ) -> Result<TestPredictions> {
+        self.bart_predict_for_test_data_via(new_data, new_y, prob_rule_class, SummarizePosteriorVia::Mean)
+    }
+
+    /// [`bart_predict_for_test_data`](Model::bart_predict_for_test_data) with the predictions of [`predict_via`](Model::predict_via). The errors are those of these predictions.
+    pub fn bart_predict_for_test_data_via<'y>(
+        &self,
+        new_data: &Table<'_>,
+        new_y: impl Into<Response<'y>>,
+        prob_rule_class: f64,
+        summarize_posterior_via: SummarizePosteriorVia,
+    ) -> Result<TestPredictions> {
         let new_y = new_y.into();
         if new_y.y.len() != new_data.num_rows() {
             return invalid(format!("new_y has {} rows and the data have {}", new_y.y.len(), new_data.num_rows()));
@@ -341,7 +357,7 @@ impl Model {
             if new_y.classes.is_some() || new_y.labels.is_some() {
                 return invalid("the model is a regression, and new_y has classes");
             }
-            let y_hat = self.predict(new_data)?;
+            let y_hat = self.predict_via(new_data, summarize_posterior_via)?;
             let errors = regression_errors(&new_y.y, &y_hat)?;
             let e = new_y.y.iter().zip(&y_hat).map(|(y, f)| y - f).collect();
             return Ok(TestPredictions { y_hat: Some(y_hat), e: Some(e), regression_errors: Some(errors), ..none });

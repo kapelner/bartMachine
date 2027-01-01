@@ -95,8 +95,11 @@ classdef BartModel < bartmachine.CheckedModel
             %PREDICT The posterior mean at each row of X: of the response or, for classification, of the probability of Classes(2).
             %   mean = PREDICT(model, X) is a column. PREDICT(..., 'NumThreads', n) uses n threads. PREDICT(..., 'Verbose', true), as every method
             %   that predicts at new data, warns of columns and levels of factors that the training data did not have, which it ignores, as R does.
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Verbose', false));
-            mean = bartmachine.internal.bartmex('predict', obj.number(), bartmachine.internal.newData(obj.number(), X, obj.Info, call.Verbose), call.NumThreads);
+            %   PREDICT(..., 'SummarizePosteriorVia', 'median') of a regression gives the median of the posterior draws of each row, and 'mode' the peak of a kernel
+            %   density of them, as R's summarize_posterior_via, in place of their 'mean'.
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'SummarizePosteriorVia', 'mean', 'Verbose', false));
+            mean = bartmachine.internal.bartmex('predict', obj.number(), bartmachine.internal.newData(obj.number(), X, obj.Info, call.Verbose), call.NumThreads, ...
+                                                char(call.SummarizePosteriorVia));
         end
 
         function labels = predictClass(obj, X, varargin)
@@ -114,16 +117,16 @@ classdef BartModel < bartmachine.CheckedModel
             %   bartmachine.regressionErrors gives them. For a classification, whose y are labels as Classes: r.YHat, the predicted labels,
             %   r.PHat, the probabilities of Classes(2), and counts, misclassification_error, brier_score and log_loss, as
             %   bartmachine.classificationErrors gives them; a class is predicted where its probability is above 'ProbRuleClass' (0.5).
-            %   'NumThreads', 'Verbose' as in predict.
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ProbRuleClass', 0.5, 'Verbose', false));
+            %   'NumThreads', 'Verbose' and 'SummarizePosteriorVia' as in predict; the errors are those of these predictions.
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ProbRuleClass', 0.5, 'SummarizePosteriorVia', 'mean', 'Verbose', false));
             if ~obj.Classification
-                r = struct('YHat', obj.predict(X, 'NumThreads', call.NumThreads, 'Verbose', call.Verbose));
+                r = struct('YHat', obj.predict(X, 'NumThreads', call.NumThreads, 'SummarizePosteriorVia', call.SummarizePosteriorVia, 'Verbose', call.Verbose));
                 r.e = double(y(:)) - r.YHat;
                 e = bartmachine.regressionErrors(y, r.YHat);
             else
                 if isempty(obj.Classes), bartmachine.internal.fail('the file of the model has no labels of its classes: give them as ''Classes'' to bartMachineLoad or fromBytes'); end
                 codes = bartmachine.internal.codesOf(y, obj.Classes);
-                p = obj.predict(X, 'NumThreads', call.NumThreads, 'Verbose', call.Verbose);
+                p = obj.predict(X, 'NumThreads', call.NumThreads, 'SummarizePosteriorVia', call.SummarizePosteriorVia, 'Verbose', call.Verbose);
                 r = struct('YHat', {reshape(obj.Classes(1 + (p > call.ProbRuleClass)), [], 1)}, 'PHat', p);
                 e = bartmachine.classificationErrors(codes == 2, p, call.ProbRuleClass);
             end

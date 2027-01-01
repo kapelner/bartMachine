@@ -476,16 +476,35 @@ func (m *ExtendedModel) results(ctx context.Context, x *Table, f func(s *session
 
 // Predict returns the predictions at the rows of x, which needs every column of the training data. A group that the training data did not have has the
 // intercept 0, and the variance of the intercepts as further noise. The results: mean (the response, the probability of the second class, or the latent mean
-// of an ordinal model), lower, upper (its credible interval); regression: prediction_lower, prediction_upper (the interval of a new response), sd_mean
+// of an ordinal model), lower, upper (its credible interval); regression: y_hat (the prediction, here the mean) and, of a model of the logarithm of the response, unreliable_means (one
+// number: of how many rows a few extreme draws rule the mean, which can then be far too large, see PredictVia), prediction_lower, prediction_upper (the interval of a new response), sd_mean
 // (the posterior mean of the standard deviation of the noise), but not of a Quantile; ordinal: class_probs (rows x levels), class (the number of the most probable level, from
 // 0). With keepDraws also draws (rows x draws), sd_draws (regression) and class_draws (ordinal, rows x (draws * levels), level after level).
 func (m *ExtendedModel) Predict(ctx context.Context, x *Table, confLevel float64, keepDraws bool) (Results, error) {
+	return m.PredictVia(ctx, x, confLevel, keepDraws, ViaMean)
+}
+
+// PredictVia is Predict where the prediction y_hat of a regression is the mean, the median or the mode of the posterior draws (R's summarize_posterior_via). For a model of the logarithm of
+// the response whose noise depends on the predictors take the median: the posterior mean of such a model does not exist, and a few extreme draws can make the average far too large.
+// unreliable_means says at how many rows they do (only with the mean), and a model that is verbose (SetVerbose) writes R's warning to the standard error. Classification and ordinal
+// models take only the mean.
+func (m *ExtendedModel) PredictVia(ctx context.Context, x *Table, confLevel float64, keepDraws bool, summarizePosteriorVia SummarizePosteriorVia) (Results, error) {
 	if x == nil {
 		return nil, errNil
 	}
-	return m.results(ctx, x, func(_ *session, table *C.bart_table, threads C.int32_t, out **C.bart_results) C.bart_status {
-		return C.bart_extended_predict(m.model, table, C.double(confLevel), flag(keepDraws), threads, out)
+	r, err := m.results(ctx, x, func(_ *session, table *C.bart_table, threads C.int32_t, out **C.bart_results) C.bart_status {
+		return C.bart_extended_predict_via(m.model, table, C.double(confLevel), flag(keepDraws), C.int32_t(summarizePosteriorVia), threads, out)
 	})
+	if err != nil {
+		return nil, err
+	}
+	err = m.use(ctx, func(s *session) error {
+		if !m.verbose {
+			return nil
+		}
+		return s.warnOfUnreliableMeans(r, x.numRows)
+	})
+	return r, err
 }
 
 // QuantileTestPredictions are the predictions of a model of a quantile for data whose response is known, and their errors: what ExtendedModel.BartPredictForTestData returns.
@@ -498,6 +517,12 @@ type QuantileTestPredictions struct {
 // BartPredictForTestData is R's bart_predict_for_test_data() of a model of a Quantile: it predicts at the rows of newData, compares with their response newY, made by Values, and
 // returns both. SummaryValues with HeldOutData has the errors of the other models.
 func (m *ExtendedModel) BartPredictForTestData(ctx context.Context, newData *Table, newY Response) (*QuantileTestPredictions, error) {
+	return m.BartPredictForTestDataVia(ctx, newData, newY, ViaMean)
+}
+
+// BartPredictForTestDataVia is BartPredictForTestData with the mean, the median or the mode of the posterior draws of the quantile as the predictions. The errors are those of these
+// predictions.
+func (m *ExtendedModel) BartPredictForTestDataVia(ctx context.Context, newData *Table, newY Response, summarizePosteriorVia SummarizePosteriorVia) (*QuantileTestPredictions, error) {
 	if newY.err != nil {
 		return nil, newY.err
 	}
@@ -511,11 +536,11 @@ func (m *ExtendedModel) BartPredictForTestData(ctx context.Context, newData *Tab
 	if err := sameRows("newY", len(newY.y), newData); err != nil {
 		return nil, err
 	}
-	r, err := m.Predict(ctx, newData, 0.95, false)
+	r, err := m.PredictVia(ctx, newData, 0.95, false, summarizePosteriorVia)
 	if err != nil {
 		return nil, err
 	}
-	out := &QuantileTestPredictions{YHat: r.Values("mean")}
+	out := &QuantileTestPredictions{YHat: r.Values("y_hat")}
 	for i, v := range out.YHat {
 		out.E = append(out.E, newY.y[i]-v)
 	}

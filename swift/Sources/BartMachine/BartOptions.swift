@@ -119,12 +119,12 @@ public struct BartOptions: Sendable {
     public var keepLeafYAvg: Bool
     /// `.log`: a regression of the logarithm of the response, for ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)``, which then needs none of its parts,
     /// ``Bart/bartMachineExtendedCV(_:_:options:extendedOptions:cvOptions:run:)`` and
-    /// ``Bart/kFoldCv(_:_:options:extendedOptions:grid:kFolds:foldsVec:lossFunction:probRuleClass:run:)``, whose errors are on the scale of the response. All other functions
+    /// ``Bart/kFoldCv(_:_:options:extendedOptions:grid:kFolds:foldsVec:lossFunction:probRuleClass:summarizePosteriorVia:run:)``, whose errors are on the scale of the response. All other functions
     /// refuse it: give them the logarithm as the response.
     public var responseTransform: ResponseTransform
     /// A probability strictly between 0 and 1: a regression of that quantile of the response instead of its mean, such as 0.5 for the median (quantile BART). `nil`: the mean.
     /// For ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)``, which then needs none of its parts, and
-    /// ``Bart/kFoldCv(_:_:options:extendedOptions:grid:kFolds:foldsVec:lossFunction:probRuleClass:run:)``, whose errors are then the check loss. All other functions refuse it. Not to be
+    /// ``Bart/kFoldCv(_:_:options:extendedOptions:grid:kFolds:foldsVec:lossFunction:probRuleClass:summarizePosteriorVia:run:)``, whose errors are then the check loss. All other functions refuse it. Not to be
     /// confused with ``q``.
     public var quantile: Double?
     /// R's `nonparametric_errors`: the errors of a regression are not assumed normal. Their distribution, the same at every x, is a Dirichlet-process mixture of normals,
