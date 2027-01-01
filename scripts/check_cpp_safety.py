@@ -12,7 +12,7 @@ names = cpp.files()
 problems = cpp.find([(r"#\s*pragma\s+omp|\bomp_\w+\s*\(|#\s*include\s*<omp\.h>", "OpenMP outside bart_parallel.h")],
                     [f for f in names if f != "bart_parallel.h"])
 problems += cpp.find([
-    (r"\bnew\b", "raw new"),
+    (r"\bnew\b(?!>)", "raw new"),  # not #include <new>
     (r"\bdelete\b(?!;)|\b(malloc|calloc|realloc|free)\s*\(", "raw memory management"),
     (r"\b(std::)?(exit|abort|terminate|_Exit|quick_exit)\s*\(", "ends the process"),
     (r"\bstd::(cout|cerr|clog|printf|puts)\b|\b(printf|fprintf|puts)\s*\(", "prints outside R's console"),
