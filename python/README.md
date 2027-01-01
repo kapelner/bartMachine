@@ -155,6 +155,8 @@ counts = bartmachine.bart_machine_count(X, claims, exposure=years, family="negat
 counts.predict(X_new, exposure=10)                                         # mean, lower, upper, pi_lower, pi_upper, prob_zero of a new count
 ```
 
+A covariate of numbers with the name of a column that the model adds, such as `time`, is called `x_time` in the trees, with a warning; new data keep the name.
+
 `bart_machine_competing_risks` takes event codes 1, 2, ... (0: censored); `bart_machine_recurrent(X, event_times, end_time)` takes each subject's event times. No
 plots are offered for these models yet.
 
@@ -210,7 +212,8 @@ errors = model.get_error_density()                                         # gri
 ### Bayesian causal forests
 
 `bart_machine_bcf`, as in R: the effect of a binary treatment has a forest of its own. Its defaults are R's of this model (200 and 50 trees, 500
-iterations of burn-in), and the propensity scores are estimated if they are not given.
+iterations of burn-in), and the propensity scores are estimated if they are not given. Missing values of the covariates, also of new rows, are predicted from the other
+covariates; with `impute=False` they are an error.
 
 ```python
 bcf = bartmachine.bart_machine_bcf(X, treatment, y, seed=1, num_chains=4)           # or propensity=scores

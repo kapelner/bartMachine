@@ -1105,12 +1105,11 @@ export function createApi(core, io) {
   }
 
   // The covariates and options of a fit; `own`: the names of the options of this kind
-  // added: the columns the model adds after the covariates, which interactionConstraints may name (or number, after the covariates)
+  // added: the columns the model adds after the covariates, which interactionConstraints may name (or number, after the covariates; a name that a covariate has too is
+  // the covariate)
   function wrapperProblem(x, options, own, added = []) {
     const [table, rows] = trainingTable(x);
     const names = table.map((c) => c[0]);
-    const clash = added.find((name) => names.includes(name));
-    if (clash) throw invalid(`a covariate is called "${clash}", as a column that the model adds: rename it`);
     const special = ["propensity", "overlapRule", "family", "exposure", "dispersionPrior"];
     const engine = engineOptions(options, [...names, ...added], [...Object.keys(WRAPPER_OPTIONS), ...special, "wait"]);
     const wrapper = {};
@@ -1312,6 +1311,13 @@ export function createApi(core, io) {
     }
   }
 
+  // What makes a model of the core that was just fitted one of the class `Kind`. The warning is R's, of covariates with the name of a column that the model adds
+  const fittedAs = (Kind) => (coreModel) => {
+    const model = new Kind(coreModel);
+    warn(guardedCore(() => coreModel.fit_warning()));
+    return model;
+  };
+
   const WRAPPER_CLASSES = { causal: CausalModel, survival: SurvivalModel, competing_risks: SurvivalModel, recurrent: RecurrentModel, hurdle: HurdleModel, count: CountModel };
 
   async function bartMachineCausal(x, treatment, y, options = {}) {
@@ -1330,7 +1336,7 @@ export function createApi(core, io) {
     }
     const z = vector("treatment", treatment, p.rows), response = vector("y", y, p.rows);
     const args = [p.table, p.rows, z, response, p.engine, p.wrapper, p.threads];
-    return fitOrStart(options, (report) => core.fit_causal(...args, report), () => core.start_causal(...args), (model) => new CausalModel(model));
+    return fitOrStart(options, (report) => core.fit_causal(...args, report), () => core.start_causal(...args), fittedAs(CausalModel));
   }
 
   async function fitEvents(x, time, event, options, competing) {
@@ -1343,7 +1349,7 @@ export function createApi(core, io) {
     if (competing && Math.max(0, ...codes) < 2) throw invalid("competing risks need at least two types of event (codes 1 and 2): for one, use bartMachineSurvival");
     const t = vector("time", time, p.rows);
     const args = [p.table, p.rows, t, Int32Array.from(codes), p.engine, p.wrapper, p.threads];
-    return fitOrStart(options, (report) => core.fit_events(...args, report), () => core.start_events(...args), (model) => new SurvivalModel(model));
+    return fitOrStart(options, (report) => core.fit_events(...args, report), () => core.start_events(...args), fittedAs(SurvivalModel));
   }
 
   const bartMachineSurvival = (x, time, event, options = {}) => fitEvents(x, time, event, options, false);
@@ -1354,7 +1360,7 @@ export function createApi(core, io) {
     const p = wrapperProblem(x, options, ["numTimePoints", "confLevel", "addedWeights"], ["time", "num_previous", "time_since"]);
     const h = histories(eventTimes, endTime, p.rows);
     const args = [p.table, p.rows, ...h, p.engine, p.wrapper, p.threads];
-    return fitOrStart(options, (report) => core.fit_recurrent(...args, report), () => core.start_recurrent(...args), (model) => new RecurrentModel(model));
+    return fitOrStart(options, (report) => core.fit_recurrent(...args, report), () => core.start_recurrent(...args), fittedAs(RecurrentModel));
   }
 
   async function bartMachineHurdle(x, y, options = {}) {
@@ -2079,7 +2085,7 @@ export function createApi(core, io) {
   // R's bart_machine_bcf(): the options of bartMachine() are those of mu, whose defaults are the engine's for this model
   async function bartMachineBcf(x, treatment, y, options = {}) {
     waits(options);
-    const own = { numEffectTrees: "number", effectAlpha: "number", effectBeta: "number", effectK: "number", overlapCut: "number", excludeFlagged: "boolean", confLevel: "number" };
+    const own = { numEffectTrees: "number", effectAlpha: "number", effectBeta: "number", effectK: "number", overlapCut: "number", excludeFlagged: "boolean", confLevel: "number", impute: "boolean" };
     const [table, rows] = trainingTable(x);
     const engine = engineOptions(options, table.map((c) => c[0]), [...Object.keys(own), "propensity", "overlapRule", "wait"]);
     const bcf = {};
@@ -2093,7 +2099,7 @@ export function createApi(core, io) {
     const z = vector("treatment", treatment, rows), response = vector("y", y, rows);
     if (options.verbose) say(guardedCore(() => core.bcf_fit_messages(engine, bcf)));
     const args = [table, rows, z, response, engine, bcf, threads(options)];
-    return fitOrStart(options, (report) => core.fit_bcf(...args, report), () => core.start_bcf(...args), (model) => new BcfModel(model));
+    return fitOrStart(options, (report) => core.fit_bcf(...args, report), () => core.start_bcf(...args), fittedAs(BcfModel));
   }
 
   function fromBytes(bytes, options = {}) {

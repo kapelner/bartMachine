@@ -349,6 +349,13 @@ public final class WrapperModel: @unchecked Sendable {
         bart_wrapper_free(model)
     }
 
+    /// A model that was fitted here, not loaded: warns of a covariate that has another name in the trees.
+    static func fitted(_ model: OpaquePointer) throws -> WrapperModel {
+        let fitted = try WrapperModel(model)
+        try printWarning(true) { bart_wrapper_fit_warning(model, $0, $1) }
+        return fitted
+    }
+
     /// What `body` makes of the arguments: the engine's model, or its build in the background.
     fileprivate static func call(_ covariates: DataTable, count: Int, _ options: BartOptions, _ wrapperOptions: WrapperOptions, _ run: RunOptions,
                                  added: [String], propensityCode: Int32? = nil,
@@ -621,7 +628,7 @@ extension Bart {
     /// The same with the propensity mode as a raw code, to test the engine's check.
     static func bartMachineCausal(_ covariates: DataTable, treatment: [Double], y: [Double], options: BartOptions, wrapperOptions: WrapperOptions,
                           run: RunOptions, propensityCode: Int32?) throws -> WrapperModel {
-        try WrapperModel(causal(covariates, treatment, y, options, wrapperOptions, run, propensityCode: propensityCode, inBackground: false))
+        try WrapperModel.fitted(causal(covariates, treatment, y, options, wrapperOptions, run, propensityCode: propensityCode, inBackground: false))
     }
 
     /// The engine's model or, in the background, its build; so also the functions like this one for the other kinds.
@@ -647,7 +654,7 @@ extension Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineSurvival(_ covariates: DataTable, time: [Double], event: [Int], options: BartOptions = BartOptions(),
                                    wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
-        try WrapperModel(survival(covariates, time, event, options, wrapperOptions, run, inBackground: false))
+        try WrapperModel.fitted(survival(covariates, time, event, options, wrapperOptions, run, inBackground: false))
     }
 
     static func survival(_ covariates: DataTable, _ time: [Double], _ event: [Int], _ options: BartOptions, _ wrapperOptions: WrapperOptions, _ run: RunOptions,
@@ -668,7 +675,7 @@ extension Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineCompetingRisks(_ covariates: DataTable, time: [Double], event: [Int], options: BartOptions = BartOptions(),
                                          wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
-        try WrapperModel(competingRisks(covariates, time, event, options, wrapperOptions, run, inBackground: false))
+        try WrapperModel.fitted(competingRisks(covariates, time, event, options, wrapperOptions, run, inBackground: false))
     }
 
     static func competingRisks(_ covariates: DataTable, _ time: [Double], _ event: [Int], _ options: BartOptions, _ wrapperOptions: WrapperOptions, _ run: RunOptions,
@@ -689,7 +696,7 @@ extension Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineRecurrent(_ covariates: DataTable, eventTimes: [[Double]], endTime: [Double], options: BartOptions = BartOptions(),
                                     wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
-        try WrapperModel(recurrent(covariates, eventTimes, endTime, options, wrapperOptions, run, inBackground: false))
+        try WrapperModel.fitted(recurrent(covariates, eventTimes, endTime, options, wrapperOptions, run, inBackground: false))
     }
 
     static func recurrent(_ covariates: DataTable, _ eventTimes: [[Double]], _ endTime: [Double], _ options: BartOptions, _ wrapperOptions: WrapperOptions, _ run: RunOptions,
@@ -716,7 +723,7 @@ extension Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineHurdle(_ covariates: DataTable, y: [Double], options: BartOptions = BartOptions(),
                                  wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
-        try WrapperModel(hurdle(covariates, y, options, wrapperOptions, run, inBackground: false))
+        try WrapperModel.fitted(hurdle(covariates, y, options, wrapperOptions, run, inBackground: false))
     }
 
     static func hurdle(_ covariates: DataTable, _ y: [Double], _ options: BartOptions, _ wrapperOptions: WrapperOptions, _ run: RunOptions,
@@ -737,7 +744,7 @@ extension Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineCount(_ covariates: DataTable, y: [Double], options: BartOptions = BartOptions(),
                                 wrapperOptions: WrapperOptions = WrapperOptions(), run: RunOptions = RunOptions()) throws -> WrapperModel {
-        try WrapperModel(count(covariates, y, options, wrapperOptions, run, inBackground: false))
+        try WrapperModel.fitted(count(covariates, y, options, wrapperOptions, run, inBackground: false))
     }
 
     static func count(_ covariates: DataTable, _ y: [Double], _ options: BartOptions, _ wrapperOptions: WrapperOptions, _ run: RunOptions,

@@ -656,6 +656,9 @@ class Wrapper {
   val summary_text() const {
     return guarded([&] { return val(m_.summary_text()); });
   }
+  val fit_warning() const {
+    return guarded([&] { return val(m_.fit_warning()); });
+  }
   val fit_results() const { return results_of(m_.fit_results()); }
   val new_data_warning(const val& table, int rows) const {
     return guarded([&] { return val(m_.new_data_warning(Data(table, rows).table)); });
@@ -991,6 +994,7 @@ bart::BcfFitOptions bcf_options_of(const val& given, const val& bcf) {
   if (has("overlap_cut")) set("overlap_cut", o.overlap_cut, bcf["overlap_cut"]);
   if (has("exclude_flagged")) set("exclude_flagged", o.exclude_flagged, bcf["exclude_flagged"]);
   if (has("conf_level")) set("conf_level", o.conf_level, bcf["conf_level"]);
+  if (has("impute")) set("impute", o.impute, bcf["impute"]);
   return o;
 }
 
@@ -1101,6 +1105,9 @@ class Bcf {
   }
   val summary_text() const {
     return guarded([&] { return val(m_.summary_text()); });
+  }
+  val fit_warning() const {
+    return guarded([&] { return val(m_.fit_warning()); });
   }
   val new_data_warning(const val& table, int rows) const {
     return guarded([&] { return val(m_.new_data_warning(Data(table, rows).table)); });
@@ -1794,6 +1801,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("summary_text", &Wrapper::summary_text)
       .function("fit_results", &Wrapper::fit_results)
       .function("new_data_warning", &Wrapper::new_data_warning)
+      .function("fit_warning", &Wrapper::fit_warning)
       .function("causal_effects", &Wrapper::causal_effects)
       .function("event_curves", &Wrapper::event_curves)
       .function("hazard_ratio", &Wrapper::hazard_ratio)
@@ -1854,7 +1862,8 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("fit_results", &Bcf::fit_results)
       .function("effects", &Bcf::effects)
       .function("summary_text", &Bcf::summary_text)
-      .function("new_data_warning", &Bcf::new_data_warning);
+      .function("new_data_warning", &Bcf::new_data_warning)
+      .function("fit_warning", &Bcf::fit_warning);
   emscripten::function("fit_extended", &fit_extended);
   emscripten::function("fit_ordinal", &fit_ordinal);
   emscripten::function("ordinal_function", &ordinal_function);

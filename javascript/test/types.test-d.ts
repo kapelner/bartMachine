@@ -178,7 +178,7 @@ async function extended(): Promise<void> {
   const ordinal = await bart.bartMachineOrdinal(x, ["lo", "mid", "hi"], ["lo", "mid", "hi"], { ordinalLink: "cloglog", numTrees: 10 });
   const cut: number = ordinal.getCutpoints().get(0, 0);
   const shares: Record<string, number> = model.trees().getVarPropsOverChain();
-  const forest = await bart.bartMachineBcf(x, [0, 1, 1], [1, 2, 3], { numEffectTrees: 10, effectK: 2, propensity: [0.4, 0.5, 0.6] });
+  const forest = await bart.bartMachineBcf(x, [0, 1, 1], [1, 2, 3], { numEffectTrees: 10, effectK: 2, impute: false, propensity: [0.4, 0.5, 0.6] });
   const effects = await forest.bcfEffects(x, { propensity: [0.4, 0.5, 0.6] });
   const any = await bartMachineLoad("model.bart");
   if (any instanceof bart.BcfModel) void any.estimates().estimate;

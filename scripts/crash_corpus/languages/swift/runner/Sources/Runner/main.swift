@@ -41,6 +41,16 @@ func read(_ path: String) throws -> [[String]] {
         .map { $0.split(separator: 9, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) } }
 }
 
+func integer<T: FixedWidthInteger>(_ v: String) throws -> T {
+    guard let i = T(v) else { throw UnknownToRunner(what: "the integer \(v)") }
+    return i
+}
+
+func one<T>(_ v: [String], _ choices: [String: T]) throws -> T {
+    guard let choice = choices[v[0]] else { throw UnknownToRunner(what: v[0]) }
+    return choice
+}
+
 func number(_ v: String) -> Double { v == "Inf" ? .infinity : v == "-Inf" ? -.infinity : v == "NaN" ? .nan : Double(v)! }
 
 func text(_ v: Double) -> String { v.isNaN ? "NaN" : v.isInfinite ? (v > 0 ? "Inf" : "-Inf") : "\(v)" }
@@ -104,15 +114,15 @@ func fit(_ c: Case, _ x: DataTable, threads: Int) throws -> SavedModel {
         let flag = v[0] == "1"
         switch name {
         case "y", "treatment", "time", "event", "end_time", "q_cvs": break
-        case "num_trees": o.numTrees = Int(v[0])!
-        case "num_burn_in": o.numBurnIn = Int(v[0])!
-        case "num_samples": o.numSamples = Int(v[0])!
-        case "num_chains": o.numChains = Int(v[0])!
-        case "num_cuts": o.numCuts = Int(v[0])!
-        case "num_warm_start": o.numWarmStart = Int(v[0])!
-        case "factor_orders": o.factorOrders = Int(v[0])!
-        case "thin": o.thin = Int(v[0])!
-        case "seed": o.seed = Int32(v[0])!
+        case "num_trees": o.numTrees = try integer(v[0])
+        case "num_burn_in": o.numBurnIn = try integer(v[0])
+        case "num_samples": o.numSamples = try integer(v[0])
+        case "num_chains": o.numChains = try integer(v[0])
+        case "num_cuts": o.numCuts = try integer(v[0])
+        case "num_warm_start": o.numWarmStart = try integer(v[0])
+        case "factor_orders": o.factorOrders = try integer(v[0])
+        case "thin": o.thin = try integer(v[0])
+        case "seed": o.seed = try integer(v[0])
         case "change_any_node": o.changeAnyNode = flag
         case "dispersed_starts": o.dispersedStarts = flag
         case "missing_indicators": o.missingIndicators = flag
@@ -121,17 +131,35 @@ func fit(_ c: Case, _ x: DataTable, threads: Int) throws -> SavedModel {
         case "sparse": o.sparse = flag
         case "nonparametric_errors": o.nonparametricErrors = flag
         case "quantile": o.quantile = number(v[0])
-        case "s_sq_y": o.varianceEstimate = v[0] == "var" ? .variance : .ols
-        case "response_transform": o.responseTransform = v[0] == "log" ? .log : .none
+        case "alpha": o.alpha = number(v[0])
+        case "beta": o.beta = number(v[0])
+        case "k": o.k = number(v[0])
+        case "q": o.q = number(v[0])
+        case "nu": o.nu = number(v[0])
+        case "mh_prob_steps": o.mhProbSteps = (grow: number(v[0]), prune: number(v[1]), change: number(v[2]))
+        case "cov_prior_vec": o.covPriorVec = v.map(number)
+        case "sig_sq_est": o.sigSqEst = number(v[0])
+        case "keep_leaf_y_avg": o.keepLeafYAvg = flag
+        case "s_sq_y": o.varianceEstimate = try one(v, ["mse": .ols, "var": .variance])
+        case "response_transform": o.responseTransform = try one(v, ["log": .log, "none": .none])
         case "heteroskedastic": e.heteroskedastic = flag
         case "linear_covariates": e.linearCovariates = v
         case "random_intercepts": e.randomIntercepts = v[0]
         case "censored": e.censored = v.map { $0 == "1" }
-        case "ordinal_link": e.ordinalLink = v[0] == "cloglog" ? .cloglog : .probit
-        case "multiclass_method": m.multiclassMethod = ["sequential": .sequential, "probit_independent": .probitIndependent, "probit": .probit, "logit": .logit][v[0]]!
-        case "family": w.family = v[0] == "negative_binomial" ? .negativeBinomial : .poisson
+        case "ordinal_link": e.ordinalLink = try one(v, ["cloglog": .cloglog, "probit": .probit])
+        case "multiclass_method": m.multiclassMethod = try one(v, ["sequential": .sequential, "probit_independent": .probitIndependent, "probit": .probit, "logit": .logit])
+        case "family": w.family = try one(v, ["negative_binomial": .negativeBinomial, "poisson": .poisson])
         case "exposure": w.exposure = v.map(number)
-        case "num_effect_trees": bcf.numEffectTrees = Int(v[0])!
+        case "num_variance_trees": e.numVarianceTrees = try integer(v[0])
+        case "variance_prior_sd": e.variancePriorSd = number(v[0])
+        case "num_time_points": w.numTimePoints = try integer(v[0])
+        case "prior_sd": w.priorSd = number(v[0])
+        case "conf_level": (w.confLevel, bcf.confLevel) = (number(v[0]), number(v[0]))
+        case "impute": bcf.impute = flag
+        case "effect_alpha": bcf.effectAlpha = number(v[0])
+        case "effect_beta": bcf.effectBeta = number(v[0])
+        case "effect_k": bcf.effectK = number(v[0])
+        case "num_effect_trees": bcf.numEffectTrees = try integer(v[0])
         case "num_trees_cvs": cv.numTreesCvs = c.integers(name)
         case "k_cvs": cv.kCvs = v.map(number)
         case "nu_cvs": cv.nuQCvs = [(nu: number(v[0]), q: c.numbers("q_cvs")[0])]

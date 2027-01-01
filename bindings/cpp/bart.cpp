@@ -4020,6 +4020,7 @@ class Imputer {
       }
       others.table.columns.push_back(std::move(other));
     }
+    const LevelsInUse in_use(others.table);  // as R's bartMachine() makes them: some levels may be only in the rows that are left out
     const auto with_defaults = [&](FitOptions& o) {
       o.num_samples = SAMPLES;
       o.use_missing_data = true;
@@ -4031,12 +4032,12 @@ class Imputer {
       if (out.levels.size() > 2) {
         MulticlassFitOptions o;
         with_defaults(o);
-        out.several = std::make_shared<const Multiclass>(Multiclass::fit(others.table, classes.data(), out.levels, o, num_threads_));
+        out.several = std::make_shared<const Multiclass>(Multiclass::fit(in_use.table, classes.data(), out.levels, o, num_threads_));
       } else {
         FitOptions o;
         with_defaults(o);
         o.classification = !out.levels.empty();
-        out.model = std::make_shared<const BartModel>(BartModel::fit(others.table, y.data(), o, num_threads_));
+        out.model = std::make_shared<const BartModel>(BartModel::fit(in_use.table, y.data(), o, num_threads_));
       }
     } catch (const std::invalid_argument& e) {
       throw std::invalid_argument("the missing values of the covariate \"" + c.name + "\" cannot be imputed: " + e.what());
@@ -4137,6 +4138,7 @@ BcfModel BcfModel::build(const Table& data, const double* treatment, const doubl
     num_treated += treatment[i];
   }
   require(num_treated > 0 && num_treated < n, "treatment must be 0 or 1, with both values present.");
+  require(options.impute || !any_missing_value(data), "the covariates have missing values: with impute = TRUE they are predicted from the other covariates");
   const Imputer imputer = options.impute ? Imputer(data, options, num_threads) : Imputer(Table(), options, num_threads);
   const std::shared_ptr<const internal::FilledTable> filled = imputer.any() ? imputer.fill(data) : nullptr;
   const Table covariates = renamed_beside(filled != nullptr ? filled->table : data, [](std::vector<DataColumn> c) { return beside_added_columns(std::move(c), {PROPENSITY}); });

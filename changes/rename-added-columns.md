@@ -19,3 +19,6 @@
   value is missing can be exported. `cov_importance_test()` and `check_assumption_error_normality()` say that they need `run_in_sample = TRUE`.
 * A log-linear model (`multiclass_method = "logit"`, `bart_machine_count()`) whose prior standard deviation is above 100 (a tiny `k`) is refused: its probabilities were `NaN`. In all languages.
 * `investigate_var_importance()` and `interaction_investigator()` plot columns of the model matrix that share a name.
+* `bartMachineCV()` says to give `k_cvs`, `num_trees_cvs` or `nu_q_cvs` if it is given `k`, `num_trees`, `nu` or `q`. It was an internal error of R.
+* Interaction constraints may name a column by its number in the languages that took only names (Go, Java, C#, Julia, PHP, Rust, Stata, Swift, Erlang), so that the column that a model adds can be given if a
+  covariate has its name.

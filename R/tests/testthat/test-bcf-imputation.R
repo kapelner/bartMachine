@@ -33,6 +33,16 @@ test_that("missing covariates are imputed from the other covariates, never from 
 	expect_output(print(m), "missing values imputed: 11 of b, 15 of x3, 11 of g")
 })
 
+test_that("a factor of two levels is imputed by the level that the others point to, whatever its levels are called", {
+	for (levels in list(c("0", "1"), c("no", "yes"), c("b", "a"))){
+		X = data.frame(x1 = X_im$x1, f = factor(levels[1 + (X_im$x1 > 0.5)], levels = levels))
+		truth = X$f
+		X$f[1:20] = NA
+		filled = bartMachine:::bcf_training_covariates(bcf_im(X))$f
+		expect_gt(mean(as.character(filled[1:20]) == as.character(truth[1:20])), 0.85, label = paste("share of right imputations of", levels[1], "and", levels[2]))
+	}
+})
+
 test_that("new data are imputed by the same models", {
 	m = bcf_im(with_missing)
 	expect_equal(bcf_effects(m, with_missing[1:20, ])$cate_draws, m$cate_draws[1:20, ], tolerance = 1e-12)

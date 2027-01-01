@@ -108,7 +108,7 @@ def check(r, got):
         for name, values in got.get("loaded", {}).items() if comparable else ():
             if name in got["training"] and same(values, got["training"][name]):
                 yield "loaded", "the loaded model predicts something else", same(values, got["training"][name])
-        if message(got.get("loaded", {}))[0]:
+        if message(got.get("loaded", {}))[0] and "no models to impute" not in message(got["loaded"])[1]:  # a file does not hold them, as documented
             yield "loaded", "refused", message(got["loaded"])[1]
     if "ok" in got.get("lacking", {}):
         yield "lacking", "predicted rows without a column", ""

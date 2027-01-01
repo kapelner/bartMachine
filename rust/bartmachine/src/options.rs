@@ -137,7 +137,8 @@ pub struct Options {
     pub seed: Option<i32>,
     /// How often each column of the table is tried for splits, relative to the others
     pub cov_prior_vec: Option<Vec<f64>>,
-    /// Groups of names of columns that may interact with each other. Empty: all may.
+    /// Groups of names of columns that may interact with each other. Empty: all may. Of the models built on the fits also the columns that they add (`"treatment"`, `"time"`,
+    /// ...), by name or by number: the first after the covariates has the number of the covariates. A name that a covariate has too is the covariate.
     pub interaction_constraints: Vec<Vec<String>>,
     /// The threads to use. By default, as many as the process may use at once.
     pub num_threads: usize,
@@ -406,7 +407,11 @@ impl<'o> RawOptions<'o> {
             for name in group {
                 let position = match added.iter().position(|a| a == name) {
                     Some(j) if table.position(name).is_err() => int("the column", table.num_columns() + j)?,
-                    _ => table.position(name)?,
+                    _ => match name.parse::<usize>() {
+                        // the number of an added column, whose name a covariate can have
+                        Ok(j) if table.position(name).is_err() && (table.num_columns()..table.num_columns() + added.len()).contains(&j) => int("the column", j)?,
+                        _ => table.position(name)?,
+                    },
                 };
                 columns.push(position);
             }

@@ -141,6 +141,8 @@ public struct BartOptions: Sendable {
     /// of a factor share its weight. `nil`: equal weights.
     public var covPriorVec: [Double]?
     /// Groups of names of columns: columns interact only within groups. A column may be in several. Empty: no constraints.
+    /// A column that the model adds, such as `time`, can be named too; if a covariate has that name, the name is the covariate, and the added column is given by its
+    /// number from 0, after the covariates, as text (`"5"`).
     public var interactionConstraints: [[String]] = []
 
     /// The engine's defaults.
@@ -249,6 +251,9 @@ public struct BartOptions: Sendable {
                 if !data.names.contains(name), let at = added.firstIndex(of: name) {
                     return Int32(data.names.count + at)
                 }
+                if !data.names.contains(name), name.utf8.allSatisfy({ (48...57).contains($0) }), let at = Int32(name), at < data.names.count + added.count {
+                    return at
+                }
                 return try data.index(of: name)
             }
             starts.append(Int32(members.count))
@@ -324,6 +329,7 @@ public struct RunOptions {
     /// ``Bart/bartMachineClassesCV(_:_:options:extendedOptions:cvOptions:run:)`` and the functions that fit an ``ExtendedModel`` or a ``BcfModel`` to the standard output, and to the standard error the warning of
     /// ``Bart/varSelectionByPermute(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)`` and its cross-validated relative when the
     /// permutations are too few to select anything. Other calls print nothing, and neither does the building of a ``WrapperModel``.
+    /// Printed always, verbose or not: the warning that a covariate with the name of a column that the model adds, such as `time`, has another name in the trees.
     public var verbose: Bool
     /// Whether the trees of the model that ``Bart/bartMachine(_:_:options:run:)``, ``Bart/bartMachineCV(_:_:options:cvOptions:run:)``,
     /// ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)``, ``Bart/bartMachineExtendedCV(_:_:options:extendedOptions:cvOptions:run:)`` or ``Bart/bartMachineOrdinal(_:_:labels:options:extendedOptions:run:)`` builds are also drawn to PNG

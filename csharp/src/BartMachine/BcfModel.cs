@@ -43,6 +43,13 @@ public sealed unsafe record BcfOptions
     /// <summary>The probability of the intervals of the average effects.</summary>
     public double ConfLevel { get => b.ConfLevel; init => b.ConfLevel = value; }
 
+    /// <summary>Whether missing values of a covariate are imputed (the default): each covariate that has some is predicted from the other covariates by a
+    /// <see cref="BartModel"/> of 250 samples of the rows that have it, a number by its posterior mean and a factor by its most probable level, among its 10 most frequent ones. Never from the treatment or the
+    /// response, which would bias the effects. These models also impute new data. The uncertainty of the imputed values is not part of that of the effects.
+    /// If false, missing values are an error. The models are not in the file of <see cref="BcfModel.BartMachineSave"/>: a model read from it needs new data without
+    /// missing values. (<see cref="Bart.BartMachineCausal"/> can also let the trees use the missing values: <see cref="BartOptions.UseMissingData"/>.)</summary>
+    public bool Impute { get => b.Impute != 0; init => b.Impute = value ? 1 : 0; }
+
     internal delegate void Use(Native.BcfOptions* options);
 
     /// <summary>Makes the struct for a call with data of this many rows.</summary>
@@ -107,13 +114,21 @@ public sealed unsafe class BcfModel : ISavedModel
     internal static BcfModel Fit(BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y, BartOptions? options = null,
         BcfOptions? bcfOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default,
         bool verbose = false) =>
-        new(FitOrStart(false, covariates, treatment, y, options, bcfOptions, numThreads, progress, cancellationToken, verbose));
+        Fitted(FitOrStart(false, covariates, treatment, y, options, bcfOptions, numThreads, progress, cancellationToken, verbose));
+
+    /// <summary>A model that was fitted here, not loaded: warns of a covariate that has another name in the trees.</summary>
+    private static BcfModel Fitted(nint handle)
+    {
+        var fitted = new BcfModel(handle);
+        Native.Warning(true, (buffer, size) => Native.bart_bcf_fit_warning(fitted.model, buffer, size));
+        return fitted;
+    }
 
     /// <summary><see cref="Bart.BartMachineBcfNoWait"/>.</summary>
     internal static BartMachineBuild<BcfModel> Start(BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y, BartOptions? options, BcfOptions? bcfOptions,
         int numThreads, bool verbose) =>
         new(FitOrStart(true, covariates, treatment, y, options, bcfOptions, numThreads, null, default, verbose), verbose,
-            done => new BcfModel(Builds.Take(result => Native.bart_build_bcf(done, result))));
+            done => Fitted(Builds.Take(result => Native.bart_build_bcf(done, result))));
 
     /// <summary>The engine's model or, with start, its build.</summary>
     private static nint FitOrStart(bool start, BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y, BartOptions? options, BcfOptions? bcfOptions,
@@ -191,7 +206,7 @@ public sealed unsafe class BcfModel : ISavedModel
     }
 
     /// <summary>R's bcf_effects(): the effects at new rows.</summary>
-    /// <param name="covariates">New rows.</param>
+    /// <param name="covariates">New rows; missing values are imputed as those of the training data were (<see cref="BcfOptions.Impute"/>).</param>
     /// <param name="propensity">The rows' propensity scores, needed if the model was given its scores; else null.</param>
     /// <param name="confLevel">The probability of the intervals.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>

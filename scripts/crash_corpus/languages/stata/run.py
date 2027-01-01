@@ -101,15 +101,15 @@ def histories(columns, event_times, end_time):
 class Model:
     """A model in the plugin's memory"""
 
-    def __init__(self, name, call, **macros):
-        self.name = name
-        host._call(call, touse="touse_", m_inclusion="inclusion_", m_results="results_", m_cv_stats="stats_", m_cv_trials="trials_", clevel="95", **macros)
+    def __init__(self, name, call, conf_level, **macros):
+        self.name, self.level = name, repr(100 * conf_level)  # as R: predictions have the level of the fit
+        host._call(call, touse="touse_", m_inclusion="inclusion_", m_results="results_", m_cv_stats="stats_", m_cv_trials="trials_", clevel=self.level, **macros)
         self.num_times = len(host.state.matrices["results_"]["values"][0]) if "results_" in host.state.matrices else 0
 
     def predict(self, options, count=1):
         """The new variables, each a list"""
         new = [f"new{j}_" for j in range(count)]
-        host._call("predict", model=self.name, newvars=" ".join(new), options=options, touse="touse_", clevel="95")
+        host._call("predict", model=self.name, newvars=" ".join(new), options=options, touse="touse_", clevel=self.level)
         values = [host.state.column(v) for v in new]
         for v in new:
             del host.state.variables[v]
@@ -117,7 +117,11 @@ class Model:
 
 
 COMMANDS = {"bart_machine": "fit", "bart_machine_extended": "fit", "bart_machine_multiclass": "fit", "bart_machine_ordinal": "fit", "bart_machine_cv": "fit_cv"}
-FLAGS = ("change_any_node", "dispersed_starts", "missing_indicators", "nonparametric_errors", "sample_k", "sparse", "use_missing_data", "heteroskedastic")
+FLAGS = ("impute", "log_transform", "keep_leaf_y_avg", "change_any_node", "dispersed_starts", "missing_indicators", "nonparametric_errors", "sample_k", "sparse", "use_missing_data", "heteroskedastic")
+
+
+def conf_level_of(case):
+    return float(case["arguments"].get("conf_level", ["0.95"])[0])
 
 
 def fit(case, X, num_threads, name):
@@ -150,11 +154,17 @@ def fit(case, X, num_threads, name):
         if variable in a:
             columns[variable + "_"] = [float(v) for v in a.pop(variable)]
             words.append(f"{variable}({variable}_)")
+    conf_level = conf_level_of(case)
+    if "conf_level" in a:
+        words.append(f"level({100 * float(a.pop('conf_level')[0])!r})")
+    for off in ("impute", "log_transform"):  # on without an option
+        if a.get(off) == ["1"]:
+            del a[off]
     for option, values in a.items():
         words.append(("" if values == ["1"] else "no") + option if option in FLAGS else f"{option}({' '.join(values)})")
     set_data(columns, labels)
     factors = " ".join(v for v in X if isinstance(X[v][0], str))
-    return Model(name, COMMANDS.get(function) or function.removeprefix("bart_machine_"), indepvars=" ".join(X), factorvars=factors, options=" ".join(words), **roles)
+    return Model(name, COMMANDS.get(function) or function.removeprefix("bart_machine_"), conf_level, indepvars=" ".join(X), factorvars=factors, options=" ".join(words), **roles)
 
 
 def by_row(columns):
@@ -196,7 +206,9 @@ def predictions(case, m, X):
 def attempt(what, action):
     try:
         return action()
-    except (host.StataError, CannotHold) as e:  # the plugin's own errors; a crash ends the process
+    except host.StataError as e:  # an option that the plugin does not know is an argument that this runner does not know
+        say(what, "error" if what == "fit" and re.fullmatch(r"option \S+ not allowed", str(e)) else "refused", e)
+    except CannotHold as e:  # the plugin's own errors are above; a crash ends the process
         say(what, "refused", e)
     except Exception as e:
         say(what, "error", f"{type(e).__name__}: {e}")
@@ -229,7 +241,7 @@ with tempfile.TemporaryDirectory() as folder:
                 attempt(what, lambda: write_predictions(what, case, m, case[what]))
             if "factor_orders" not in case["arguments"]:  # no language can write a model with them
                 if attempt("saved", lambda: saved(m, "saved", path)):
-                    loaded = attempt("loaded", lambda: Model("loaded", "use", file=path, options="name(loaded)"))
+                    loaded = attempt("loaded", lambda: Model("loaded", "use", conf_level_of(case), file=path, options="name(loaded)"))
                     if loaded is not None:
                         attempt("loaded", lambda: write_predictions("loaded", case, loaded, case["training"]))
                 attempt("threads", lambda: saved(fit(case, X, 1, "again"), "threads", path))

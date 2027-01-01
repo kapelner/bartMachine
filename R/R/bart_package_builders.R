@@ -709,6 +709,11 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
     return(cross_validate_in_background(lapply(as.list(match.call())[-1], eval, envir = caller), verbose))
   }
   dots = accept_old_names(list(...), pass_on = TRUE)
+  for (name in intersect(c("num_trees", "k", "nu", "q"), names(dots))){
+    name_cvs = c(num_trees = "num_trees_cvs", k = "k_cvs", nu = "nu_q_cvs", q = "nu_q_cvs")[[name]]
+    stop("bartMachineCV cross-validates ", name, ": give \"", name_cvs, "\", not \"", name, "\" (use a single value to fix it, e.g. ",
+      if (name_cvs == "nu_q_cvs") "nu_q_cvs = list(c(3, 0.9))" else paste0(name_cvs, " = ", dots[[name]][1]), ").", call. = FALSE)
+  }
 	
   # Validate arguments
   assert_data_frame(X, null.ok = TRUE)

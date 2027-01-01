@@ -105,7 +105,8 @@ type WrapperOptions struct {
 	ConfLevel float64
 	// AddedWeights: nil, or a prior weight per column the model adds (needs Options.CovPriorVec): causal "treatment" and, with a propensity
 	// score, "propensity_score"; survival and competing risks "time"; recurrent "time", "num_previous", "time_since"; hurdle none.
-	// Options.InteractionConstraints may name these columns too.
+	// Options.InteractionConstraints may name these columns too, or give their numbers, after the covariates, which are 0, 1, ...: a name that a covariate has too is the
+	// covariate. Such a covariate, if of numbers, is called x_<name> in the trees, with a warning on the standard error (FitWarning); new data keep the name.
 	AddedWeights []float64
 	// Binary (causal): the response is 0/1 and the effects are differences of probabilities.
 	Binary bool
@@ -354,18 +355,18 @@ func fitWrapper(ctx context.Context, x *Table, kind Kind, opts *Options, w *Wrap
 			return call(s, p, progress, user, &model)
 		})
 		if err == nil {
-			m = fittedWrapper(model, opts)
+			m, err = s.fittedWrapper(model, opts)
 		}
 		return err
 	})
 	return m, err
 }
 
-// fittedWrapper is a model that was just built, with the settings that it keeps.
-func fittedWrapper(model *C.bart_wrapper, opts *Options) *WrapperModel {
+// fittedWrapper takes the model of a fit, with the settings that it keeps, and gives its warning.
+func (s *session) fittedWrapper(model *C.bart_wrapper, opts *Options) (*WrapperModel, error) {
 	m := newWrapperModel(model, opts.NumThreads)
 	m.verbose = opts.Verbose
-	return m
+	return m, s.warn(m.fitWarning)
 }
 
 // The checks of the data of each kind, which its fits and its builds in the background share
@@ -655,6 +656,20 @@ func (m *WrapperModel) SetVerbose(verbose bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.verbose = verbose
+}
+
+// FitWarning returns what a fit warns of on the standard error, always: a covariate of numbers with the name of a column that the model adds is called x_<name> in the trees;
+// new data keep the name. "": there is none.
+func (m *WrapperModel) FitWarning() (text string, err error) {
+	err = m.use(context.Background(), func(s *session) error {
+		text, err = s.text(m.fitWarning)
+		return err
+	})
+	return text, err
+}
+
+func (m *WrapperModel) fitWarning(buffer *C.char, size *C.size_t) C.bart_status {
+	return C.bart_wrapper_fit_warning(m.model, buffer, size)
 }
 
 func (m *WrapperModel) newDataWarning(table *C.bart_table) func(buffer *C.char, size *C.size_t) C.bart_status {

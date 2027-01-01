@@ -858,7 +858,8 @@ final class Bart
     /**
      * R's bart_machine_bcf(): builds a Bayesian causal forest.
      *
-     * @param DataTable $covariates the covariates, without missing values and without a column named "propensity"
+     * @param DataTable $covariates the covariates. Missing values are imputed: see BcfOptions::$impute. A column of numbers named "propensity", as the column that the model adds,
+     *     is called "x_propensity" in the trees, with a warning (E_USER_WARNING); new data keep the name
      * @param array<int|float> $treatment 0 or 1 per row, both present
      * @param array<int|float> $y the response
      * @param ?Options $options the settings of the forest of mu and of the sampler; null: BcfModel::defaultOptions(), from which others should start
@@ -895,7 +896,7 @@ final class Bart
             static fn () => Native::message($verbose, static fn (?CData $buffer, CData $size): int =>
                 Library::ffi()->bart_bcf_fit_messages(FFI::addr($b), $buffer, $size)));
         unset($keep);
-        return $wait ? BcfModel::of($out) : new BartMachineBuild($out, static fn (CData $build): BcfModel => BcfModel::of(BartMachineBuild::made($build, 'bcf')));
+        return $wait ? BcfModel::fitted($out) : new BartMachineBuild($out, static fn (CData $build): BcfModel => BcfModel::fitted(BartMachineBuild::made($build, 'bcf')));
     }
 
     /**

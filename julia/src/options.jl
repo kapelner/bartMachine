@@ -81,7 +81,7 @@ The options of a model with their defaults, which are the engine's. Every functi
 | `sig_sq_est` | an estimate of sigma^2 to use instead; `nothing`: compute it |
 | `seed` | the seed of the random numbers; `nothing`: a different model every time |
 | `cov_prior_vec` | how often each column of the data is tried for splits, relative to the others; `nothing`: equally |
-| `interaction_constraints` | groups of names of columns that may interact, such as `[["x1"], ["x2", "x3"]]`; empty: all may |
+| `interaction_constraints` | groups of names of columns (or numbers, from 1) that may interact, such as `[["x1"], ["x2", "x3"]]`; empty: all may |
 | `keep_leaf_y_avg` | the kept trees also hold the average response of the training rows in every leaf; it changes no draw, and the model file never holds them |
 | `response_transform` | `:none`, or `:log`: a regression of log(y), y > 0, whose predictions, intervals and errors of [`k_fold_cv`](@ref) are on the scale of y; for [`bart_machine`](@ref), [`bart_machine_extended`](@ref), [`bart_machine_cv`](@ref) and [`k_fold_cv`](@ref), and an error elsewhere |
 | `quantile` | a probability strictly between 0 and 1: a regression of that quantile of y instead of its mean, such as 0.5 for the median (quantile BART); `nothing`: the mean. For [`bart_machine`](@ref), [`bart_machine_extended`](@ref) and [`k_fold_cv`](@ref), whose errors are then the check loss, and an error elsewhere. Not to be confused with `q` |
@@ -143,6 +143,13 @@ function error_prior_parts(given)
     return map(name -> Float64(get(parts, name, NaN)), ERROR_PRIOR)
 end
 
+# The position of a column that an interaction group has: its name, which is the covariate if the model adds a column of that name too, or its number, those of the added columns after the data's
+member(data::Data, name, added) = position(data, name, added)
+function member(data::Data, j::Integer, added)
+    1 <= j <= length(data.columns) + length(added) || throw(ArgumentError("interaction_constraints: there is no column $j"))
+    return Int(j)
+end
+
 """
 Calls `f(options, num_threads)` with the options of C for a model of `data`. `added`: the columns that a model built on the fits adds after those
 of the data, which interaction groups may name.
@@ -154,7 +161,7 @@ function with_options(f, o::NamedTuple, data::Data, classification::Bool; added 
     starts, members = Int32[0], Int32[]
     for group in o.interaction_constraints
         group isa Union{AbstractString, Symbol} && throw(ArgumentError("interaction_constraints must be groups of names, such as [[\"x1\"], [\"x2\", \"x3\"]]"))
-        append!(members, (position(data, name, added) - 1 for name in group))
+        append!(members, (member(data, column, added) - 1 for column in group))
         push!(starts, length(members))
     end
     o.s_sq_y in (:ols, :variance) || throw(ArgumentError("s_sq_y must be :ols or :variance"))

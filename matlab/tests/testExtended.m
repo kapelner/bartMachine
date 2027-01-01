@@ -3,7 +3,7 @@ function tests = testExtended()
 %make_extended_reference.R): the same model files (of bcf the MD5 sum), numbers (isequaln) and texts, fitted and loaded. The arguments are those of
 %cpp_tests/test_extended.py.
 tests = {@mixed, @mixedClass, @censored, @interval, @ordinal, @ordinalCloglog, @heteroskedastic, @heteroskedasticPrior, @priorOfTheVarianceForest, @ofLog, @ofLogMixed, @convergence, @modelsOfLog, @whatAModelHas, @extendedRefusals, @ordinalLevels, ...
-         @causalForest, @causalForestWithScores, @causalForestRefusals, @everythingWasCompared};
+         @causalForest, @causalForestWithScores, @causalForestRefusals, @causalForestImputes, @everythingWasCompared};
 end
 
 function mixed(), extended('mixed', 'random_intercepts'); end
@@ -450,6 +450,37 @@ expectError(@() fit(d.treatment, 'Progress', @(share) false), 'stopped', 'bartma
 % the defaults of the forest of mu are those of bart_machine_bcf(), not those of a plain model
 m = bartmachine.bartMachineBcf(d.X, d.treatment, d.y, 'NumSamples', 4, 'NumBurnIn', 2, 'NumChains', 1, 'Seed', 1);
 assert(isequal([m.NumTrees m.NumEffectTrees m.NumSamples], [200 50 4]));
+end
+
+function causalForestImputes()
+d = data();
+few = {'NumTrees', 5, 'NumEffectTrees', 3, 'NumBurnIn', 10, 'NumSamples', 20, 'NumChains', 1, 'Seed', 7};
+holes = d.X;
+holes.x2(1:9) = NaN;
+holes.g(5:12) = {''};
+model = bartmachine.bartMachineBcf(holes, d.treatment, d.y, few{:}, 'NumThreads', 2);
+assert(~isempty(strfind(model.summary(), 'missing values imputed: 9 of x2, 8 of g')));
+one = bartmachine.bartMachineBcf(holes, d.treatment, d.y, few{:}, 'NumThreads', 1);
+assert(isequal(one.toBytes(), model.toBytes()));
+r = model.bcfEffects(holes);
+results = model.fitResults();
+assert(max(abs(r.cate_mean - results.cate_mean)) < 1e-12);
+blank = struct('x1', d.X.x1(1:3), 'x2', nan(3, 1), 'g', {{''; ''; ''}});
+other = struct('x1', d.X.x1(1:3), 'x2', {{''; ''; ''}}, 'g', nan(3, 1));   % the columns keep the types of the training data
+r = model.bcfEffects(blank);
+again = model.bcfEffects(other);
+assert(all(isfinite(r.cate_mean)) && isequal(r.cate_mean, again.cate_mean));
+new = rowsOf(d.X, 1:3);
+new.x1(1) = NaN;
+expectError(@() model.bcfEffects(new), 'had none', 'bartmachine:invalid');
+check = checkCausalAssumptions(model, holes, 'KFolds', 2, 'Seed', 1, 'Plot', false);
+assert(isa(check, 'bartmachine.ModelCheck'));
+expectError(@() bartmachine.bartMachineBcf(holes, d.treatment, d.y, few{:}, 'Impute', false), 'missing values', 'bartmachine:invalid');
+loaded = bartmachine.fromBytes(model.toBytes());
+r = model.bcfEffects(rowsOf(d.X, 20:25));
+again = loaded.bcfEffects(rowsOf(d.X, 20:25));
+assert(isequal(r.cate_draws, again.cate_draws));
+expectError(@() loaded.bcfEffects(holes), 'no models to impute', 'bartmachine:invalid');
 end
 
 function everythingWasCompared()

@@ -104,7 +104,7 @@ type Options struct {
 	Seed *int32
 	// CovPriorVec says how often each column of the table is tried for splits, relative to the others. nil: equally often.
 	CovPriorVec []float64
-	// InteractionConstraints are groups of names of columns that may interact. Empty: all may.
+	// InteractionConstraints are groups of names of columns that may interact. Empty: all may. Of the columns that a model adds to the covariates: WrapperOptions.AddedWeights.
 	InteractionConstraints [][]string
 	// NumThreads is the number of threads; at first GOMAXPROCS.
 	NumThreads int

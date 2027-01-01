@@ -826,7 +826,8 @@ mixture. `get_error_density` gives the estimated density of the errors with its 
 ## Bayesian causal forests
 
 `bart_machine_bcf` (R: `bart_machine_bcf`) gives the effect of a binary treatment trees of its own, shallower than those of the rest, so that the effect is not shrunk
-towards what the covariates do to the response. Without `propensity:` it estimates the propensity scores first.
+towards what the covariates do to the response. Without `propensity:` it estimates the propensity scores first. Missing values of the covariates, also of new rows, are
+imputed from the other covariates by models of their own (`impute: false`: they are an error); the file of a model does not hold these, so a loaded model needs rows without missing values.
 
 ```ruby
 treatment = Array.new(n) { |i| random.rand < 0.3 + 0.4 * x["x4"][i] ? 1 : 0 }

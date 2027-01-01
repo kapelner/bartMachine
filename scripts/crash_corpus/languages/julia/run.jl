@@ -1,6 +1,8 @@
 # The crash corpus in Julia: runs the cases and writes what the package makes of them (../README.md has the format)
 #     julia --project=PROJECT run.jl CORPUS_DIR RESULTS_FILE [FIRST_CASE]
-using BartMachine, DataFrames, SHA
+using BartMachine, DataFrames, Logging, SHA
+
+disable_logging(Logging.Warn)
 
 const corpus, results_file = ARGS[1], ARGS[2]
 const first_case = length(ARGS) > 2 ? parse(Int, ARGS[3]) : 0
@@ -62,6 +64,7 @@ function read_case(lines, at)
     return case, at + 1
 end
 
+const COLUMNS = (:linear_covariates, :random_intercepts)  # texts that are names of columns; the others are choices, Symbols here
 const FIRST_ARGUMENTS = Dict("bart_machine_causal" => (:treatment, :y), "bart_machine_bcf" => (:treatment, :y), "bart_machine_survival" => (:time, :event),
     "bart_machine_competing_risks" => (:time, :event), "bart_machine_recurrent" => (:event_times, :end_time))
 
@@ -72,10 +75,10 @@ function fit_case(case, X, num_threads)
         a[:k_folds] = 2
         a[:folds_vec] = a[:folds_vec] .+ 1  # from 1 in Julia
     end
-    for key in (:s_sq_y, :family, :ordinal_link, :multiclass_method, :response_transform)
-        haskey(a, key) && (a[key] = Symbol(a[key]))
+    for (key, value) in a
+        value isa String && !(key in COLUMNS) && (a[key] = Symbol(value))
     end
-    get(a, :s_sq_y, nothing) === :var && (a[:s_sq_y] = :variance)  # the package's name of R's "var"
+    haskey(a, :s_sq_y) && (a[:s_sq_y] = Dict(:var => :variance, :mse => :ols)[a[:s_sq_y]])  # the package's names of R's
     given = Any[pop!(a, key) for key in get(FIRST_ARGUMENTS, name, (:y,))]
     name == "bart_machine" && haskey(case[:classes], :y) && (a[:target] = case[:classes][:y][1])  # R predicts the probability of the first level
     name == "bart_machine_ordinal" && push!(given, case[:classes][:y])
@@ -122,8 +125,8 @@ end
 function attempt(action, what)
     try
         return action()
-    catch e  # the package's own errors are ArgumentErrors and ErrorExceptions; a crash ends the process
-        own = e isa Union{ArgumentError, ErrorException}
+    catch e  # the package's own errors are ArgumentErrors and ErrorExceptions (one about an unknown argument is the runner's); a crash ends the process
+        own = e isa Union{ArgumentError, ErrorException} && !startswith(e.msg, "there is no option")
         say(what, own ? "refused" : "error", own ? e.msg : sprint(showerror, e))
         return nothing
     end

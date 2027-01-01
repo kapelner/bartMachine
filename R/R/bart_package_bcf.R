@@ -183,6 +183,9 @@ imputation_models = function(X, seed, num_chains){
 				return(out)
 			}
 		}
+		if (length(out$levels) == 2){ #by neutral names, so that the probability is that of the first level: of the levels "0" and "1", bartMachine() predicts the probability of "1"
+			y = factor(ifelse(y == out$levels[1], "first", "second"), levels = c("first", "second"))
+		}
 		out$model = tryCatch(build_bart_machine(as_given(X, -j, !missing), y, num_samples = SAMPLES_TO_IMPUTE, use_missing_data = TRUE, seed = seed, num_chains = num_chains, verbose = FALSE),
 			error = function(e) stop("The missing values of the covariate \"", name, "\" cannot be imputed: ", conditionMessage(e), call. = FALSE))
 		out

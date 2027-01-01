@@ -39,6 +39,10 @@ columns = cell(1, numel(names));
 for j = 1:numel(names)
     v = values{j};
     [texts, more] = bartmachine.internal.textColumn(v);
+    if ~training && ~info.is_factor(j) && iscell(texts) && all(cellfun(@isempty, texts))
+        v = nan(numel(texts), 1);   % all values of a column of numbers are missing
+        texts = [];
+    end
     if iscell(texts)
         columns{j} = {names{j}, texts, more};
     elseif (isnumeric(v) || islogical(v)) && isreal(v) && (isvector(v) || isempty(v))

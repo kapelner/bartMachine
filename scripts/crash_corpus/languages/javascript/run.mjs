@@ -102,9 +102,9 @@ async function predictions(c, m, x) {
   return Object.fromEntries(picked.map(([name, v]) => [name, v instanceof bart.Matrix ? (byColumn ? v.data : v.toArrays().flat()) : v]));
 }
 
-// Errors of JavaScript itself, not of the package (which throws BartError, and TypeError with a text of its own)
+// Errors of JavaScript itself, not of the package (which throws BartError, and TypeError with a text of its own), or an argument that the function does not know
 const internal = (e) => !(e instanceof Error) || e instanceof RangeError || e instanceof ReferenceError || e instanceof SyntaxError
-  || (e instanceof TypeError && /^Cannot |undefined|is not (a function|iterable|a constructor)/.test(e.message));
+  || (e instanceof TypeError && /^Cannot |undefined|is not (a function|iterable|a constructor|an option of)|^there is no option /.test(e.message));
 
 async function attempt(what, action) {
   try {

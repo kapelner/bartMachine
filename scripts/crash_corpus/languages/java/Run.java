@@ -53,6 +53,11 @@ public class Run {
         return Double.isInfinite(v) ? v > 0 ? "Inf" : "-Inf" : Double.toString(v);
     }
 
+    static <E extends Enum<E>> E one(Class<E> kind, String name) {
+        return Arrays.stream(kind.getEnumConstants()).filter(e -> e.name().equalsIgnoreCase(name)).findFirst()
+                .orElseThrow(() -> new AssertionError("the runner does not know " + name));
+    }
+
     static double[] numbers(String... v) {
         return Arrays.stream(v).mapToDouble(Run::number).toArray();
     }
@@ -159,8 +164,17 @@ public class Run {
                 case "sparse" -> o.sparse(flag);
                 case "nonparametric_errors" -> o.nonparametricErrors(flag);
                 case "quantile" -> o.quantile(number(v[0]));
-                case "s_sq_y" -> o.varianceEstimate(Map.of("mse", BartOptions.VarianceEstimate.OLS, "var", BartOptions.VarianceEstimate.VARIANCE).get(v[0]));
-                case "response_transform" -> o.responseTransform(BartOptions.ResponseTransform.valueOf(v[0].toUpperCase()));
+                case "alpha" -> o.alpha(number(v[0]));
+                case "beta" -> o.beta(number(v[0]));
+                case "k" -> o.k(number(v[0]));
+                case "q" -> o.q(number(v[0]));
+                case "nu" -> o.nu(number(v[0]));
+                case "mh_prob_steps" -> o.mhProbSteps(number(v[0]), number(v[1]), number(v[2]));
+                case "cov_prior_vec" -> o.covPriorVec(numbers(v));
+                case "sig_sq_est" -> o.sigSqEst(number(v[0]));
+                case "keep_leaf_y_avg" -> o.keepLeafYAvg(flag);
+                case "s_sq_y" -> o.varianceEstimate(one(BartOptions.VarianceEstimate.class, Map.of("mse", "ols", "var", "variance").getOrDefault(v[0], v[0])));
+                case "response_transform" -> o.responseTransform(one(BartOptions.ResponseTransform.class, v[0]));
                 case "heteroskedastic" -> e.heteroskedastic(flag);
                 case "linear_covariates" -> e.linearCovariates(v);
                 case "random_intercepts" -> e.randomIntercepts(v[0]);
@@ -171,10 +185,20 @@ public class Run {
                     }
                     e.censored(censored);
                 }
-                case "ordinal_link" -> e.ordinalLink(ExtendedOptions.OrdinalLink.valueOf(v[0].toUpperCase()));
-                case "multiclass_method" -> m.multiclassMethod(MulticlassOptions.Method.valueOf(v[0].toUpperCase()));
-                case "family" -> w.family(WrapperOptions.CountFamily.valueOf(v[0].toUpperCase()));
+                case "ordinal_link" -> e.ordinalLink(one(ExtendedOptions.OrdinalLink.class, v[0]));
+                case "multiclass_method" -> m.multiclassMethod(one(MulticlassOptions.Method.class, v[0]));
+                case "family" -> w.family(one(WrapperOptions.CountFamily.class, v[0]));
                 case "exposure" -> w.exposure(numbers(v));
+                case "num_variance_trees" -> e.numVarianceTrees(Integer.parseInt(v[0]));
+                case "variance_prior_sd" -> e.variancePriorSd(number(v[0]));
+                case "num_time_points" -> w.numTimePoints(Integer.parseInt(v[0]));
+                case "prior_sd" -> w.priorSd(number(v[0]));
+                case "conf_level" -> {
+                    w.confLevel(number(v[0]));
+                    bcf.confLevel(number(v[0]));
+                }
+                case "impute" -> bcf.impute(flag);
+                case "effect_alpha", "effect_beta", "effect_k" -> { }
                 case "num_effect_trees" -> bcf.numEffectTrees(Integer.parseInt(v[0]));
                 case "num_trees_cvs" -> cv.numTreesCvs(integers(v));
                 case "k_cvs" -> cv.kCvs(numbers(v));
@@ -183,6 +207,14 @@ public class Run {
                 default -> throw new AssertionError("the runner does not know the argument " + name);
             }
         });
+        if (List.of("effect_alpha", "effect_beta", "effect_k").stream().anyMatch(a::containsKey)) { // one setting of the package, with R's defaults
+            double[] prior = {0.25, 3, 2};
+            for (int i = 0; i < 3; i++) {
+                String[] v = a.get(List.of("effect_alpha", "effect_beta", "effect_k").get(i));
+                prior[i] = v == null ? prior[i] : number(v[0]);
+            }
+            bcf.effectPrior(prior[0], prior[1], prior[2]);
+        }
         if (c.lists.containsKey("interaction_constraints")) {
             o.interactionConstraints(c.lists.get("interaction_constraints").stream().map(List::of).toList());
         }
@@ -227,7 +259,7 @@ public class Run {
     }
 
     static Map<String, double[]> predictions(Case c, SavedModel model, DataTable x) {
-        double level = 0.95;
+        double level = model instanceof WrapperModel && c.arguments.containsKey("conf_level") ? number(c.arguments.get("conf_level")[0]) : 0.95; // as the other languages by default
         RunOptions run = RunOptions.threads(2);
         Map<String, double[]> r = new LinkedHashMap<>();
         switch (model) {
@@ -273,6 +305,8 @@ public class Run {
     static <T> T attempt(String what, Action<T> action) throws IOException {
         try {
             return action.run();
+        } catch (NumberFormatException e) { // the runner's
+            say(what, "error", e);
         } catch (IllegalArgumentException | BartException e) { // the package's own errors; a crash ends the process
             say(what, "refused", e.getMessage());
         } catch (Exception | Error e) {

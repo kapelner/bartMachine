@@ -517,6 +517,12 @@ VALUE new_data_warning(const M& model, VALUE columns, int num_rows) {
   return text(model.new_data_warning(data.table));
 }
 
+// of a Wrapper or Bcf that was just fitted
+template <class M>
+VALUE fit_warning(const M& model) {
+  return text(model.fit_warning());
+}
+
 // ---- Cross-validation as in R
 
 bart::CvLoss loss_of(int loss) { return static_cast<bart::CvLoss>(loss); }
@@ -1955,6 +1961,7 @@ VALUE default_bcf_options() {
   add("effect_beta", protect(rb_float_new, o.effect_beta));
   add("effect_k", protect(rb_float_new, o.effect_k));
   add("conf_level", protect(rb_float_new, o.conf_level));
+  add("impute", o.impute ? Qtrue : Qfalse);
   RB_GC_GUARD(out);
   return out;
 }
@@ -1976,6 +1983,7 @@ bart::BcfFitOptions bcf_options(VALUE given, VALUE bcf) {
   take("overlap_cut", o.overlap_cut);
   take("exclude_flagged", o.exclude_flagged);
   take("conf_level", o.conf_level);
+  take("impute", o.impute);
   VALUE scores = look_up(bcf, "propensity_scores");
   if (!NIL_P(scores)) {
     o.propensity_scores = unpacked<double>(scores);
@@ -2174,6 +2182,7 @@ void Init_bartmachine() {
         .define_method("summary_text", &wrapper_summary_text, value)
         .define_method("fit_results", &wrapper_fit_results, value)
         .define_method("new_data_warning", &new_data_warning<Wrapper>, value, given("columns"), Rice::Arg("num_rows"))
+        .define_method("fit_warning", &fit_warning<Wrapper>, value)
         .define_method("causal_effects", &causal_effects, value, given("columns"), Rice::Arg("num_rows"), given("scores"), Rice::Arg("conf_level"),
                        Rice::Arg("num_threads"))
         .define_method("event_curves", &event_curves, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("horizon"), Rice::Arg("conf_level"),
@@ -2290,6 +2299,7 @@ void Init_bartmachine() {
         .define_method("fit_results", &bcf_fit_results, value)
         .define_method("summary_text", &bcf_summary_text, value)
         .define_method("new_data_warning", &new_data_warning<Bcf>, value, given("columns"), Rice::Arg("num_rows"))
+        .define_method("fit_warning", &fit_warning<Bcf>, value)
         .define_method("effects", &bcf_effects, value, given("columns"), Rice::Arg("num_rows"), given("scores"), Rice::Arg("conf_level"),
                        Rice::Arg("num_threads"));
     core.define_singleton_function("multiclass_errors", &multiclass_errors, value, given("y"), given("prob"), Rice::Arg("num_classes"));

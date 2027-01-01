@@ -65,6 +65,10 @@ _mu_1 (untreated and treated), _cate, _cate_sd, _cate_lower and _cate_upper (the
 fixed share 1 / (number of covariates + 2) of the splits each, so that small effects are not shrunk by it. It is for observational studies with a numeric response and many covariates of which few
 are expected to matter; with a binary response it gains next to nothing. It cannot be combined with {opt nosparse}.{p_end}
 
+{pstd}
+A covariate of numbers that has the name of a column that the model adds (treatment, propensity_score) is called {cmd:x_}{it:name} in the trees, with a warning;
+new data keep the name. In {opt interaction_constraints()} such a name is the covariate, and the added column is given by its number: the first after k covariates is k + 1.
+
 
 {title:Postestimation}
 

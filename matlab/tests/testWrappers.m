@@ -3,7 +3,7 @@ function tests = testWrappers()
 %<kind>_predictions.txt, exactly.
 tests = {@causalFits, @survivalFits, @competingRisksFits, @recurrentFits, @hurdleFits, @causalLoads, @survivalLoads, @competingRisksLoads, ...
          @recurrentLoads, @hurdleLoads, @whatAModelHolds, @loadDispatches, @refusals, @optionsChangeTheModel, @sparseDefault, @sparseCovariatesOnly, ...
-         @progressAndStopping};
+         @nameOfAnAddedColumn, @progressAndStopping};
 end
 
 function causalFits(), fitted('causal'); end
@@ -242,6 +242,42 @@ assert(max(abs(f.cate_mean - f.cate_mean(1))) < 1e-12);
 m = bartmachine.bartMachineLoad(fullfile(r.folder, 'hurdle.bart'));
 d = m.predict(rows(r.X, 1, 3), 'KeepDraws', true, 'Seed', 11);
 assert(isequal(size(d.predictive_draws), [3 100]));
+end
+
+function nameOfAnAddedColumn()
+% a covariate with the name of a column that the model adds: another name in the trees, and a warning
+r = ref();
+few = {'NumTrees', 5, 'NumBurnIn', 10, 'NumSamples', 20, 'NumChains', 1, 'Seed', 2, 'NumThreads', 1};
+histories = repmat({0.05}, 80, 1);
+survival = @(X, varargin) bartmachine.bartMachineSurvival(X, r.num.time, r.num.event, few{:}, varargin{:});
+cases = {'treatment', @(X, varargin) bartmachine.bartMachineCausal(X, r.num.treatment, r.num.y, few{:}, varargin{:}), @(m, X) getfield(predict(m, X), 'cate_draws'); ...
+         'time', survival, @(m, X) getfield(predict(m, X), 'survival_mean'); ...
+         'time_since', @(X, varargin) bartmachine.bartMachineRecurrent(X, histories, r.num.end_time, few{:}, varargin{:}), ...
+         @(m, X) getfield(predict(m, X, histories(1:5), r.num.end_time(1:5)), 'expected_mean'); ...
+         'propensity', @(X, varargin) bartmachine.bartMachineBcf(X, r.num.treatment, r.num.y, 'NumEffectTrees', 3, few{:}, varargin{:}), @(m, X) getfield(bcfEffects(m, X), 'cate_draws')};
+for i = 1:size(cases, 1)
+    [name, build, draws] = cases{i, :};
+    named = struct(name, r.X.x1, 'x2', r.X.x2);
+    plain = struct('x1', r.X.x1, 'x2', r.X.x2);
+    lastwarn('');
+    m = build(named);
+    [said, id] = lastwarn();
+    assert(~isempty(strfind(said, sprintf('"%s" is called "x_%s"', name, name))) && strcmp(id, 'bartmachine:renamed'), said);
+    lastwarn('');
+    usual = build(plain);
+    loaded = bartmachine.fromBytes(m.toBytes());
+    assert(isempty(lastwarn()));
+    new = draws(m, rows(named, 1, 5));
+    assert(isequal(new, draws(usual, rows(plain, 1, 5))) && isequal(new, draws(loaded, rows(named, 1, 5))));   % the name changes nothing but the name
+    lastwarn('');
+    waiting = build(named, 'Wait', false);
+    assert(isempty(lastwarn()));
+    background = bartMachineWait(waiting);
+    assert(~isempty(strfind(lastwarn(), ['"x_' name '"'])) && isequal(background.toBytes(), m.toBytes()));
+end
+X = struct('time', r.X.x1, 'x2', r.X.x2);
+groups = @(g) toBytes(survival(X, 'NumTrees', 20, 'InteractionConstraints', g));
+assert(isequal(groups({{'time'}, [2 3]}), groups({1, [2 3]})) && ~isequal(groups({1, [2 3]}), groups({3, [2 1]})));   % the name is the covariate, 3 the time that the model adds
 end
 
 function progressAndStopping()

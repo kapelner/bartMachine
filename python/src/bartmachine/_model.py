@@ -143,6 +143,18 @@ def _warn_of_new_data(core: Any, X: Any) -> None:
         warnings.warn(text, stacklevel=4)
 
 
+def _fitted(make: Callable[[Any], Any], stacklevel: int = 3) -> Callable[[Any], Any]:
+    """What makes the model of one that the engine just fitted, with its warning about covariates that are called as a column that the model adds"""
+
+    def complete(core: Any) -> Any:
+        text = core.fit_warning()
+        if text:
+            warnings.warn(text, stacklevel=stacklevel)
+        return make(core)
+
+    return complete
+
+
 def _warn_of_few_permutations(num_permutations: int, alpha: float) -> None:
     text = _core.permutations_warning(num_permutations, alpha)
     if text:

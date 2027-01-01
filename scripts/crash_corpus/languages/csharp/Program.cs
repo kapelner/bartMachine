@@ -109,6 +109,9 @@ static string[][] Read(string path) => File.ReadAllText(path).Split('\n', String
 
 static double Number(string v) => v == "Inf" ? double.PositiveInfinity : v == "-Inf" ? double.NegativeInfinity : double.Parse(v);
 
+static T One<T>(string name) where T : struct, Enum => Enum.GetValues<T>().Cast<T?>().FirstOrDefault(e => string.Equals(e.ToString(), name.Replace("_", ""), StringComparison.OrdinalIgnoreCase))
+    ?? throw new NotSupportedException("the runner does not know " + name);
+
 static double[] Numbers(IEnumerable<string> v) => v.Select(Number).ToArray();
 
 static int[] Integers(IEnumerable<string> v) => v.Select(int.Parse).ToArray();
@@ -214,16 +217,34 @@ static ISavedModel Fit(Case c, BartData x, int threads)
             case "sparse": o = o with { Sparse = flag }; break;
             case "nonparametric_errors": o = o with { NonparametricErrors = flag }; break;
             case "quantile": o = o with { Quantile = Number(v[0]) }; break;
-            case "s_sq_y": o = o with { VarianceEstimate = v[0] == "var" ? VarianceEstimate.Variance : VarianceEstimate.Ols }; break;
-            case "response_transform": o = o with { ResponseTransform = Enum.Parse<ResponseTransform>(v[0], true) }; break;
+            case "alpha": o = o with { Alpha = Number(v[0]) }; break;
+            case "beta": o = o with { Beta = Number(v[0]) }; break;
+            case "k": o = o with { K = Number(v[0]) }; break;
+            case "q": o = o with { Q = Number(v[0]) }; break;
+            case "nu": o = o with { Nu = Number(v[0]) }; break;
+            case "mh_prob_steps": o = o with { MhProbSteps = (Number(v[0]), Number(v[1]), Number(v[2])) }; break;
+            case "cov_prior_vec": o = o with { CovPriorVec = Numbers(v) }; break;
+            case "sig_sq_est": o = o with { SigSqEst = Number(v[0]) }; break;
+            case "keep_leaf_y_avg": o = o with { KeepLeafYAvg = flag }; break;
+            case "s_sq_y": o = o with { VarianceEstimate = One<VarianceEstimate>(v[0] switch { "mse" => "ols", "var" => "variance", _ => v[0] }) }; break;
+            case "response_transform": o = o with { ResponseTransform = One<ResponseTransform>(v[0]) }; break;
             case "heteroskedastic": e = e with { Heteroskedastic = flag }; break;
             case "linear_covariates": e = e with { LinearCovariates = v }; break;
             case "random_intercepts": e = e with { RandomIntercepts = v[0] }; break;
             case "censored": e = e with { Censored = v.Select(f => f == "1").ToArray() }; break;
-            case "ordinal_link": e = e with { OrdinalLink = Enum.Parse<OrdinalLink>(v[0], true) }; break;
-            case "multiclass_method": m = m with { MulticlassMethod = Enum.Parse<MulticlassMethod>(v[0].Replace("_", ""), true) }; break;
-            case "family": w = w with { Family = Enum.Parse<CountFamily>(v[0].Replace("_", ""), true) }; break;
+            case "ordinal_link": e = e with { OrdinalLink = One<OrdinalLink>(v[0]) }; break;
+            case "multiclass_method": m = m with { MulticlassMethod = One<MulticlassMethod>(v[0]) }; break;
+            case "family": w = w with { Family = One<CountFamily>(v[0]) }; break;
             case "exposure": w = w with { Exposure = Numbers(v) }; break;
+            case "num_variance_trees": e = e with { NumVarianceTrees = int.Parse(v[0]) }; break;
+            case "variance_prior_sd": e = e with { VariancePriorSd = Number(v[0]) }; break;
+            case "num_time_points": w = w with { NumTimePoints = int.Parse(v[0]) }; break;
+            case "prior_sd": w = w with { PriorSd = Number(v[0]) }; break;
+            case "conf_level": (w, bcf) = (w with { ConfLevel = Number(v[0]) }, bcf with { ConfLevel = Number(v[0]) }); break;
+            case "impute": bcf = bcf with { Impute = flag }; break;
+            case "effect_alpha": bcf = bcf with { EffectAlpha = Number(v[0]) }; break;
+            case "effect_beta": bcf = bcf with { EffectBeta = Number(v[0]) }; break;
+            case "effect_k": bcf = bcf with { EffectK = Number(v[0]) }; break;
             case "num_effect_trees": bcf = bcf with { NumEffectTrees = int.Parse(v[0]) }; break;
             case "num_trees_cvs": cv = cv with { NumTreesCvs = Integers(v) }; break;
             case "k_cvs": cv = cv with { KCvs = Numbers(v) }; break;

@@ -501,6 +501,7 @@ bart::BcfFitOptions bcf_options(const py::dict& given, const py::dict& bcf) {
   set("overlap_cut", o.overlap_cut);
   set("exclude_flagged", o.exclude_flagged);
   set("conf_level", o.conf_level);
+  set("impute", o.impute);
   return o;
 }
 
@@ -1206,6 +1207,7 @@ PYBIND11_MODULE(_core, m) {
       .def("num_trees", &bart::WrapperModel::num_trees)
       .def("new_data_warning",
            [](const bart::WrapperModel& model, const py::list& columns, int num_rows) { return model.new_data_warning(Data(columns, num_rows).table); })
+      .def("fit_warning", &bart::WrapperModel::fit_warning)
       .def("summary", [](const bart::WrapperModel& model) { return results(model.summary()); })
       .def("summary_text", &bart::WrapperModel::summary_text)
       .def("fit_results", [](const bart::WrapperModel& model) { return results(model.fit_results()); })
@@ -1752,6 +1754,7 @@ PYBIND11_MODULE(_core, m) {
              return results(run([&] { return model.effects(data.table, p, conf_level, num_threads); }));
            })
       .def("summary_text", &bart::BcfModel::summary_text)
+      .def("fit_warning", &bart::BcfModel::fit_warning)
       .def("new_data_warning",
            [](const bart::BcfModel& model, const py::list& columns, int num_rows) { return model.new_data_warning(Data(columns, num_rows).table); });
 

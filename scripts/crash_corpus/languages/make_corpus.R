@@ -145,8 +145,9 @@ run <- function(case) {
   missing <- anyNA(X)
   options <- SMALL
   picked <- Filter(Negate(is.null), Map(function(values, i) values[[i]], OPTIONS, case$picks[[1]]))
-  picked <- picked[setdiff(names(picked), c(NOT_IN_LANGUAGES, if (spec$fun == "bart_machine_cv") c("num_trees", "sample_k", "sparse", "num_cuts")))]
+  picked <- picked[setdiff(names(picked), c(NOT_IN_LANGUAGES, if (spec$fun == "bart_machine_cv") c("num_trees", "sample_k", "sparse", "num_cuts", "k", "q", "nu", "alpha")))]
   options[names(picked)] <- picked
+  if (options$num_burn_in < 5) options$num_warm_start <- NULL # which is a part of it
   if (spec$fun == "bart_machine_cv") options$num_trees <- NULL
   if (!is.null(options$sample_k)) options$sample_k <- isTRUE(options$sample_k)
   if (!is.null(options$interaction_constraints)) options$interaction_constraints <- if (case$model == "linear_and_groups") NULL else as.list(names(X))

@@ -650,7 +650,7 @@ public static unsafe partial class Bart
         WrapperModel.StartCount(covariates, y, options, wrapperOptions, numThreads, verbose);
 
     /// <summary>Builds a Bayesian causal forest, R's bart_machine_bcf().</summary>
-    /// <param name="covariates">The covariates, without missing values and without a column named "propensity".</param>
+    /// <param name="covariates">The covariates; missing values are imputed unless <see cref="BcfOptions.Impute"/> is false.</param>
     /// <param name="treatment">0 or 1 per row, both present.</param>
     /// <param name="y">The response.</param>
     /// <param name="options">The settings of the forest of mu and of the sampler; null for <see cref="BcfModel.DefaultOptions"/>, from which others should start.</param>
@@ -667,7 +667,7 @@ public static unsafe partial class Bart
 
     /// <summary><see cref="BartMachineBcf"/> in the background, as <see cref="BartMachineNoWait"/>. A stop while the propensity scores are estimated leaves
     /// no model; one after that only shortens the outcome model.</summary>
-    /// <param name="covariates">The covariates, without missing values and without a column named "propensity".</param>
+    /// <param name="covariates">The covariates; missing values are imputed unless <see cref="BcfOptions.Impute"/> is false.</param>
     /// <param name="treatment">0 or 1 per row, both present.</param>
     /// <param name="y">The response.</param>
     /// <param name="options">The settings of the forest of mu and of the sampler; null for <see cref="BcfModel.DefaultOptions"/>, from which others should start.</param>

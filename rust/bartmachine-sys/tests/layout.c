@@ -338,6 +338,8 @@ static int32_t (*bcf_results_)(const bart_bcf*, bart_results**) = bart_bcf_resul
 static int32_t (*bcf_fit_results_)(const bart_bcf*, bart_results**) = bart_bcf_fit_results;
 static int32_t (*bcf_effects_)(const bart_bcf*, const bart_table*, const double*, double, int32_t, bart_results**) = bart_bcf_effects;
 static int32_t (*bcf_summary_text_)(const bart_bcf*, char*, size_t*) = bart_bcf_summary_text;
+static int32_t (*bcf_fit_warning_)(const bart_bcf*, char*, size_t*) = bart_bcf_fit_warning;
+static int32_t (*wrapper_fit_warning_)(const bart_wrapper*, char*, size_t*) = bart_wrapper_fit_warning;
 static int32_t (*bcf_new_data_warning_)(const bart_bcf*, const bart_table*, char*, size_t*) = bart_bcf_new_data_warning;
 static int32_t (*summary_values_)(const bart_model*, double, bart_results**) = bart_summary_values;
 static int32_t (*extended_summary_values_)(const bart_extended*, bart_results**) = bart_extended_summary_values;
@@ -512,6 +514,7 @@ int main(void) {
   FIELD(bart_bcf_options, overlap_cut);
   FIELD(bart_bcf_options, exclude_flagged);
   FIELD(bart_bcf_options, conf_level);
+  FIELD(bart_bcf_options, impute);
   printf("bart_check_options %zu\n", sizeof(bart_check_options));
   FIELD(bart_check_options, size);
   FIELD(bart_check_options, new_data);

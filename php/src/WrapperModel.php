@@ -77,6 +77,14 @@ final class WrapperModel
         return new self($model);
     }
 
+    /** Takes over a model that was just fitted, with R's warning (E_USER_WARNING) of covariates that have the name of a column that the model adds. */
+    private static function fitted(CData $model): self
+    {
+        $made = new self($model);
+        Native::warning(true, static fn (?CData $buffer, CData $size): int => Library::ffi()->bart_wrapper_fit_warning($model, $buffer, $size));
+        return $made;
+    }
+
     /** @return list<string> the roles of the forests, in order */
     public function roles(): array
     {
@@ -107,7 +115,7 @@ final class WrapperModel
         $covariates->use(static fn (CData $table) => Native::run(static fn (?CData $callback): int => $ffi->$function(
             ...[$table, ...$arguments, FFI::addr($o), FFI::addr($w), Native::threads($numThreads), ...($wait ? [$callback, null] : []), FFI::addr($out)]), $progress, $timeLimit));
         unset($keep, $keepToo);
-        return $wait ? new self($out) : new BartMachineBuild($out, static fn (CData $build): self => new self(BartMachineBuild::made($build, 'wrapper')));
+        return $wait ? self::fitted($out) : new BartMachineBuild($out, static fn (CData $build): self => self::fitted(BartMachineBuild::made($build, 'wrapper')));
     }
 
     /**

@@ -98,6 +98,12 @@ test_that("plots of columns that share a name, and the test of too few residuals
 	expect_error(check_assumption_error_normality(fit_cc(X_cc[1:2, ], c(0, 1))), "at least 3 residuals")
 })
 
+test_that("bartMachineCV says how to give what it cross-validates", {
+	expect_error(bartMachineCV(X_cc, y_cc, k = 3, verbose = FALSE), "k_cvs = 3")
+	expect_error(bartMachineCV(X_cc, y_cc, num_trees = 20, verbose = FALSE), "num_trees_cvs = 20")
+	expect_error(bartMachineCV(X_cc, y_cc, q = 0.9, verbose = FALSE), "nu_q_cvs")
+})
+
 test_that("a missing text is predicted the same whichever rows come with it, also by a saved model", {
 	X = data.frame(x1 = X_cc$x1, t = replace(as.character(X_cc$g), 1:15, NA))
 	m = fit_cc(X, y_cc, use_missing_data = TRUE)

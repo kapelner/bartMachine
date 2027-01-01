@@ -16,7 +16,7 @@ from . import _core
 from ._background import BartMachineBuild, refuse_in_background
 from ._data import Table, _is_frame, new_table, training_table
 from ._model_checks import ModelChecks
-from ._model import Options, Progress, _options, _threads, _warn_of_new_data
+from ._model import Options, Progress, _fitted, _options, _threads, _warn_of_new_data
 
 Floats = NDArray[np.float64]
 #: Results of the engine by name, each a NumPy array with its dimensions (a vector, or a matrix: rows, then columns)
@@ -365,14 +365,10 @@ def _wrapper_from_bytes(data: bytes) -> WrapperModel:
 
 
 def _covariates(X: Any, options: dict[str, Any], added: Sequence[str] = ()) -> tuple[Table, int, dict[str, Any]]:
-    """The table, its rows and the options. added: the columns the model adds after the covariates, which interaction_constraints may name (or
-    number, from the number of covariates on)."""
+    """The table, its rows and the options. added: the columns the model adds after the covariates, which interaction_constraints may number, from the
+    number of covariates on, or name, unless a covariate has the name: it is then that covariate."""
     table, rows = training_table(X)
-    names = [c[0] for c in table]
-    for name in added:
-        if name in names:
-            raise ValueError(f'a covariate is called "{name}", as a column that the model adds: rename it')
-    return table, rows, _options(options, names + list(added))
+    return table, rows, _options(options, [c[0] for c in table] + list(added))
 
 
 def bart_machine_causal(
@@ -398,7 +394,8 @@ def bart_machine_causal(
     """Causal effects of a binary treatment (R: ``bart_machine_causal()``): a BART model of y given the covariates and the treatment (and
     the propensity score), whose differences at treatment 1 and 0 are the effects.
 
-    :param X: the covariates, as for :func:`bartmachine.bart_machine`.
+    :param X: the covariates, as for :func:`bartmachine.bart_machine`. One of numbers that has the name of a column that the model adds (below), here and in the other functions, is
+        called ``x_<name>`` in the trees, with a warning; new data keep the name.
     :param treatment: 0 or 1 per row (both must occur).
     :param y: the response; 0 or 1 with ``binary``.
     :param binary: y is 0/1 and the effects are differences of P(y = 1).
@@ -417,8 +414,8 @@ def bart_machine_causal(
     :param wait: as for :func:`bartmachine.bart_machine`: False returns a :class:`bartmachine.BartMachineBuild` at once, here and in the other functions.
     :param options: those of :func:`bartmachine.bart_machine` (:class:`bartmachine.Options`), for every forest; ``sparse`` is off here unless it is given; ``factor_orders`` is not taken. The groups
         of ``interaction_constraints`` may name the columns the model adds (``"treatment"``, ``"propensity_score"``; ``"time"`` for survival and
-        competing risks; ``"time"``, ``"num_previous"``, ``"time_since"`` for recurrent events), or number them after the covariates; an added
-        column that no group names interacts with every column."""
+        competing risks; ``"time"``, ``"num_previous"``, ``"time_since"`` for recurrent events), or number them after the covariates, which is the only way to
+        mean them if a covariate has the name; an added column that no group names interacts with every column."""
     refuse_in_background(wait, progress)
     table, rows, given = _covariates(X, dict(options), ["treatment"] + ([] if propensity is False else ["propensity_score"]))
     if overlap_rule is not None and overlap_rule not in ("sd", "chisq"):
@@ -434,7 +431,7 @@ def bart_machine_causal(
                        overlap_cut=overlap_cut, exclude_flagged=exclude_flagged, event_level=event_level, conf_level=conf_level, added_weights=added_weights,
                        sparse_covariates_only=sparse_covariates_only)
     args = (table, rows, _vector("treatment", treatment, rows), _vector("y", y, rows), given, wrapper, _threads(num_threads))
-    return CausalModel(_core.WrapperModel.fit_causal(*args, progress)) if wait else BartMachineBuild(_core.ModelBuild.fit_causal(*args), CausalModel)
+    return _fitted(CausalModel)(_core.WrapperModel.fit_causal(*args, progress)) if wait else BartMachineBuild(_core.ModelBuild.fit_causal(*args), _fitted(CausalModel))
 
 
 def _events(X: Any, time: Any, event: Any, num_time_points: int | None, conf_level: float | None, added_weights: Sequence[float] | None,
@@ -453,7 +450,9 @@ def _events(X: Any, time: Any, event: Any, num_time_points: int | None, conf_lev
         raise ValueError("competing risks need at least two types of event (codes 1 and 2): for one, use bart_machine_survival")
     wrapper = _wrapper(num_time_points=num_time_points, conf_level=conf_level, added_weights=added_weights)
     args = (table, rows, _vector("time", time, rows), codes, given, wrapper, _threads(num_threads))
-    return SurvivalModel(_core.WrapperModel.fit_events(*args, progress)) if wait else BartMachineBuild(_core.ModelBuild.fit_events(*args), SurvivalModel)
+    if wait:
+        return _fitted(SurvivalModel, 4)(_core.WrapperModel.fit_events(*args, progress))
+    return BartMachineBuild(_core.ModelBuild.fit_events(*args), _fitted(SurvivalModel))
 
 
 def bart_machine_survival(
@@ -525,7 +524,7 @@ def bart_machine_recurrent(
     histories = _histories(event_times, end_time, rows)
     wrapper = _wrapper(num_time_points=num_time_points, conf_level=conf_level, added_weights=added_weights)
     args = (table, rows, *histories, given, wrapper, _threads(num_threads))
-    return RecurrentModel(_core.WrapperModel.fit_recurrent(*args, progress)) if wait else BartMachineBuild(_core.ModelBuild.fit_recurrent(*args), RecurrentModel)
+    return _fitted(RecurrentModel)(_core.WrapperModel.fit_recurrent(*args, progress)) if wait else BartMachineBuild(_core.ModelBuild.fit_recurrent(*args), _fitted(RecurrentModel))
 
 
 def bart_machine_hurdle(

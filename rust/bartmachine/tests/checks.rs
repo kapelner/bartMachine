@@ -485,7 +485,18 @@ fn talk() {
     let Ok(what) = std::env::var(TALK) else { return };
     println!("BEGIN");
     eprintln!("BEGIN");
-    if let Some(scores) = what.trim_end_matches(" quiet").strip_prefix("bcf") {
+    if let Some(name) = what.strip_prefix("named ") {
+        let d = columns("wrappers");
+        let x = Table::new().numbers(name, numbers(&d["x1"])).unwrap();
+        let o = Options::new().num_trees(5).num_burn_in(5).num_samples(10).num_chains(1).seed(7);
+        let (z, y) = (numbers(&d["treatment"]), numbers(&d["y"]));
+        if name == "propensity" {
+            drop(o.bart_machine_bcf_no_wait(&x, &z, &y, &BcfOptions::new()).unwrap().bart_machine_wait().unwrap());
+        } else {
+            let file = o.bart_machine_causal(&x, &z, &y, &WrapperOptions::new()).unwrap().to_bytes().unwrap();
+            drop(from_bytes(&file).unwrap()); // without the warning
+        }
+    } else if let Some(scores) = what.trim_end_matches(" quiet").strip_prefix("bcf") {
         let d = columns("wrappers");
         let mut bcf = BcfOptions::new().num_effect_trees(2);
         bcf.propensity = (scores == "_given").then(|| vec![0.5; 80]);
@@ -519,6 +530,17 @@ fn what_verbose_fits_print() {
     assert_eq!(said("mixed_options"), (options.trim_end_matches('\n').to_string(), String::new()));
     for what in EXTENDED.map(|(name, _)| format!("{name} quiet")).into_iter().chain(["interval quiet", "ordinal_cloglog quiet", "mixed_options quiet", "bcf_given", "bcf quiet"].map(String::from)) {
         assert_eq!(said(&what), (String::new(), String::new()), "{what}");
+    }
+}
+
+/// On the standard error and always, here of options that are not verbose
+#[test]
+fn a_covariate_with_the_name_of_an_added_column_is_told() {
+    for name in ["treatment", "propensity"] {
+        let output = Command::new(std::env::current_exe().unwrap()).args(["--exact", "talk", "--nocapture"]).env(TALK, format!("named {name}")).output().unwrap();
+        let text = String::from_utf8(output.stderr).unwrap();
+        assert!(output.status.success(), "{text}");
+        assert_eq!(text.matches(&format!("\"{name}\" is called \"x_{name}\"")).count(), 1, "{text}");
     }
 }
 
