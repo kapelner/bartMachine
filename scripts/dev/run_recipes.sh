@@ -40,7 +40,7 @@ case $lang in
   erlang) dir=erlang ext=exprs
     cmd=(erl -noshell -pa _build/default/lib/bartmachine/ebin -eval
          'case file:eval(hd(init:get_plain_arguments())) of ok -> halt(0); Error -> io:format("~p~n", [Error]), halt(1) end.' -extra) ;;
-  stata) dir=. ext=do cmd=("$python" stata/tests/recipes_run.py) ;;   # the ado files and the plugin, with a stand-in for Stata
+  stata) dir=build/recipes-stata ext=do cmd=("$python" "$root/stata/tests/recipes_run.py") ;;   # the ado files and the plugin, with a stand-in for Stata
   *) echo "unknown language: $lang" >&2; exit 2 ;;
 esac
 

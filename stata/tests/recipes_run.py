@@ -379,6 +379,9 @@ class Expression:
                 return column(ESAMPLE)[self.rows] if ESAMPLE in state().variables else np.zeros(len(self.rows))
             value = self.stata.result(name, inner)
             return value if isinstance(value, str) else np.float64(value)
+        if name == "replay":  # a command given again without a variable list: nothing, or only options
+            self.expect(")")
+            return np.float64(self.stata.given == "" or self.stata.given.startswith(","))
         a = self.arguments()
         n = len(self.rows)
         one = {"abs": np.abs, "exp": np.exp, "ln": np.log, "log": np.log, "sqrt": np.sqrt, "ceil": np.ceil, "floor": np.floor, "int": np.trunc,
@@ -439,6 +442,7 @@ class Stata:
         self.folder = folder
         self.e, self.r, self.rc = {}, {}, 0
         self.files, self.quiet, self.count, self.graphs = {}, 0, 0, 0
+        self.given = ""  # what follows the name of the program that runs
 
     def say(self, text=""):
         if not self.quiet:
@@ -672,13 +676,14 @@ class Stata:
         arguments = {"0": rest}
         arguments.update({str(i): unquote(word) for i, word in enumerate(words_of(rest), 1)})
         mine = Frame(arguments, programs, kind)
-        before = self.quiet
+        before, given = self.quiet, self.given
+        self.given = rest
         try:
             self.run(lines, mine)
         except Leave:
             pass
         finally:
-            self.quiet = before
+            self.quiet, self.given = before, given
             if mine.kept:
                 self.back(mine.kept[0])
             for name in mine.temporary:
@@ -966,7 +971,19 @@ class Stata:
         raise Exit(198, f"matrix {rest}")
 
     def do_label(self, rest, frame):
-        if not rest.startswith("variable "):
+        what, _, more = rest.partition(" ")
+        if what == "define":
+            words = words_of(split_top(more, ",")[0])
+            labels = state().value_labels.setdefault(words[0], {})
+            labels.update({int(number): unquote(text) for number, text in zip(words[1::2], words[2::2])})
+        elif what == "values":
+            variable, name = more.split()
+            state().var_labels[matches(variable)[0]] = name
+        elif what == "drop":
+            if more.strip() not in state().value_labels:
+                raise Exit(111, f"value label {more.strip()} not found")
+            del state().value_labels[more.strip()]
+        elif what != "variable":
             raise Exit(198, f"label {rest}")
 
     def do_drop(self, rest, frame):

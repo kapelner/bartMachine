@@ -294,7 +294,7 @@ bart_machine_aft_survival(aft, X[test[1:3], ], times = c(5, 10, 20))$survival   
 ordered_fit <- bartMachine(X[train, ], factor(y_three[train], ordered = TRUE), num_trees = 50, seed = 1)   # levels from the lowest; uses their order, unlike recipe 2
 p_ordered <- predict(ordered_fit, X[test, ])              # rows x levels of probabilities; type = "class": the levels
 noisy <- bartMachine(X[train, ], y[train], heteroskedastic = TRUE, num_trees = 50, seed = 1)   # variance_prior_sd = 0.75 (2.4.0; default 1.5) lets the noise vary less
-rowMeans(bart_machine_get_sd_posterior(noisy, X[test[1:3], ]))      # the standard deviation of the noise at each row
+bart_machine_get_sd_posterior(noisy, X[test[1:3], ])$sd_hat          # the standard deviation of the noise at each row; also its draws
 stopifnot(ncol(parts$beta) == 1, all(abs(rowSums(p_ordered) - 1) < 1e-9))
 ```
 
