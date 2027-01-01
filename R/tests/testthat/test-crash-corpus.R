@@ -198,3 +198,76 @@ test_that("a level that training did not have is ignored with a warning by the w
 	p = suppressWarnings(predict(models[[1]], new))$summary
 	expect_equal(p[-1, ], predict(models[[1]], known)$summary[-1, ], tolerance = 1e-12)
 })
+
+# ---- found by scripts/crash_corpus/suites ----
+
+test_that("the noise is not taken for zero if a regression on the predictors fits the response exactly", {
+	set.seed(3)
+	n = 30
+	for (p in c(28, 29, 30)){
+		X = as.data.frame(matrix(rnorm(n * p), n))
+		y = X[[1]] + rnorm(n)
+		m = fit_cc(X, y)
+		expect_gt(m$sig_sq_est, 1e-3, label = paste("the estimate with", p, "predictors"))
+	}
+	# also if its columns are combinations of each other, and the rest as many as the rows
+	X = as.data.frame(matrix(rnorm(n * 26), n))
+	X$g = factor(rep(c("a", "b", "c", "d"), length.out = n))
+	expect_gt(fit_cc(X, rnorm(n))$sig_sq_est, 1e-3)
+	# and where there is enough data, it is that of lm(), as ever
+	X = data.frame(a = X_cc$x1, b = rnorm(n_cc))
+	expect_equal(fit_cc(X, y_cc)$sig_sq_est, sum(residuals(lm(y_cc ~ a + b, X))^2) / (n_cc - 1), tolerance = 1e-10)
+})
+
+test_that("a data.table that is changed in place changes neither the model nor a later prediction", {
+	skip_if_not_installed("data.table") #not a dependency, not even a suggested one
+	as_data_table = getExportedValue("data.table", "as.data.table")
+	set_column = getExportedValue("data.table", "set")
+	D = as_data_table(X_cc)
+	m = fit_cc(D, y_cc)
+	new = as_data_table(X_cc[1:5, ])
+	first = predict(m, new, verbose = FALSE)
+	set_column(new, j = "x1", value = 1 - new$x1)
+	expect_identical(predict(m, new, verbose = FALSE), predict(fit_cc(X_cc, y_cc), transform(X_cc[1:5, ], x1 = 1 - x1), verbose = FALSE))
+	set_column(D, j = "x1", value = 0)
+	expect_identical(predict(m, X_cc[1:5, ], verbose = FALSE), first)
+	expect_false(identical(predict(m, D, verbose = FALSE), m$y_hat_train))
+})
+
+test_that("the p-values and intervals do not depend on the unit of the response", {
+	m = fit_cc(X_cc, y_cc, s_sq_y = "var")
+	tiny = fit_cc(X_cc, y_cc * 2^-30, s_sq_y = "var")
+	p_values = function(m) check_assumption_independence(m, groups = X_cc$g, coordinates = cbind(X_cc$x1, rev(X_cc$x1)), tests = c("groups", "morans_i"), seed = 1, plot = FALSE)$p_value
+	expect_identical(p_values(tiny), p_values(m))
+	for (more in list(list(heteroskedastic = TRUE), list(nonparametric_errors = TRUE))){
+		intervals = function(scale, offset = 0) (calc_prediction_intervals(do.call(fit_cc, c(list(X_cc, y_cc * scale + offset, s_sq_y = "var"), more)), X_cc[1:4, ]) - offset) / scale
+		expect_equal(intervals(2^-45), intervals(1), tolerance = 1e-6, label = names(more))
+		far = intervals(1, 2^36)
+		expect_true(all(far[, 1] < far[, 2]), label = names(more))
+		expect_equal(far, intervals(1), tolerance = 1e-3, label = names(more))
+	}
+})
+
+test_that("arguments that were accepted without a sense, or reached R or C++ unchecked", {
+	expect_error(linearity_test(X = X_cc, y = 1, plot = FALSE, verbose = FALSE), "one response per row")
+	expect_error(fit_cc(X_cc, y_cc, sig_sq_est = Inf), "finite")
+	expect_error(fit_cc(X_cc, y_cc, cov_prior_vec = numeric(0)), "cov_prior_vec")
+	expect_error(bartMachineCV(X_cc, y_cc, alpha = c(0.5, 2, NA), verbose = FALSE), "alpha")
+	expect_error(bartMachineCV(X_cc, y_cc, num_trees_cvs = c(5, NA), verbose = FALSE), "num_trees_cvs")
+	m = fit_cc(X_cc, y_cc)
+	expect_error(pd_plot(m, 1.5, verbose = FALSE), "column number")
+	expect_error(pd_plot(m, NA, verbose = FALSE), "column number")
+	expect_error(bart_predict_for_test_data(m, X_cc[1:2, ], c(1, NA), verbose = FALSE), "missing or infinite")
+	expect_error(plot_convergence_diagnostics(m, plots = NULL, verbose = FALSE), "plots")
+	expect_error(bart_machine_convergence_diagnostics(saved_cc(m), verbose = FALSE), "num_rows = 0")
+	z = rep(0:1, n_cc / 2)
+	few = list(num_trees = 5, num_effect_trees = 3, num_burn_in = 5, num_samples = 5, num_chains = 1, seed = 1, verbose = FALSE)
+	b = do.call(bart_machine_bcf, c(list(X_cc, z, y_cc), few))
+	for (propensity in list(-5, NA, c(0.5, NA), rep(2, 2))) expect_error(bcf_effects(b, X_cc[1:2, ], propensity = propensity), "propensity")
+	expect_error(do.call(bart_machine_bcf, c(list(X_cc, z, y_cc, k = "2"), few)), "'k'")
+	cv = bartMachineCV(X_cc, y_cc, num_trees_cvs = 5, k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), k_folds = 2, run_in_sample = FALSE, num_burn_in = 5, num_samples = 5, verbose = FALSE)
+	expect_false(cv$run_in_sample)
+	scaled = X_cc
+	scaled$x1 = scale(scaled$x1)
+	expect_s3_class(do.call(bart_machine_count, c(list(X = scaled, y = rpois(n_cc, 2)), args_cc)), "bartMachineCount")
+})

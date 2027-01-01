@@ -4021,6 +4021,9 @@ class Imputer {
       others.table.columns.push_back(std::move(other));
     }
     const LevelsInUse in_use(others.table);  // as R's bartMachine() makes them: some levels may be only in the rows that are left out
+    Table predictors = in_use.table;         // and a factor that is missing in all of these rows has none, and so no column in the matrix
+    predictors.columns.erase(std::remove_if(predictors.columns.begin(), predictors.columns.end(), [](const Column& other) { return other.codes != nullptr && other.levels.empty(); }),
+                             predictors.columns.end());
     const auto with_defaults = [&](FitOptions& o) {
       o.num_samples = SAMPLES;
       o.use_missing_data = true;
@@ -4032,12 +4035,12 @@ class Imputer {
       if (out.levels.size() > 2) {
         MulticlassFitOptions o;
         with_defaults(o);
-        out.several = std::make_shared<const Multiclass>(Multiclass::fit(in_use.table, classes.data(), out.levels, o, num_threads_));
+        out.several = std::make_shared<const Multiclass>(Multiclass::fit(predictors, classes.data(), out.levels, o, num_threads_));
       } else {
         FitOptions o;
         with_defaults(o);
         o.classification = !out.levels.empty();
-        out.model = std::make_shared<const BartModel>(BartModel::fit(in_use.table, y.data(), o, num_threads_));
+        out.model = std::make_shared<const BartModel>(BartModel::fit(predictors, y.data(), o, num_threads_));
       }
     } catch (const std::invalid_argument& e) {
       throw std::invalid_argument("the missing values of the covariate \"" + c.name + "\" cannot be imputed: " + e.what());
@@ -4196,7 +4199,9 @@ BcfModel BcfModel::build(const Table& data, const double* treatment, const doubl
       propensity_model = std::make_unique<BartModel>(
           BartModel::fit(covariates, treatment, p, num_threads, progress ? ShareDone([&](double share) { return progress(share * share_before); }) : nullptr));
     }
-    scores = ModelAssembly::in_sample(*propensity_model);
+    // as effects() computes those of new rows: the in-sample ones differ in the last bits, and a split at the score of a row would send it the other way in new data
+    scores.resize(static_cast<std::size_t>(n));
+    propensity_model->predict(covariates, num_threads, scores.data());
   }
   require(static_cast<int>(scores.size()) == n, "there must be one propensity score per row");
   check_scores(scores.data(), n);

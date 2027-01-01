@@ -77,9 +77,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
   assert_flag(debug_log)
   assert_flag(run_in_sample)
   assert_choice(s_sq_y, c("mse", "var"))
-  assert_number(sig_sq_est, lower = .Machine$double.eps, null.ok = TRUE)
+  assert_number(sig_sq_est, lower = .Machine$double.eps, finite = TRUE, null.ok = TRUE)
   assert_flag(print_tree_illustrations)
-  assert_numeric(cov_prior_vec, lower = .Machine$double.eps, null.ok = TRUE)
+  assert_numeric(cov_prior_vec, lower = .Machine$double.eps, finite = TRUE, any.missing = FALSE, min.len = 1, null.ok = TRUE)
   assert_list(interaction_constraints, null.ok = TRUE)
   assert_flag(use_missing_data)
   assert_flag(missing_indicators)
@@ -137,6 +137,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	if (!inherits(X, "data.frame")){
 		stop(paste("The training data X must be a data frame."), call. = FALSE)	
 	}
+	X = own_data(X)
 	if (soft_splits){ #a prototype (bart_package_soft_splits.R)
 		stop_if_not_for_soft_splits(y, as.list(environment()))
 	}
@@ -719,7 +720,8 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
   assert_data_frame(X, null.ok = TRUE)
   if (!is.null(y)) assert_atomic_vector(y)
   assert_data_frame(Xy, null.ok = TRUE)
-  assert_integerish(num_trees_cvs, lower = 1, min.len = 1)
+  assert_integerish(num_trees_cvs, lower = 1, any.missing = FALSE, min.len = 1)
+  assert_int(dots$seed, null.ok = TRUE, .var.name = "seed")
   assert_numeric(k_cvs, lower = .Machine$double.eps, any.missing = FALSE, min.len = 1, null.ok = TRUE)
   assert_list(nu_q_cvs, null.ok = TRUE)
   assert_number(k_folds, lower = 2) # Inf: leave-one-out
@@ -1036,6 +1038,7 @@ resolve_alpha_cvs = function(alpha_cvs, alpha_cvs_given, dots){
 			stop("Give \"alpha_cvs\" or \"alpha\", not both: bartMachineCV cross-validates alpha over alpha_cvs (use a single value, e.g. alpha_cvs = ", dots$alpha, ", to fix it).", call. = FALSE)
 		}
 		#build_bart_machine validates this alpha as it did before alpha_cvs existed
+		assert_number(dots$alpha, lower = 0, upper = 1, .var.name = "alpha")
 		alpha_cvs = dots$alpha
 		dots$alpha = NULL
 		return(list(alpha_cvs = alpha_cvs, dots = dots))

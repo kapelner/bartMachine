@@ -51,6 +51,7 @@ class LeastSquares {
   double squares_without(const std::vector<double>& y, const std::vector<Block>& more) const;
   std::vector<double> column_of(const Columns& x, int j) const;
   std::vector<double> response(const std::vector<double>& y) const;
+  int n_;  // the records of the predictors
   std::vector<int> rows_;
   std::vector<Block> blocks_;
   bool impute_;

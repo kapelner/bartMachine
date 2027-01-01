@@ -41,7 +41,7 @@ new data keep the name.}
 \item{y}{A numeric response.}
 
 \item{propensity}{The propensity scores of the rows, or \code{NULL} to estimate them with a probit bartMachine of the treatment on \code{X}
-(its in-sample posterior means).}
+(its predictions for these rows).}
 
 \item{num_trees, alpha, beta, k}{The number of trees and the prior of the trees of \eqn{\mu}, as in \code{\link{build_bart_machine}}.}
 

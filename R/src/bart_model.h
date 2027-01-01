@@ -136,7 +136,7 @@ class VarianceEstimator {
   double estimate_with(const Columns& x, const std::vector<int>& columns, const std::vector<double>& y) const;
 
  private:
-  double estimate_by(const std::vector<double>& y, const std::function<double(const std::vector<double>&)>& residual_squares) const;
+  double estimate_by(const std::vector<double>& y, int more_columns, const std::function<double(const std::vector<double>&)>& residual_squares) const;
   PriorVariance prior_;
   std::shared_ptr<const LeastSquares> design_;  // null where the sample variance of the response is used
 };

@@ -8,7 +8,13 @@ final class CovariateNamesTests: XCTestCase {
     private var x2: [Double] { (0..<n).map { Double($0 * 23 % n) / 60 } }
     private var z: [Double] { (0..<n).map { Double($0 % 2) } }
     private var time: [Double] { (0..<n).map { Double(1 + $0 % 4) } }
-    private var y: [Double] { (0..<n).map { x1[$0] + z[$0] + 0.1 * Double($0 % 3) } }
+    private var y: [Double] {
+        let a = x1, b = z
+        return (0..<n).map { (i: Int) -> Double in
+            let rest = 0.1 * Double(i % 3)
+            return a[i] + b[i] + rest
+        }
+    }
 
     private func small(_ start: BartOptions) -> BartOptions {
         var o = start

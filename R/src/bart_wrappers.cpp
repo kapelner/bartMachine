@@ -597,7 +597,9 @@ BcfFit fit_bcf(BcfPlan plan, int num_threads, const BetweenSlices& between_slice
           between_slices(progress);
         }
       });
-  std::copy(out.scores_model.in_sample_mean.begin(), out.scores_model.in_sample_mean.end(), plan.x.begin() + static_cast<std::ptrdiff_t>(plan.scores_column) * n);
+  // as the scores of new rows are computed: those summed up during the sampling differ in the last bits, and a split at the score of a record would send it the other way in new data
+  predict(out.scores_model.view(plan.scores_spec, static_cast<int>(plan.scores_x.size() / n)), out.scores_model.scale, plan.scores_x.data(), n, num_threads, nullptr,
+          plan.x.data() + static_cast<std::ptrdiff_t>(plan.scores_column) * n);
   // the prior of sigma^2 comes from the regression on the treatment too
   std::vector<double> design = plan.x;
   design.insert(design.end(), treatment.begin(), treatment.end());

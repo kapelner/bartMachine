@@ -421,14 +421,14 @@ VarianceEstimator::VarianceEstimator(const PriorVariance& prior, const Columns& 
 }
 
 double VarianceEstimator::estimate(const std::vector<double>& y) const {
-  return estimate_by(y, [this](const std::vector<double>& y_trans) { return design_->residual_squares(y_trans); });
+  return estimate_by(y, 0, [this](const std::vector<double>& y_trans) { return design_->residual_squares(y_trans); });
 }
 
 double VarianceEstimator::estimate_with(const Columns& x, const std::vector<int>& columns, const std::vector<double>& y) const {
-  return estimate_by(y, [&](const std::vector<double>& y_trans) { return design_->residual_squares_with(x, columns, y_trans); });
+  return estimate_by(y, static_cast<int>(columns.size()), [&](const std::vector<double>& y_trans) { return design_->residual_squares_with(x, columns, y_trans); });
 }
 
-double VarianceEstimator::estimate_by(const std::vector<double>& y, const std::function<double(const std::vector<double>&)>& residual_squares) const {
+double VarianceEstimator::estimate_by(const std::vector<double>& y, int more_columns, const std::function<double(const std::vector<double>&)>& residual_squares) const {
   const double lowest = *std::min_element(y.begin(), y.end());
   const double range = *std::max_element(y.begin(), y.end()) - lowest;
   if (prior_.from == PriorVariance::From::given) {
@@ -442,6 +442,10 @@ double VarianceEstimator::estimate_by(const std::vector<double>& y, const std::f
   if (num == 0 && range > 0) {
     throw std::invalid_argument("The data does not have enough full records to estimate a naive prediction error. Please rerun with "
                                 "\"impute_for_lm\" set to true.");
+  }
+  // a regression with as many coefficients as records fits them exactly, whatever the noise is
+  if (static_cast<int>(num) <= design_->design_rank() + more_columns) {
+    return sample_variance(y_trans.data(), static_cast<int>(y.size()));
   }
   // the variance of the residuals, whose mean is 0, with lm's divisor
   return residual_squares(y_trans) / (static_cast<double>(num) - 1);
@@ -541,7 +545,10 @@ void run_builds(int num_builds, int num_chains, int num_threads, const std::stri
 double largest_residual(const Columns& x, const std::vector<double>& y, bool impute, bool variance_only) {
   std::vector<double> residuals;
   if (!variance_only && x.p < x.n) {
-    residuals = LeastSquares(x, impute).residuals(y);
+    const LeastSquares design(x, impute);
+    if (static_cast<int>(design.rows().size()) > design.design_rank()) {  // else it fits exactly
+      residuals = design.residuals(y);
+    }
   }
   if (residuals.empty()) {  // also if every record misses a predictor
     double mean = 0;

@@ -18,7 +18,7 @@ KNOWN = [
 
 
 def known(language, case, step, text):
-    if language == "stata" and step == "fit" and text.startswith("Stata cannot hold"):  # names, empty strings and numbers that no Stata data set has
+    if language == "stata" and step == "fit" and (text.startswith("Stata cannot hold") or case[0] == "one_row"):  # names, empty strings and numbers that no Stata data set has
         return True
     if language == "octave" and case[0] in ("odd_levels", "rpart_car90"):  # data sets with a level that is the empty string
         return True

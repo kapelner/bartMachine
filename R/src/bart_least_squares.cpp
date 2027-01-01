@@ -181,6 +181,9 @@ std::vector<double> LeastSquares::column_of(const Columns& x, int j) const {
 }
 
 std::vector<double> LeastSquares::response(const std::vector<double>& y) const {
+  if (static_cast<int>(y.size()) != n_) {
+    throw std::invalid_argument("the response must have a value for every record of the predictors");
+  }
   std::vector<double> out(rows_.size());
   for (std::size_t i = 0; i < rows_.size(); i++) {
     out[i] = y[rows_[i]];
@@ -188,7 +191,7 @@ std::vector<double> LeastSquares::response(const std::vector<double>& y) const {
   return out;
 }
 
-LeastSquares::LeastSquares(const Columns& x, bool impute, const std::vector<int>& without, int num_threads) : impute_(impute) {
+LeastSquares::LeastSquares(const Columns& x, bool impute, const std::vector<int>& without, int num_threads) : n_(x.n), impute_(impute) {
   const int n = x.n;
   // with imputation, a predictor without any values is not in the design
   std::vector<int> cols;

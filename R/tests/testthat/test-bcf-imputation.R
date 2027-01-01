@@ -63,6 +63,17 @@ test_that("new data are imputed by the same models", {
 	expect_s3_class(check_causal_assumptions(causal, plot = FALSE, k_folds = 2, seed = 1), "bartMachine_check")
 })
 
+test_that("the training rows have the same effects as new data, also with estimated propensity scores", {
+	for (seed in 1:12){
+		set.seed(seed)
+		X = data.frame(a = runif(60), b = rnorm(60))
+		z = rbinom(60, 1, pnorm(X$a - 0.5))
+		m = bart_machine_bcf(X, z, X$a + z * (1 + X$b) + rnorm(60, 0, 0.3), num_trees = 10, num_effect_trees = 5, num_burn_in = 20, num_samples = 20, num_chains = 1, seed = seed, verbose = FALSE)
+		expect_identical(unname(m$propensity), unname(predict(m$propensity_model, X, verbose = FALSE)))
+		expect_equal(unname(bcf_effects(m, X)$cate_draws), unname(m$cate_draws), tolerance = 1e-12)
+	}
+})
+
 test_that("what cannot be imputed is said, and the simple cases", {
 	expect_error(bcf_im(cbind(X_im, m = NA_real_)), "only missing values")
 	expect_error(bcf_im(with_missing, impute = FALSE), "impute = TRUE")

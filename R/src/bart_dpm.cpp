@@ -597,7 +597,8 @@ std::vector<double> error_mixture_intervals(const ErrorDraws& errors, const std:
   std::vector<double> out(static_cast<std::size_t>(n) * 2);
   parallel_blocks(n, num_cores, [&]() {
     return [&, center = std::vector<double>(num), z = std::vector<double>(num)](int i) mutable {
-      const auto of_sample = [&](int s) { return means[static_cast<std::size_t>(s) * n + i]; };
+      double shift = 0;
+      const auto of_sample = [&](int s) { return means[static_cast<std::size_t>(s) * n + i] - shift; };
       double mean = 0, square = 0;
       for (int s = 0; s < samples; s++) {
         mean += of_sample(s);
@@ -607,6 +608,10 @@ std::vector<double> error_mixture_intervals(const ErrorDraws& errors, const std:
         square += (of_sample(s) - mean) * (of_sample(s) - mean);
       }
       const double sd = std::sqrt(all.variance + square / samples);
+      if (std::fabs(mean) > 1e7 * sd) {  // the tolerance below is relative to the numbers, which are then far larger than the width
+        shift = mean;
+        mean = 0;
+      }
       for (int k = 0; k < num; k++) {
         center[k] = of_sample(all.sample[k]) + all.mean[k];
       }
@@ -647,7 +652,7 @@ std::vector<double> error_mixture_intervals(const ErrorDraws& errors, const std:
           }
           b = y, f_b = f;
         }
-        out[static_cast<std::size_t>(e) * n + i] = b;
+        out[static_cast<std::size_t>(e) * n + i] = b + shift;
       }
     };
   });

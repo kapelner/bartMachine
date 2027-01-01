@@ -964,7 +964,7 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
 #' @export
 plot_convergence_diagnostics = function(bart_machine, plots = c("sigsqs", "mh_acceptance", "num_nodes", "tree_depths"), verbose = TRUE){
   assert_class(bart_machine, "bartMachine")
-  assert_subset(plots, c("sigsqs", "mh_acceptance", "num_nodes", "tree_depths"))
+  assert_subset(plots, c("sigsqs", "mh_acceptance", "num_nodes", "tree_depths"), empty.ok = FALSE)
   assert_flag(verbose)
 
   check_model(bart_machine)
@@ -1298,7 +1298,7 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
   upper_ci = if (is.null(dots$upper_ci)) 1 - (1 - conf_level) / 2 else dots$upper_ci
   assert_class(bart_machine, "bartMachine")
   # j checked manually later because it can be numeric or character
-  assert_numeric(levs, lower = 0, upper = 1, min.len = 1)
+  assert_numeric(levs, lower = 0, upper = 1, any.missing = FALSE, min.len = 1)
   assert_number(lower_ci, lower = 0, upper = 1)
   assert_number(upper_ci, lower = 0, upper = 1)
   assert_number(prop_data, lower = 0, upper = 1)
@@ -1313,7 +1313,10 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 	if (inherits(j, "integer")){
 		j = as.numeric(j)
 	}
-	if (inherits(j, "numeric") && (j < 1 || j > bart_machine$p)){
+	if (length(j) != 1 || is.na(j)){
+		stop("j must be one column number or column name.", call. = FALSE)
+	}
+	if (inherits(j, "numeric") && (j < 1 || j > bart_machine$p || j != round(j))){
 		stop(paste("You must set j to a number between 1 and p =", bart_machine$p))
 	} else if (inherits(j, "character") && !(j %in% c(bart_machine$training_data_features, colnames(bart_machine$training_linear)))){
 		stop("j must be the name of one of the training features (see \"<bart_model>$training_data_features\")")
@@ -1441,7 +1444,7 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 rmse_by_num_trees = function(bart_machine, ..., num_trees = c(5, seq(10, 50, 10), 100, 150, 200), in_sample = FALSE, plot = TRUE, holdout_share = 0.3, num_replicates = 4, verbose = TRUE){
   accept_old_names(list(...))
   assert_class(bart_machine, "bartMachine")
-  assert_integerish(num_trees, lower = 1, min.len = 1)
+  assert_integerish(num_trees, lower = 1, any.missing = FALSE, min.len = 1)
   assert_flag(in_sample)
   assert_flag(plot)
   assert_number(holdout_share, lower = 0, upper = 1)
