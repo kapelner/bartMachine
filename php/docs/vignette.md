@@ -616,6 +616,13 @@ $oos = Report::errors($y, $tenFold->predictions->column(0));
 printf("L1_err %s\nL2_err %s\nrmse %s\nPseudoRsq %s\n", ...array_map(static fn (float $v): string => Report::signif($v, 7), $oos));
 ```
 
+```text
+L1_err 15.82445
+L2_err 2.639056
+rmse 0.1284294
+PseudoRsq 0.9147425
+```
+
 The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller). The
 out-of-fold predictions are in
 `$tenFold->predictions`. Folds can also be given, a fold number per row, to keep related rows together or to compare models on the same folds.
@@ -683,6 +690,13 @@ $outOfSample = Report::errors($y, $tenFoldCv->predictions->column(0));
 printf("L1_err %s\nL2_err %s\nrmse %s\nPseudoRsq %s\n", ...array_map(static fn (float $v): string => Report::signif($v, 7), $outOfSample));
 ```
 
+```text
+L1_err 15.1047
+L2_err 2.382758
+rmse 0.1220338
+PseudoRsq 0.9230225
+```
+
 The hyperparameter $\alpha$ of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too. Adding the value 0.5,
 which favors smaller trees, doubles the grid to 36 points; the lowest out-of-sample RMSE at each value of $\alpha$ shows that the default wins:
 
@@ -700,6 +714,11 @@ foreach ($alphaCv->points as $g => $point) {
 }
 ksort($lowest);
 echo implode('      ', array_keys($lowest)), "\n", implode(' ', array_map(static fn (float $e): string => Report::signif($e, 7), $lowest)), "\n";
+```
+
+```text
+0.5      0.95
+0.136275 0.1281597
 ```
 
 R's `bartMachineCV` can also search the ranges of the values instead of trying every point (`search = "random"`, `"halving"` or `"bayesopt"`), and
@@ -858,6 +877,13 @@ Tests::print($variance);
 $variance->figure->savePng("$figures/residuals_vs_fitted.png", 600, 450);
 ```
 
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan    45.5803200  33   0.07127775  160
+           white     1.1537656   2   0.56164641  160
+            bart     0.1970375  NA   0.50980392  160
+```
+
 ![Residuals against the fitted values](vignette-figures/residuals_vs_fitted.png)
 
 `df` is the number of linearly independent predictors after the factors are made dummies for the first test, and 2 for the second. The spread of the
@@ -950,6 +976,12 @@ The automobile data have no order, but cars of the same body style could share s
 <!-- R: 1119 -->
 ```php
 Tests::print($bartMachineCv->checkAssumptionIndependence(groups: $automobile->texts('body_style'), seed: 1, numThreads: $threads));
+```
+
+```text
+            test     statistic  df      p_value    n
+          groups  -0.000748279  NA        0.390  160
+     bart_groups   0.018469780  NA        0.625  160
 ```
 
 There is no evidence of it. A group need not be a predictor: the next data are the scores of 300 students of 30 schools, simulated with a deviation
@@ -1451,6 +1483,14 @@ model of the automobile data:
 echo $bartMachineCv->checkCalibration($x, seed: 1, numThreads: $threads);
 ```
 
+```text
+      test  statistic df   p_value   n
+1 location  0.6445189 NA 0.5192390 160
+2   spread -0.6759022 NA 0.4991028 160
+3 skewness -0.9290196 NA 0.3528789 160
+4  omnibus  1.7353259  3 0.6291088 160
+```
+
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
 of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 53.1%, 81.2% and 91.9% of the
@@ -1634,6 +1674,10 @@ foreach (array_slice($meanByTrees, 0, 5) as $feature => $share) {
 echo "\n";
 ```
 
+```text
+horsepower 0.089  curb_weight 0.089  width 0.074  city_mpg 0.067  length 0.061  
+```
+
 
 `getVarCountsOverChain()` gives the number of splits on each feature in each posterior draw, and `getVarPropsOverChain()` their shares.
 
@@ -1663,6 +1707,13 @@ foreach ($covariateSets as $title => $covariates) {
     echo "$title: p = ", Report::signif($covTest->pValue, 7), "\n";
     Plots::covImportanceTest($covTest, false, $x->rows, "bartMachine test for importance of $title")->savePng("$figures/cov_test_$title.png", 600, 450);
 }
+```
+
+```text
+width: p = 0.980198
+body_style: p = 0.5346535
+top_10: p = 0.02970297
+omnibus: p = 0.00990099
 ```
 
 `body_style` is a factor: its indicators are permuted together. Neither `width` ($p = 0.98$) nor `body_style` ($p = 0.53$) has a significant effect at
@@ -1922,6 +1973,11 @@ $vsCv = Bart::varSelectionByPermuteCv($xAll, $yAll, new Options(numChains: 4, se
 echo "best method: $vsCv->bestMethod\nimportant variables: ", implode(' ', $vsCv->importantVars), "\n";
 ```
 
+```text
+best method: local
+important variables: body_style_convertible curb_weight engine_type_ohc fuel_system_mpfi horsepower length peak_rpm width
+```
+
 On these data the best approach, as defined by the out-of-sample error, is the local rule. The models on permuted responses are built in parallel and
 use the settings of the model and its prior on $\sigma^2$; with a seed, the selection is reproducible.
 
@@ -1990,6 +2046,11 @@ $splitWeights = $bartMachineSparse->splitProbabilities();
 arsort($splitWeights);
 $splitWeights = array_slice($splitWeights, 0, 7);
 echo implode(' ', array_keys($splitWeights)), "\n", implode(' ', array_map(static fn (float $w): string => Report::round($w, 3), $splitWeights)), "\n";
+```
+
+```text
+X1 X2 X4 X3 X5 X14 X7
+0.284 0.253 0.158 0.142 0.089 0.007 0.007
 ```
 
 By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric
@@ -3463,6 +3524,24 @@ Women die at about two thirds of the rate of men.
 echo $surv->checkSurvivalPredictions($lungX, seed: 1, numThreads: $threads);
 ```
 
+```text
+Survival predictions of 227 subjects (164 events), out of fold (5 folds)
+
+summary:
+             measure estimate lower upper
+         concordance   0.6171 0.566 0.669
+    integrated_brier   0.1752    NA    NA
+ integrated_brier_km   0.1841    NA    NA
+        scaled_brier   0.0483    NA    NA
+
+risk groups:
+            group   n observed expected statistic p_value
+ 1 (highest risk)  75       59     73.2   -1.7894  0.0735
+                2  76       61     49.2    1.7804  0.0750
+  3 (lowest risk)  76       44     41.9    0.3459  0.7294
+              all 227      164    164.2   -0.0188  0.9850
+```
+
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
 Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's
 prediction. So three covariates say something about survival in these data, but not much. The number of deaths is right on the whole, but the model
@@ -3547,6 +3626,13 @@ for ($i = 0; $i < 3; $i++) {
         Report::round($expected['expected_mean'][$i], 3), Report::round($expected['expected_sd'][$i], 3),
         Report::round($expected['expected_lower'][$i], 3), Report::round($expected['expected_upper'][$i], 3));
 }
+```
+
+```text
+      x end_time observed estimate    sd lower upper
+1 0.168       23        1     0.83 0.167 0.499 1.147
+2 0.808       29        2    3.667 0.376 2.955 4.438
+3 0.385       42        1    2.149 0.394 1.281 2.876
 ```
 
 ## Responses with many zeros
