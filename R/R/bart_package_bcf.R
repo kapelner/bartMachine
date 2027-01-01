@@ -66,7 +66,10 @@ bart_machine_bcf = function(X, treatment, y, propensity = NULL, num_trees = 200,
 	assert_flag(verbose)
 	assert_flag(keep_leaf_y_avg)
 	assert_flag(wait)
-	if (anyNA(X)){
+	if ("propensity" %in% names(X)){
+		stop("A covariate cannot be named \"propensity\": the model adds a column of that name.", call. = FALSE)
+	}
+	if (anyNA(X) || any(vapply(X, function(column) is.factor(column) && anyNA(as.character(column)), NA))){ #anyNA() does not see NA as a level
 		stop("bart_machine_bcf does not take missing values in X.", call. = FALSE)
 	}
 	propensity_model = scores_plan = NULL

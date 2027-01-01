@@ -48,11 +48,13 @@ struct WrapperTable {
         order.push_back(static_cast<int>(j));
       }
     } else {
+      std::vector<char> taken(t.columns.size(), 0);  // columns that share a name are told apart by their order
       for (const TrainingColumn& c : *training) {
-        const auto found = std::find_if(t.columns.begin(), t.columns.end(), [&](const Column& d) { return d.name == c.name; });
+        const auto found = std::find_if(t.columns.begin(), t.columns.end(), [&](const Column& d) { return d.name == c.name && !taken[&d - t.columns.data()]; });
         wrapper_require(found != t.columns.end(), "the data have no column \"" + c.name + "\"");
         wrapper_require((found->codes != nullptr) == c.is_factor,
                         "column \"" + c.name + "\" must " + (c.is_factor ? "" : "not ") + "be a factor, as in the training data");
+        taken[found - t.columns.begin()] = 1;
         order.push_back(static_cast<int>(found - t.columns.begin()));
       }
     }

@@ -372,7 +372,7 @@ module BartMachine
     #
     # @param x the predictors, as for {bart_machine}, with the columns of the linear part and of the random intercepts
     # @param y as for {bart_machine}
-    # @param linear_covariates [Array<String, Symbol>, nil] columns of numbers that enter linearly; the trees do not split on them
+    # @param linear_covariates [Array<String, Symbol>, String, Symbol, nil] columns of numbers that enter linearly; the trees do not split on them
     # @param random_intercepts [String, Symbol, nil] a column of texts whose levels are groups with an intercept each; the trees do not split on it either
     # @param censored [Array<Boolean>, nil] regression: whether the response of the row is right censored, so that it is above y
     # @param y_upper [Array<Numeric>, nil] regression, instead of censored: the response of the row lies between y and this (equal: it was observed;
@@ -487,7 +487,7 @@ module BartMachine
 
     # as the compiled part takes them: without those that were not given
     def extended_options(linear_covariates, random_intercepts, **others)
-      { "linear_covariates" => linear_covariates&.map { |name| name.to_s.encode("UTF-8") }, "random_intercepts" => random_intercepts&.to_s&.encode("UTF-8"),
+      { "linear_covariates" => linear_covariates && Array(linear_covariates).map { |name| name.to_s.encode("UTF-8") }, "random_intercepts" => random_intercepts&.to_s&.encode("UTF-8"),
         **others.transform_keys(&:to_s) }.compact
     end
   end

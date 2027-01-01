@@ -71,9 +71,11 @@ ModelMatrix model_matrix(const std::vector<DataColumn>& columns, int n, bool mis
       sources.push_back({c.name, &c, 0, false, 0, {}});
     }
   }
-  std::unordered_set<std::string> asked_for;
+  std::unordered_map<std::string, int> asked_for;  // how often each name is among the features
   if (features != nullptr) {
-    asked_for.insert(features->begin(), features->end());
+    for (const std::string& name : *features) {
+      asked_for[name]++;
+    }
   }
   for (const DataColumn& c : columns) {
     if (c.is_factor) {
@@ -104,9 +106,16 @@ ModelMatrix model_matrix(const std::vector<DataColumn>& columns, int n, bool mis
   }
   if (missing_indicators) {
     const std::size_t num = sources.size();
+    std::unordered_map<std::string, int> num_of_name;
+    for (std::size_t s = 0; s < num; s++) {
+      num_of_name[sources[s].name]++;
+    }
     for (std::size_t s = 0; s < num; s++) {
       check_for_interrupt();
-      bool any = false;
+      // of columns that share a name, all of which had an indicator in training, each keeps its own whether it has missing values here or not
+      const int same_name = num_of_name[sources[s].name];
+      const auto indicators = same_name > 1 ? asked_for.find("M_" + sources[s].name) : asked_for.end();
+      bool any = indicators != asked_for.end() && indicators->second == same_name;
       for (int i = 0; i < n && !any && sources[s].order <= 1; i++) {  // once for all orders of a factor
         any = std::isnan(sources[s].value(i));
       }
@@ -132,9 +141,11 @@ ModelMatrix model_matrix(const std::vector<DataColumn>& columns, int n, bool mis
     }
   } else {
     out.names = *features;
-    std::unordered_map<std::string, const Source*> by_name;
+    // Columns can share a name: a number "g_a" and the level "a" of the factor "g", or two columns of the data. The sources are in the order
+    // of training (the caller has the data's columns in that order), so the k-th feature of a name is the k-th source of it
+    std::unordered_map<std::string, std::vector<const Source*>> by_name;
     for (const Source& s : sources) {
-      by_name.emplace(s.name, &s);  // the first of a name
+      by_name[s.name].push_back(&s);
     }
     std::unordered_set<std::string> known(features->begin(), features->end());
     for (const Source& s : sources) {
@@ -142,9 +153,11 @@ ModelMatrix model_matrix(const std::vector<DataColumn>& columns, int n, bool mis
         out.ignored.push_back(s.name);
       }
     }
+    std::unordered_map<std::string, std::size_t> taken;
     for (const std::string& name : *features) {
-      const auto found = by_name.find(name);
-      wanted.push_back(found == by_name.end() ? nullptr : found->second);
+      const std::vector<const Source*>& of_name = by_name[name];
+      const std::size_t k = taken[name]++;
+      wanted.push_back(k < of_name.size() ? of_name[k] : nullptr);
     }
   }
   out.x.assign(static_cast<std::size_t>(n) * wanted.size(), 0.0);

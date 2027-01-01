@@ -163,11 +163,11 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	X_given = X
 	if (!is.null(additions$group)){
 		group_values = X[[additions$group$name]]
-		X = X[, setdiff(colnames(X), additions$group$name), drop = FALSE]
+		X = without_columns(X, additions$group$name)
 	}
 	if (!is.null(additions$linear)){ #the linear covariates are not predictors of the trees either
 		linear_values = as.matrix(X[, additions$linear$names, drop = FALSE])
-		X = X[, setdiff(colnames(X), additions$linear$names), drop = FALSE]
+		X = without_columns(X, additions$linear$names)
 	}
 	if (verbose){
 		cat("bartMachine vars checked...\n")

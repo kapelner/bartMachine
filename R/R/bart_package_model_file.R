@@ -165,10 +165,11 @@ loaded_classification = function(model, y_levels, prob_rule_class){
 
 ##private: the columns of training data as the file stores them, the levels of factors sorted by their bytes as every language lists them
 stored_columns = function(X){
-	lapply(names(X), function(name){
-		column = X[[name]]
+	X = without_matrix_columns(X)
+	lapply(seq_along(X), function(j){
+		column = X[[j]]
 		categorical = is.factor(column) || is.character(column)
-		list(name = name, is_factor = categorical, levels = if (categorical) sort(levels(as.factor(column)), method = "radix") else NULL)
+		list(name = names(X)[j], is_factor = categorical, levels = if (categorical) sort(levels(as.factor(column)), method = "radix") else NULL)
 	})
 }
 
@@ -206,7 +207,7 @@ stored_model = function(object){
 		fit = list(forest = object$fit$forest, kept_sigsqs = if (regression) as.double(object$fit$kept_sigsqs) else double(0),
 			num_chains = bart_machine_get_num_chains(object), seed = object$engine_settings$seed)
 		return(list(kind = MODEL_KINDS[[object$pred_type]], use_missing_data = isTRUE(object$use_missing_data),
-			missing_indicators = isTRUE(object$use_missing_data_dummies_as_covars), columns = stored_columns(object$X),
+			missing_indicators = isTRUE(object$use_missing_data) && isTRUE(object$use_missing_data_dummies_as_covars), columns = stored_columns(object$X),
 			forests = list(model = stored_forest(fit, object$training_data_features_with_missing_features)),
 			texts = if (!regression && !isTRUE(object$y_levels_unknown)) list(y_levels = as.character(object$y_levels))))
 	}
@@ -216,7 +217,7 @@ stored_model = function(object){
 	if (!inherits(object, c("bartMachineCausal", "bartMachineSurvival", "bartMachineHurdle", "bartMachineCount"))){
 		stop("bart_machine_save() takes models of bartMachine() and of the models built on the fits (bart_machine_causal(), ...).", call. = FALSE)
 	}
-	common = list(use_missing_data = isTRUE(object$settings$use_missing_data), missing_indicators = isTRUE(object$settings$missing_indicators),
+	common = list(use_missing_data = isTRUE(object$settings$use_missing_data), missing_indicators = isTRUE(object$settings$use_missing_data) && isTRUE(object$settings$missing_indicators), #as every language writes them: as they take effect
 		columns = stored_columns(object$X))
 	if (inherits(object, "bartMachineCausal")){
 		if (identical(object$method, "bcf")){
@@ -279,7 +280,7 @@ exported_of_file = function(model, f, y_levels, prob_rule_class, pred_type = NUL
 	map = data.frame(name = features, kind = NA_character_, source = NA_character_, level = NA_character_, stringsAsFactors = FALSE)
 	for (j in seq_along(features)){
 		feature = features[j]
-		if (feature %in% names_of_columns[!is_factor]){
+		if (sum(features[seq_len(j)] == feature) <= sum(names_of_columns[!is_factor] == feature)){ #same bits: counts (the columns of numbers come first)
 			map[j, c("kind", "source")] = c("numeric", feature)
 		} else if (startsWith(feature, "M_") && substring(feature, 3) %in% features[seq_len(j - 1)]){
 			map[j, c("kind", "source")] = c("missing_dummy", substring(feature, 3))
@@ -386,7 +387,7 @@ stored_multiclass = function(object){
 		seed = object$engine_settings$seed), features))
 	names(forests) = paste0("forest_", seq_along(forests))
 	list(kind = MODEL_KINDS[[paste0("multiclass_", object$multiclass_method)]], use_missing_data = isTRUE(object$use_missing_data),
-		missing_indicators = isTRUE(object$use_missing_data_dummies_as_covars), columns = stored_columns(object$X), forests = forests,
+		missing_indicators = isTRUE(object$use_missing_data) && isTRUE(object$use_missing_data_dummies_as_covars), columns = stored_columns(object$X), forests = forests,
 		numbers = c(list(forest_class = as.numeric(fit$forest_class), last_class = as.numeric(fit$last_class),
 				num_mc = as.numeric(if (is.null(object$probit_num_mc)) PROBIT_NUM_MC_DEFAULT else object$probit_num_mc)),
 			if (!is.null(fit$covariances)) list(covariances = as.numeric(fit$covariances))),

@@ -680,16 +680,7 @@ wrapper_call(_, _, _, _) -> {error, {invalid, <<"this is not a model built on th
 result_value([Rows, _], Bin) -> rows(Bin, Rows);
 result_value(_, Bin) -> floats(Bin).
 
-table_for_columns(Training, X) ->
-    {Columns, N, Names} = table(X),
-    {[case Column of
-          {Name, factor, _, []} ->
-              case lists:keyfind(Name, 1, Training) of
-                  {Name, []} -> {Name, numbers, binary:copy(nan(), N)};
-                  _ -> Column
-              end;
-          _ -> Column
-      end || Column <- Columns], N, Names}.
+table_for_columns(Training, X) -> as_in_training(Training, table(X)).
 
 %% ---- multiclass classification (bartMachine 2.3.0) -----------------------------------------------------------------------------------------
 
@@ -1015,7 +1006,7 @@ held_out(Model, Opts, Text) ->
                                   {bartmachine_multiclass, _, _} ->
                                       {ok, #{columns := Training}} = multiclass_info(Model),
                                       table_for_columns(Training, NewData);
-                                  _ -> table(NewData)
+                                  _ -> extended_table(Model, NewData)
                               end,
             ProbRule = number(prob_rule_class, maps:get(prob_rule_class, Opts, 0.5)),
             case bartmachine_nif:held_out(Ref, Columns, N, doubles(new_y, Y), ProbRule, Threads, caller_flag(), user_flag(Opts), Text) of
@@ -1668,7 +1659,7 @@ bart_machine_convergence_diagnostics(Model, Training, Opts) ->
             {bartmachine_extended, Ref, Threads} ->
                 {Columns, N} = case Training of
                                    undefined -> {undefined, 0};
-                                   _ -> {C, Count, _} = table(Training), {C, Count}
+                                   _ -> {C, Count, _} = extended_table(Model, Training), {C, Count}
                                end,
                 What = list_to_tuple([convergence_diagnostics, Columns, N | tuple_to_list(Settings)]),
                 case bartmachine_nif:extended_call(Ref, What, Threads, caller_flag(), user_flag(Opts)) of
@@ -2251,9 +2242,11 @@ table(X) when is_list(X), X =/= [] ->
 table(_) -> invalid("a table is a list of {Name, Values} that is not empty, or a map").
 
 column(Name, Values) ->
-    case kind(Values, none) of
-        numbers -> {Name, numbers, doubles(Name, Values)};
-        _ ->
+    Given = [V || V <- Values, not ?MISSING(V)],
+    case lists:all(fun(V) -> is_number(V) orelse V =:= infinity orelse V =:= neg_infinity end, Given) of
+        true -> {Name, numbers, doubles(Name, Values)};  % also if everything is missing
+        false ->
+            kind(Given, none),  % stops if numbers and texts are mixed
             Texts = [case ?MISSING(V) of true -> missing; false -> text(V) end || V <- Values],
             Levels = lists:usort([T || T <- Texts, T =/= missing]),  % binaries are in the order of their bytes
             Codes = maps:from_list(lists:zip(Levels, lists:seq(0, length(Levels) - 1))),
@@ -2266,18 +2259,35 @@ kind([V | Rest], Kind) when is_number(V), Kind =/= factor -> kind(Rest, numbers)
 kind([V | Rest], Kind) when is_binary(V) orelse is_atom(V), Kind =/= numbers -> kind(Rest, factor);
 kind(_, _) -> invalid("a column must have numbers only, or binaries and atoms only").
 
-%% New data in the form of the training data: a column in which everything is missing is a column of numbers if it was one
+%% New data in the form of the training data: a column in which everything is missing, numbers for table/1, is a factor if it was one
 table_for(Model, X) ->
-    {Columns, N, Names} = table(X),
     {ok, #{columns := Training}} = info(Model),
+    as_in_training(Training, table(X)).
+
+as_in_training(Training, {Columns, N, Names}) ->
+    Missing = binary:copy(nan(), N),
     {[case Column of
-          {Name, factor, _, []} ->
+          {Name, numbers, Missing} ->
               case lists:keyfind(Name, 1, Training) of
-                  {Name, []} -> {Name, numbers, binary:copy(nan(), N)};
+                  {Name, [_ | _]} -> {Name, factor, binary:copy(<<-1:32/signed-native>>, N), []};
                   _ -> Column
               end;
           _ -> Column
       end || Column <- Columns], N, Names}.
+
+%% The same for a model of bart_machine_extended/3 or bart_machine_ordinal/4. Its trees have the columns but for those of the linear part (numbers) and of the random intercepts
+%% (a factor); they are asked for only where a column has nothing but missing values
+extended_table(Model, X) ->
+    {Columns, N, _} = Table = table(X),
+    Missing = binary:copy(nan(), N),
+    case [Name || {Name, numbers, Values} <- Columns, Values =:= Missing] of
+        [] -> Table;
+        _ ->
+            {ok, Trees} = extended_trees(Model),
+            {ok, #{columns := Training}} = info(Trees),
+            {ok, #{random_intercepts := Groups}} = extended_info(Model),
+            as_in_training([{Groups, [Groups]} || is_binary(Groups)] ++ Training, Table)
+    end.
 
 %% The response: {Binary, Classification, Classes}
 response(Y, Target) when is_list(Y), Y =/= [] ->
@@ -3018,7 +3028,7 @@ ordinal_pd_plot({_, Ref, _} = Model, X, J, Values, Opts) ->
         {ok, #{features := Features}} = info(Trees),
         Names = Features ++ Linear,
         Index = feature_index(J, Names),
-        {Columns, N, _} = table(X),
+        {Columns, N, _} = extended_table(Model, X),
         case extended_call(Model, {partial_dependence, Columns, N, Index, doubles(values, Values)}, maps:with([stop, verbose], Opts)) of
             {ok, #{averages := Rows, latent := Latent}} ->
                 Averages = lists:zip(Labels, beside(Rows, S)),
@@ -3051,7 +3061,7 @@ extended_info(_) -> {error, {invalid, <<"this is not a model of bart_machine_ext
 extended_predict(M, X, Opts) ->
     guarded(fun() ->
         check_keys(Opts, [conf_level, keep_draws, stop, verbose]),
-        {Columns, N, _} = table(X),
+        {Columns, N, _} = extended_table(M, X),
         case extended_call(M, {predict, Columns, N, number(conf_level, maps:get(conf_level, Opts, 0.95)), flag(keep_draws, Opts, false)}, Opts) of
             {ok, #{class_draws := Draws, class_probs := [First | _]} = R} ->
                 S = length(hd(Draws)) div length(First),
@@ -3142,7 +3152,7 @@ mean survival time (`undefined`: the last time), `conf_level` (0.95), `keep_draw
 bart_machine_aft_survival(M, X, Times, Opts) ->
     guarded(fun() ->
         check_keys(Opts, [log_scale, rmst_horizon, conf_level, keep_draws, stop, verbose]),
-        {Columns, N, _} = table(X),
+        {Columns, N, _} = extended_table(M, X),
         Horizon = case maps:get(rmst_horizon, Opts, undefined) of undefined -> nan; H -> number(rmst_horizon, H) end,
         extended_call(M, {aft_survival, Columns, N, doubles(times, Times), flag(log_scale, Opts, true), Horizon,
                           number(conf_level, maps:get(conf_level, Opts, 0.95)), flag(keep_draws, Opts, false)}, Opts)
@@ -3634,7 +3644,9 @@ checked_table(Model, X) ->
     {Columns, N, _} = case Model of
                           {bartmachine_model, _, _, _} -> table_for(Model, X);
                           {bartmachine_multiclass, _, _} -> {ok, #{columns := Training}} = multiclass_info(Model), table_for_columns(Training, X);
-                          _ -> table(X)
+                          {bartmachine_extended, _, _} -> extended_table(Model, X);
+                          {bartmachine_wrapper, _, _} -> {ok, #{columns := Training}} = wrapper_info(Model), table_for_columns(Training, X);
+                          {bartmachine_bcf, _, _} -> {ok, #{columns := Training}} = bcf_info(Model), table_for_columns(Training, X)
                       end,
     {Columns, N}.
 

@@ -388,3 +388,29 @@ forest_options_test_() ->
            {ok, Small} = bartmachine:bart_machine_bcf(X, Treatment, Y, #{num_samples => 4, num_burn_in => 2, num_chains => 1, seed => 1}),
            {ok, #{num_trees := 200, num_effect_trees := 50}} = bartmachine:bcf_info(Small)
        end).
+
+%% A column in which everything is missing has no type of its own: in new data it is what it was in training, and in training it is a column of numbers.
+%% infinity is a number. (The crash corpus, scripts/crash_corpus/languages/, found them refused.)
+missing_columns_and_infinity_test_() ->
+    ?T(begin
+        N = 40,
+        Y = [(I rem 7) + 0.1 * I || I <- lists:seq(1, N)],
+        X = [{a, [float(I * 17 rem N) || I <- lists:seq(1, N)]}, {g, [lists:nth(1 + I rem 3, [<<"u">>, <<"v">>, <<"w">>]) || I <- lists:seq(1, N)]},
+             {h, [lists:nth(1 + I rem 2, [<<"p">>, <<"q">>]) || I <- lists:seq(1, N)]}],
+        Opts = #{num_trees => 5, num_burn_in => 5, num_samples => 10, num_chains => 1, seed => 1, use_missing_data => true},
+        New = [{a, [nan, nan]}, {g, [nan, nan]}, {h, [nan, nan]}],
+        {ok, M} = bartmachine:bart_machine(X, Y, Opts),
+        {ok, [_, _]} = bartmachine:predict(M, New),
+        {ok, E} = bartmachine:bart_machine_extended(X, Y, Opts#{heteroskedastic => true}),
+        {ok, #{mean := [_, _]}} = bartmachine:predict(E, New),
+        {ok, R} = bartmachine:bart_machine_extended(X, Y, Opts#{random_intercepts => h}),
+        {ok, #{mean := [_, _]}} = bartmachine:predict(R, New),
+        {ok, C} = bartmachine:bart_machine_count(X, [I rem 5 || I <- lists:seq(1, N)], Opts),
+        {ok, _} = bartmachine:predict(C, New),
+        {ok, Empty} = bartmachine:bart_machine([{m, lists:duplicate(N, nan)} | X], Y, Opts),
+        {ok, #{columns := Columns}} = bartmachine:info(Empty),
+        ?assertEqual({<<"m">>, []}, lists:keyfind(<<"m">>, 1, Columns)),
+        {ok, I} = bartmachine:bart_machine([{i, [infinity, neg_infinity | lists:seq(3, N)]} | X], Y, Opts#{s_sq_y => variance}),
+        {ok, [_]} = bartmachine:predict(I, [{i, [infinity]}, {a, [1.0]}, {g, [<<"u">>]}, {h, [<<"p">>]}]),
+        {error, _} = bartmachine:bart_machine([{i, [<<"text">> | lists:seq(2, N)]} | X], Y, Opts)
+    end).

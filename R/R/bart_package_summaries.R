@@ -132,9 +132,9 @@ summary.bartMachine = function(object, verbose = TRUE, new_data = NULL, new_y = 
 			result$rmse = object$rmse_train
 			result$PseudoRsq = object$PseudoRsq
 			if (!has_nonparametric_errors(object)){
-				result$normality_p_val = shapiro.test(normality_sample(es))$p.value
+				result$normality_p_val = p_value_or_na(shapiro.test(normality_sample(es)))
 			}
-			result$zero_mean_p_val = t.test(es)$p.value
+			result$zero_mean_p_val = p_value_or_na(t.test(es))
 		}
 	} else if (object$pred_type == "classification" && isTRUE(object$run_in_sample)){
 		result$confusion_matrix = object$confusion_matrix
@@ -268,6 +268,9 @@ supports_k_fold_cv = function(bart_machine){
 	a = bart_machine$additions
 	identical(bart_machine$pred_type, "ordinal") || is.null(a$linear) && is.null(a$group) && !isTRUE(a$nonparametric_errors) && !has_censored_response(bart_machine)
 }
+
+##private: the p-value of a test; NA if it cannot be done, as with too few residuals or residuals that are all the same
+p_value_or_na = function(test) tryCatch(test$p.value, error = function(e) NA_real_)
 
 ##private: the errors of the model at test data, as summary() returns them; NULL without test data
 held_out_errors = function(bart_machine, new_data, new_y){

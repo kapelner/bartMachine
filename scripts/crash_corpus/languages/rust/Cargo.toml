@@ -1,0 +1,12 @@
+[package]
+name = "crash-corpus"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+bartmachine = { path = "../../../../rust/bartmachine" }
+sha2 = "0.10"
+
+# not a member of the workspace of the package
+[workspace]

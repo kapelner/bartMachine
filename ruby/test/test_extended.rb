@@ -54,6 +54,11 @@ class TestExtended < Minitest::Test
 
   def same_text(name, text) = assert_equal(TEXTS.fetch(name).chomp, text.gsub(/built in [0-9.e-]+ secs on [0-9]+ cores?,/, "built in <time> secs on 2 cores,").chomp, name)
 
+  def test_one_linear_covariate_needs_no_array
+    one, several = ["x2", ["x2"]].map { |names| BartMachine.bart_machine_extended(X, Y, linear_covariates: names, num_trees: 5, num_burn_in: 5, num_samples: 5, num_chains: 1, seed: 1) }
+    assert_equal several.to_bytes, one.to_bytes
+  end
+
   def test_the_prior_of_the_variance_forest
     fit = ->(sd) { BartMachine.bart_machine_extended(X, Y, heteroskedastic: true, num_variance_trees: 5, variance_prior_sd: sd, **OPTIONS) }
     same = fit.call(1.5)

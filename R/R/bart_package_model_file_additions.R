@@ -62,7 +62,7 @@ stored_additions = function(object){
 		texts$group_levels = additions$group$levels
 	}
 	list(kind = MODEL_KINDS[[if (models_log_response(object)) "log_response" else augmented_kind_name(augmented)]], use_missing_data = isTRUE(object$use_missing_data),
-		missing_indicators = isTRUE(object$use_missing_data_dummies_as_covars), columns = stored_columns(object$X), forests = forests,
+		missing_indicators = isTRUE(object$use_missing_data) && isTRUE(object$use_missing_data_dummies_as_covars), columns = stored_columns(object$X), forests = forests,
 		numbers = c(augmented_numbers(augmented), list(num_variance_trees = as.numeric(additions$num_variance_trees),
 			prob_rule_class = if (is.null(object$prob_rule_class)) 0.5 else object$prob_rule_class,
 			censored = as.numeric(!is.null(additions$upper) || isTRUE(additions$censored))),
@@ -138,7 +138,7 @@ stored_bcf = function(object){
 		forests$propensity = stored_forest(list(forest = pm$fit$forest, kept_sigsqs = double(0), num_chains = bart_machine_get_num_chains(pm),
 			seed = pm$engine_settings$seed), pm$training_data_features_with_missing_features)
 	}
-	covariates = object$X[, setdiff(colnames(object$X), "propensity"), drop = FALSE]
+	covariates = without_columns(object$X, "propensity")
 	list(kind = MODEL_KINDS[["bcf"]], use_missing_data = FALSE, missing_indicators = FALSE, columns = stored_columns(covariates), forests = forests,
 		numbers = c(augmented_numbers(object$fit$augmented), list(num_units = bcf_count(object, "units"), num_treated = bcf_count(object, "treated"),
 			ate_draws = as.numeric(object$ate_draws), num_effect_trees = as.numeric(object$num_effect_trees))),
