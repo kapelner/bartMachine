@@ -1573,8 +1573,8 @@ check(2707, rmse=rmse(bart_machine_sparse, Xtest, ytest))
 <!-- R: 2707 -->
 
 In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
-and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; the package does not return them. The inclusion proportions of
-the model tell the same story:
+and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; `split_probabilities` gives them here. The inclusion proportions
+of the model tell the same story:
 
 ```python
 pd.Series(bart_machine_sparse.get_var_props_over_chain()).sort_values(ascending=False, kind="stable").head(7).round(3)

@@ -1397,10 +1397,10 @@ display "RMSE, sparse prior: " %9.7f r(rmse)
 <!-- R: 2707 -->
 
 In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
-and 0.089 for x₁, x₂, x₄, x₃ and x₅, and at most 0.007 for the others; the package does not return them. By default the weights of the indicators of a
-factor's levels are divided by the number of levels, so that a factor has the weight of a numeric column. With `factor_orders(30)`, every factor with
-more than two levels is represented by 30 numeric predictors instead, each with the levels in a random order, so that a split separates two random
-sets of levels, as in flexBART (Deshpande 2025).
+and 0.089 for x₁, x₂, x₄, x₃ and x₅, and at most 0.007 for the others; here the option `splitprobs` of `get_var_counts_over_chain` gives them. By
+default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric column.
+With `factor_orders(30)`, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a random
+order, so that a split separates two random sets of levels, as in flexBART (Deshpande 2025).
 
 In our experiments the sparse prior lowered the RMSE by a third when 5 of 200 predictors matter, and did no harm when all do. A split on an indicator
 separates one level of a factor from all others, which is slow when there are many levels that behave alike; in simulations with 200 levels

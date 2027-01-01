@@ -10331,8 +10331,8 @@ System.out.println(Report.signif(Report.errors(yInfTest, bartMachineSparse.predi
 <!-- end only -->
 <!-- only python matlab -->
 In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
-and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; the {{python: package}} {{matlab: toolbox}} does not return
-them. {{python: The}} {{matlab: Their}} inclusion proportions {{python: of the model}} tell the same story:
+and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; {{fn split_probabilities}} gives them
+here. The inclusion proportions of the model tell the same story:
 <!-- end only -->
 <!-- only java csharp php swift -->
 <!-- output -->
@@ -10359,8 +10359,8 @@ pd.Series(bart_machine_sparse.get_var_props_over_chain()).sort_values(ascending=
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift stata -->
 In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
-and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; the {{go java csharp php javascript swift stata: package}}
-{{rust: crate}} {{erlang: application}} {{ruby: gem}} does not return them. By default the weights of the indicators of a factor's levels are divided
+and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; {{go rust java csharp php erlang ruby javascript swift: {{fn split_probabilities}} gives them here.}} {{stata: here the option `splitprobs` of
+`get_var_counts_over_chain` gives them.}} By default the weights of the indicators of a factor's levels are divided
 by the number of levels, so that a factor has the weight of a numeric column. With {{factor_orders}}, every factor with more than two levels is
 represented by 30 numeric predictors instead, each with the levels in a random order, so that a split separates two random sets of levels, as in
 flexBART (Deshpande 2025).

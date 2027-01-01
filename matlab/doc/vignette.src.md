@@ -1554,8 +1554,8 @@ check(2707, 'rmse', rmseOf(bart_machine_sparse, Xtest, ytest));
 <!-- R: 2707 -->
 
 In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
-and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; the toolbox does not return them. Their inclusion proportions
-tell the same story:
+and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; `splitProbabilities` gives them here. The inclusion proportions
+of the model tell the same story:
 
 ```matlab
 shares = getVarPropsOverChain(bart_machine_sparse);
