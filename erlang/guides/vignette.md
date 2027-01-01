@@ -2778,8 +2778,8 @@ and the share of misclassified test rows, the multiclass Brier score and the log
 
 ```erlang
 PrintTestErrors = fun(Model) ->
-    {ok, #{misclassified := Misclassified, brier := Brier, log_loss := LogLoss}} = bartmachine:bart_predict_for_test_data(Model, XIrisTest, SpeciesTest),
-    io:format("error ~s  brier ~s  log_loss ~s~n", [Fixed(E, 3) || E <- lists:flatten([Misclassified, Brier, LogLoss])])
+    {ok, #{misclassified := Misclassified, brier := TestBrier, log_loss := TestLogLoss}} = bartmachine:bart_predict_for_test_data(Model, XIrisTest, SpeciesTest),
+    io:format("error ~s  brier ~s  log_loss ~s~n", [Fixed(E, 3) || E <- lists:flatten([Misclassified, TestBrier, TestLogLoss])])
 end,
 PrintTestErrors(McSequential).
 ```
@@ -3111,8 +3111,8 @@ io:format("~s~n", [lists:join(" ", RColumn([Quantile(AteDraws, P) || P <- [0.025
 `bartmachine:bcf_effects/3` gives the effects at new rows:
 
 ```erlang
-{ok, #{cate_mean := Effects}} = bartmachine:bcf_effects(Forest, [{x1, [0.5, 0.5]}, {x2, [0.1, 0.9]}], #{propensity => [0.5, 0.5]}),
-io:format("~s~n", [lists:join(" ", RColumn(Effects, 2, decimals))]).
+{ok, #{cate_mean := ConditionalEffects}} = bartmachine:bcf_effects(Forest, [{x1, [0.5, 0.5]}, {x2, [0.1, 0.9]}], #{propensity => [0.5, 0.5]}),
+io:format("~s~n", [lists:join(" ", RColumn(ConditionalEffects, 2, decimals))]).
 ```
 ```text
 1.00 2.75

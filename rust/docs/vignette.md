@@ -556,6 +556,12 @@ fn k_fold_cv(options: &Options, x: &Table, y: &[f64], k_folds: usize) -> bartmac
 ```rust
 println!("{}", k_fold_cv(&options.clone().seed(1).num_chains(1), &x, &y, 10)?);
 ```
+```text
+L1_err 15.82445
+L2_err 2.639056
+rmse 0.1284294
+PseudoRsq 0.9147425
+```
 <!-- R: 694 -->
 
 The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller).
@@ -625,6 +631,12 @@ with the same folds (which favors it slightly, as its hyperparameters were chose
 let cv_options = options.clone().seed(1).k(k).nu(nu).q(q).num_trees(m);
 println!("{}", k_fold_cv(&cv_options.clone().num_chains(1), &x, &y, 10)?);
 ```
+```text
+L1_err 15.1047
+L2_err 2.382758
+rmse 0.1220338
+PseudoRsq 0.9230225
+```
 <!-- R: 804 -->
 
 The hyperparameter $\alpha$ of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too. Adding the value 0.5,
@@ -650,6 +662,10 @@ let lowest = |alpha: f64| {
     errors.fold(f64::INFINITY, f64::min)
 };
 println!("      0.5      0.95\n{}", r_vector(&[lowest(0.5), lowest(0.95)]));
+```
+```text
+      0.5      0.95
+0.1362750 0.1281597
 ```
 <!-- R: 819 -->
 
@@ -803,6 +819,12 @@ let variance = bart_machine_cv.model.check_assumption_homoskedasticity(&x, &bart
 println!("{}", tests_table(&variance));
 std::fs::write("residuals.png", variance.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
 ```
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan    45.5803200  33   0.07127775  160
+           white     1.1537656   2   0.56164641  160
+            bart     0.1970375  NA   0.50980392  160
+```
 <!-- R: 981 -->
 
 ![Residuals against the fitted values](vignette/residuals.png)
@@ -899,6 +921,11 @@ The automobile data have no order, but cars of the same body style could share s
 ```rust
 let by_body_style = bartmachine::IndependenceOptions::new().groups(automobile.rows(&complete).labels("body_style")).seed(1);
 println!("{}", tests_table(&bart_machine_cv.model.check_assumption_independence(&by_body_style)?));
+```
+```text
+            test     statistic  df      p_value    n
+          groups  -0.000748279  NA        0.390  160
+     bart_groups   0.018469780  NA        0.625  160
 ```
 <!-- R: 1119 -->
 
@@ -1407,6 +1434,13 @@ cross-validated model of the automobile data:
 let checking = bartmachine::CalibrationOptions::new().seed(1);
 println!("{}", bart_machine_cv.model.check_calibration(&x, &checking)?);
 ```
+```text
+      test  statistic df   p_value   n
+1 location  0.6445189 NA 0.5192390 160
+2   spread -0.6759022 NA 0.4991028 160
+3 skewness -0.9290196 NA 0.3528789 160
+4  omnibus  1.7353259  3 0.6291088 160
+```
 <!-- R: 1839 -->
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
@@ -1632,6 +1666,12 @@ let omnibus = cov_test(&[])?;
 for test in [&width, &body_style, &top_10, &omnibus] {
     println!("p_val =  {}", r7(test.p_value));
 }
+```
+```text
+p_val =  0.980198
+p_val =  0.5346535
+p_val =  0.02970297
+p_val =  0.00990099
 ```
 <!-- R: 2163 -->
 
@@ -1903,6 +1943,10 @@ let vs_cv = options.clone().use_missing_data(true).seed(1).num_chains(4).var_sel
 println!("best method: {}", format!("{:?}", vs_cv.best_method).to_lowercase());
 println!("important variables: {}", vs_cv.important_vars_cv.join(" "));
 ```
+```text
+best method: local
+important variables: body_style_convertible curb_weight engine_type_ohc fuel_system_mpfi horsepower length peak_rpm width
+```
 <!-- R: 2587 -->
 
 On these data the best approach, as defined by the out-of-sample error, is the local rule. The models on permuted responses are built in parallel and
@@ -1970,6 +2014,10 @@ weights.sort_by(|a, b| b.1.total_cmp(&a.1));
 let names: Vec<&str> = weights[..7].iter().map(|(name, _)| name.as_str()).collect();
 let shares: Vec<String> = weights[..7].iter().map(|(_, w)| round(*w, 3).to_string()).collect();
 println!("{}\n{}", names.join(" "), shares.join(" "));
+```
+```text
+X1 X2 X4 X3 X5 X14 X7
+0.284 0.253 0.158 0.142 0.089 0.007 0.007
 ```
 <!-- R: 2714 -->
 
@@ -3430,6 +3478,23 @@ Women die at about two thirds of the rate of men.
 ```rust
 println!("{}", surv.check_survival_predictions(&x, &bartmachine::SurvivalPredictionsOptions::new().seed(1))?);
 ```
+```text
+Survival predictions of 227 subjects (164 events), out of fold (5 folds)
+
+summary:
+             measure estimate lower upper
+         concordance   0.6171 0.566 0.669
+    integrated_brier   0.1752    NA    NA
+ integrated_brier_km   0.1841    NA    NA
+        scaled_brier   0.0483    NA    NA
+
+risk groups:
+            group   n observed expected statistic p_value
+ 1 (highest risk)  75       59     73.2   -1.7894  0.0735
+                2  76       61     49.2    1.7804  0.0750
+  3 (lowest risk)  76       44     41.9    0.3459  0.7294
+              all 227      164    164.2   -0.0188  0.9850
+```
 <!-- R: 4380 -->
 
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
@@ -3472,6 +3537,20 @@ for c in 0..2 {
     println!("");
 }
 ```
+```text
+, , event_1
+
+0.6254740 1.6173690 12.7674382
+[1,] 0.332 0.633 0.814
+[2,] 0.120 0.223 0.291
+
+, , event_2
+
+0.6254740 1.6173690 12.7674382
+[1,] 0.062 0.112 0.169
+[2,] 0.267 0.531 0.700
+
+```
 <!-- R: 4419 -->
 
 ### Recurrent events
@@ -3510,6 +3589,12 @@ println!(
         ("upper", first("expected_upper"))
     ])
 );
+```
+```text
+                  x  end_time  observed  estimate        sd     lower     upper
+        1     0.168        23         1     0.830     0.167     0.499     1.147
+        2     0.808        29         2     3.667     0.376     2.955     4.438
+        3     0.385        42         1     2.149     0.394     1.281     2.876
 ```
 <!-- R: 4456 -->
 

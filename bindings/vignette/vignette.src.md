@@ -17051,8 +17051,8 @@ $printTestErrors($mcSequential);
 <!-- only erlang -->
 ```erlang
 PrintTestErrors = fun(Model) ->
-    {ok, #{misclassified := Misclassified, brier := Brier, log_loss := LogLoss}} = bartmachine:bart_predict_for_test_data(Model, XIrisTest, SpeciesTest),
-    io:format("error ~s  brier ~s  log_loss ~s~n", [Fixed(E, 3) || E <- lists:flatten([Misclassified, Brier, LogLoss])])
+    {ok, #{misclassified := Misclassified, brier := TestBrier, log_loss := TestLogLoss}} = bartmachine:bart_predict_for_test_data(Model, XIrisTest, SpeciesTest),
+    io:format("error ~s  brier ~s  log_loss ~s~n", [Fixed(E, 3) || E <- lists:flatten([Misclassified, TestBrier, TestLogLoss])])
 end,
 PrintTestErrors(McSequential).
 ```
@@ -19200,8 +19200,8 @@ echo Rounded::vector(2, $forest->bcfEffects($twoRows, [0.5, 0.5])['cate_mean']),
 <!-- end only -->
 <!-- only erlang -->
 ```erlang
-{ok, #{cate_mean := Effects}} = bartmachine:bcf_effects(Forest, [{x1, [0.5, 0.5]}, {x2, [0.1, 0.9]}], #{propensity => [0.5, 0.5]}),
-io:format("~s~n", [lists:join(" ", RColumn(Effects, 2, decimals))]).
+{ok, #{cate_mean := ConditionalEffects}} = bartmachine:bcf_effects(Forest, [{x1, [0.5, 0.5]}, {x2, [0.1, 0.9]}], #{propensity => [0.5, 0.5]}),
+io:format("~s~n", [lists:join(" ", RColumn(ConditionalEffects, 2, decimals))]).
 ```
 <!-- output -->
 <!-- R: 4299 -->

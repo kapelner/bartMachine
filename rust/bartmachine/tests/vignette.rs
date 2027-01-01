@@ -31,6 +31,14 @@ macro_rules! println {
     }};
 }
 
+macro_rules! print {
+    ($($arg:tt)*) => {{
+        let text = format!($($arg)*);
+        std::io::Write::write_all(&mut std::io::stdout(), text.as_bytes()).unwrap();
+        PRINTED.with(|p| p.borrow_mut().push_str(&text));
+    }};
+}
+
 /// The end of a block of the vignette, whose output is compared with that of the blocks of R's vignette at these lines
 fn end_block(r_lines: &[usize]) {
     let printed = PRINTED.with(|p| std::mem::take(&mut *p.borrow_mut()));
