@@ -78,7 +78,8 @@ package has no counterpart of a function of R's (`bindings/parity.csv`), its vig
 
 - **The same numbers as R.** Every model uses the settings of R's vignette, which runs `set_bart_machine_num_cores(4)`: so `num_chains = 4` wherever R
   leaves it to the number of cores, and the seeds R gives. The number of threads does not change results; use what the machine allows. The build of a
-  vignette runs its code and compares every number it prints with the same number in `r_outputs.txt` (to the digits R prints). A difference is a bug to
+  vignette runs its code and compares every number it prints with the same number in `r_outputs.txt` (to the digits R prints), and the names (the variables that
+  a rule selects, the classes) and `TRUE` of a block that prints no number. A difference is a bug to
   find, in the vignette's code or in the binding, not a number to change in the text.
 - **R's random numbers are not available elsewhere**, so data that R draws come from `data/`. Where R's vignette draws random numbers in a function
   without a seed (so its numbers cannot be reproduced), say so in the text and show this language's numbers.

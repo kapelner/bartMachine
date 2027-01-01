@@ -1349,9 +1349,18 @@ bartmachine.plot(vs, 'NumVarPlot', 30);
 % implementation (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection,
 % which costs power for weak effects, so the local rule is the one to use when weak effects matter.
 %
-% Which rule is best depends on how sparse the problem is, which is usually unknown. R's |var_selection_by_permute_cv| chooses the rule by
-% cross-validation, and here it chooses the local rule. The toolbox has it as |bartmachine.varSelectionByPermuteCv|, with R's results; it repeats the
-% selection in every fold, so this page does not run it.
+% Which rule is best depends on how sparse the problem is, which is usually unknown. |bartmachine.varSelectionByPermuteCv| (R's
+% |var_selection_by_permute_cv|) chooses the rule by cross-validation on the out-of-sample RMSE (for classification, the number of misclassifications):
+% in each of 5 folds, every rule selects predictors without the rows of the fold, and a model of 50 trees of those predictors predicts these rows. The
+% best rule then selects from all rows:
+
+vsCv = bartmachine.varSelectionByPermuteCv(X, y, 'Model', {'UseMissingData', true, 'Seed', 1, 'NumChains', 4});
+fprintf('best method: %s\nimportant variables: %s\n', vsCv.BestMethod, strjoin(vsCv.ImportantVars, ' '));
+check(2587, 'best_method', {vsCv.BestMethod}); check(2587, 'names', vsCv.ImportantVars);
+
+%%
+% On these data the best approach, as defined by the out-of-sample error, is the local rule. The models on permuted responses are built in parallel and
+% use the settings of the model and its prior on $\sigma^2$; with a seed, the selection is reproducible.
 
 %% Priors and interactions
 % This section shapes the prior of the model: weights on the predictors, which of them interact and which may interact, and a grid of split values.
@@ -1387,15 +1396,15 @@ fprintf('%.6f\n', rmseOf(bart_machine_sparse, Xtest, ytest));
 check(2707, 'rmse', rmseOf(bart_machine_sparse, Xtest, ytest));
 
 %%
-% In R the posterior means of the weights (|bart_machine_sparse$fit$split_probs|) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
-% and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; |splitProbabilities| gives them here. The inclusion proportions
-% of the model tell the same story:
+% The posterior means of the weights, which |splitProbabilities| gives (R's |bart_machine_sparse$fit$split_probs|), single out the five predictors that
+% matter:
 
-shares = getVarPropsOverChain(bart_machine_sparse);
-[shares, order] = sort(shares, 'descend');
+[weights, order] = sort(splitProbabilities(bart_machine_sparse), 'descend');
+names = bart_machine_sparse.Features(order(1:7));
 for i = 1:7
-    fprintf('%-4s %.3f\n', bart_machine_sparse.Features{order(i)}, shares(i));
+    fprintf('%-4s %.3f\n', names{i}, weights(i));
 end
+check(2714, 'weights', weights(1:7)); check(2714, 'names', names);
 
 %%
 % By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric
