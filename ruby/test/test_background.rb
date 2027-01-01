@@ -1,7 +1,7 @@
 require_relative "helper"
 require "timeout"
 
-# Models that are built in the background: wait: false and BartMachineBuild
+# Models that are built in the background: wait: false and BartMachineBuild (test_background_kinds.rb has those of several forests and the cross-validations)
 class TestBackground < Minitest::Test
   LONG = 2_000_000 # far more samples than any test waits for
   XB = { "a" => (1..120).map { |i| i * 0.6180339887 % 1 }, "b" => (1..120).map { |i| i * 0.7548776662 % 1 } }.freeze
@@ -14,7 +14,7 @@ class TestBackground < Minitest::Test
 
   def until_samples(build)
     give_up = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 60
-    sleep 0.01 while build.bart_machine_progress.num_samples_completed < 5 && Process.clock_gettime(Process::CLOCK_MONOTONIC) < give_up
+    sleep 0.01 while build.bart_machine_progress(convergence: false).num_samples_completed < 5 && Process.clock_gettime(Process::CLOCK_MONOTONIC) < give_up
   end
 
   { "regression" => ->(t, **o) { t.fit(**o) }, "thin" => ->(t, **o) { t.fit(thin: 2, **o) },
@@ -66,6 +66,52 @@ class TestBackground < Minitest::Test
     assert_silent { build.bart_machine_progress }
   end
 
+  { "regression" => ["sigsq", ->(t, **o) { t.fit(**o) }], "classes" => ["num_leaves", ->(t, **o) { t.fit(YB.map { |v| v > 4 ? "high" : "low" }, **o) }],
+    "heteroskedastic" => ["num_leaves", ->(t, **o) { t.extended(heteroskedastic: true, **o) }], "linear" => ["sigsq", ->(t, **o) { t.extended(linear_covariates: ["b"], **o) }],
+    "ordinal" => ["num_leaves", ->(_, **o) { BartMachine.bart_machine_ordinal(XB, ORDINAL, LEVELS, **SMALL, **o) }] }.each do |name, (quantity, make)|
+    define_method("test_#{name}_that_is_watched_is_the_model_of_a_fit") do
+      build = make.call(self, num_samples: 300, wait: false)
+      seen = []
+      last = build.bart_machine_watch(time_delay_in_seconds: 0.1) { |now| seen << now } # the build may have ended before the first look
+      assert_equal [true, false, 300], [last.done, last.failed, last.num_samples_completed]
+      assert_same last, seen.last
+      assert(seen.all? { |now| now.figure.is_a?(BartMachine::Figure) })
+      assert_equal quantity == "sigsq" ? %w[chain iteration sigsq num_leaves] : %w[chain iteration num_leaves], last.draws.keys
+      assert_equal 2 * (last.num_iterations + 1), last.draws["chain"].size
+      panel = last.figure.description[0]["panels"][0]
+      assert_equal quantity == "sigsq" ? "Sigsq by MCMC Iteration" : "Number of Leaves by MCMC Iteration", panel["title"]
+      assert_equal last.draws[quantity].first(last.num_iterations + 1), panel["layers"][0]["y"]
+      assert_equal "PNG", last.figure.png[1, 3]
+      assert_equal make.call(self, num_samples: 300).to_bytes, build.bart_machine_wait.to_bytes
+      assert build.bart_machine_watch.done # after the end: one look, whatever the delay
+    end
+  end
+
+  def test_watching_a_build_that_runs
+    build = fit(num_samples: LONG, wait: false)
+    until_samples(build)
+    calls = 0
+    now = build.bart_machine_watch(time_delay_in_seconds: nil) { calls += 1 }
+    assert calls == 1 && !now.done && now.draws["iteration"].max >= 20 && now.convergence
+    assert_nil build.bart_machine_progress.draws
+    assert_output(/draws after the burn-in/) { build.bart_machine_watch(time_delay_in_seconds: nil, verbose: true) }
+    build.bart_machine_watch(time_delay_in_seconds: 0.1) { (calls += 1) < 4 } # false ends the watching
+    assert_equal 4, calls
+    assert_raises(KeyError) { build.bart_machine_watch { raise KeyError, "enough" } }
+    assert_raises(Timeout::Error) { Timeout.timeout(0.3) { build.bart_machine_watch(time_delay_in_seconds: 60) } }
+    now = build.bart_machine_progress
+    assert !now.done && !now.stopped # and not the build
+    small = fit(wait: false) # not the long one: after a stop the convergence is that of all its draws, which takes long
+    model = small.bart_machine_wait
+    assert_equal model.sigsq_record.transpose.flatten, small.bart_machine_watch(time_delay_in_seconds: nil).draws["sigsq"]
+    [0, 0.05, -1, Float::NAN, Float::INFINITY, "5"].each do |wrong|
+      assert_match(/time_delay_in_seconds/, assert_raises(ArgumentError) { build.bart_machine_watch(time_delay_in_seconds: wrong) }.message)
+    end
+    several = fit(ORDINAL, wait: false) # of three classes, so of several forests
+    assert_equal "There is nothing to plot: this kind of model does not show its draws while it is built.",
+                 assert_raises(ArgumentError) { several.bart_machine_watch(time_delay_in_seconds: nil) }.message
+  end
+
   def test_stopped_in_the_burn_in_there_is_no_model
     build = BartMachine.bart_machine(XB, YB, **SMALL.merge(num_burn_in: LONG), wait: false).bart_machine_stop
     assert_match(/burn-in/, assert_raises(RuntimeError) { build.bart_machine_wait }.message)
@@ -85,10 +131,8 @@ class TestBackground < Minitest::Test
   end
 
   def test_what_is_refused
-    assert_match(/unordered classes/, assert_raises(ArgumentError) { fit(ORDINAL, wait: false) }.message)
     assert_match(/progress/, assert_raises(ArgumentError) { fit(wait: false, progress: ->(_) { true }) }.message)
     assert_match(/wait/, assert_raises(ArgumentError) { fit(wait: nil) }.message)
-    assert_match(/wait/, assert_raises(ArgumentError) { BartMachine.bart_machine_cv(XB, YB, wait: false) }.message)
     assert_raises(ArgumentError) { BartMachine.bart_machine(XB, YB, num_trees: 0, wait: false) } # at the start
     assert_raises(TypeError) { Marshal.dump(fit(wait: false)) }
   end

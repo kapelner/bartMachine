@@ -225,15 +225,20 @@ module BartMachine
     # @param gamma_variance [Float, nil] the probit method: the prior of the covariance of the utilities, with phi_df and phi_scale
     # @param num_mc [Integer, nil] the probit method: the normal vectors that simulate the probabilities of a prediction
     # @param verbose [Boolean] print what R's bartMachine(verbose = TRUE) prints when it starts to build the model
+    # @param wait as in {bart_machine}: false returns a {BartMachineBuild} at once
     # @param options those of {bart_machine}, for every forest
-    # @return [MulticlassModel]
+    # @return [MulticlassModel, BartMachineBuild]
     def bart_machine_multiclass(x, y, multiclass_method: nil, class_order: nil, reference_class: nil, gamma_variance: nil, phi_df: nil, phi_scale: nil, num_mc: nil,
-                       num_threads: nil, progress: nil, verbose: false, **options)
+                       num_threads: nil, progress: nil, verbose: false, wait: true, **options)
+      refuse_in_background(wait, progress)
       multiclass = { multiclass_method: multiclass_method, class_order: class_order, reference_class: reference_class, gamma_variance: gamma_variance, phi_df: phi_df,
                      phi_scale: phi_scale, num_mc: num_mc }
       table, codes, labels, given, multiclass = multiclass_problem(x, y, multiclass, options)
       say(Core.multiclass_fit_messages(labels.size, given, multiclass)) if verbose
-      MulticlassModel.new(Core::Multiclass.fit(table, codes, class_texts(labels), given, multiclass, threads(num_threads), progress), labels)
+      arguments = [table, codes, class_texts(labels), given, multiclass, threads(num_threads)]
+      return BartMachineBuild.new(Core::Build.fit_multiclass(*arguments)) { |core| MulticlassModel.new(core, labels) } unless wait
+
+      MulticlassModel.new(Core::Multiclass.fit(*arguments, progress), labels)
     end
 
     # @private whether y makes a model of three or more classes

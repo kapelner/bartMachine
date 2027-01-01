@@ -32,7 +32,7 @@ Models are freed by the garbage collector.
 
 -export([reduce/2, mean/1, regression_errors/2, classification_errors/3]).
 -export([default_options/0, engine_version/0, new_stop/0, stop/1, reset/1]).
--export([bart_machine_progress/1, bart_machine_progress/2, bart_machine_stop/1, bart_machine_stop/2, bart_machine_wait/1, bart_machine_wait/2]).
+-export([bart_machine_progress/1, bart_machine_progress/2, bart_machine_watch/1, bart_machine_watch/2, bart_machine_stop/1, bart_machine_stop/2, bart_machine_wait/1, bart_machine_wait/2]).
 -export([bart_machine/2, bart_machine/3, replicates/4, bart_machine_arr/3, bart_machine_arr/4, predict/2, predict/3, predict/5,
          predict_bart_machine_arr/2, predict_bart_machine_arr/3, predict_class/2, predict_class/3, bart_predict_for_test_data/3,
          bart_predict_for_test_data/4, bart_machine_get_posterior/2, bart_machine_get_posterior/3, calc_credible_intervals/2,
@@ -72,7 +72,7 @@ Models are freed by the garbage collector.
 -opaque multiclass() :: {bartmachine_multiclass, reference(), pos_integer()}.
 -opaque extended() :: {bartmachine_extended, reference(), pos_integer()}.
 -opaque bcf() :: {bartmachine_bcf, reference(), pos_integer()}.
--opaque build() :: {bartmachine_build, reference(), undefined | extended | {term(), term()}, pos_integer(), options()}.
+-opaque build() :: {bartmachine_build, reference(), fun(({atom(), reference()}, reference()) -> {ok, term()})}.  % what makes the result of the engine's model and the build
 -opaque wrapper() :: {bartmachine_wrapper, reference(), pos_integer()}.
 -type results() :: #{atom() => [number_or_missing()] | [[number_or_missing()]]}.
 -opaque stop() :: {bartmachine_stop, reference()}.
@@ -225,7 +225,7 @@ leaf its value. This is slow, and there are as many files as samples: use it wit
 With `response_transform => log`, a `quantile` or `nonparametric_errors => true` the model is that of `bart_machine_extended/3`.
 
 `wait => false` gives a build at once, while the model is built in the background: `bart_machine_progress/1` tells how far it is, `bart_machine_stop/1` ends it early and
-`bart_machine_wait/1` gives the model. Not for more than two classes that have no order, and without `progress` and `stop`.
+`bart_machine_wait/1` gives the model. Without `progress` and `stop`.
 """.
 -spec bart_machine(table(), response(), options()) -> result(model() | multiclass() | extended() | build()).
 bart_machine(X, Y, Opts) ->
@@ -233,8 +233,7 @@ bart_machine(X, Y, Opts) ->
         true ->
             guarded(fun() ->
                 refuse_illustrations(Opts),
-                waits(Opts) orelse invalid("wait = FALSE does not go with a response of more than two unordered classes."),
-                bart_machine_multiclass(X, Y, maps:without([print_tree_illustrations, wait], Opts))
+                bart_machine_multiclass(X, Y, maps:remove(print_tree_illustrations, Opts))
             end);
         false ->
             case is_log(Opts) orelse is_quantile(Opts) orelse is_nonparametric(Opts) of
@@ -264,15 +263,11 @@ fit_two(X, Y, Opts) ->
         {Columns, N, _} = Table,
         {YBin, _, Classes} = Response,
         verbose(Opts) andalso message(fit_messages(Problem, Y, Opts)),
-        Waits = waits(Opts),
-        case bartmachine_nif:fit(Columns, N, YBin, Options, progress_or_background(Opts), caller_flag(), user_flag(Opts)) of
-            {ok, Ref} when not Waits -> {ok, {bartmachine_build, Ref, Classes, maps:get(num_threads, Options), Opts}};
-            {ok, Ref} ->
-                give_classes(Ref, Classes),
-                Draw andalso illustrate(Ref, Opts),
-                {ok, {bartmachine_model, Ref, Classes, maps:get(num_threads, Options)}};
-            Error -> Error
-        end
+        made(bartmachine_nif:fit(Columns, N, YBin, Options, progress_or_background(Opts), caller_flag(), user_flag(Opts)), Opts, fun(Ref) ->
+            give_classes(Ref, Classes),
+            Draw andalso illustrate(Ref, Opts),
+            {bartmachine_model, Ref, Classes, maps:get(num_threads, Options)}
+        end)
     end).
 
 %% ---- models that are built in the background: R's wait = FALSE. The engine has the thread, which sends nothing and has a copy of the data
@@ -291,6 +286,14 @@ progress_or_background(Opts) ->
         false -> background
     end.
 
+%% What a function that builds a model gives, of what the NIF gave it: Model(Ref) or, with wait => false, a build that calls Model when it is done
+made({ok, Ref}, Opts, Model) ->
+    case waits(Opts) of
+        true -> {ok, Model(Ref)};
+        false -> {ok, {bartmachine_build, Ref, fun({_, Built}, _) -> {ok, Model(Built)} end}}
+    end;
+made(Error, _, _) -> Error.
+
 -doc #{equiv => bart_machine_progress(Build, #{})}.
 -spec bart_machine_progress(build()) -> result(map()).
 bart_machine_progress(Build) -> bart_machine_progress(Build, #{}).
@@ -300,23 +303,131 @@ How far a model is that is built in the background (`wait => false` of `bart_mac
 has done, burn-in included), `num_iterations` (what each will do), `num_samples_completed` (the draws after the burn-in so far, of all chains), `num_samples` (those asked for),
 `progress` (the share of the iterations that is done), `done` (whether nothing runs any more), `stopped` (whether `bart_machine_stop/1` ended it), `failed` (whether an error did, which
 `bart_machine_wait/1` gives), `time_elapsed_in_min` and `time_remaining_estimate` (minutes; `undefined` before the first iteration, after a stop and when done). The option
-`verbose => true` also prints it, as R does. `print/1` of a build shows it too.
+`verbose => true` also prints it, as R does. `print/1` of a build shows it too. The others are `undefined` where they do not apply:
+
+- `models`: the names of the models, if several belong together (propensity scores and outcome, the types of event, the parts of a hurdle model, the binary models of the sequential
+  multiclass method). `iterations` then has a list per chain with a number per model, `num_iterations` a number per model, `num_samples_completed` counts the draws that all of them have
+  (for causal effects those of the outcome), and `progress` is about the share of all the work;
+- `cross_validated`: of `bart_machine_cv/3`, about the share of the cross-validation that is done. `iterations` and `num_samples_completed` are those of the model after it;
+- `convergence`: of the draws after the burn-in so far, the same number from every chain: a map with `diagnostics` (a map of the columns `quantity`, `rhat`, `ess_bulk` and `ess_tail`: of
+  `<<"f(x)">>`, the largest R-hat and the smallest effective sizes of `num_rows` training rows, and, if the model has a single one, of `<<"sigma^2">>`), `num_rows`, `num_chains`,
+  `num_draws_per_chain`, `every` (if more than 1, only 1 of every so many draws was used) and `reason` (why there are no numbers, or `undefined`);
+- `sampling_error`: that of the mean prediction, as a share of the variance of the response. It falls as chains or draws are added and is no sign of convergence.
+
+The last two are for the models of `bart_machine/3` for up to two classes, `bart_machine_extended/3` and `bart_machine_ordinal/4` (which has no sampling error). They can take a second or
+two when there are many draws, on a dirty scheduler; the option `convergence => false` leaves them out. They only inform: a small R-hat does not prove convergence, and stopping when it
+looks good makes it too optimistic.
 """.
 -spec bart_machine_progress(build(), options()) -> result(map()).
-bart_machine_progress({bartmachine_build, Ref, _, _, _}, Opts) ->
+bart_machine_progress({bartmachine_build, Ref, _}, Opts) ->
     guarded(fun() ->
-        check_keys(Opts, [verbose]),
-        verbose(Opts) andalso message(bartmachine_nif:build_call(Ref, {text, false})),
-        {ok, Items} = bartmachine_nif:build_call(Ref, progress),
-        Of = maps:from_list([{Name, floats(Bin)} || {Name, _, Bin} <- Items]),
-        One = fun(Name) -> [V] = maps:get(Name, Of), V end,
-        Is = fun(Name) -> One(Name) /= 0 end,
-        {ok, #{iterations => [round(I) || I <- maps:get(<<"iterations">>, Of)], num_iterations => round(One(<<"num_iterations">>)),
-               num_samples_completed => round(One(<<"num_samples_completed">>)), num_samples => round(One(<<"num_samples">>)), progress => One(<<"progress">>),
-               done => Is(<<"done">>), stopped => Is(<<"stopped">>), failed => Is(<<"failed">>), time_elapsed_in_min => One(<<"time_elapsed_in_min">>),
-               time_remaining_estimate => case One(<<"time_remaining_estimate">>) of nan -> undefined; T -> T end}}
+        check_keys(Opts, [verbose, convergence]),
+        Verbose = verbose(Opts),
+        {ok, {Items, Text}} = bartmachine_nif:build_progress(Ref, flag(convergence, Opts, true), false, caller_flag()),
+        Verbose andalso message({ok, Text}),
+        {ok, progress_map(Items)}
     end);
 bart_machine_progress(_, _) -> not_a_build().
+
+progress_map(Items) ->
+    Of = progress_items(Items),
+    One = fun(Name) -> [V] = maps:get(Name, Of), V end,
+    Is = fun(Name) -> One(Name) /= 0 end,
+    Maybe = fun(Name) -> case Of of #{Name := [V]} when V =/= nan -> V; _ -> undefined end end,
+    {Iterations, NumIterations, Models} = case Of of
+        #{<<"models">> := Names} ->
+            [Chains] = [Rows || {<<"iterations">>, [Rows, _], _} <- Items],
+            {transpose(chunks(whole(maps:get(<<"iterations">>, Of)), Chains)), whole(maps:get(<<"num_iterations">>, Of)), Names};
+        _ -> {whole(maps:get(<<"iterations">>, Of)), round(One(<<"num_iterations">>)), undefined}
+    end,
+    #{iterations => Iterations, num_iterations => NumIterations, models => Models, cross_validated => Maybe(<<"cross_validated">>),
+      convergence => convergence_of(Of), sampling_error => Maybe(<<"sampling_error">>),
+      num_samples_completed => round(One(<<"num_samples_completed">>)), num_samples => round(One(<<"num_samples">>)), progress => One(<<"progress">>),
+      done => Is(<<"done">>), stopped => Is(<<"stopped">>), failed => Is(<<"failed">>), time_elapsed_in_min => One(<<"time_elapsed_in_min">>),
+      time_remaining_estimate => case One(<<"time_remaining_estimate">>) of nan -> undefined; T -> T end}.
+
+%% by name: lists of numbers and of texts
+progress_items(Items) ->
+    maps:from_list([case Item of {Name, _, Bin} -> {Name, floats(Bin)}; {Name, Texts} -> {Name, Texts} end || Item <- Items]).
+
+convergence_of(#{<<"convergence_quantity">> := Quantity, <<"convergence_reason">> := [Reason]} = Of) ->
+    Columns = maps:from_list([{Name, maps:get(<<"convergence_", (atom_to_binary(Name))/binary>>, Of)} || Name <- [rhat, ess_bulk, ess_tail]]),
+    Counts = maps:from_list([begin [V] = maps:get(<<"convergence_", (atom_to_binary(Name))/binary>>, Of), {Name, round(V)} end
+                             || Name <- [num_rows, num_chains, num_draws_per_chain, every]]),
+    Counts#{diagnostics => Columns#{quantity => Quantity}, reason => case Reason of <<>> -> undefined; _ -> Reason end};
+convergence_of(_) -> undefined.
+
+-doc #{equiv => bart_machine_watch(Build, #{})}.
+-spec bart_machine_watch(build()) -> result(map()).
+bart_machine_watch(Build) -> bart_machine_watch(Build, #{}).
+
+-doc """
+Plots the draws so far until the build has ended (R's `bart_machine_watch()`): sigma^2, or the number of leaves of a model without a single one, of every chain by iteration, with a gray line
+at the end of the burn-in and the convergence so far as subtitle. Options:
+
+- `on_plot`: a function that gets every plot: the map of `bart_machine_progress/1` with two more entries, `figure`, the plot, for `figure_png/2`, and `draws`, a map of the columns `chain`,
+  `iteration` (0 is the start), `sigsq` (if the model has a single sigma^2) and `num_leaves` (of all trees). It may write the figure to a file again and again or send it to another process, is
+  called in this process, and not before the first iteration. When it gives `false`, the watching ends, and not the build;
+- `time_delay_in_seconds`: the time between two plots, at least 0.1 (5); `undefined` plots once;
+- `timeout`: milliseconds after which the watching ends with `{error, interrupted}`, and the build goes on (`infinity`);
+- `verbose`: `true` also prints the progress every time, as R does.
+
+```erlang
+{ok, Last} = bartmachine:bart_machine_watch(Build, #{time_delay_in_seconds => 1, on_plot => fun(#{figure := Figure}) ->
+    {ok, Png} = bartmachine:figure_png(Figure, #{}),
+    file:write_file("build.png", Png)
+end}).
+```
+
+Gives the last of these maps; its `figure` is `undefined` if no chain had begun. Watching does not change the model. An error for the kinds of model that do not show their draws while they are built,
+those whose progress has no `convergence`.
+""".
+-spec bart_machine_watch(build(), options()) -> result(map()).
+bart_machine_watch({bartmachine_build, Ref, _}, Opts) ->
+    Checked = guarded(fun() ->
+        check_keys(Opts, [time_delay_in_seconds, on_plot, timeout, verbose]),
+        Delay = maps:get(time_delay_in_seconds, Opts, 5),
+        Delay =:= undefined orelse (is_number(Delay) andalso Delay >= 0.1)
+            orelse invalid("time_delay_in_seconds must be a number of at least 0.1, or undefined to plot once"),
+        OnPlot = maps:get(on_plot, Opts, fun(_) -> ok end),
+        is_function(OnPlot, 1) orelse invalid("on_plot must be a function of one argument"),
+        End = case maps:get(timeout, Opts, infinity) of
+            infinity -> infinity;
+            Timeout when is_integer(Timeout), Timeout >= 0 -> erlang:monotonic_time(millisecond) + Timeout;
+            _ -> invalid("the timeout must be milliseconds or infinity")
+        end,
+        {ok, {Delay, OnPlot, End, verbose(Opts)}}
+    end),
+    case Checked of
+        {ok, How} -> watch(Ref, How);
+        Error -> Error
+    end;
+bart_machine_watch(_, _) -> not_a_build().
+
+%% on_plot is called outside of guarded(), so that its errors are its own
+watch(Ref, {Delay, OnPlot, End, Verbose} = How) ->
+    case guarded(fun() -> look(Ref, Verbose) end) of
+        {ok, #{done := Done, figure := Figure} = Now} ->
+            GoOn = Figure =:= undefined orelse OnPlot(Now) =/= false,
+            case Done orelse Delay =:= undefined orelse not GoOn of
+                true -> {ok, Now};
+                false ->
+                    Next = erlang:monotonic_time(millisecond) + round(1000 * Delay),
+                    case wait_until(Ref, min(Next, End)) of
+                        {error, interrupted} when Next >= End -> {error, interrupted};
+                        _ -> watch(Ref, How)
+                    end
+            end;
+        Error -> Error
+    end.
+
+look(Ref, Verbose) ->
+    {ok, {Items, Text, Figure}} = bartmachine_nif:build_look(Ref, caller_flag()),
+    Verbose andalso message({ok, Text}),
+    Of = progress_items(Items),
+    Draws = #{chain => whole(maps:get(<<"draws_chain">>, Of)), iteration => whole(maps:get(<<"draws_iteration">>, Of)), num_leaves => whole(maps:get(<<"draws_num_leaves">>, Of))},
+    {ok, (progress_map(Items))#{draws => case Of of #{<<"draws_sigsq">> := Sigsq} -> Draws#{sigsq => Sigsq}; _ -> Draws end,
+                                figure => case Figure of undefined -> undefined; _ -> {bartmachine_figure, Figure} end}}.
 
 -doc #{equiv => bart_machine_stop(Build, #{})}.
 -spec bart_machine_stop(build()) -> ok | {error, reason()}.
@@ -326,9 +437,12 @@ bart_machine_stop(Build) -> bart_machine_stop(Build, #{}).
 Ends a build early, and returns at once (R's `bart_machine_stop()`). `bart_machine_wait/1` then gives the model with the draws that were made after the burn-in, the same number from
 every chain: the chains behind the furthest one first catch up with it, and the last ones that are less than half as far are left out. It is the model that a run with its seed, chains
 and samples gives. A build that has ended stays as it is. The option `verbose => true` prints what R prints. (`stop/1`, in contrast, gives a fit up.)
+
+The forests of all classes, of all types of event and of both parts of a hurdle model have the same draws after a stop. Causal effects need the propensity scores, and the model of a
+cross-validation the best setting: a stop before these are complete leaves no model, and one after them only shortens the outcome model, or the last model.
 """.
 -spec bart_machine_stop(build(), options()) -> ok | {error, reason()}.
-bart_machine_stop({bartmachine_build, Ref, _, _, _}, Opts) ->
+bart_machine_stop({bartmachine_build, Ref, _}, Opts) ->
     guarded(fun() ->
         check_keys(Opts, [verbose]),
         Verbose = verbose(Opts),
@@ -340,47 +454,42 @@ bart_machine_stop({bartmachine_build, Ref, _, _, _}, Opts) ->
 bart_machine_stop(_, _) -> not_a_build().
 
 -doc #{equiv => bart_machine_wait(Build, infinity)}.
--spec bart_machine_wait(build()) -> result(model() | extended()).
+-spec bart_machine_wait(build()) -> result(model() | extended() | multiclass() | wrapper() | bcf() | map()).
 bart_machine_wait(Build) -> bart_machine_wait(Build, infinity).
 
 -doc """
-Waits until a model is built and gives it (R's `bart_machine_wait()`), the same one every time. With a `seed` it is the model that `wait => true` gives. Only this process waits, and no
-scheduler. After `Timeout` milliseconds the waiting ends with `{error, interrupted}`, and the build goes on. `{error, {failed, _}}` if the build failed, or was stopped before the burn-in was
-over, as there are no draws then. Any process can use a build; it is given up when none refers to it any more.
+Waits until a model is built and gives it (R's `bart_machine_wait()`), the same one every time: what the function that started it gives with `wait => true`, for `bart_machine_cv/3` its map.
+With a `seed` it is the model that `wait => true` gives. Only this process waits, and no
+scheduler. After `Timeout` milliseconds the waiting ends with `{error, interrupted}`, and the build goes on. `{error, {failed, _}}` if the build failed, or was stopped before there was a
+model: before the burn-in was over, while propensity scores were estimated or during a cross-validation. Any process can use a build; it is given up when none refers to it any more.
 """.
--spec bart_machine_wait(build(), timeout()) -> result(model() | extended()).
-bart_machine_wait({bartmachine_build, Ref, Classes, Threads, Opts} = Build, Timeout) when Timeout =:= infinity; is_integer(Timeout), Timeout >= 0 ->
+-spec bart_machine_wait(build(), timeout()) -> result(model() | extended() | multiclass() | wrapper() | bcf() | map()).
+bart_machine_wait({bartmachine_build, Ref, Complete}, Timeout) when Timeout =:= infinity; is_integer(Timeout), Timeout >= 0 ->
     guarded(fun() ->
         End = case Timeout of infinity -> infinity; _ -> erlang:monotonic_time(millisecond) + Timeout end,
-        case wait_until(Build, End) of
+        case wait_until(Ref, End) of
             ok ->
-                Draw = flag(print_tree_illustrations, Opts, false),
                 case bartmachine_nif:build_call(Ref, model) of
-                    {ok, Model} when Classes =:= extended ->
-                        Draw andalso illustrate_extended(Model, Threads, Opts),
-                        {ok, {bartmachine_extended, Model, Threads}};
-                    {ok, Model} ->
-                        give_classes(Model, Classes),
-                        Draw andalso illustrate(Model, Opts),
-                        {ok, {bartmachine_model, Model, Classes, Threads}};
+                    {ok, Model} -> Complete(Model, Ref);
                     Error -> Error
                 end;
             Error -> Error
         end
     end);
-bart_machine_wait({bartmachine_build, _, _, _, _}, _) -> {error, {invalid, <<"the timeout must be milliseconds or infinity">>}};
+bart_machine_wait({bartmachine_build, _, _}, _) -> {error, {invalid, <<"the timeout must be milliseconds or infinity">>}};
 bart_machine_wait(_, _) -> not_a_build().
 
 %% infinity is more than every integer
-wait_until(Build, End) ->
-    case bart_machine_progress(Build) of
-        {ok, #{done := true}} -> ok;
-        {ok, _} ->
+wait_until(Ref, End) ->
+    {ok, Items} = bartmachine_nif:build_call(Ref, progress),
+    #{<<"done">> := [Done]} = progress_items(Items),
+    case Done /= 0 of
+        true -> ok;
+        false ->
             case erlang:monotonic_time(millisecond) >= End of
                 true -> {error, interrupted};
-                false -> timer:sleep(10), wait_until(Build, End)
-            end;
-        Error -> Error
+                false -> timer:sleep(10), wait_until(Ref, End)
+            end
     end.
 
 not_a_build() -> {error, {invalid, <<"this is not what bart_machine/3 gives with wait => false">>}}.
@@ -571,16 +680,7 @@ wrapper_call(_, _, _, _) -> {error, {invalid, <<"this is not a model built on th
 result_value([Rows, _], Bin) -> rows(Bin, Rows);
 result_value(_, Bin) -> floats(Bin).
 
-table_for_columns(Training, X) ->
-    {Columns, N, Names} = table(X),
-    {[case Column of
-          {Name, factor, _, []} ->
-              case lists:keyfind(Name, 1, Training) of
-                  {Name, []} -> {Name, numbers, binary:copy(nan(), N)};
-                  _ -> Column
-              end;
-          _ -> Column
-      end || Column <- Columns], N, Names}.
+table_for_columns(Training, X) -> as_in_training(Training, table(X)).
 
 %% ---- multiclass classification (bartMachine 2.3.0) -----------------------------------------------------------------------------------------
 
@@ -906,7 +1006,7 @@ held_out(Model, Opts, Text) ->
                                   {bartmachine_multiclass, _, _} ->
                                       {ok, #{columns := Training}} = multiclass_info(Model),
                                       table_for_columns(Training, NewData);
-                                  _ -> table(NewData)
+                                  _ -> extended_table(Model, NewData)
                               end,
             ProbRule = number(prob_rule_class, maps:get(prob_rule_class, Opts, 0.5)),
             case bartmachine_nif:held_out(Ref, Columns, N, doubles(new_y, Y), ProbRule, Threads, caller_flag(), user_flag(Opts), Text) of
@@ -930,9 +1030,9 @@ held_out_model({bartmachine_extended, Ref, Threads} = Model) ->
 
 -doc "Prints R's `summary()` of the model (`summary/1`), or the results of a check of a model, such as `check_calibration/3`, as R's `print()` does; of a build in the background, how far it is.".
 -spec print(model() | wrapper() | multiclass() | extended() | bcf() | build() | #{check := check(), text := binary(), _ => _}) -> ok | {error, term()}.
-print({bartmachine_build, Ref, _, _, _}) ->
-    case bartmachine_nif:build_call(Ref, {text, true}) of
-        {ok, Text} -> io:format("~ts", [Text]);
+print({bartmachine_build, Ref, _}) ->
+    case bartmachine_nif:build_progress(Ref, true, true, caller_flag()) of
+        {ok, {_, Text}} -> io:format("~ts", [Text]);
         Error -> Error
     end;
 print(#{check := {bartmachine_check, _, _}, text := Text}) -> io:put_chars(Text);
@@ -1263,7 +1363,9 @@ what is not given has R's default:
 - `cv_chain_share`: the share of the burn-in and the samples that the models of the folds have (1);
 - `share_models`: whether settings that differ in `nu` and `q` only share their models where that is accurate (`true`);
 - `verbose`: print R's lines about the settings tried, the one chosen and the model built with it;
-- `print_tree_illustrations`: draw the trees of the model that is built, as in `bart_machine/3`.
+- `print_tree_illustrations`: draw the trees of the model that is built, as in `bart_machine/3`;
+- `wait`: `false` gives a build at once, as for `bart_machine/3`, of which `bart_machine_wait/1` gives the map below. A stop during the cross-validation leaves nothing; after it, only the
+  last model has fewer draws. `verbose` then prints only that it began.
 
 Returns `#{model, cv_stats, folds, cv_trials}`: the model, like any other; the settings tried as a map of columns (lists), in the order of their errors,
 the chosen one first: `k`, `nu`, `q`, `num_trees`, `oos_error`, `percent_diff` (from the lowest; for `log_density`, whose errors can have any sign, that of their exponentials), `alpha`, `num_cuts` (`nan`: the values of the data) and
@@ -1283,7 +1385,7 @@ no `nu_q_cvs`, and with the link `cloglog`, whose prior has no `k`, `k_cvs` has 
 `random_intercepts` are those of `bart_machine_ordinal/4`.
 """.
 -spec bart_machine_cv(table(), response(), options()) ->
-          result(#{model := model() | multiclass() | extended(), cv_stats := results(), folds := [pos_integer()], cv_trials := undefined | results()}).
+          result(#{model := model() | multiclass() | extended(), cv_stats := results(), folds := [pos_integer()], cv_trials := undefined | results()} | build()).
 bart_machine_cv(X, Y, #{levels := Levels} = Opts) -> ordinal_cv(X, Y, Levels, Opts);
 bart_machine_cv(X, Y, Opts) ->
     guarded(fun() ->
@@ -1291,54 +1393,69 @@ bart_machine_cv(X, Y, Opts) ->
         case is_multiclass(Y, Opts) of
             true ->
                 refuse_illustrations(Opts),
-                multiclass_problem(X, Y, maps:remove(print_tree_illustrations, Opts), ?CV_OPTIONS, fun(Call, N, Threads) ->
+                multiclass_problem(X, Y, maps:remove(print_tree_illustrations, Opts), [wait | ?CV_OPTIONS], fun(Call, N, Threads) ->
                     Cv = cv_options(Opts, N),
-                    verbose(Opts) andalso message(Call({cv_messages, Cv})),
-                    cv_result(Call({fit_cv, Cv}), fun(Ref) -> {bartmachine_multiclass, Ref, Threads} end, Opts, fun(_) -> Call(fit_messages) end)
+                    cv_fit(Call, Cv, {fit_cv, Cv}, fun({multiclass, Ref}) -> {bartmachine_multiclass, Ref, Threads} end, Opts, fun(_) -> Call(fit_messages) end)
                 end);
             false ->
-                {{_, N, _}, {_, _, Classes}, Options} = Problem = problem(X, Y, Opts, [target, print_tree_illustrations | ?CV_OPTIONS]),
-                Draw = flag(print_tree_illustrations, Opts, false),
+                {{_, N, _}, {_, _, Classes}, Options} = Problem = problem(X, Y, Opts, [target, print_tree_illustrations, wait | ?CV_OPTIONS]),
                 Cv = cv_options(Opts, N),
-                verbose(Opts) andalso message(study({cv_messages, Cv}, Problem, quiet(Opts))),
                 Messages = fun(#{num_trees := [Trees | _], num_cuts := [Cuts | _]}) ->
                                Best = Options#{num_trees => round(Trees), num_cuts => case Cuts of nan -> 0; _ -> round(Cuts) end},
                                fit_messages(setelement(3, Problem, Best), Y, Opts)
                            end,
                 Threads = maps:get(num_threads, Options),
-                Plain = fun(Ref) -> give_classes(Ref, Classes), {bartmachine_model, Ref, Classes, Threads} end,
-                Extended = fun(Ref) -> {bartmachine_extended, Ref, Threads} end,
+                Model = fun({model, Ref}) -> give_classes(Ref, Classes), {bartmachine_model, Ref, Classes, Threads}; ({extended, Ref}) -> {bartmachine_extended, Ref, Threads} end,
                 Prior = is_map_key(variance_prior_sd, Opts),  % which the engine refuses without heteroskedastic models
                 Prior andalso Classes =/= undefined andalso invalid("variance_prior_sd is for regression: the response must be numbers"),
                 OfNoise = Classes =:= undefined andalso
                               (Prior orelse flag(heteroskedastic, Opts, false) orelse lists:member(true, maps:get(heteroskedastic_cvs, Opts, []))),
-                {What, Model} = case is_log(Opts) of
-                                    _ when OfNoise ->
-                                        {{fit_cv, Cv, noise_options(false, Opts)}, fun({model, Ref}) -> Plain(Ref); ({extended, Ref}) -> Extended(Ref) end};
-                                    true -> {{fit_cv, Cv}, Extended};
-                                    false -> {{fit_cv, Cv}, Plain}
-                                end,
-                case cv_result(study(What, Problem, Opts), Model, Opts, Messages) of
-                    {ok, #{model := Built}} = Fit ->
-                        Draw andalso case Built of
-                                         {bartmachine_extended, Ref, _} -> illustrate_extended(Ref, Threads, Opts);
-                                         {bartmachine_model, Ref, _, _} -> illustrate(Ref, Opts)
-                                     end,
-                        Fit;
-                    Error -> Error
-                end
+                Fit = case OfNoise of true -> {fit_cv, Cv, noise_options(false, Opts)}; false -> {fit_cv, Cv} end,
+                cv_fit(fun(What) -> study(What, Problem, Opts) end, Cv, Fit, Model, Opts, Messages)
         end
     end).
 
-%% FitMessages(Stats): what R prints of the model that is built with the chosen setting, after the line about it
-cv_result({ok, {Ref, Items, Text}}, Model, Opts, FitMessages) ->
+%% Call(What): the NIF for this problem; Fit: the What that cross-validates; Model: makes the model of what the NIF made; FitMessages(Stats): what R prints of the model that
+%% is built with the chosen setting, after the line about it
+cv_fit(Call, Cv, Fit, Model, Opts, FitMessages) ->
+    Draw = flag(print_tree_illustrations, Opts, false),
+    Complete = fun(Made, Record) ->
+                   Built = Model(Made),
+                   Draw andalso case Built of
+                                    {bartmachine_extended, Ref, Threads} -> illustrate_extended(Ref, Threads, Opts);
+                                    {bartmachine_model, Ref, _, _} -> illustrate(Ref, Opts)
+                                end,
+                   {ok, Record#{model => Built}}
+               end,
+    case waits(Opts) of
+        true ->
+            verbose(Opts) andalso message(Call({cv_messages, Cv})),
+            case Call(Fit) of
+                {ok, {Made, Items, Text}} ->
+                    #{cv_stats := Stats} = Record = cv_record(Items),
+                    verbose(Opts) andalso message({ok, Text}) andalso message(FitMessages(Stats)),
+                    Complete(Made, Record);
+                Error -> Error
+            end;
+        false ->
+            case Call(Fit) of
+                {ok, Build} ->
+                    verbose(Opts) andalso message({ok, <<"bartMachine cross-validates in the background...\n">>}),
+                    {ok, {bartmachine_build, Build, fun(Made, Ref) ->
+                                                        {ok, Items} = bartmachine_nif:build_call(Ref, stats),
+                                                        Complete(Made, cv_record(Items))
+                                                    end}};
+                Error -> Error
+            end
+    end.
+
+%% What bart_machine_cv/3 gives besides the model
+cv_record(Items) ->
     #{folds := Folds} = All = results_of(Items),
     %% the trials of a search have names that start with trial_
     Trials = #{binary_to_atom(Name) => Values || Key := Values <- All, <<"trial_", Name/binary>> <- [atom_to_binary(Key)]},
     Stats = #{Key => Values || Key := Values <- maps:remove(folds, All), string:prefix(atom_to_binary(Key), <<"trial_">>) =:= nomatch},
-    verbose(Opts) andalso message({ok, Text}) andalso message(FitMessages(Stats)),
-    {ok, #{model => Model(Ref), cv_stats => Stats, folds => whole(Folds), cv_trials => case map_size(Trials) of 0 -> undefined; _ -> Trials end}};
-cv_result(Error, _, _, _) -> Error.
+    #{cv_stats => Stats, folds => whole(Folds), cv_trials => case map_size(Trials) of 0 -> undefined; _ -> Trials end}.
 
 %% The options of the cross-validation as the NIF takes them; those that are not given are left out
 cv_options(Opts, N) ->
@@ -1503,7 +1620,7 @@ above which a quantity is flagged; `geweke_frac1` (0.1) and `geweke_frac2` (0.5)
 `max_rows_shown` (10), the most flagged rows that the text lists; `stop`.
 
 Returns `#{results, text}`: `text` is R's `print()` of the diagnostics, line for line (`print_convergence_diagnostics/1` prints it), and `results` has
-one entry per quantity (sigma^2, k, the number of leaves, then the rows): `quantity` (0 sigma^2, 1 k, 2 number of leaves, 3 f(x)), `row` (from 1;
+one entry per quantity (sigma^2, k, the number of leaves, then the rows): `quantity` (0 sigma^2, 1 k, 2 number of leaves, 3 f(x), 5 tau^2 of random intercepts), `row` (from 1;
 `nan` but for f(x)), `rhat`,
 `ess_bulk`, `ess_tail`, `flag`, `geweke_z_max`, `geweke_flag`, `geweke_z` (a row per quantity, a column per chain); and `max_rhat`, `converged`,
 `num_chains`, `draws_per_chain`, `thin`, `draws_per_chain_f`, `chains_f` (the chains used for f(x), from 1), `rows` (from 1), `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`,
@@ -1542,7 +1659,7 @@ bart_machine_convergence_diagnostics(Model, Training, Opts) ->
             {bartmachine_extended, Ref, Threads} ->
                 {Columns, N} = case Training of
                                    undefined -> {undefined, 0};
-                                   _ -> {C, Count, _} = table(Training), {C, Count}
+                                   _ -> {C, Count, _} = extended_table(Model, Training), {C, Count}
                                end,
                 What = list_to_tuple([convergence_diagnostics, Columns, N | tuple_to_list(Settings)]),
                 case bartmachine_nif:extended_call(Ref, What, Threads, caller_flag(), user_flag(Opts)) of
@@ -2125,9 +2242,11 @@ table(X) when is_list(X), X =/= [] ->
 table(_) -> invalid("a table is a list of {Name, Values} that is not empty, or a map").
 
 column(Name, Values) ->
-    case kind(Values, none) of
-        numbers -> {Name, numbers, doubles(Name, Values)};
-        _ ->
+    Given = [V || V <- Values, not ?MISSING(V)],
+    case lists:all(fun(V) -> is_number(V) orelse V =:= infinity orelse V =:= neg_infinity end, Given) of
+        true -> {Name, numbers, doubles(Name, Values)};  % also if everything is missing
+        false ->
+            kind(Given, none),  % stops if numbers and texts are mixed
             Texts = [case ?MISSING(V) of true -> missing; false -> text(V) end || V <- Values],
             Levels = lists:usort([T || T <- Texts, T =/= missing]),  % binaries are in the order of their bytes
             Codes = maps:from_list(lists:zip(Levels, lists:seq(0, length(Levels) - 1))),
@@ -2140,18 +2259,35 @@ kind([V | Rest], Kind) when is_number(V), Kind =/= factor -> kind(Rest, numbers)
 kind([V | Rest], Kind) when is_binary(V) orelse is_atom(V), Kind =/= numbers -> kind(Rest, factor);
 kind(_, _) -> invalid("a column must have numbers only, or binaries and atoms only").
 
-%% New data in the form of the training data: a column in which everything is missing is a column of numbers if it was one
+%% New data in the form of the training data: a column in which everything is missing, numbers for table/1, is a factor if it was one
 table_for(Model, X) ->
-    {Columns, N, Names} = table(X),
     {ok, #{columns := Training}} = info(Model),
+    as_in_training(Training, table(X)).
+
+as_in_training(Training, {Columns, N, Names}) ->
+    Missing = binary:copy(nan(), N),
     {[case Column of
-          {Name, factor, _, []} ->
+          {Name, numbers, Missing} ->
               case lists:keyfind(Name, 1, Training) of
-                  {Name, []} -> {Name, numbers, binary:copy(nan(), N)};
+                  {Name, [_ | _]} -> {Name, factor, binary:copy(<<-1:32/signed-native>>, N), []};
                   _ -> Column
               end;
           _ -> Column
       end || Column <- Columns], N, Names}.
+
+%% The same for a model of bart_machine_extended/3 or bart_machine_ordinal/4. Its trees have the columns but for those of the linear part (numbers) and of the random intercepts
+%% (a factor); they are asked for only where a column has nothing but missing values
+extended_table(Model, X) ->
+    {Columns, N, _} = Table = table(X),
+    Missing = binary:copy(nan(), N),
+    case [Name || {Name, numbers, Values} <- Columns, Values =:= Missing] of
+        [] -> Table;
+        _ ->
+            {ok, Trees} = extended_trees(Model),
+            {ok, #{columns := Training}} = info(Trees),
+            {ok, #{random_intercepts := Groups}} = extended_info(Model),
+            as_in_training([{Groups, [Groups]} || is_binary(Groups)] ++ Training, Table)
+    end.
 
 %% The response: {Binary, Classification, Classes}
 response(Y, Target) when is_list(Y), Y =/= [] ->
@@ -2236,7 +2372,7 @@ user_flag(#{stop := _}) -> invalid("stop must be made by new_stop/0");
 user_flag(_) -> undefined.
 
 study(What, {{Columns, N, _}, {YBin, _, _}, Options}, Opts) ->
-    bartmachine_nif:study(What, Columns, N, YBin, Options, progress(Opts), caller_flag(), user_flag(Opts)).
+    bartmachine_nif:study(What, Columns, N, YBin, Options, progress_or_background(Opts), caller_flag(), user_flag(Opts)).
 
 features_of(Problem, Opts) ->
     {ok, Names} = study(feature_names, Problem, maps:without([progress], Opts)),
@@ -2299,17 +2435,18 @@ response), `propensity` (causal: `true`, a propensity score is estimated and add
 competing risks, recurrent events: the times of the grid; 0: every distinct time), `log_transform` (hurdle: the positive part on the log scale),
 `family` (counts: `poisson` or, for counts that vary more, `negative_binomial`: the variance is mean + mean^2 / kappa), `exposure` (counts: `undefined`, 1 each, or a positive
 number per row, the time or the population that the counts are of), `prior_sd` (counts: the prior standard deviation of the logarithm of the rate; `undefined`: from the
-counts and `k`), `dispersion_prior` (negative binomial counts: `[A, B]`, kappa / (1 + kappa) ~ Beta(A, B)).
+counts and `k`), `dispersion_prior` (negative binomial counts: `[A, B]`, kappa / (1 + kappa) ~ Beta(A, B)), `sparse_covariates_only` (causal: `true` is the sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share 1 / (number of covariates + 2) of the splits each. For observational studies with a numeric response and many covariates of which few are expected to matter; it
+cannot be combined with `sparse => false` or `added_weights`).
 """.
 -spec default_wrapper_options() -> options().
 default_wrapper_options() -> (maps:remove(propensity_scores, bartmachine_nif:default_wrapper_options()))#{propensity => true}.
 
 -doc """
 Individual and average treatment effects (R's `bart_machine_causal()`): `Treatment` is 0 or 1 per row, `Y` the response (0 or 1 with
-`binary => true`). Options: those of `default_options/0` (`sparse` is off here unless it is given) and `default_wrapper_options/0`, and `progress` and `stop` as for `bart_machine/3`. Like every
-fit it runs on a dirty CPU scheduler and ends when the caller dies.
+`binary => true`). Options: those of `default_options/0` (`sparse` is off here unless it is given) and `default_wrapper_options/0`, and `progress`, `stop` and `wait` as for `bart_machine/3`. Like every
+fit it runs on a dirty CPU scheduler and ends when the caller dies; with `wait => false` it gives a build at once.
 """.
--spec bart_machine_causal(table(), [number()], [number()], options()) -> result(wrapper()).
+-spec bart_machine_causal(table(), [number()], [number()], options()) -> result(wrapper() | build()).
 bart_machine_causal(X, Treatment, Y, Opts) ->
     guarded(fun() ->
         W = wrapper_settings(Opts),
@@ -2318,7 +2455,7 @@ bart_machine_causal(X, Treatment, Y, Opts) ->
     end).
 
 -doc "Survival (R's `bart_machine_survival()`): `Time` positive, `Event` 1 for an event and 0 for censoring. See `bart_machine_causal/4`.".
--spec bart_machine_survival(table(), [number()], [0 | 1], options()) -> result(wrapper()).
+-spec bart_machine_survival(table(), [number()], [0 | 1], options()) -> result(wrapper() | build()).
 bart_machine_survival(X, Time, Event, Opts) ->
     guarded(fun() ->
         is_list(Event) andalso lists:all(fun(E) -> E =:= 0 orelse E =:= 1 end, Event)
@@ -2330,7 +2467,7 @@ bart_machine_survival(X, Time, Event, Opts) ->
 Competing risks (R's `bart_machine_competing_risks()`): `Time` positive, `Cause` 0 for censoring and 1, ..., C for the cause, each of which must
 occur (C at least 2). See `bart_machine_causal/4`.
 """.
--spec bart_machine_competing_risks(table(), [number()], [non_neg_integer()], options()) -> result(wrapper()).
+-spec bart_machine_competing_risks(table(), [number()], [non_neg_integer()], options()) -> result(wrapper() | build()).
 bart_machine_competing_risks(X, Time, Cause, Opts) ->
     guarded(fun() ->
         is_list(Cause) andalso lists:any(fun(C) -> is_integer(C) andalso C > 1 end, Cause)
@@ -2346,7 +2483,7 @@ fit_events(X, Time, Event, Opts) ->
 Recurrent events (R's `bart_machine_recurrent()`): `EventTimes` has a list of event times per subject (row), increasing and not after its
 `EndTime`, the end of its follow-up. See `bart_machine_causal/4`.
 """.
--spec bart_machine_recurrent(table(), [[number()]], [number()], options()) -> result(wrapper()).
+-spec bart_machine_recurrent(table(), [[number()]], [number()], options()) -> result(wrapper() | build()).
 bart_machine_recurrent(X, EventTimes, EndTime, Opts) ->
     guarded(fun() ->
         fit_wrapper(X, Opts, wrapper_settings(Opts), [<<"time">>, <<"num_previous">>, <<"time_since">>],
@@ -2354,7 +2491,7 @@ bart_machine_recurrent(X, EventTimes, EndTime, Opts) ->
     end).
 
 -doc "A hurdle model (R's `bart_machine_hurdle()`) of `Y`, which is not negative, with zeros and at least 5 positive values. See `bart_machine_causal/4`.".
--spec bart_machine_hurdle(table(), [number()], options()) -> result(wrapper()).
+-spec bart_machine_hurdle(table(), [number()], options()) -> result(wrapper() | build()).
 bart_machine_hurdle(X, Y, Opts) ->
     guarded(fun() -> fit_wrapper(X, Opts, wrapper_settings(Opts), [], fun(N) -> {hurdle, rows_of(y, Y, N)} end) end).
 
@@ -2364,7 +2501,7 @@ logarithm of the rate is a sum of trees, and the mean of a row is its exposure t
 `default_wrapper_options/0`, and those of `default_options/0` but `sample_k => true`, `num_warm_start`, `dispersed_starts` and those of the error variance (`q`, `nu`, `s_sq_y`,
 `sig_sq_est`), which a count model does not have. See `bart_machine_causal/4`.
 """.
--spec bart_machine_count(table(), [number()], options()) -> result(wrapper()).
+-spec bart_machine_count(table(), [number()], options()) -> result(wrapper() | build()).
 bart_machine_count(X, Y, Opts) ->
     guarded(fun() ->
         fit_wrapper(X, Opts, wrapper_settings(Opts), [], fun(N) ->
@@ -2378,7 +2515,7 @@ bart_machine_count(X, Y, Opts) ->
 
 wrapper_settings(Opts) ->
     is_map(Opts) orelse invalid("the options must be a map"),
-    check_keys(Opts, maps:keys(default_options()) ++ maps:keys(default_wrapper_options()) ++ ?CALL),
+    check_keys(Opts, maps:keys(default_options()) ++ maps:keys(default_wrapper_options()) ++ [wait | ?CALL]),
     W = maps:merge(default_wrapper_options(), maps:with(maps:keys(default_wrapper_options()), Opts)),
     {Propensity, Scores} = case maps:get(propensity, W) of
                                true -> {estimated, undefined};
@@ -2396,14 +2533,13 @@ fit_wrapper(X, Opts, W, Added, Responses) ->
     WOptions = W#{conf_level => number(conf_level, maps:get(conf_level, W)),
                   added_weights => optional_doubles(added_weights, maps:get(added_weights, W)),
                   propensity_scores => optional_doubles(propensity_scores, maps:get(propensity_scores, W)),
+                  sparse_covariates_only => flag(sparse_covariates_only, W, false),
                   event_level => case maps:get(event_level, W) of undefined -> undefined; L -> text(L) end,
                   exposure => optional_doubles(exposure, maps:get(exposure, W)),
                   prior_sd => case maps:get(prior_sd, W) of undefined -> undefined; S -> number(prior_sd, S) end,
                   dispersion_prior => doubles(dispersion_prior, maps:get(dispersion_prior, W))},
-    case bartmachine_nif:fit_wrapper(length(Added), Columns, N, Responses(N), Options, WOptions, progress(Opts), caller_flag(), user_flag(Opts)) of
-        {ok, Ref} -> {ok, {bartmachine_wrapper, Ref, maps:get(num_threads, Options)}};
-        Error -> Error
-    end.
+    Made = bartmachine_nif:fit_wrapper(length(Added), Columns, N, Responses(N), Options, WOptions, progress_or_background(Opts), caller_flag(), user_flag(Opts)),
+    made(Made, Opts, fun(Ref) -> {bartmachine_wrapper, Ref, maps:get(num_threads, Options)} end).
 
 optional_doubles(_, undefined) -> undefined;
 optional_doubles(Name, Values) -> doubles(Name, Values).
@@ -2535,18 +2671,15 @@ default_multiclass_options() ->
 
 -doc """
 A model of `Y`, three or more classes (binaries or atoms, sorted by their texts' bytes), at the rows of `X`. `bart_machine/3` makes one when `Y` has more
-than two classes, as R's `bartMachine()` does. Options: those of `default_options/0` and `default_multiclass_options/0`, and `progress` and
-`stop`. The file holds the class labels (as binaries), so a model from a file has them.
+than two classes, as R's `bartMachine()` does. Options: those of `default_options/0` and `default_multiclass_options/0`, and `progress`,
+`stop` and `wait` (`false` gives a build at once, as for `bart_machine/3`). The file holds the class labels (as binaries), so a model from a file has them.
 """.
--spec bart_machine_multiclass(table(), [binary() | atom()], options()) -> result(multiclass()).
+-spec bart_machine_multiclass(table(), [binary() | atom()], options()) -> result(multiclass() | build()).
 bart_machine_multiclass(X, Y, Opts) ->
     guarded(fun() ->
-        multiclass_problem(X, Y, Opts, [], fun(Call, _, Threads) ->
+        multiclass_problem(X, Y, Opts, [wait], fun(Call, _, Threads) ->
             verbose(Opts) andalso message(Call(fit_messages)),
-            case Call(fit) of
-                {ok, Ref} -> {ok, {bartmachine_multiclass, Ref, Threads}};
-                Error -> Error
-            end
+            made(Call(fit), Opts, fun(Ref) -> {bartmachine_multiclass, Ref, Threads} end)
         end)
     end).
 
@@ -2570,7 +2703,7 @@ multiclass_problem(X, Y, Opts, More, Use) ->
     Options = engine_options(Opts, Names, false, []),
     Codes = int32s(classes, [Code(T) || T <- Texts]),
     Call = fun(What) ->
-               bartmachine_nif:fit_multiclass(What, Columns, N, Codes, Classes, Options, MOptions, progress(Opts), caller_flag(), user_flag(Opts))
+               bartmachine_nif:fit_multiclass(What, Columns, N, Codes, Classes, Options, MOptions, progress_or_background(Opts), caller_flag(), user_flag(Opts))
            end,
     Use(Call, N, maps:get(num_threads, Options)).
 
@@ -2771,19 +2904,16 @@ extended_model({What, Integers}, {Columns, N}, Y, Options, Extended, Opts) ->
         Target = case Extended of #{labels := [T, _]} when What =:= extended -> T; _ -> <<>> end,
         message(bartmachine_nif:fit_extended({fit_messages, What, Target, Integers}, Columns, N, Y, Options, Extended, undefined, caller_flag(), undefined))
     end,
-    Waits = waits(Opts),
-    case bartmachine_nif:fit_extended(What, Columns, N, Y, Options, Extended, progress_or_background(Opts), caller_flag(), user_flag(Opts)) of
-        {ok, Ref} when not Waits -> {ok, {bartmachine_build, Ref, extended, maps:get(num_threads, Options), Opts}};
-        {ok, Ref} ->
-            Draw andalso illustrate_extended(Ref, maps:get(num_threads, Options), Opts),
-            {ok, {bartmachine_extended, Ref, maps:get(num_threads, Options)}};
-        Error -> Error
-    end.
+    Threads = maps:get(num_threads, Options),
+    made(bartmachine_nif:fit_extended(What, Columns, N, Y, Options, Extended, progress_or_background(Opts), caller_flag(), user_flag(Opts)), Opts, fun(Ref) ->
+        Draw andalso illustrate_extended(Ref, Threads, Opts),
+        {bartmachine_extended, Ref, Threads}
+    end).
 
 %% ---- Many ordinal models: what the functions with the option levels do, as R's of an ordered factor
 
 ordinal_study(What, {_, {Columns, N}, Codes, Options, Extended}, Opts) ->
-    bartmachine_nif:fit_extended({ordinal, What}, Columns, N, Codes, Options, Extended, progress(Opts), caller_flag(), user_flag(Opts)).
+    bartmachine_nif:fit_extended({ordinal, What}, Columns, N, Codes, Options, Extended, progress_or_background(Opts), caller_flag(), user_flag(Opts)).
 
 %% What the trees split on: linear covariates and the random intercepts are no features
 ordinal_features(Problem, Opts) ->
@@ -2815,21 +2945,14 @@ beside(Rows, Columns) -> transpose([chunks(Row, Columns) || Row <- Rows]).
 
 ordinal_cv(X, Y, Levels, Opts) ->
     guarded(fun() ->
-        {_, {Columns, N}, Codes, Options, Extended} = Problem = ordinal_problem(X, Y, Levels, Opts, [levels, print_tree_illustrations | ?CV_OPTIONS]),
+        {_, {Columns, N}, Codes, Options, Extended} = Problem = ordinal_problem(X, Y, Levels, Opts, [levels, print_tree_illustrations, wait | ?CV_OPTIONS]),
         Cv = maps:merge(#{loss => choice(loss_function, rps, ?LOSSES)}, cv_options(Opts, N)),
-        verbose(Opts) andalso message(ordinal_study({cv_messages, Cv}, Problem, quiet(Opts))),
         Messages = fun(#{num_trees := [Trees | _], num_cuts := [Cuts | _]}) ->
                        Best = Options#{num_trees => round(Trees), num_cuts => case Cuts of nan -> 0; _ -> round(Cuts) end},
                        bartmachine_nif:fit_extended({fit_messages, ordinal, <<>>, false}, Columns, N, Codes, Best, Extended, undefined, caller_flag(), undefined)
                    end,
-        Draw = flag(print_tree_illustrations, Opts, false),
         Threads = maps:get(num_threads, Options),
-        case cv_result(ordinal_study({fit_cv, Cv}, Problem, Opts), fun(Ref) -> {bartmachine_extended, Ref, Threads} end, Opts, Messages) of
-            {ok, #{model := {bartmachine_extended, Ref, _}}} = Fit ->
-                Draw andalso illustrate_extended(Ref, Threads, Opts),
-                Fit;
-            Error -> Error
-        end
+        cv_fit(fun(What) -> ordinal_study(What, Problem, Opts) end, Cv, {fit_cv, Cv}, fun({extended, Ref}) -> {bartmachine_extended, Ref, Threads} end, Opts, Messages)
     end).
 
 ordinal_permutation_test(X, Y, Levels, Opts) ->
@@ -2905,7 +3028,7 @@ ordinal_pd_plot({_, Ref, _} = Model, X, J, Values, Opts) ->
         {ok, #{features := Features}} = info(Trees),
         Names = Features ++ Linear,
         Index = feature_index(J, Names),
-        {Columns, N, _} = table(X),
+        {Columns, N, _} = extended_table(Model, X),
         case extended_call(Model, {partial_dependence, Columns, N, Index, doubles(values, Values)}, maps:with([stop, verbose], Opts)) of
             {ok, #{averages := Rows, latent := Latent}} ->
                 Averages = lists:zip(Labels, beside(Rows, S)),
@@ -2938,7 +3061,7 @@ extended_info(_) -> {error, {invalid, <<"this is not a model of bart_machine_ext
 extended_predict(M, X, Opts) ->
     guarded(fun() ->
         check_keys(Opts, [conf_level, keep_draws, stop, verbose]),
-        {Columns, N, _} = table(X),
+        {Columns, N, _} = extended_table(M, X),
         case extended_call(M, {predict, Columns, N, number(conf_level, maps:get(conf_level, Opts, 0.95)), flag(keep_draws, Opts, false)}, Opts) of
             {ok, #{class_draws := Draws, class_probs := [First | _]} = R} ->
                 S = length(hd(Draws)) div length(First),
@@ -3029,7 +3152,7 @@ mean survival time (`undefined`: the last time), `conf_level` (0.95), `keep_draw
 bart_machine_aft_survival(M, X, Times, Opts) ->
     guarded(fun() ->
         check_keys(Opts, [log_scale, rmst_horizon, conf_level, keep_draws, stop, verbose]),
-        {Columns, N, _} = table(X),
+        {Columns, N, _} = extended_table(M, X),
         Horizon = case maps:get(rmst_horizon, Opts, undefined) of undefined -> nan; H -> number(rmst_horizon, H) end,
         extended_call(M, {aft_survival, Columns, N, doubles(times, Times), flag(log_scale, Opts, true), Horizon,
                           number(conf_level, maps:get(conf_level, Opts, 0.95)), flag(keep_draws, Opts, false)}, Opts)
@@ -3079,15 +3202,15 @@ default_bcf_options() ->
 -doc """
 A Bayesian causal forest (Hahn, Murray and Carvalho 2020; R's `bart_machine_bcf()`): Y = mu(x, propensity) + b(x) treatment + noise, with a forest for mu and one
 for the effect b. `Treatment` is 0 or 1 per row, both present, and `Y` numbers. `X` must have no missing values and no column named `propensity`. Options: those
-of `default_bcf_options/0`, `progress`, `stop` and `verbose` (R's messages, off by default).
+of `default_bcf_options/0`, `progress`, `stop`, `verbose` (R's messages, off by default) and `wait` (`false` gives a build at once, as for `bart_machine/3`).
 """.
--spec bart_machine_bcf(table(), [0 | 1], [number()], options()) -> result(bcf()).
+-spec bart_machine_bcf(table(), [0 | 1], [number()], options()) -> result(bcf() | build()).
 bart_machine_bcf(X, Treatment, Y, Opts) ->
     guarded(fun() ->
         is_map(Opts) orelse invalid("the options must be a map"),
         Defaults = default_bcf_options(),
-        check_keys(Opts, maps:keys(Defaults) ++ ?CALL),
-        All = maps:merge(Defaults, maps:without(?CALL, Opts)),
+        check_keys(Opts, maps:keys(Defaults) ++ [wait | ?CALL]),
+        All = maps:merge(Defaults, maps:without([wait | ?CALL], Opts)),
         {Columns, N, Names} = table(X),
         Number = fun(Name) -> number(Name, maps:get(Name, All)) end,
         lists:member(maps:get(overlap_rule, All), [sd, chisq]) orelse invalid("overlap_rule must be sd or chisq"),
@@ -3097,10 +3220,8 @@ bart_machine_bcf(X, Treatment, Y, Opts) ->
             conf_level => Number(conf_level), overlap_cut => case maps:get(overlap_cut, All) of undefined -> undefined; Cut -> number(overlap_cut, Cut) end,
             propensity_scores => case maps:get(propensity, All) of undefined -> undefined; S -> rows_of(propensity, S, N) end}),
         verbose(Opts) andalso message(bartmachine_nif:bcf_fit_messages(maps:get(propensity, All) =/= undefined)),
-        case bartmachine_nif:fit_bcf(Columns, N, rows_of(treatment, Treatment, N), rows_of(y, Y, N), Options, progress(Opts), caller_flag(), user_flag(Opts)) of
-            {ok, Ref} -> {ok, {bartmachine_bcf, Ref, maps:get(num_threads, Options)}};
-            Error -> Error
-        end
+        Made = bartmachine_nif:fit_bcf(Columns, N, rows_of(treatment, Treatment, N), rows_of(y, Y, N), Options, progress_or_background(Opts), caller_flag(), user_flag(Opts)),
+        made(Made, Opts, fun(Ref) -> {bartmachine_bcf, Ref, maps:get(num_threads, Options)} end)
     end).
 
 -doc """
@@ -3523,7 +3644,9 @@ checked_table(Model, X) ->
     {Columns, N, _} = case Model of
                           {bartmachine_model, _, _, _} -> table_for(Model, X);
                           {bartmachine_multiclass, _, _} -> {ok, #{columns := Training}} = multiclass_info(Model), table_for_columns(Training, X);
-                          _ -> table(X)
+                          {bartmachine_extended, _, _} -> extended_table(Model, X);
+                          {bartmachine_wrapper, _, _} -> {ok, #{columns := Training}} = wrapper_info(Model), table_for_columns(Training, X);
+                          {bartmachine_bcf, _, _} -> {ok, #{columns := Training}} = bcf_info(Model), table_for_columns(Training, X)
                       end,
     {Columns, N}.
 

@@ -813,6 +813,7 @@ O wrapper_options_of(const Napi::Value& v, const Napi::Value& w) {
     take("overlap_cut", o.overlap_cut);
     take("exclude_flagged", o.exclude_flagged);
     take("event_level", o.event_level);
+    take("sparse_covariates_only", o.sparse_covariates_only);
   }
   if constexpr (std::is_same_v<O, bart::EventFitOptions>) {
     take("num_time_points", o.num_time_points);
@@ -844,6 +845,7 @@ Napi::Value default_wrapper_options(const Napi::CallbackInfo& info) {
   out.Set("overlap_cut", c.overlap_cut);
   out.Set("exclude_flagged", c.exclude_flagged);
   out.Set("event_level", c.event_level);
+  out.Set("sparse_covariates_only", c.sparse_covariates_only);
   out.Set("num_time_points", e.num_time_points);
   out.Set("log_transform", h.log_transform);
   const bart::CountFitOptions n;
@@ -2057,81 +2059,94 @@ Napi::Value fit_wrapper(const Napi::CallbackInfo& info, std::size_t progress_at,
   });
 }
 
-// (table, rows, treatment, y, options, wrapper, threads, onProgress)
+// What the fits of these models take, copied: (table, rows, ...), without onProgress, which is after them. The functions that start a build take the same
+void check_rows(std::initializer_list<std::size_t> lengths, int rows, const char* message) {
+  for (const std::size_t n : lengths) {
+    if (n != static_cast<std::size_t>(rows)) {
+      throw std::invalid_argument(message);
+    }
+  }
+}
+struct CausalProblem {  // (table, rows, treatment, y, options, wrapper, threads)
+  Data data;
+  std::vector<double> treatment, y;
+  bart::CausalFitOptions options;
+  int num_threads;
+  explicit CausalProblem(const Napi::CallbackInfo& info)
+      : data(info[0], integer(info[1])), treatment(numbers_of<double>(info[2])), y(numbers_of<double>(info[3])),
+        options(wrapper_options_of<bart::CausalFitOptions>(info[4], info[5])), num_threads(integer(info[6])) {
+    check_rows({treatment.size(), y.size()}, integer(info[1]), "treatment and y must have an element per row of the data");
+  }
+};
+struct EventsProblem {  // (table, rows, time, event, options, wrapper, threads)
+  Data data;
+  std::vector<double> time;
+  std::vector<std::int32_t> event;
+  bart::EventFitOptions options;
+  int num_threads;
+  explicit EventsProblem(const Napi::CallbackInfo& info)
+      : data(info[0], integer(info[1])), time(numbers_of<double>(info[2])), event(numbers_of<std::int32_t>(info[3])),
+        options(wrapper_options_of<bart::EventFitOptions>(info[4], info[5])), num_threads(integer(info[6])) {
+    check_rows({time.size(), event.size()}, integer(info[1]), "time and event must have an element per row of the data");
+  }
+};
+struct RecurrentProblem {  // (table, rows, offsets, times, end times, options, wrapper, threads)
+  Data data;
+  Histories histories;
+  bart::EventFitOptions options;
+  int num_threads;
+  explicit RecurrentProblem(const Napi::CallbackInfo& info)
+      : data(info[0], integer(info[1])), histories(info[2], info[3], info[4], integer(info[1])),
+        options(wrapper_options_of<bart::EventFitOptions>(info[5], info[6])), num_threads(integer(info[7])) {}
+};
+template <class O>
+struct ResponseProblem {  // (table, rows, y, options, wrapper, threads)
+  Data data;
+  std::vector<double> y;
+  O options;
+  int num_threads;
+  explicit ResponseProblem(const Napi::CallbackInfo& info)
+      : data(info[0], integer(info[1])), y(numbers_of<double>(info[2])), options(wrapper_options_of<O>(info[3], info[4])), num_threads(integer(info[5])) {
+    check_rows({y.size()}, integer(info[1]), "y must have an element per row of the data");
+  }
+};
+using HurdleProblem = ResponseProblem<bart::HurdleFitOptions>;
+using CountProblem = ResponseProblem<bart::CountFitOptions>;
+
 Napi::Value fit_causal(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
-    const int rows = integer(info[1]);
-    const auto data = std::make_shared<Data>(info[0], rows);
-    const auto z = std::make_shared<std::vector<double>>(numbers_of<double>(info[2]));
-    const auto y = std::make_shared<std::vector<double>>(numbers_of<double>(info[3]));
-    if (z->size() != static_cast<std::size_t>(rows) || y->size() != static_cast<std::size_t>(rows)) {
-      throw std::invalid_argument("treatment and y must have an element per row of the data");
-    }
-    const auto o = std::make_shared<bart::CausalFitOptions>(wrapper_options_of<bart::CausalFitOptions>(info[4], info[5]));
-    const int threads = integer(info[6]);
+    const auto p = std::make_shared<const CausalProblem>(info);
     return fit_wrapper(info, 7, [=](const bart::ShareDone& report) {
-      return bart::WrapperModel::fit_causal(data->table, z->data(), y->data(), *o, threads, report);
+      return bart::WrapperModel::fit_causal(p->data.table, p->treatment.data(), p->y.data(), p->options, p->num_threads, report);
     });
   });
 }
-
-// (table, rows, time, event, options, wrapper, threads, onProgress)
 Napi::Value fit_events(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
-    const int rows = integer(info[1]);
-    const auto data = std::make_shared<Data>(info[0], rows);
-    const auto time = std::make_shared<std::vector<double>>(numbers_of<double>(info[2]));
-    const auto event = std::make_shared<std::vector<std::int32_t>>(numbers_of<std::int32_t>(info[3]));
-    if (time->size() != static_cast<std::size_t>(rows) || event->size() != static_cast<std::size_t>(rows)) {
-      throw std::invalid_argument("time and event must have an element per row of the data");
-    }
-    const auto o = std::make_shared<bart::EventFitOptions>(wrapper_options_of<bart::EventFitOptions>(info[4], info[5]));
-    const int threads = integer(info[6]);
+    const auto p = std::make_shared<const EventsProblem>(info);
     return fit_wrapper(info, 7, [=](const bart::ShareDone& report) {
-      return bart::WrapperModel::fit_events(data->table, time->data(), event->data(), *o, threads, report);
+      return bart::WrapperModel::fit_events(p->data.table, p->time.data(), p->event.data(), p->options, p->num_threads, report);
     });
   });
 }
-
-// (table, rows, offsets, times, end times, options, wrapper, threads, onProgress)
 Napi::Value fit_recurrent(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
-    const int rows = integer(info[1]);
-    const auto data = std::make_shared<Data>(info[0], rows);
-    const auto h = std::make_shared<Histories>(info[2], info[3], info[4], rows);
-    const auto o = std::make_shared<bart::EventFitOptions>(wrapper_options_of<bart::EventFitOptions>(info[5], info[6]));
-    const int threads = integer(info[7]);
-    return fit_wrapper(info, 8, [=](const bart::ShareDone& report) { return bart::WrapperModel::fit_recurrent(data->table, h->view, *o, threads, report); });
+    const auto p = std::make_shared<const RecurrentProblem>(info);
+    return fit_wrapper(info, 8, [=](const bart::ShareDone& report) {
+      return bart::WrapperModel::fit_recurrent(p->data.table, p->histories.view, p->options, p->num_threads, report);
+    });
   });
 }
-
-// (table, rows, y, options, wrapper, threads, onProgress)
 Napi::Value fit_hurdle(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
-    const int rows = integer(info[1]);
-    const auto data = std::make_shared<Data>(info[0], rows);
-    const auto y = std::make_shared<std::vector<double>>(numbers_of<double>(info[2]));
-    if (y->size() != static_cast<std::size_t>(rows)) {
-      throw std::invalid_argument("y must have an element per row of the data");
-    }
-    const auto o = std::make_shared<bart::HurdleFitOptions>(wrapper_options_of<bart::HurdleFitOptions>(info[3], info[4]));
-    const int threads = integer(info[5]);
-    return fit_wrapper(info, 6, [=](const bart::ShareDone& report) { return bart::WrapperModel::fit_hurdle(data->table, y->data(), *o, threads, report); });
+    const auto p = std::make_shared<const HurdleProblem>(info);
+    return fit_wrapper(info, 6, [=](const bart::ShareDone& report) { return bart::WrapperModel::fit_hurdle(p->data.table, p->y.data(), p->options, p->num_threads, report); });
   });
 }
-
-// (table, rows, y, options, wrapper, threads, onProgress)
 Napi::Value fit_count(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
-    const int rows = integer(info[1]);
-    const auto data = std::make_shared<Data>(info[0], rows);
-    const auto y = std::make_shared<std::vector<double>>(numbers_of<double>(info[2]));
-    if (y->size() != static_cast<std::size_t>(rows)) {
-      throw std::invalid_argument("y must have an element per row of the data");
-    }
-    const auto o = std::make_shared<bart::CountFitOptions>(wrapper_options_of<bart::CountFitOptions>(info[3], info[4]));
-    const int threads = integer(info[5]);
-    return fit_wrapper(info, 6, [=](const bart::ShareDone& report) { return bart::WrapperModel::fit_count(data->table, y->data(), *o, threads, report); });
+    const auto p = std::make_shared<const CountProblem>(info);
+    return fit_wrapper(info, 6, [=](const bart::ShareDone& report) { return bart::WrapperModel::fit_count(p->data.table, p->y.data(), p->options, p->num_threads, report); });
   });
 }
 
@@ -2149,22 +2164,28 @@ Napi::Value kind_of(const Napi::CallbackInfo& info) {
   });
 }
 
+struct MulticlassProblem {  // (table, rows, y codes, labels, options, multiclass options, threads)
+  Data data;
+  std::vector<std::int32_t> y;
+  std::vector<std::string> labels;
+  bart::MulticlassFitOptions options;
+  int num_threads;
+  explicit MulticlassProblem(const Napi::CallbackInfo& info)
+      : data(info[0], integer(info[1])), y(numbers_of<std::int32_t>(info[2])), labels(texts_of(info[3])), options(multiclass_options_of(info[4], info[5])),
+        num_threads(integer(info[6])) {
+    check_rows({y.size()}, integer(info[1]), "y must have an element per row of the data");
+  }
+};
+
 // (..., columns, number of permutations), after the arguments of fit_multiclass(): permutation_test() for several classes
 Napi::Value multiclass_permutation_test(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
-    const int rows = integer(info[1]);
-    const auto data = std::make_shared<Data>(info[0], rows);
-    const auto y = std::make_shared<std::vector<std::int32_t>>(numbers_of<std::int32_t>(info[2]));
-    if (y->size() != static_cast<std::size_t>(rows)) {
-      throw std::invalid_argument("y must have an element per row of the data");
-    }
-    const auto labels = std::make_shared<std::vector<std::string>>(texts_of(info[3]));
-    const auto o = std::make_shared<bart::MulticlassFitOptions>(multiclass_options_of(info[4], info[5]));
+    const auto p = std::make_shared<const MulticlassProblem>(info);
     const auto out = std::make_shared<bart::PermutationTest>();
     return Job::start(
         info.Env(), info[7],
-        [=, threads = integer(info[6]), columns = numbers_of<std::int32_t>(info[8]), num_permutations = integer(info[9])](const bart::ShareDone& report) {
-          *out = bart::multiclass_permutation_test(data->table, y->data(), *labels, *o, columns, num_permutations, threads, report);
+        [=, columns = numbers_of<std::int32_t>(info[8]), num_permutations = integer(info[9])](const bart::ShareDone& report) {
+          *out = bart::multiclass_permutation_test(p->data.table, p->y.data(), p->labels, p->options, columns, num_permutations, p->num_threads, report);
         },
         [=](Napi::Env env) {
           const auto result = Napi::Object::New(env);
@@ -2179,18 +2200,10 @@ Napi::Value multiclass_permutation_test(const Napi::CallbackInfo& info) {
 // (table, rows, y codes, labels, options, multiclass options, threads, onProgress)
 Napi::Value fit_multiclass(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
-    const int rows = integer(info[1]);
-    const auto data = std::make_shared<Data>(info[0], rows);
-    const auto y = std::make_shared<std::vector<std::int32_t>>(numbers_of<std::int32_t>(info[2]));
-    if (y->size() != static_cast<std::size_t>(rows)) {
-      throw std::invalid_argument("y must have an element per row of the data");
-    }
-    const auto labels = std::make_shared<std::vector<std::string>>(texts_of(info[3]));
-    const auto o = std::make_shared<bart::MulticlassFitOptions>(multiclass_options_of(info[4], info[5]));
-    const int threads = integer(info[6]);
+    const auto p = std::make_shared<const MulticlassProblem>(info);
     const auto model = std::make_shared<std::optional<bart::Multiclass>>();
     return Job::start(
-        info.Env(), info[7], [=](const bart::ShareDone& report) { *model = bart::Multiclass::fit(data->table, y->data(), *labels, *o, threads, report); },
+        info.Env(), info[7], [=](const bart::ShareDone& report) { *model = bart::Multiclass::fit(p->data.table, p->y.data(), p->labels, p->options, p->num_threads, report); },
         [=](Napi::Env env) { return MulticlassModel::make(env, std::move(**model)); });
   });
 }
@@ -2198,23 +2211,15 @@ Napi::Value fit_multiclass(const Napi::CallbackInfo& info) {
 // (..., cross-validation options): R's bartMachineCV() with several classes
 Napi::Value fit_multiclass_cv(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
-    const int rows = integer(info[1]);
-    const auto data = std::make_shared<Data>(info[0], rows);
-    const auto y = std::make_shared<std::vector<std::int32_t>>(numbers_of<std::int32_t>(info[2]));
-    if (y->size() != static_cast<std::size_t>(rows)) {
-      throw std::invalid_argument("y must have an element per row of the data");
-    }
-    const auto labels = std::make_shared<std::vector<std::string>>(texts_of(info[3]));
-    const bart::MulticlassFitOptions o = multiclass_options_of(info[4], info[5]);
-    const int threads = integer(info[6]);
+    const auto p = std::make_shared<const MulticlassProblem>(info);
     const bart::CvOptions cv = cv_options_of(info[8]);
     const auto out = std::make_shared<std::optional<bart::MulticlassCvModel>>();
     const auto said = std::make_shared<std::string>();
     return Job::start(
         info.Env(), info[7],
         [=](const bart::ShareDone& report) {
-          *out = bart::fit_multiclass_cv(data->table, y->data(), *labels, o, cv, threads, report);
-          *said = bart::multiclass_cv_message(o, cv, &(*out)->stats) + bart::multiclass_fit_messages(static_cast<int>(labels->size()), (*out)->options);
+          *out = bart::fit_multiclass_cv(p->data.table, p->y.data(), p->labels, p->options, cv, p->num_threads, report);
+          *said = bart::multiclass_cv_message(p->options, cv, &(*out)->stats) + bart::multiclass_fit_messages(static_cast<int>(p->labels.size()), (*out)->options);
         },
         [=](Napi::Env env) { return chosen_model(env, MulticlassModel::make(env, std::move((*out)->model)), (*out)->stats, *said); });
   });
@@ -2266,19 +2271,26 @@ Napi::Value fit_extended(const Napi::CallbackInfo& info) {
   });
 }
 
-// (table, rows, levels from 0, options, extended options, threads, onProgress)
-Napi::Value fit_ordinal(const Napi::CallbackInfo& info) {
-  return guarded(info, [&] {
-    const int rows = integer(info[1]), threads = integer(info[5]);
-    const auto data = std::make_shared<Data>(info[0], rows);
-    const std::vector<std::int32_t> level = numbers_of<std::int32_t>(info[2]);
-    if (level.size() != static_cast<std::size_t>(rows)) {
+// What the functions of ordinal models take first: (table, rows, levels from 0, options, extended options, threads, onProgress)
+struct OrdinalProblem {
+  Data data;
+  std::vector<std::int32_t> level;
+  bart::ExtendedFitOptions options;
+  int num_threads;
+  explicit OrdinalProblem(const Napi::CallbackInfo& info)
+      : data(info[0], integer(info[1])), level(numbers_of<std::int32_t>(info[2])), options(extended_options_of(info[3], info[4], false)), num_threads(integer(info[5])) {
+    if (level.size() != static_cast<std::size_t>(integer(info[1]))) {
       throw std::invalid_argument("y must have an element per row of the data");
     }
-    const bart::ExtendedFitOptions o = extended_options_of(info[3], info[4], false);
+  }
+};
+
+Napi::Value fit_ordinal(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    const auto p = std::make_shared<const OrdinalProblem>(info);
     const auto model = std::make_shared<std::optional<bart::ExtendedModel>>();
     return Job::start(
-        info.Env(), info[6], [=](const bart::ShareDone& report) { *model = bart::ExtendedModel::fit_ordinal(data->table, level.data(), o, threads, report); },
+        info.Env(), info[6], [=](const bart::ShareDone& report) { *model = bart::ExtendedModel::fit_ordinal(p->data.table, p->level.data(), p->options, p->num_threads, report); },
         [=](Napi::Env env) { return Extended::make(env, std::move(**model)); });
   });
 }
@@ -2287,8 +2299,8 @@ Napi::Value fit_ordinal(const Napi::CallbackInfo& info) {
 class Build : public Napi::ObjectWrap<Build> {
  public:
   static Napi::Function define(Napi::Env env) {
-    return DefineClass(env, "Build", {InstanceMethod("progress", &Build::progress), InstanceMethod("stop", &Build::stop), InstanceMethod("model", &Build::model),
-                                      InstanceMethod("free", &Build::free)});
+    return DefineClass(env, "Build", {InstanceMethod("progress", &Build::progress), InstanceMethod("look", &Build::look), InstanceMethod("stop", &Build::stop), InstanceMethod("model", &Build::model),
+                                      InstanceMethod("stats", &Build::stats), InstanceMethod("is_extended", &Build::is_extended), InstanceMethod("free", &Build::free)});
   }
   // { promise, stop } of the start, which prepares the data
   static Napi::Value start(Napi::Env env, std::function<bart::ModelBuild()> start) {
@@ -2310,12 +2322,53 @@ class Build : public Napi::ObjectWrap<Build> {
     }
     return *build_;
   }
-  Napi::Value progress(const Napi::CallbackInfo& info) { return results_of(info.Env(), build().progress()); }
+  // (whether also the convergence so far, which can take a second or two when there are many draws)
+  Napi::Value progress(const Napi::CallbackInfo& info) {
+    return guarded(info, [&] { return results_of(info.Env(), build().progress(info[0].ToBoolean())); });
+  }
+  // { promise, stop } of what progress() gives with the convergence and the draws so far, and the figure of them (null: no iteration yet), on a thread of Node's pool
+  Napi::Value look(const Napi::CallbackInfo& info) {
+    return guarded(info, [&] {
+      const auto seen = std::make_shared<std::pair<bart::Results, bart::plot::Figure>>();
+      return Job::start(
+          info.Env(), info.Env().Null(),
+          [seen, b = build()](const bart::ShareDone&) {
+            seen->first = b.progress(true, true);
+            seen->second = bart::plot::build_draws(seen->first);
+          },
+          [seen](Napi::Env env) -> Napi::Value {
+            const auto out = Napi::Array::New(env, 2);
+            out.Set(0u, results_of(env, seen->first));
+            out.Set(1u, seen->second.panels.empty() ? env.Null() : Figure::make(env, std::move(seen->second)));
+            return out;
+          });
+    });
+  }
   Napi::Value stop(const Napi::CallbackInfo& info) { return Napi::Boolean::New(info.Env(), build().stop()); }
   Napi::Value model(const Napi::CallbackInfo& info) {
+    return given(info, [&](const bart::ModelBuild& b) {
+      switch (b.kind()) {
+        case bart::BuildKind::extended: return Extended::make(info.Env(), b.extended_model());
+        case bart::BuildKind::multiclass: return MulticlassModel::make(info.Env(), b.multiclass_model());
+        case bart::BuildKind::wrapper: return Wrapper::make(info.Env(), b.wrapper_model());
+        case bart::BuildKind::bcf: return Bcf::make(info.Env(), b.bcf_model());
+        default: return Model::make(info.Env(), b.model());  // or the error of a cross-validation that has not chosen
+      }
+    });
+  }
+  // Of a cross-validation, as the second of what the fits by cross-validation resolve to
+  Napi::Value stats(const Napi::CallbackInfo& info) {
+    return given(info, [&](const bart::ModelBuild& b) { return results_of(info.Env(), b.stats()); });
+  }
+  Napi::Value is_extended(const Napi::CallbackInfo& info) {
+    return given(info, [&](const bart::ModelBuild& b) { return Napi::Boolean::New(info.Env(), b.is_extended()); });
+  }
+  // What f takes from the build, whose errors are those of the building
+  template <class F>
+  Napi::Value given(const Napi::CallbackInfo& info, F f) {
     const bart::ModelBuild& b = build();
     try {
-      return b.is_extended() ? Extended::make(info.Env(), b.extended_model()) : Model::make(info.Env(), b.model());
+      return f(b);
     } catch (const Napi::Error&) {
       throw;
     } catch (const std::exception& e) {
@@ -2348,14 +2401,84 @@ Napi::Value start_extended(const Napi::CallbackInfo& info) {
 // (table, rows, levels from 0, options, extended options, threads)
 Napi::Value start_ordinal(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
-    const int rows = integer(info[1]), threads = integer(info[5]);
-    const auto data = std::make_shared<Data>(info[0], rows);
-    const std::vector<std::int32_t> level = numbers_of<std::int32_t>(info[2]);
-    if (level.size() != static_cast<std::size_t>(rows)) {
-      throw std::invalid_argument("y must have an element per row of the data");
-    }
-    const bart::ExtendedFitOptions o = extended_options_of(info[3], info[4], false);
-    return Build::start(info.Env(), [=] { return bart::ModelBuild::fit_ordinal(data->table, level.data(), o, threads); });
+    const auto p = std::make_shared<const OrdinalProblem>(info);
+    return Build::start(info.Env(), [=] { return bart::ModelBuild::fit_ordinal(p->data.table, p->level.data(), p->options, p->num_threads); });
+  });
+}
+
+struct BcfProblem {  // (table, rows, treatment, y, options, options of the causal forest, threads)
+  Data data;
+  std::vector<double> treatment, y;
+  bart::BcfFitOptions options;
+  int num_threads;
+  explicit BcfProblem(const Napi::CallbackInfo& info)
+      : data(info[0], integer(info[1])), treatment(numbers_of<double>(info[2])), y(numbers_of<double>(info[3])), options(bcf_options_of(info[4], info[5])),
+        num_threads(integer(info[6])) {
+    check_rows({treatment.size(), y.size()}, integer(info[1]), "treatment and y must have an element per row of the data");
+  }
+};
+
+// As the fits of these names, without onProgress
+template <class P, class F>
+Napi::Value start_build(const Napi::CallbackInfo& info, F start) {
+  return guarded(info, [&] {
+    const auto p = std::make_shared<const P>(info);
+    return Build::start(info.Env(), [=] { return start(*p); });
+  });
+}
+Napi::Value start_causal(const Napi::CallbackInfo& info) {
+  return start_build<CausalProblem>(
+      info, [](const CausalProblem& p) { return bart::ModelBuild::fit_causal(p.data.table, p.treatment.data(), p.y.data(), p.options, p.num_threads); });
+}
+Napi::Value start_events(const Napi::CallbackInfo& info) {
+  return start_build<EventsProblem>(
+      info, [](const EventsProblem& p) { return bart::ModelBuild::fit_events(p.data.table, p.time.data(), p.event.data(), p.options, p.num_threads); });
+}
+Napi::Value start_recurrent(const Napi::CallbackInfo& info) {
+  return start_build<RecurrentProblem>(
+      info, [](const RecurrentProblem& p) { return bart::ModelBuild::fit_recurrent(p.data.table, p.histories.view, p.options, p.num_threads); });
+}
+Napi::Value start_hurdle(const Napi::CallbackInfo& info) {
+  return start_build<HurdleProblem>(info, [](const HurdleProblem& p) { return bart::ModelBuild::fit_hurdle(p.data.table, p.y.data(), p.options, p.num_threads); });
+}
+Napi::Value start_count(const Napi::CallbackInfo& info) {
+  return start_build<CountProblem>(info, [](const CountProblem& p) { return bart::ModelBuild::fit_count(p.data.table, p.y.data(), p.options, p.num_threads); });
+}
+Napi::Value start_bcf(const Napi::CallbackInfo& info) {
+  return start_build<BcfProblem>(
+      info, [](const BcfProblem& p) { return bart::ModelBuild::fit_bcf(p.data.table, p.treatment.data(), p.y.data(), p.options, p.num_threads); });
+}
+Napi::Value start_multiclass(const Napi::CallbackInfo& info) {
+  return start_build<MulticlassProblem>(
+      info, [](const MulticlassProblem& p) { return bart::ModelBuild::fit_multiclass(p.data.table, p.y.data(), p.labels, p.options, p.num_threads); });
+}
+// The same for the cross-validations, whose options are the last argument
+Napi::Value start_cv(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    return start_build<Problem>(
+        info, [cv = cv_options_of(info[5])](const Problem& p) { return bart::ModelBuild::fit_cv(p.data.table, p.y.data(), p.options, cv, p.num_threads); });
+  });
+}
+// (table, y, classification, options, threads, extended options, cross-validation options); also what fit_extended_cv() does
+Napi::Value start_regression_cv(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    const bart::ExtendedFitOptions o = extended_options_of(info[3], info[5], false);
+    return start_build<Problem>(
+        info, [=, cv = cv_options_of(info[6])](const Problem& p) { return bart::ModelBuild::fit_regression_cv(p.data.table, p.y.data(), o, cv, p.num_threads); });
+  });
+}
+Napi::Value start_ordinal_cv(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    return start_build<OrdinalProblem>(info, [cv = cv_options_of(info[6])](const OrdinalProblem& p) {
+      return bart::ModelBuild::fit_ordinal_cv(p.data.table, p.level.data(), p.options, cv, p.num_threads);
+    });
+  });
+}
+Napi::Value start_multiclass_cv(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    return start_build<MulticlassProblem>(info, [cv = cv_options_of(info[7])](const MulticlassProblem& p) {
+      return bart::ModelBuild::fit_multiclass_cv(p.data.table, p.y.data(), p.labels, p.options, cv, p.num_threads);
+    });
   });
 }
 
@@ -2364,20 +2487,6 @@ Napi::Value build_text(const Napi::CallbackInfo& info) {
   return guarded(info, [&] { return Napi::String::New(info.Env(), bart::ModelBuild::text(results_from(info[0]), info[1].ToBoolean())); });
 }
 Napi::Value build_stop_text(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), bart::ModelBuild::stop_text(info[0].ToBoolean())); }
-
-// What the functions with many ordinal models take first: (table, rows, levels from 0, options, extended options, threads, onProgress)
-struct OrdinalProblem {
-  Data data;
-  std::vector<std::int32_t> level;
-  bart::ExtendedFitOptions options;
-  int num_threads;
-  explicit OrdinalProblem(const Napi::CallbackInfo& info)
-      : data(info[0], integer(info[1])), level(numbers_of<std::int32_t>(info[2])), options(extended_options_of(info[3], info[4], false)), num_threads(integer(info[5])) {
-    if (level.size() != static_cast<std::size_t>(integer(info[1]))) {
-      throw std::invalid_argument("y must have an element per row of the data");
-    }
-  }
-};
 
 struct ReadObject {
   Napi::Object given;
@@ -2435,19 +2544,15 @@ Napi::Value deserialize_extended(const Napi::CallbackInfo& info) {
   });
 }
 
-// (table, rows, treatment, y, options, options of the causal forest, threads, onProgress)
 Napi::Value fit_bcf(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
-    const int rows = integer(info[1]), threads = integer(info[6]);
-    const auto data = std::make_shared<Data>(info[0], rows);
-    const std::vector<double> z = numbers_of<double>(info[2]), y = numbers_of<double>(info[3]);
-    if (z.size() != static_cast<std::size_t>(rows) || y.size() != static_cast<std::size_t>(rows)) {
-      throw std::invalid_argument("treatment and y must have an element per row of the data");
-    }
-    const bart::BcfFitOptions o = bcf_options_of(info[4], info[5]);
+    const auto p = std::make_shared<const BcfProblem>(info);
     const auto model = std::make_shared<std::optional<bart::BcfModel>>();
     return Job::start(
-        info.Env(), info[7], [=](const bart::ShareDone& report) { *model = bart::BcfModel::fit(data->table, z.data(), y.data(), o, threads, report); },
+        info.Env(), info[7],
+        [=](const bart::ShareDone& report) {
+          *model = bart::BcfModel::fit(p->data.table, p->treatment.data(), p->y.data(), p->options, p->num_threads, report);
+        },
         [=](Napi::Env env) { return Bcf::make(env, std::move(**model)); });
   });
 }
@@ -2561,6 +2666,17 @@ Napi::Object init(Napi::Env env, Napi::Object exports) {
   exports.Set("start_fit", Napi::Function::New(env, start_fit));
   exports.Set("start_extended", Napi::Function::New(env, start_extended));
   exports.Set("start_ordinal", Napi::Function::New(env, start_ordinal));
+  exports.Set("start_causal", Napi::Function::New(env, start_causal));
+  exports.Set("start_events", Napi::Function::New(env, start_events));
+  exports.Set("start_recurrent", Napi::Function::New(env, start_recurrent));
+  exports.Set("start_hurdle", Napi::Function::New(env, start_hurdle));
+  exports.Set("start_count", Napi::Function::New(env, start_count));
+  exports.Set("start_bcf", Napi::Function::New(env, start_bcf));
+  exports.Set("start_multiclass", Napi::Function::New(env, start_multiclass));
+  exports.Set("start_cv", Napi::Function::New(env, start_cv));
+  exports.Set("start_regression_cv", Napi::Function::New(env, start_regression_cv));
+  exports.Set("start_ordinal_cv", Napi::Function::New(env, start_ordinal_cv));
+  exports.Set("start_multiclass_cv", Napi::Function::New(env, start_multiclass_cv));
   exports.Set("build_text", Napi::Function::New(env, build_text));
   exports.Set("build_stop_text", Napi::Function::New(env, build_stop_text));
   exports.Set("ordinal_function", Napi::Function::New(env, ordinal_function));

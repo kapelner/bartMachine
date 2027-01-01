@@ -115,13 +115,42 @@ public sealed unsafe class BartModel : ISavedModel
             build = result;
         });
         ClassLabels? labels = response.Labels;
-        return new BartMachineBuild<BartModel>(build, verbose, done =>
+        return new BartMachineBuild<BartModel>(build, verbose, done => OfBuild(done, labels, verbose, printTreeIllustrations));
+    }
+
+    private static BartModel OfBuild(Native.BuildHandle done, ClassLabels? labels, bool verbose, bool printTreeIllustrations)
+    {
+        var built = new BartModel(Builds.Take(result => Native.bart_build_model(done, result)), labels);
+        built.PrintTreeIllustrations(printTreeIllustrations, verbose, built, default);
+        return built;
+    }
+
+    /// <summary><c>Bart.BartMachineCVNoWait</c>, and <see cref="Bart.BartMachineExtendedCVNoWait"/> where the choice is between kinds. shape: what the caller gets of the
+    /// result.</summary>
+    internal static BartMachineBuild<CvFit<TModel>> StartCv<TModel>(BartData data, Response response, BartOptions? options, CvOptions? cvOptions, int numThreads, bool verbose,
+        bool printTreeIllustrations, Func<CvFit<BartModel>, CvFit<TModel>> shape) where TModel : ISavedModel
+    {
+        CvOptions tries = cvOptions ?? new CvOptions();
+        ExtendedOptions? noise = NoiseOf(data, response, tries);
+        nint build = 0;
+        Bart.Call(data, response, options, null, default, (table, y, o, run) => tries.ForCall(data.Rows, cv =>
         {
-            nint result;
-            Native.Check(Native.bart_build_model(done, &result));
-            var built = new BartModel(result, labels);
-            built.PrintTreeIllustrations(printTreeIllustrations, verbose, built, default);
-            return built;
+            if (noise != null)
+            {
+                noise.ForCall(null, data.Rows, e => build = Builds.Take(result => Native.bart_fit_regression_cv_start(table, y, o, e, cv, Bart.Threads(numThreads), result)));
+            }
+            else
+            {
+                build = Builds.Take(result => Native.bart_fit_cv_start(table, y, o, cv, Bart.Threads(numThreads), result));
+            }
+        }));
+        ClassLabels? labels = response.Labels;
+        return Builds.CrossValidating(build, verbose, done =>
+        {
+            NamedArrays stats = Builds.Stats(done);
+            return shape(Native.bart_build_is_extended(done) != 0
+                ? CvFit<BartModel>.Of(null!, stats, ExtendedModel.OfBuild(done, verbose, printTreeIllustrations))
+                : CvFit<BartModel>.Of(OfBuild(done, labels, verbose, printTreeIllustrations), stats));
         });
     }
 
@@ -154,9 +183,8 @@ public sealed unsafe class BartModel : ISavedModel
         }
     }
 
-    /// <summary><c>Bart.BartMachineCV</c>.</summary>
-    internal static CvFit<BartModel> FitCv(BartData data, Response response, BartOptions? options = null, CvOptions? cvOptions = null, int numThreads = 0,
-        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false)
+    /// <summary>Checks the arguments of a cross-validation. The settings of the noise if heteroskedastic models are tried, else null.</summary>
+    private static ExtendedOptions? NoiseOf(BartData data, Response response, CvOptions tries)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(response);
@@ -164,14 +192,21 @@ public sealed unsafe class BartModel : ISavedModel
         {
             throw new ArgumentException($"the response has {response.ManyClasses.Length} classes: use Bart.BartMachineMulticlassCV() or Bart.BartMachineClassesCV()");
         }
-        CvOptions tries = cvOptions ?? new CvOptions();
         if (tries.VariancePriorSd != null && response.Labels != null)
         {
             throw new ArgumentException("VariancePriorSd needs a numeric response");
         }
         // the engine refuses the prior without heteroskedastic models
-        ExtendedOptions? noise = response.Labels == null && (tries.NoiseKinds?.Contains(true) == true || tries.VariancePriorSd != null)
+        return response.Labels == null && (tries.NoiseKinds?.Contains(true) == true || tries.VariancePriorSd != null)
             ? ExtendedOptions.OfNoise(false, tries.NumVarianceTrees, tries.VariancePriorSd) : null;
+    }
+
+    /// <summary><c>Bart.BartMachineCV</c>.</summary>
+    internal static CvFit<BartModel> FitCv(BartData data, Response response, BartOptions? options = null, CvOptions? cvOptions = null, int numThreads = 0,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false)
+    {
+        CvOptions tries = cvOptions ?? new CvOptions();
+        ExtendedOptions? noise = NoiseOf(data, response, tries);
         nint handle = 0, other = 0, stats = 0; // one of the first two is a model
         CvFit<BartModel>? result = null;
         Bart.Call(data, response, options, progress, cancellationToken, (table, y, o, run) => tries.ForCall(data.Rows, cv =>

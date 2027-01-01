@@ -5,17 +5,17 @@ training data size: n = 80 and p = 1
 built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
 
 sigsq est for y beforehand: 1.07 
-avg sigsq estimate after burn-in: 0.65024 
-split R-hat for f(x), largest of 50 training rows: 1.253 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
-sampling error of the mean prediction: 0.0035 of the variance of y (2 chains) 
+avg sigsq estimate after burn-in: 0.66088 
+split R-hat for f(x), largest of 50 training rows: 1.193 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+sampling error of the mean prediction: 0.0027 of the variance of y (2 chains) 
 
 in-sample statistics:
- L1 = 52.35 
- L2 = 44.34 
- rmse = 0.74 
- Pseudo-Rsq = 0.5007
-p-val for shapiro-wilk test of normality of residuals: 0.00312 
-p-val for zero-mean noise: 0.99111 
+ L1 = 53.71 
+ L2 = 46.25 
+ rmse = 0.76 
+ Pseudo-Rsq = 0.4791
+p-val for shapiro-wilk test of normality of residuals: 0.00161 
+p-val for zero-mean noise: 0.97041 
 
 held-out error: summary(model, new_data = , new_y = )
 
@@ -24,7 +24,7 @@ bartMachine v2.4.0 for regression
 
 training data size: n = unknown (loaded from a model file) and p = 1 
 built on 2 chains, 10 trees, 100 post. samples 
-avg sigsq estimate after burn-in: 0.65024 
+avg sigsq estimate after burn-in: 0.66088 
 split R-hat for f(x): NA (a loaded model has no training data) 
 sampling error of the mean prediction: NA (a loaded model has no training data) 
 
@@ -35,19 +35,19 @@ held-out error: summary(model, new_data = , new_y = )
 == mixed_class.fit
 bartMachine v2.4.0 for classification
 
-k sampled: posterior mean 2.93, 95% interval 2.05 to 4.23
+k sampled: posterior mean 2.64, 95% interval 1.61 to 4.02
 training data size: n = 80 and p = 2 
 built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
 
-split R-hat for f(x), largest of 50 training rows: 1.733 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
-sampling error of the mean prediction: 0.018 of the variance of y (2 chains)
+split R-hat for f(x), largest of 50 training rows: 1.513 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
+sampling error of the mean prediction: 0.0065 of the variance of y (2 chains)
 
 confusion matrix:
 
            predicted 1 predicted 0 model errors
 actual 1        61.000           0        0.000
-actual 0        19.000           0        1.000
-use errors       0.238         NaN        0.238
+actual 0        18.000           1        0.947
+use errors       0.228           0        0.225
 
 held-out error: summary(model, new_data = , new_y = )
 
@@ -275,16 +275,16 @@ built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. sa
 
 sigsq est for y beforehand: 1.263 
 avg sigsq estimate after burn-in: 35.05354 
-split R-hat for f(x), largest of 50 training rows: 1.215 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
-sampling error of the mean prediction: 0.0039 of the variance of y (2 chains) 
+split R-hat for f(x), largest of 50 training rows: 1.201 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+sampling error of the mean prediction: 0.003 of the variance of y (2 chains) 
 
 in-sample statistics:
- L1 = 63.96 
- L2 = 86.64 
+ L1 = 63.52 
+ L2 = 86.74 
  rmse = 1.04 
- Pseudo-Rsq = 0.1846
-p-val for shapiro-wilk test of normality of residuals: 0.0022 
-p-val for zero-mean noise: 0.939 
+ Pseudo-Rsq = 0.1837
+p-val for shapiro-wilk test of normality of residuals: 0.00194 
+p-val for zero-mean noise: 0.89089 
 
 held-out error: summary(model, new_data = , new_y = )
 

@@ -8,8 +8,11 @@
 #include "../bindings/cpp/bart_wrapper_models.cpp"
 
 #include <cmath>
+#include <fstream>
 #include <functional>
 #include <limits>
+#include <map>
+#include <sstream>
 #include <vector>
 
 using bart::plot::shapiro_wilk;
@@ -260,4 +263,125 @@ TEST_CASE("the bindings read the files of the log-linear models") {
   std::vector<double> mean(6);
   classes.probabilities(rows, 1, mean.data());
   CHECK(mean[0] == Catch::Approx(1.0 / 3).epsilon(1e-14));  // the three forests are the same
+}
+
+namespace {
+
+// The draws and the convergence of make_watch_reference.R, in the form of ModelBuild::progress(true, true). last: the last iteration of every chain, -1: it has not begun
+struct Watched {
+  std::vector<int> last;
+  bool sigsq;
+  int burn_in;
+  std::vector<double> rhat, ess_bulk;  // of f(x) and sigma^2; empty: no convergence
+  int num_draws, every;
+  std::string reason;
+};
+bart::Results progress_of(const Watched& w) {
+  std::vector<double> chain, iteration, sigsq, num_leaves;
+  for (int c = 1; c <= static_cast<int>(w.last.size()); c++) {
+    for (int t = 0; t <= w.last[c - 1]; t++) {
+      const int wave = (t * 37 + c * 11) % 64;
+      chain.push_back(c);
+      iteration.push_back(t);
+      sigsq.push_back(1 + c / 8.0 + 32.0 / (1 + t) + wave / 64.0);
+      num_leaves.push_back(50 + 10 * c + wave);
+    }
+  }
+  bart::Results out = {{"draws_chain", chain, {}}, {"draws_iteration", iteration, {}}, {"draws_num_leaves", num_leaves, {}},
+                       {"draws_num_burn_in", {static_cast<double>(w.burn_in)}, {}}};
+  if (w.sigsq) {
+    out.push_back({"draws_sigsq", sigsq, {}});
+  }
+  if (!w.rhat.empty()) {
+    out.push_back({"convergence_quantity", {}, {}, w.rhat.size() == 2 ? std::vector<std::string>{"f(x)", "sigma^2"} : std::vector<std::string>{"f(x)"}});
+    out.push_back({"convergence_rhat", w.rhat, {}});
+    out.push_back({"convergence_ess_bulk", w.ess_bulk, {}});
+    out.push_back({"convergence_num_chains", {static_cast<double>(w.last.size())}, {}});
+    out.push_back({"convergence_num_draws_per_chain", {static_cast<double>(w.num_draws)}, {}});
+    out.push_back({"convergence_every", {static_cast<double>(w.every)}, {}});
+    out.push_back({"convergence_reason", {}, {}, {w.reason}});
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("the plot of a build that is watched is that of R's bart_machine_watch()") {
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const std::map<std::string, Watched> cases = {
+      {"thinned", {{2600, 2300}, true, 250, {1.0123, 1.0049}, {812.4, 1502.6}, 2051, 1, ""}},
+      {"burning_in", {{40, 12, -1, 33}, false, 250, {nan}, {nan}, 0, 1, "too few draws after the burn-in"}},
+      {"at_the_end_of_the_burn_in", {{250}, true, 250, {}, {}, 0, 1, ""}},
+      {"last_unthinned", {{999}, true, 0, {1, nan}, {1234567, nan}, 999, 1, ""}},
+      {"first_thinned", {{1000}, true, 100, {1.1, 1.2}, {11, 12}, 901, 1, ""}},
+      {"many", {std::vector<int>(8, 12345), true, 1000, {1.0004, 1.0312}, {16000.4, 912.5}, 11346, 5, ""}},
+  };
+  std::ifstream file(std::string(BART_REFERENCE) + "/watch/plots.txt");
+  REQUIRE(file.good());
+  std::map<std::string, std::size_t> chains;  // of the case so far
+  int num_plots = 0;
+  const auto near = [](double x) { return Catch::Matchers::WithinRel(x, 1e-12); };
+  for (std::string row; std::getline(file, row);) {
+    if (!row.empty() && row.back() == '\r') {
+      row.pop_back();
+    }
+    std::vector<std::string> f;
+    std::istringstream fields(row + "\t");
+    for (std::string field; std::getline(fields, field, '\t');) {
+      f.push_back(field);
+    }
+    CAPTURE(row);
+    REQUIRE(f.size() >= 4);
+    const bart::plot::Figure figure = bart::plot::build_draws(progress_of(cases.at(f[1])));
+    REQUIRE(figure.panels.size() == 1);
+    const bart::plot::Panel& p = figure.panels[0];
+    const auto color = [](std::uint32_t c) {
+      char text[8];
+      std::snprintf(text, sizeof text, "#%06X", static_cast<unsigned>(c));
+      return std::string(text);
+    };
+    if (f[0] == "text") {
+      std::string subtitle = p.subtitle;
+      for (std::size_t at; (at = subtitle.find('\n')) != std::string::npos;) {
+        subtitle.replace(at, 1, "\\n");
+      }
+      CHECK(p.title == f[2]);
+      CHECK(subtitle == f[3]);
+      CHECK(p.x_label == f[4]);
+      CHECK(p.y_label == f[5]);
+      CHECK(p.legend.title == f[6]);
+      num_plots++;
+    } else if (f[0] == "ylim") {
+      CHECK_THAT(p.y_min, near(std::stod(f[2])));
+      CHECK_THAT(p.y_max, near(std::stod(f[3])));
+    } else if (f[0] == "chain") {
+      const std::size_t c = chains[f[1]]++;
+      REQUIRE(c < p.legend.labels.size());
+      const bart::plot::Layer& l = p.layers.at(c);
+      CHECK(l.kind == bart::plot::Layer::Kind::line);
+      CHECK((l.size == 0.3 && l.alpha == 0.7));
+      CHECK(p.legend.labels[c] == f[2]);
+      CHECK((color(l.color) == f[3] && color(p.legend.colors[c]) == f[3]));
+      REQUIRE(l.x.size() == std::stoul(f[4]));
+      CHECK((l.x[0] == std::stod(f[5]) && l.x[1] == std::stod(f[6]) && l.x.back() == std::stod(f[7])));
+      double sum = 0;
+      for (double y : l.y) {
+        sum += y;
+      }
+      CHECK_THAT(sum, near(std::stod(f[8])));
+    } else {
+      REQUIRE(f[0] == "vline");  // the last line of a case
+      const bool has_line = f[2] != "none";
+      CHECK(p.legend.labels.size() == chains[f[1]]);
+      REQUIRE(p.layers.size() == chains[f[1]] + (has_line ? 1 : 0));
+      if (has_line) {
+        CHECK(p.layers.back().kind == bart::plot::Layer::Kind::vlines);
+        CHECK(p.layers.back().x == std::vector<double>{std::stod(f[2])});
+        CHECK(p.layers.back().color == 0xBEBEBE);  // R's "gray"
+      }
+    }
+  }
+  CHECK(num_plots == static_cast<int>(cases.size()));
+  CHECK(bart::plot::build_draws(progress_of({{-1, -1}, true, 250, {}, {}, 0, 1, ""})).panels.empty());
+  CHECK_THROWS_WITH(bart::plot::build_draws({}), "There is nothing to plot: this kind of model does not show its draws while it is built.");
 }

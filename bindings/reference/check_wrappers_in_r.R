@@ -34,6 +34,11 @@ p = predict(m, X[1:10, ]); e = expected("causal")
 same("causal effects", c(p$cate$estimate, p$cate$sd, p$cate$lower, p$cate$upper, p$cate_draws, p$mu_0, p$mu_1),
      c(e$effects.cate_mean, e$effects.cate_sd, e$effects.cate_lower, e$effects.cate_upper, e$effects.cate_draws, e$effects.mu_0, e$effects.mu_1))
 
+m = fitted("causal_sparse_x", do.call(bart_machine_causal, c(list(X, d$treatment, d$y, sparse_covariates_only = TRUE), s)))
+p = predict(m, X[1:10, ]); e = expected("causal_sparse_x")
+same("causal effects, sparse_covariates_only", c(p$cate$estimate, p$cate$sd, p$cate$lower, p$cate$upper, p$cate_draws, p$mu_0, p$mu_1),
+     c(e$effects.cate_mean, e$effects.cate_sd, e$effects.cate_lower, e$effects.cate_upper, e$effects.cate_draws, e$effects.mu_0, e$effects.mu_1))
+
 for (kind in c("survival", "competing_risks")){
   fit = if (kind == "survival") bart_machine_survival else bart_machine_competing_risks
   m = fitted(kind, do.call(fit, c(list(X, d$time, if (kind == "survival") d$event else d$cause, num_time_points = 8), s)))

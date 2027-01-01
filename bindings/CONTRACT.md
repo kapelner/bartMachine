@@ -28,7 +28,7 @@ What a language's rules or types forbid is the only reason to differ, and its do
   type of the model must be known when the program is compiled (Java, C#, Swift, Rust, Go), `bart_machine` gives a model of a regression or of two classes, and `bart_machine_classes` the one that the
   labels ask for. In Stata they are options of `bart_machine`, as in R.
 - **`wait = FALSE`**, which returns a build instead of a model, is the option `wait` of the functions that fit. Where the type of the result must be known when the program is
-  compiled (Java, C#, Swift, Rust, Go) it is a function of its own, `bart_machine_no_wait`, with `bart_machine_extended_no_wait` and `bart_machine_ordinal_no_wait`. In Stata it is the option `nowait`.
+  compiled (Java, C#, Swift, Rust, Go) it is a function of its own, `bart_machine_no_wait`, with `bart_machine_extended_no_wait` and likewise for every other function that builds a model (`bart_machine_cv_no_wait`, `bart_machine_causal_no_wait`, ...). In Stata it is the option `nowait`.
 - **`predict`** is R's generic. For causal, survival, recurrent, hurdle and count models it is `predict` where the language finds the kind when it runs, and `predict_causal`, `predict_survival`, `predict_recurrent`,
   `predict_hurdle`, `predict_count` in Java, C#, PHP, Swift, Rust and Go. R's `predict(type = "class")` is `predict_class` in all.
 - **`summary`** is the text that R prints and `summary_values` the numbers, for every kind of model. `tidy`, `augment` and `glance` keep their names.
@@ -93,7 +93,8 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
    `bart_fit_hurdle()`, `bart_fit_count()` and `bart_wrapper_*()` in `c/bart.h`): causal effects, survival and competing risks (one fit, by the number of event codes; name
    both as R does: `causal`, `survival`, `competing_risks`, `recurrent`, `hurdle`, `count`), recurrent events, hurdle models, and counts (Poisson or negative
    binomial, with the exposures). Each takes the covariates as data
-   (item 2), the response(s), every option of item 1 and those of `bart_wrapper_options`; each gives what R's `print()` / `$estimates` give
+   (item 2), the response(s), every option of item 1 and those of `bart_wrapper_options` (`sparse_covariates_only` of causal effects: pass `sparse` on as given or not given, as the engine
+   refuses it only with `sparse` off); each gives what R's `print()` / `$estimates` give
    (`bart_wrapper_summary()`), what only fitting gives (`bart_wrapper_fit_results()`), and its predictions (causal effects at new rows; survival
    curves, RMST and median survival, and the hazard ratio; recurrent events with new histories; hurdle predictions; expected counts with the intervals of new counts, `bart_wrapper_count()`, whose exposure is 1 when
    none is given). Results are named arrays: read
@@ -179,14 +180,28 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     `sampling_error` is that of the mean prediction from the same draws, as a share of the variance of the response; also NaN with one chain or a censored response. `summary` and `summary_values` take test data, `new_data` and `new_y` (one value of a
     type of its own where the language has no optional arguments), and then have R's held-out errors, by `bart_held_out_errors()` and its relatives and `bart_summary_with_held_out()`.
 
-18. Models that are built in the background (2.4.0; `bart::ModelBuild` in `cpp/bart_build.hpp`; `bart_fit_start()` and its two relatives, and `bart_build_*()` in `c/bart.h`): plain, extended and
-    ordinal models; whatever else is asked for with `wait = FALSE` is refused. The handle has R's class name, `BartMachineBuild`, and `bart_machine_progress`, `bart_machine_stop` and
+18. Models that are built in the background (2.4.0; `bart::ModelBuild` in `cpp/bart_build.hpp`; `bart_fit_start()` and the other functions of `c/bart.h` that end in `_start`, and `bart_build_*()`):
+    every kind of model, and the cross-validation of `bart_machine_cv`, whose build gives what `bart_machine_cv` returns (`bart_build_stats()` has its statistics). One handle serves all; `bart_build_kind()` says
+    which function gives the model. `wait` goes with every function that builds a model, but not with those that return errors or tests (`k_fold_cv`, `cov_importance_test`, ...). The handle has R's class name, `BartMachineBuild`, and `bart_machine_progress`, `bart_machine_stop` and
     `bart_machine_wait` as methods (functions in Julia, Erlang and Stata). The thread is the engine's and never calls the language: it takes no progress function, stop flag or cancel token, which are refused where the
-    types allow them. The start gives wrong arguments as errors, and has a copy of the data. Progress is a record of what `bart_build_progress()` names (which may name more later: read by name); R's
+    types allow them. The start gives wrong arguments as errors, and has a copy of the data. Progress is a record of what `bart_build_progress()` names (which may name more later: read by name). With several models that belong together `iterations` is chains x models, `num_iterations` has a number per model and `models` their names; a
+    cross-validation has `cross_validated`. The option `convergence` of `bart_machine_progress`, on by default as in R, also gives the convergence of the draws so far and the sampling error of the mean
+    prediction, by `bart_build_progress_convergence()`: only plain, extended and ordinal models have them. Printing the handle shows them too. It can take a second or two: a loop that polls turns it off. R's
     text of it (`bart_build_text()`) is what printing the handle shows. The option `verbose` of progress and stop, off by default, prints what R prints. That a build failed, which R's
     `bart_machine_progress()` warns of, is a field of the record, `failed`; `bart_machine_wait` gives the error. Waiting gives the same model every time, lets the language's other threads or tasks
     run, and can be ended as a fit can, which does not end the build. Dropping the handle gives the build up: `bart_build_free()` does not wait for the thread, so that a finalizer may call it. A library that
-    is unloaded before the program ends calls `ModelBuild::end_all()` first. A stop keeps the draws, whereas the progress functions and flags of item 1 give a fit up.
+    is unloaded before the program ends calls `ModelBuild::end_all()` first. A stop keeps the draws, whereas the progress functions and flags of item 1 give a fit up. After a stop all
+    forests of a model have the same draws; a stop while propensity scores are estimated or during a cross-validation is R's error in `bart_machine_wait`, and one after it leaves the scores and the statistics complete.
+    `bart_machine_watch(build, time_delay_in_seconds = 5, verbose)`, a method or function beside `bart_machine_progress`, plots sigma^2 (without a single one the number of leaves) of every iteration so far, a line per
+    chain, until the build has ended, and gives the progress as of the last plot, which then also has the `draws` (columns `chain`, `iteration`, `sigsq` if there is a single sigma^2, and `num_leaves`: R's data frame;
+    Stata stores none). The language's null plots once and returns; in Go, whose durations have none, 0 does, in MATLAB, where `[]` is the default of every option, the option `Once`, and in Stata the option `once`. The
+    delay is at least 0.1 seconds. A look is `bart_build_progress_draws()` and, of its results, `bart_plot_build()`; between two looks is `bart_build_wait()` with the delay, so that the end of the build is shown at once and
+    a user's interrupt ends the watching, not the build (where other work of the language would wait too, ask in short steps instead). Python, MATLAB and Octave, and Stata draw with their own graphics into one window, which
+    they renew. In the others, "live" is a function of the user's, `on_plot`, that gets this progress at every look, with the plot as its `figure` in the form that the language has for figures: to show it in a window, a web
+    page or a notebook, or to write a file again and again. It is optional, is called on the caller's thread (JavaScript awaits it), not at a look before the first iteration, when there is no figure, and ends the watching, not
+    the build, if it returns false, in the form that this has for the progress function of a fit (`ControlFlow::Break` in Rust; in Go an error, which the watching returns too). The result has the last `figure` too. Where a
+    progress is plain values that can be compared, all this is a type around it (`WatchedProgress` in Rust and Swift). The kinds of model without a convergence show no draws: R's error, which `bart_plot_build()` gives. A failed
+    build is no error here: `failed`, as from `bart_machine_progress`.
     WebAssembly has no threads (`bart_build_supported()` is 0): JavaScript has all this in Node only, and in a browser `wait: false` is an error that says so.
 
 Look out for: the numbers of a table are not copied by the C interface, so they must be pinned or kept alive until the table is freed; `bart_last_error()`

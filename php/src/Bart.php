@@ -224,8 +224,8 @@ final class Bart
      *     side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
      *     there are as many files as samples: use it with few trees and samples. Not for three or more classes, as in R.
      * @param bool $wait false returns a BartMachineBuild at once, while threads of the engine build the model: its bartMachineProgress() tells how far it is,
-     *     bartMachineStop() ends it early and bartMachineWait() returns the model. Not for three or more classes, and without
-     *     $progress and $timeLimit.
+     *     bartMachineStop() ends it early and bartMachineWait() returns what wait: true returns. Without $progress and
+     *     $timeLimit.
      */
     public static function bartMachine(
         DataTable $data,
@@ -242,21 +242,15 @@ final class Bart
         if (!$wait) {
             BartMachineBuild::check($progress, $timeLimit);
             if ($response->isMulticlass()) {
-                throw new \InvalidArgumentException('wait = FALSE does not go with a response of more than two unordered classes.');
+                self::refuseTreeIllustrations($printTreeIllustrations);
+                return self::bartMachineMulticlass($data, $response, $options, null, $numThreads, verbose: $verbose, wait: false);
             }
             $out = Library::ffi()->new('bart_build*');
             self::build($data, $response, $options, null, null, static fn (FFI $ffi, CData $table, CData $y, CData $o): int =>
                 $ffi->bart_fit_start($table, $y, FFI::addr($o), Native::threads($numThreads), FFI::addr($out)),
                 static fn (CData $table, CData $o) => self::printFitMessages($table, $o, $response, $verbose));
             $labels = $response->labels;
-            return new BartMachineBuild($out, static function (CData $build) use ($labels, $printTreeIllustrations, $verbose): Model {
-                $ffi = Library::ffi();
-                $out = $ffi->new('bart_model*');
-                Native::check($ffi->bart_build_model($build, FFI::addr($out)));
-                $model = Model::of($out, $labels);
-                self::illustrate($model, $printTreeIllustrations, $verbose, null);
-                return $model;
-            });
+            return new BartMachineBuild($out, static fn (CData $build): Model => self::builtModel($build, $labels, $printTreeIllustrations, $verbose));
         }
         if ($response->isMulticlass()) {
             self::refuseTreeIllustrations($printTreeIllustrations);
@@ -288,6 +282,8 @@ final class Bart
      * @param ?ExtendedOptions $extendedOptions of an ordinal response, as in bartMachineOrdinal(). For regression, with $heteroskedastic all models have a noise whose
      *     standard deviation depends on the predictors, by a forest of $numVarianceTrees trees with the prior $variancePriorSd, which is also that of the heteroskedastic models that
      *     CvOptions::$heteroskedasticCvs compares with others; the other parts are not cross-validated. If the chosen setting is heteroskedastic, the model is an ExtendedModel.
+     * @param bool $wait false returns a BartMachineBuild at once, as for bartMachine(), whose bartMachineWait() returns the CvFit. Stopped during the cross-validation, it has none; later,
+     *     the statistics are complete and the model has fewer draws.
      */
     public static function bartMachineCV(
         DataTable $data,
@@ -301,9 +297,18 @@ final class Bart
         bool $printTreeIllustrations = false,
         ?array $labels = null,
         ?ExtendedOptions $extendedOptions = null,
-    ): CvFit {
+        bool $wait = true,
+    ): CvFit|BartMachineBuild {
+        if (!$wait) {
+            BartMachineBuild::check($progress, $timeLimit);
+        }
         if ($labels !== null) {
-            $fit = (new OrdinalFits($data, $response, $labels, $options ?? new Options(), $extendedOptions))->bartMachineCV($cvOptions ?? new CvOptions(), $numThreads, $progress, $timeLimit, $verbose);
+            $fits = new OrdinalFits($data, $response, $labels, $options ?? new Options(), $extendedOptions);
+            if (!$wait) {
+                return self::cvBuild($fits->startCV($cvOptions ?? new CvOptions(), $numThreads), $verbose,
+                    static fn (CData $build): ExtendedModel => self::builtExtended($build, $printTreeIllustrations, $verbose));
+            }
+            $fit = $fits->bartMachineCV($cvOptions ?? new CvOptions(), $numThreads, $progress, $timeLimit, $verbose);
             if ($printTreeIllustrations) {
                 self::illustrate($fit->model->trees(), true, $verbose, $timeLimit);
             }
@@ -313,7 +318,10 @@ final class Bart
         if ($response->isMulticlass()) {
             self::refuseTreeIllustrations($printTreeIllustrations);
             self::refuseHeteroskedastic($extendedOptions);
-            return self::bartMachineMulticlassCV($data, $response, $options, null, $cvOptions, $numThreads, $progress, $timeLimit, $verbose);
+            return self::bartMachineMulticlassCV($data, $response, $options, null, $cvOptions, $numThreads, $progress, $timeLimit, $verbose, $wait);
+        }
+        if (!$wait) {
+            return self::tuneInBackground('bart_fit_cv', $data, $response, $options, $extendedOptions, $cvOptions, $numThreads, $verbose, $printTreeIllustrations);
         }
         $fit = self::tune('bart_fit_cv', $data, $response, $options, $extendedOptions, $cvOptions, $numThreads, $progress, $timeLimit, $verbose);
         if ($printTreeIllustrations) {
@@ -334,6 +342,7 @@ final class Bart
      * @param bool $verbose as for bartMachineCV()
      * @param bool $printTreeIllustrations as for bartMachineCV(): the trees of the model that is built
      * @param ?ExtendedOptions $extendedOptions as for bartMachineCV() of a regression
+     * @param bool $wait false returns a BartMachineBuild at once, as for bartMachineCV()
      */
     public static function bartMachineExtendedCV(
         DataTable $data,
@@ -346,12 +355,87 @@ final class Bart
         bool $verbose = false,
         bool $printTreeIllustrations = false,
         ?ExtendedOptions $extendedOptions = null,
-    ): CvFit {
+        bool $wait = true,
+    ): CvFit|BartMachineBuild {
+        if (!$wait) {
+            BartMachineBuild::check($progress, $timeLimit);
+            return self::tuneInBackground('bart_fit_extended_cv', $data, self::response($response), $options, $extendedOptions, $cvOptions, $numThreads, $verbose,
+                $printTreeIllustrations);
+        }
         $fit = self::tune('bart_fit_extended_cv', $data, self::response($response), $options, $extendedOptions, $cvOptions, $numThreads, $progress, $timeLimit, $verbose);
         if ($printTreeIllustrations) {
             self::illustrate($fit->model instanceof ExtendedModel ? $fit->model->trees() : $fit->model, true, $verbose, $timeLimit);
         }
         return $fit;
+    }
+
+    /**
+     * The settings of tune() for the engine: those of the cross-validation, those of the noise for bart_fit_regression_cv() or null for the other functions, and what they point to
+     *
+     * @return array{CData, ?CData, array<mixed>}
+     */
+    private static function tuning(DataTable $data, Response $response, ?ExtendedOptions $extendedOptions, ?CvOptions $cvOptions): array
+    {
+        if ($response->isClassification()) {
+            self::refuseHeteroskedastic($extendedOptions);
+        }
+        $cvOptions ??= new CvOptions();
+        [$cv, $keep] = $cvOptions->forCall($data->rows, heteroskedastic: $extendedOptions?->heteroskedastic ?? false);
+        if ($response->isClassification() || ($extendedOptions === null && !in_array(true, $cvOptions->heteroskedasticCvs ?? [], true))) {
+            return [$cv, null, [$keep]];
+        }
+        [$e, $keepParts] = ($extendedOptions ?? new ExtendedOptions())->forCall($response->values, $data->rows);
+        $e->heteroskedastic = 0; // $cv has it, also for the messages
+        return [$cv, $e, [$keep, $keepParts]];
+    }
+
+    /** tune() in the background */
+    private static function tuneInBackground(string $function, DataTable $data, Response $response, ?Options $options, ?ExtendedOptions $extendedOptions, ?CvOptions $cvOptions,
+        int $numThreads, bool $verbose, bool $printTreeIllustrations): BartMachineBuild
+    {
+        [$cv, $e, $keep] = self::tuning($data, $response, $extendedOptions, $cvOptions);
+        $start = $e === null ? "{$function}_start" : 'bart_fit_regression_cv_start';
+        $out = Library::ffi()->new('bart_build*');
+        self::build($data, $response, $options, null, null, static fn (FFI $ffi, CData $table, CData $y, CData $o): int =>
+            $ffi->$start(...[$table, $y, FFI::addr($o), ...($e === null ? [] : [FFI::addr($e)]), FFI::addr($cv), Native::threads($numThreads), FFI::addr($out)]));
+        unset($keep);
+        $labels = $response->labels;
+        // no kind yet: the build ended before one was chosen, and the function for a plain model has the error
+        return self::cvBuild($out, $verbose, static fn (CData $build): Model|ExtendedModel => Library::ffi()->bart_build_kind($build) === BartMachineBuild::OF_EXTENDED
+            ? self::builtExtended($build, $printTreeIllustrations, $verbose) : self::builtModel($build, $labels, $printTreeIllustrations, $verbose));
+    }
+
+    /**
+     * The build of a cross-validation, from the engine's.
+     *
+     * @param \Closure(CData): (Model|MulticlassModel|ExtendedModel) $model
+     */
+    private static function cvBuild(CData $build, bool $verbose, \Closure $model): BartMachineBuild
+    {
+        $made = new BartMachineBuild($build, static function (CData $build) use ($model): CvFit {
+            $built = $model($build); // first: it has the error of a build without a model
+            return CvFit::of($built, new Results(BartMachineBuild::made($build, 'stats', 'results')));
+        });
+        if ($verbose) {
+            echo "bartMachine cross-validates in the background...\n";
+        }
+        return $made;
+    }
+
+    private static function builtModel(CData $build, ?array $labels, bool $printTreeIllustrations, bool $verbose): Model
+    {
+        $model = Model::of(BartMachineBuild::made($build, 'model'), $labels);
+        self::illustrate($model, $printTreeIllustrations, $verbose, null);
+        return $model;
+    }
+
+    private static function builtExtended(CData $build, bool $printTreeIllustrations, bool $verbose): ExtendedModel
+    {
+        $model = ExtendedModel::of(BartMachineBuild::made($build, 'extended'));
+        if ($printTreeIllustrations) {
+            self::illustrate($model->trees(), true, $verbose, null);
+        }
+        return $model;
     }
 
     /**
@@ -362,23 +446,14 @@ final class Bart
         int $numThreads, ?callable $progress, ?float $timeLimit, bool $verbose): CvFit
     {
         $ffi = Library::ffi();
-        if ($response->isClassification()) {
-            self::refuseHeteroskedastic($extendedOptions);
-        }
-        $cvOptions ??= new CvOptions();
-        [$cv, $keep] = $cvOptions->forCall($data->rows, heteroskedastic: $extendedOptions?->heteroskedastic ?? false);
-        $ofNoise = !$response->isClassification() && ($extendedOptions !== null || in_array(true, $cvOptions->heteroskedasticCvs ?? [], true));
-        if ($ofNoise) {
-            [$e, $keepParts] = ($extendedOptions ?? new ExtendedOptions())->forCall($response->values, $data->rows);
-            $e->heteroskedastic = 0; // $cv has it, also for the messages
-        }
+        [$cv, $e, $keep] = self::tuning($data, $response, $extendedOptions, $cvOptions);
         $plain = $ffi->new('bart_model*');
         $extended = $ffi->new('bart_extended*');
         $stats = $ffi->new('bart_results*');
         $say = static fn (CData $o, ?CData $found) => Native::message($verbose, static fn (?CData $buffer, CData $size): int =>
             $ffi->bart_cv_messages(FFI::addr($o), FFI::addr($cv), $found, $buffer, $size));
         self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
-            $ofNoise
+            $e !== null
                 ? $ffi->bart_fit_regression_cv($table, $y, FFI::addr($o), FFI::addr($e), FFI::addr($cv), Native::threads($numThreads), $callback, null,
                     FFI::addr($plain), FFI::addr($extended), FFI::addr($stats))
                 : $ffi->$function($table, $y, FFI::addr($o), FFI::addr($cv), Native::threads($numThreads), $callback, null,
@@ -391,7 +466,7 @@ final class Bart
         } finally {
             $results = new Results($stats);
         }
-        unset($keep, $keepParts, $keepToo);
+        unset($keep, $keepToo);
         $fit = CvFit::of($model, $results);
         if ($verbose) { // R's order: the settings, the chosen one, the messages of its model
             [$best, $keep] = ($options ?? new Options())->withBest($fit->cvStats, !$response->isClassification())->forCall($data, $response->isClassification());
@@ -445,6 +520,7 @@ final class Bart
      * @param ?MulticlassOptions $multiclassOptions the method and its settings; null: the defaults
      * @param ?callable(float): mixed $progress as for bartMachine()
      * @param bool $verbose whether to print what R prints with verbose = TRUE, line for line
+     * @param bool $wait false returns a BartMachineBuild at once, as for bartMachine()
      */
     public static function bartMachineMulticlass(
         DataTable $data,
@@ -455,15 +531,24 @@ final class Bart
         ?callable $progress = null,
         ?float $timeLimit = null,
         bool $verbose = false,
-    ): MulticlassModel {
-        $out = Library::ffi()->new('bart_multiclass*');
+        bool $wait = true,
+    ): MulticlassModel|BartMachineBuild {
+        if (!$wait) {
+            BartMachineBuild::check($progress, $timeLimit);
+        }
+        $out = Library::ffi()->new($wait ? 'bart_multiclass*' : 'bart_build*');
         MulticlassModel::build($data, $response, $options, $multiclassOptions, static function (FFI $ffi, CData $table, CData $y, CData $labels, int $numClasses,
-            CData $o, CData $m) use ($out, $numThreads, $progress, $timeLimit, $verbose): void {
+            CData $o, CData $m) use ($out, $numThreads, $progress, $timeLimit, $verbose, $wait): void {
             Native::message($verbose, static fn (?CData $buffer, CData $size): int => $ffi->bart_multiclass_fit_messages($numClasses, $m, $buffer, $size));
+            if (!$wait) {
+                Native::check($ffi->bart_fit_multiclass_start($table, $y, $labels, $numClasses, $o, $m, Native::threads($numThreads), FFI::addr($out)));
+                return;
+            }
             Native::run(static fn (?CData $callback): int => $ffi->bart_fit_multiclass($table, $y, $labels, $numClasses, $o, $m, Native::threads($numThreads),
                 $callback, null, FFI::addr($out)), $progress, $timeLimit);
         });
-        return MulticlassModel::of($out);
+        return $wait ? MulticlassModel::of($out)
+            : new BartMachineBuild($out, static fn (CData $build): MulticlassModel => MulticlassModel::of(BartMachineBuild::made($build, 'multiclass')));
     }
 
     /**
@@ -477,6 +562,7 @@ final class Bart
      * @param ?CvOptions $cvOptions the settings to try, the folds and the loss; null: the defaults
      * @param ?callable(float): mixed $progress as for bartMachine()
      * @param bool $verbose whether to print what R prints of the settings with verbose = TRUE, line for line
+     * @param bool $wait false returns a BartMachineBuild at once, as for bartMachineCV()
      */
     public static function bartMachineMulticlassCV(
         DataTable $data,
@@ -488,7 +574,19 @@ final class Bart
         ?callable $progress = null,
         ?float $timeLimit = null,
         bool $verbose = false,
-    ): CvFit {
+        bool $wait = true,
+    ): CvFit|BartMachineBuild {
+        if (!$wait) {
+            BartMachineBuild::check($progress, $timeLimit);
+            $out = Library::ffi()->new('bart_build*');
+            MulticlassModel::build($data, $response, $options, $multiclassOptions, static function (FFI $ffi, CData $table, CData $y, CData $labels, int $numClasses,
+                CData $o, CData $m) use ($data, $cvOptions, $numThreads, $out): void {
+                [$cv, $keep] = ($cvOptions ?? new CvOptions())->forCall($data->rows);
+                Native::check($ffi->bart_fit_multiclass_cv_start($table, $y, $labels, $numClasses, $o, $m, FFI::addr($cv), Native::threads($numThreads), FFI::addr($out)));
+                unset($keep);
+            });
+            return self::cvBuild($out, $verbose, static fn (CData $build): MulticlassModel => MulticlassModel::of(BartMachineBuild::made($build, 'multiclass')));
+        }
         $result = null;
         MulticlassModel::build($data, $response, $options, $multiclassOptions, static function (FFI $ffi, CData $table, CData $y, CData $labels, int $numClasses,
             CData $o, CData $m) use ($data, $cvOptions, $numThreads, $progress, $timeLimit, $verbose, &$result): void {
@@ -553,7 +651,7 @@ final class Bart
                 $ffi->bart_fit_extended_start($table, $y, $labels === null ? null : $names, FFI::addr($o), FFI::addr($e), Native::threads($numThreads), FFI::addr($out)),
                 static fn (CData $table, CData $o) => self::printExtendedFitMessages($table, $o, $e, false, $labels[1] ?? null, $response->integers, $verbose));
             unset($keep, $texts);
-            return self::extendedBuild($out, $verbose, $printTreeIllustrations);
+            return new BartMachineBuild($out, static fn (CData $build): ExtendedModel => self::builtExtended($build, $printTreeIllustrations, $verbose));
         }
         $out = Library::ffi()->new('bart_extended*');
         self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
@@ -597,28 +695,14 @@ final class Bart
         $fits = new OrdinalFits($data, $response, $labels, $options ?? new Options(), $extendedOptions);
         if (!$wait) {
             BartMachineBuild::check($progress, $timeLimit);
-            return self::extendedBuild($fits->start($numThreads, $verbose), $verbose, $printTreeIllustrations);
+            return new BartMachineBuild($fits->start($numThreads, $verbose),
+                static fn (CData $build): ExtendedModel => self::builtExtended($build, $printTreeIllustrations, $verbose));
         }
         $model = $fits->bartMachine($numThreads, $progress, $timeLimit, $verbose);
         if ($printTreeIllustrations) {
             self::illustrate($model->trees(), true, $verbose, $timeLimit);
         }
         return $model;
-    }
-
-    /** The build of an ExtendedModel, from the engine's. */
-    private static function extendedBuild(CData $build, bool $verbose, bool $printTreeIllustrations): BartMachineBuild
-    {
-        return new BartMachineBuild($build, static function (CData $build) use ($printTreeIllustrations, $verbose): ExtendedModel {
-            $ffi = Library::ffi();
-            $out = $ffi->new('bart_extended*');
-            Native::check($ffi->bart_build_extended($build, FFI::addr($out)));
-            $model = ExtendedModel::of($out);
-            if ($printTreeIllustrations) {
-                self::illustrate($model->trees(), true, $verbose, null);
-            }
-            return $model;
-        });
     }
 
     private static function printExtendedFitMessages(CData $table, CData $o, CData $e, bool $ordinal, ?string $target, bool $integers, bool $verbose): void
@@ -637,9 +721,11 @@ final class Bart
      * @param ?callable(float): mixed $progress is told the share of the work that is done; returning false stops the call
      * @param ?float $timeLimit seconds after which the call is stopped with an InterruptedException
      * @param bool $verbose has no effect: as in R, these models print nothing when they are built
+     * @param bool $wait false returns a BartMachineBuild at once, as for bartMachine(). Stopped while the propensity scores are estimated, it has no model.
      */
     public static function bartMachineCausal(DataTable $covariates, array $treatment, array $y, ?Options $options = null, ?WrapperOptions $wrapperOptions = null,
-        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): WrapperModel
+        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false,
+        bool $wait = true): WrapperModel|BartMachineBuild
     {
         if (count($treatment) !== count($y)) {
             throw new \InvalidArgumentException('the treatment has ' . count($treatment) . ' values, the response ' . count($y));
@@ -648,9 +734,7 @@ final class Bart
         $ys = Native::doubles(array_values($y));
         $wrapperOptions ??= new WrapperOptions();
         $added = $wrapperOptions->propensity === WrapperOptions::PROPENSITY_NONE ? ['treatment'] : ['treatment', 'propensity_score'];
-        return WrapperModel::build($covariates, count($y), $options, $wrapperOptions, $progress, $timeLimit, $added,
-            static fn (FFI $ffi, CData $table, CData $o, CData $w, ?CData $callback, CData $out): int =>
-                $ffi->bart_fit_causal($table, $z, $ys, $o, $w, Native::threads($numThreads), $callback, null, $out));
+        return WrapperModel::build('bart_fit_causal', $covariates, [$z, $ys], count($y), $options, $wrapperOptions, $numThreads, $progress, $timeLimit, $added, $wait);
     }
 
     /**
@@ -660,16 +744,18 @@ final class Bart
      * @param array<int> $event 1 for an event, 0 for censoring, per row
      * @param ?callable(float): mixed $progress as for bartMachineCausal()
      * @param bool $verbose as for bartMachineCausal()
+     * @param bool $wait false returns a BartMachineBuild at once, as for bartMachine()
      */
     public static function bartMachineSurvival(DataTable $covariates, array $time, array $event, ?Options $options = null, ?WrapperOptions $wrapperOptions = null,
-        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): WrapperModel
+        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false,
+        bool $wait = true): WrapperModel|BartMachineBuild
     {
         foreach ($event as $e) {
             if ($e !== 0 && $e !== 1) {
                 throw new \InvalidArgumentException('the events of survival are 0 (censored) or 1; use bartMachineCompetingRisks() for more types');
             }
         }
-        return self::fitEvents($covariates, $time, $event, $options, $wrapperOptions, $numThreads, $progress, $timeLimit);
+        return self::fitEvents($covariates, $time, $event, $options, $wrapperOptions, $numThreads, $progress, $timeLimit, $wait);
     }
 
     /**
@@ -679,14 +765,16 @@ final class Bart
      * @param array<int> $event the type of event, 1, 2, ..., or 0 for censoring, per row; at least two types
      * @param ?callable(float): mixed $progress as for bartMachineCausal()
      * @param bool $verbose as for bartMachineCausal()
+     * @param bool $wait false returns a BartMachineBuild at once, as for bartMachine()
      */
     public static function bartMachineCompetingRisks(DataTable $covariates, array $time, array $event, ?Options $options = null,
-        ?WrapperOptions $wrapperOptions = null, int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): WrapperModel
+        ?WrapperOptions $wrapperOptions = null, int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false,
+        bool $wait = true): WrapperModel|BartMachineBuild
     {
         if ($event === [] || max($event) < 2) {
             throw new \InvalidArgumentException('competing risks need at least two types of event (codes 1, 2, ...); use bartMachineSurvival() for one');
         }
-        return self::fitEvents($covariates, $time, $event, $options, $wrapperOptions, $numThreads, $progress, $timeLimit);
+        return self::fitEvents($covariates, $time, $event, $options, $wrapperOptions, $numThreads, $progress, $timeLimit, $wait);
     }
 
     /**
@@ -697,18 +785,19 @@ final class Bart
      * @param array<int|float> $endTime the end of the observation of every subject
      * @param ?callable(float): mixed $progress as for bartMachineCausal()
      * @param bool $verbose as for bartMachineCausal()
+     * @param bool $wait false returns a BartMachineBuild at once, as for bartMachine()
      */
     public static function bartMachineRecurrent(DataTable $covariates, array $eventTimes, array $endTime, ?Options $options = null,
-        ?WrapperOptions $wrapperOptions = null, int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): WrapperModel
+        ?WrapperOptions $wrapperOptions = null, int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false,
+        bool $wait = true): WrapperModel|BartMachineBuild
     {
         if (count($eventTimes) !== count($endTime)) {
             throw new \InvalidArgumentException('there are ' . count($eventTimes) . ' histories and ' . count($endTime) . ' end times');
         }
         [$offsets, $times] = WrapperModel::histories($eventTimes);
         $end = Native::doubles(array_values($endTime));
-        return WrapperModel::build($covariates, count($endTime), $options, $wrapperOptions, $progress, $timeLimit, ['time', 'num_previous', 'time_since'],
-            static fn (FFI $ffi, CData $table, CData $o, CData $w, ?CData $callback, CData $out): int =>
-                $ffi->bart_fit_recurrent($table, $offsets, $times, $end, $o, $w, Native::threads($numThreads), $callback, null, $out));
+        return WrapperModel::build('bart_fit_recurrent', $covariates, [$offsets, $times, $end], count($endTime), $options, $wrapperOptions, $numThreads, $progress, $timeLimit,
+            ['time', 'num_previous', 'time_since'], $wait);
     }
 
     /**
@@ -718,14 +807,14 @@ final class Bart
      * @param array<int|float> $y the response, not negative, with zeros and at least 5 positive values
      * @param ?callable(float): mixed $progress as for bartMachineCausal()
      * @param bool $verbose as for bartMachineCausal()
+     * @param bool $wait false returns a BartMachineBuild at once, as for bartMachine()
      */
     public static function bartMachineHurdle(DataTable $covariates, array $y, ?Options $options = null, ?WrapperOptions $wrapperOptions = null,
-        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): WrapperModel
+        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false,
+        bool $wait = true): WrapperModel|BartMachineBuild
     {
         $ys = Native::doubles(array_values($y));
-        return WrapperModel::build($covariates, count($y), $options, $wrapperOptions, $progress, $timeLimit, [],
-            static fn (FFI $ffi, CData $table, CData $o, CData $w, ?CData $callback, CData $out): int =>
-                $ffi->bart_fit_hurdle($table, $ys, $o, $w, Native::threads($numThreads), $callback, null, $out));
+        return WrapperModel::build('bart_fit_hurdle', $covariates, [$ys], count($y), $options, $wrapperOptions, $numThreads, $progress, $timeLimit, [], $wait);
     }
 
     /**
@@ -737,21 +826,21 @@ final class Bart
      * @param ?WrapperOptions $wrapperOptions its family, exposure, priorSd, dispersionPrior and confLevel
      * @param ?callable(float): mixed $progress as for bartMachineCausal()
      * @param bool $verbose as for bartMachineCausal()
+     * @param bool $wait false returns a BartMachineBuild at once, as for bartMachine()
      */
     public static function bartMachineCount(DataTable $covariates, array $y, ?Options $options = null, ?WrapperOptions $wrapperOptions = null,
-        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): WrapperModel
+        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false,
+        bool $wait = true): WrapperModel|BartMachineBuild
     {
         if ($wrapperOptions?->exposure !== null && count($wrapperOptions->exposure) !== $covariates->rows) {
             throw new \InvalidArgumentException('the exposure must have a value per row of the covariates');
         }
         $ys = Native::doubles(array_values($y));
-        return WrapperModel::build($covariates, count($y), $options, $wrapperOptions, $progress, $timeLimit, [],
-            static fn (FFI $ffi, CData $table, CData $o, CData $w, ?CData $callback, CData $out): int =>
-                $ffi->bart_fit_count($table, $ys, $o, $w, Native::threads($numThreads), $callback, null, $out));
+        return WrapperModel::build('bart_fit_count', $covariates, [$ys], count($y), $options, $wrapperOptions, $numThreads, $progress, $timeLimit, [], $wait);
     }
 
     private static function fitEvents(DataTable $covariates, array $time, array $event, ?Options $options, ?WrapperOptions $wrapperOptions,
-        int $numThreads, ?callable $progress, ?float $timeLimit): WrapperModel
+        int $numThreads, ?callable $progress, ?float $timeLimit, bool $wait): WrapperModel|BartMachineBuild
     {
         if (count($time) !== count($event)) {
             throw new \InvalidArgumentException('the times have ' . count($time) . ' values, the events ' . count($event));
@@ -763,9 +852,7 @@ final class Bart
         }
         $t = Native::doubles(array_values($time));
         $e = Native::ints(array_values($event));
-        return WrapperModel::build($covariates, count($time), $options, $wrapperOptions, $progress, $timeLimit, ['time'],
-            static fn (FFI $ffi, CData $table, CData $o, CData $w, ?CData $callback, CData $out): int =>
-                $ffi->bart_fit_events($table, $t, $e, $o, $w, Native::threads($numThreads), $callback, null, $out));
+        return WrapperModel::build('bart_fit_events', $covariates, [$t, $e], count($time), $options, $wrapperOptions, $numThreads, $progress, $timeLimit, ['time'], $wait);
     }
 
     /**
@@ -778,6 +865,7 @@ final class Bart
      * @param ?BcfOptions $bcfOptions the settings of the forest of the effect, the propensity scores and the average effects; null: the defaults
      * @param ?callable(float): mixed $progress as for bartMachine()
      * @param bool $verbose whether to print what R prints with verbose = TRUE, line for line
+     * @param bool $wait false returns a BartMachineBuild at once, as for bartMachine(). Stopped while the propensity scores are estimated, it has no model.
      */
     public static function bartMachineBcf(
         DataTable $covariates,
@@ -789,20 +877,25 @@ final class Bart
         ?callable $progress = null,
         ?float $timeLimit = null,
         bool $verbose = false,
-    ): BcfModel {
+        bool $wait = true,
+    ): BcfModel|BartMachineBuild {
+        if (!$wait) {
+            BartMachineBuild::check($progress, $timeLimit);
+        }
         if (count($treatment) !== count($y)) {
             throw new \InvalidArgumentException('the treatment has ' . count($treatment) . ' values, the response ' . count($y));
         }
         $z = Native::doubles(array_values($treatment));
         [$b, $keep] = ($bcfOptions ?? new BcfOptions())->forCall($covariates->rows);
-        $out = Library::ffi()->new('bart_bcf*');
+        $out = Library::ffi()->new($wait ? 'bart_bcf*' : 'bart_build*');
         self::build($covariates, Response::numeric($y), $options ?? BcfModel::defaultOptions(), $progress, $timeLimit,
             static fn (FFI $ffi, CData $table, CData $response, CData $o, ?CData $callback): int =>
-                $ffi->bart_fit_bcf($table, $z, $response, FFI::addr($o), FFI::addr($b), Native::threads($numThreads), $callback, null, FFI::addr($out)),
+                !$wait ? $ffi->bart_fit_bcf_start($table, $z, $response, FFI::addr($o), FFI::addr($b), Native::threads($numThreads), FFI::addr($out))
+                : $ffi->bart_fit_bcf($table, $z, $response, FFI::addr($o), FFI::addr($b), Native::threads($numThreads), $callback, null, FFI::addr($out)),
             static fn () => Native::message($verbose, static fn (?CData $buffer, CData $size): int =>
                 Library::ffi()->bart_bcf_fit_messages(FFI::addr($b), $buffer, $size)));
         unset($keep);
-        return BcfModel::of($out);
+        return $wait ? BcfModel::of($out) : new BartMachineBuild($out, static fn (CData $build): BcfModel => BcfModel::of(BartMachineBuild::made($build, 'bcf')));
     }
 
     /**

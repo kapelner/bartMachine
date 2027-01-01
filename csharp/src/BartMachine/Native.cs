@@ -65,6 +65,7 @@ internal static unsafe partial class Native
         public double* Exposure;
         public double PriorSd;
         public double DispersionPriorA, DispersionPriorB; // an array of two in C
+        public int SparseCovariatesOnly;
     }
 
     /// <summary>bart_multiclass_options</summary>
@@ -403,6 +404,26 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_build_wait(BuildHandle build, double seconds, int* done);
     [LibraryImport(Library)] internal static partial int bart_build_model(BuildHandle build, nint* model);
     [LibraryImport(Library)] internal static partial int bart_build_extended(BuildHandle build, nint* model);
+    [LibraryImport(Library)] internal static partial int bart_build_multiclass(BuildHandle build, nint* model);
+    [LibraryImport(Library)] internal static partial int bart_build_wrapper(BuildHandle build, nint* model);
+    [LibraryImport(Library)] internal static partial int bart_build_bcf(BuildHandle build, nint* model);
+    [LibraryImport(Library)] internal static partial int bart_build_stats(BuildHandle build, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_build_is_extended(BuildHandle build);
+    [LibraryImport(Library)] internal static partial int bart_build_progress_convergence(BuildHandle build, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_build_progress_draws(BuildHandle build, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_plot_build(nint progress, nint* figure);
+    [LibraryImport(Library)] internal static partial int bart_fit_causal_start(TableHandle covariates, double* treatment, double* y, Options* options, WrapperOptions* wrapperOptions, int numThreads, nint* build);
+    [LibraryImport(Library)] internal static partial int bart_fit_events_start(TableHandle covariates, double* time, int* events, Options* options, WrapperOptions* wrapperOptions, int numThreads, nint* build);
+    [LibraryImport(Library)] internal static partial int bart_fit_recurrent_start(TableHandle covariates, int* offsets, double* eventTimes, double* endTime, Options* options, WrapperOptions* wrapperOptions, int numThreads, nint* build);
+    [LibraryImport(Library)] internal static partial int bart_fit_hurdle_start(TableHandle covariates, double* y, Options* options, WrapperOptions* wrapperOptions, int numThreads, nint* build);
+    [LibraryImport(Library)] internal static partial int bart_fit_count_start(TableHandle covariates, double* y, Options* options, WrapperOptions* wrapperOptions, int numThreads, nint* build);
+    [LibraryImport(Library)] internal static partial int bart_fit_bcf_start(TableHandle covariates, double* treatment, double* y, Options* options, BcfOptions* bcfOptions, int numThreads, nint* build);
+    [LibraryImport(Library)] internal static partial int bart_fit_multiclass_start(TableHandle data, int* y, byte** classLabels, int numClasses, Options* options, MulticlassOptions* multiclassOptions, int numThreads, nint* build);
+    [LibraryImport(Library)] internal static partial int bart_fit_cv_start(TableHandle data, double* y, Options* options, CvOptions* cvOptions, int numThreads, nint* build);
+    [LibraryImport(Library)] internal static partial int bart_fit_extended_cv_start(TableHandle data, double* y, Options* options, CvOptions* cvOptions, int numThreads, nint* build);
+    [LibraryImport(Library)] internal static partial int bart_fit_regression_cv_start(TableHandle data, double* y, Options* options, ExtendedOptions* extendedOptions, CvOptions* cvOptions, int numThreads, nint* build);
+    [LibraryImport(Library)] internal static partial int bart_fit_ordinal_cv_start(TableHandle data, int* level, byte** labels, int numLabels, Options* options, ExtendedOptions* extendedOptions, CvOptions* cvOptions, int numThreads, nint* build);
+    [LibraryImport(Library)] internal static partial int bart_fit_multiclass_cv_start(TableHandle data, int* y, byte** classLabels, int numClasses, Options* options, MulticlassOptions* multiclassOptions, CvOptions* cvOptions, int numThreads, nint* build);
     [LibraryImport(Library)] internal static partial int bart_fit_regression_cv(TableHandle data, double* y, Options* options, ExtendedOptions* extendedOptions, CvOptions* cvOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model, nint* extended, nint* stats);
     [LibraryImport(Library)] internal static partial int bart_regression_k_fold_cv(TableHandle data, double* y, Options* options, ExtendedOptions* extendedOptions, NativeGrid* grid, int* fold, int numFolds, int loss, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* results);
     [LibraryImport(Library)] internal static partial void bart_extended_free(nint model);

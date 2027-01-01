@@ -5,6 +5,15 @@
 * The R package is now in the folder `R/` of the repository, as the packages for the other languages are in `python/`, `julia/`, ... To install it from GitHub, give `subdir = "R"`:
   `remotes::install_github("kapelner/bartMachine", subdir = "R")`. For 2.3.0 and older versions (`ref = "v2.3.0"`) it is still `subdir = "bartMachine"`. The package keeps its name, and installing it from CRAN or R-universe does not change.
 
+## Changes in results
+
+* **Models with `random_intercepts` give other results than in 2.3.0, also with the same `seed`**: regression, classification and ordinal models, with or without `linear_covariates`, `censored`, `heteroskedastic`, `quantile` or
+  `response_transform`. All other models are unchanged, and saved models predict as before. The standard deviation between the groups, tau, has a half-Cauchy prior now, with the scale `sqrt(sig_sq_est)` (1 for classification and ordinal
+  responses), in place of an inverse gamma prior of tau^2 that kept tau^2 too large. What to expect: the draws of `tau_sq` in `get_linear_part()` are lower, much lower if the groups differ little, and their 95% interval covers the true value in 92 to 97 of
+  100 simulated data sets. Before, it did so in about 78 of 100 with 20 groups whose variance was that of the noise, and never when it was a tenth of that. Predictions hardly change if the groups differ clearly; with many small
+  groups that differ little they are more accurate (an RMSE up to 6% lower in simulations; 14% if the groups do not differ at all). There is no option for the old prior.
+* With many small groups that differ little, tau^2 mixes slowly: before you use its interval, look at its effective sample size, which `bart_machine_convergence_diagnostics()` now reports, and draw more samples or use `thin` if it is small.
+
 ## New functions and options
 
 * `check_calibration()` checks a model's predictions on records it was not fitted to (out of fold, or new data). For binary, multiclass and ordinal models it plots the observed shares against the predicted probabilities; for
@@ -39,9 +48,20 @@
 * `heteroskedastic_cvs = c(FALSE, TRUE)` of `bartMachineCV()` compares models of a constant noise variance with heteroskedastic ones, by the log density unless a loss is given. `heteroskedastic = TRUE` in `k_fold_cv()` and `bartMachineCV()`, which was an error, cross-validates these models alone, and `summary()` and the convergence diagnostics of such a model now name `k_fold_cv()`. `nu` and `q` have no effect on them, so only one pair is tried. All of this is in all 13 languages; `cross_validate` of the MCP servers takes `heteroskedastic` and `log_density`. By default nothing is compared, and results do not change.
 * `bartMachineCV()` has two new arguments. `sample_k_cvs = c(FALSE, TRUE)` compares models whose `k` is drawn along with the trees (`sample_k = TRUE`) with those of the fixed values in `k_cvs`: one more setting for each combination of the others. `sparse_cvs = c(TRUE, FALSE)` compares models with and without the sparse prior, which doubles the grid. Both work with every `search` and for ordinal models, and are in all 13 languages. By default neither is compared, and results do not change.
 * A short new vignette, `vignette("burn-in")`, tells why bartMachine does not end the burn-in by itself: four rules that were studied and failed, and what to do instead.
+* `bart_machine_causal()` has the option `sparse_covariates_only`, off by default. With `TRUE` the sparse prior is used for the covariates, but not for the treatment and the propensity score, which have a fixed
+  share of the splits, `1 / (number of covariates + 2)` each: with `sparse = TRUE` the treatment is under that prior too, which shrinks small effects. The option is meant for observational studies with a numeric
+  response and many covariates of which few are expected to matter. In simulations the RMSE of the average effect was 5 to 7% lower than with the default for 5 and 20 covariates and about 20% lower for 100, and 14% lower on
+  two tables of real covariates with 58 and 99 columns, with intervals that covered about as often. In randomized trials with few covariates it gains little, where half of the covariates matter or the response is binary next to
+  nothing, and it takes 7 to 10% longer. It is in the packages for all 13 other languages, the C and C++ interfaces and the MCP servers too.
+* `variance_prior_sd` of `bartMachine()`, for `heteroskedastic = TRUE`: how much the standard deviation s(x) of the noise may vary a priori. It is the prior standard deviation of log s^2(x), for any number of variance trees: with a probability of about 95% s(x) is a priori within a factor of `exp(variance_prior_sd)` of the prior estimate of sigma, 4.5 for the default 1.5 (as before) and 2.1 for 0.75. A smaller value predicts the mean better where a small group of rows has responses far from the rest, which the model may otherwise take for noise, and its prediction intervals follow a noise that varies less well. `k_fold_cv()` and `bartMachineCV()` pass it on, `summary()` and the model file name it where it is not the default, and it is in all 13 languages. By default results do not change.
+* `bart_machine_convergence_diagnostics()` of a model with `random_intercepts` also checks the variance between the groups (`tau_sq`): R-hat, the effective sample sizes and Geweke's z. In the other languages it is quantity 5 of the results, after the number
+  of leaves. `max_rhat` and `converged` count it too.
 
 ## Corrections
 
+* The sparse prior (`sparse = TRUE`, the default) drew from a slightly wrong posterior when nearly all of the split probability was on predictors that cannot split a node, as with two-valued predictors that were
+  used higher up in the tree. There the sampler added the expected number of times that the prior had drawn a predictor in vain, where a random number is right. The effect is too small to see in ordinary fits, but some
+  results with a given seed change.
 * `bartMachineCV()` for a response with three or more unordered classes cross-validated other models than the one it returned: those of the folds drew `k` along with the trees and had 1,500 draws, the final one kept `k` fixed and had 1,000 (except with
   `multiclass_method = "logit"`). Now all keep `k` fixed unless `sample_k = TRUE` is given, and without `k_cvs` the values 0.5, 1 and 2 are compared, as documented and as in the other languages. **Seeded results of these cross-validations change**, and the default grid has three times as many settings.
 * A package compiled without OpenMP, as on macOS without extra steps, works on one core, but `summary()` and `print()` named the number that `set_bart_machine_num_cores()` had set, e.g. "built in 2.1 secs on 12 cores". They say "1 core" now, with the number of chains, `num_cores` of `summary()`'s
@@ -63,6 +83,15 @@
 * Plots by the packages themselves: Python draws the points over the lines, Octave every line of a title or label, and Julia (Plots.jl) the variables that were not selected as open marks.
 * Go stops at once when a progress function cancels the context, not only when the engine next looks.
 * The vignettes of the 13 other languages have R's section on checking the predictions, and the checks in the sections on classification, causal effects and survival times. Every number that they print is compared with R's.
+* All 13 language packages build every kind of model in the background, as R does: models of several classes, `bart_machine_cv`, causal effects and Bayesian causal forests, survival, competing risks,
+  recurrent events, hurdle models and counts have `wait = FALSE` in the form of each language. A stopped model has the same draws in all of its forests; one stopped before its propensity
+  scores or its cross-validation were complete is an error that says so.
+* `bart_machine_progress` of the 13 language packages also has the convergence of the chains and the sampling error of the mean prediction so far, as R's.
+* The summaries of the 13 other languages have the line of R's `summary()` on the sampling error of the mean prediction, and their `summary_values` (in each language's case style; in Stata `r()` of `bartmachine_summary`) have the number, `sampling_error`,
+  with R's bits. Where there is none (one chain, a censored response, a loaded model, too few draws) the line gives R's reason and the number is missing.
+* `bart_machine_watch()` in all 13 language packages: while a model is built in the background it plots sigma^2, or the number of leaves, of every chain by iteration, with the end of the burn-in and the
+  convergence so far, until the build has ended. Python, MATLAB, Octave and Stata renew a window of their own graphics; the other languages give every plot to a function of yours. The result has the draws so far
+  (not in Stata).
 
 ## Other
 

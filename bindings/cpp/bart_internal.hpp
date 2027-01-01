@@ -5,6 +5,7 @@
 
 #include "bart_held_out.h"
 
+#include <atomic>
 #include <functional>
 #include <string>
 #include <vector>
@@ -27,7 +28,7 @@ std::vector<double> to_chains(const std::vector<double>& pooled, const KeptLayou
 
 // A quantity whose draws are compared: length x chains.size() of them
 struct Quantity {
-  int code;    // 0 sigma^2, 1 k, 2 number of leaves, 3 f(x), 4 a class probability
+  int code;    // 0 sigma^2, 1 k, 2 number of leaves, 3 f(x), 4 a class probability, 5 tau^2, the variance of the random intercepts
   double row;  // of the training data, from 1; NaN: none
   std::vector<double> draws;
   int length;
@@ -167,6 +168,34 @@ void refuse_quantile(const FitOptions& options);
 // Refuses the options of nonparametric errors, for all but ExtendedModel::fit()
 void refuse_nonparametric_errors(const FitOptions& options);
 
+// ---- Models that are built in the background (ModelBuild in bart.cpp) ----
+
+// What is built, as far as the progress is told in it
+struct BuildPlan {
+  int num_chains = 1, num_burn_in = 0, num_samples = 0, thin = 1;
+  std::vector<int> num_iterations;  // of every chain of each model
+  std::vector<std::string> models;  // the names of the models; empty: there is one, without a name
+  std::vector<double> work;         // the cost of an iteration of each model, relative to the others; empty: the same
+  std::size_t first_counted = 0;    // the draws of the models before this one do not count, as those of the propensity scores
+
+  BuildPlan() = default;
+  // the chains and draws that the options ask for, for models of num_samples draws
+  BuildPlan(const Options& o, int num_samples_, int num_threads, std::vector<std::string> models_ = {}, std::vector<double> work_ = {}, std::size_t first_counted_ = 0);
+};
+// How a fit that ModelBuild runs on its thread tells what it does. A fit that gets none (null) is an ordinary one
+struct Followed {
+  std::function<void(const BuildPlan&)> begin;           // before the sampler runs
+  std::function<void()> ready;                           // the arguments are checked, so that the start can return. The first report says so too
+  std::function<void(const std::vector<int>&)> report;   // the iterations of the chains of the first model, then of the second, ...
+  const std::atomic<bool>* stop = nullptr;               // whether to end early
+};
+// options of a model that was stopped, for the models that its checks fit: as many draws and, if their number was given, chains as it has
+template <class O>
+void as_built(O& options, int num_samples, int num_chains) {
+  options.num_samples = num_samples;
+  options.num_chains = options.num_chains > 0 ? num_chains : options.num_chains;
+}
+
 // ---- Cross-validation ----
 
 // R's round(x, 3) (the algorithm of R 4.0.0), of the shares of records misclassified
@@ -188,6 +217,9 @@ std::vector<int> cv_folds(const CvOptions& cv, int n, const Options& options);
 std::string cv_setting_text(const CvGrid& grid, std::size_t g, const std::string& what, bool with_nu_q);
 // The positions of errors in increasing order, NaN last, ties in their order (R's order())
 std::vector<std::size_t> increasing(const std::vector<double>& errors);
+
+// R's background_convergence_line(), of what ModelBuild::progress(true) gives; "" without the convergence
+std::string convergence_line(const Results& progress);
 
 }  // namespace internal
 }  // namespace bart

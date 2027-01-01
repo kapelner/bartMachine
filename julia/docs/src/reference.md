@@ -82,6 +82,7 @@ bart_machine_extended
 bart_machine_ordinal
 BartMachineBuild
 bart_machine_progress
+bart_machine_watch
 bart_machine_stop
 bart_machine_wait
 extended_predictions

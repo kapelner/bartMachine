@@ -33,6 +33,17 @@
 #'
 #' \strong{Seeds.} With \code{seed}, the response model has that seed and the propensity model one derived from it.
 #'
+#' \strong{The sparse prior for the covariates only.} With \code{sparse = TRUE} the treatment competes with all covariates for the weight of the sparse
+#' prior, which shrinks small effects. With \code{sparse_covariates_only = TRUE} the treatment and the propensity score are exempt from it: each has the fixed prior
+#' probability \eqn{1 / (p + 2)} of being chosen for a split, with \eqn{p} the number of columns of \code{X} (a factor counts once), about the share that it has
+#' with \code{sparse = FALSE}, and the covariates share the rest by the sparse prior. The share of the treatment is the same with \code{propensity = FALSE}. In
+#' simulations the root mean squared error of the ATE was 5 to 7\% lower than with the default for 5 and 20 covariates, about 20\% lower for 100, and 14\% lower on real
+#' covariates (58 and 99 columns) with simulated responses, with similar coverage of the intervals. That gain is largest where the treatment depends on the
+#' covariates and few of them matter; there was little in randomized trials with few covariates, none where half of the covariates matter, and next to none for
+#' binary responses, for which the option is allowed all the same. Fits take 7 to 10\% longer. The study is in
+#' \code{calibration/causal/treatment_outside_sparse} of the package's repository. \code{cov_prior_vec} then has the weights of the covariates only (weights for the added columns are
+#' an error), and \code{interaction_constraints} work as always: where they or the data leave out a column, the others share its probability.
+#'
 #' \strong{Prior weights, interaction constraints and missing values.} The arguments \code{cov_prior_vec},
 #' \code{interaction_constraints}, \code{use_missing_data} and \code{missing_indicators} of \code{\link{bartMachine}} work in all the
 #' models built on the fits (this function, \code{\link{bart_machine_survival}}, \code{\link{bart_machine_competing_risks}},
@@ -80,9 +91,13 @@
 #'   \code{dispersed_starts}, \code{change_any_node}, \code{sample_k}, \code{num_warm_start}, \code{sparse}, \code{mem_cache_for_speed},
 #'   \code{seed}, \code{s_sq_y}, \code{sig_sq_est}, \code{impute_for_lm}, \code{cov_prior_vec}, \code{interaction_constraints},
 #'   \code{use_missing_data} and \code{missing_indicators} (see Details), with the same defaults but \code{sparse = FALSE}: the sparse
-#'   prior shrinks small average effects towards 0, so that their intervals cover too rarely (\code{sparse = TRUE} is
+#'   prior shrinks small average effects towards 0, so that their intervals cover too rarely (see \code{sparse_covariates_only}; \code{sparse = TRUE} is
 #'   more accurate where there is no effect). The models use the cores set by
 #'   \code{\link{set_bart_machine_num_cores}}.
+#' @param sparse_covariates_only If \code{TRUE} (not the default), the sparse prior of \code{\link{bartMachine}} is used for the covariates, in both models,
+#'   but not for the treatment and the propensity score, which have fixed shares of the splits instead, so that small effects are not shrunk by it (see
+#'   Details). It is meant for observational studies with a numeric response and many covariates of which few are expected to matter. Give the name in
+#'   full. Only for \code{method = "s_learner"}; an error together with \code{sparse = FALSE}.
 #' @param wait If \code{FALSE}, the function returns at once and the models are built in the background: see \code{\link{bart_machine_progress}}.
 #'
 #' @return An object of class \code{bartMachineCausal}, a list with
@@ -128,18 +143,25 @@
 #' }
 #' @export
 bart_machine_causal = function(X, treatment, y, propensity = TRUE, event_level = NULL, conf_level = 0.95,
-		overlap_rule = "sd", overlap_cut = NULL, exclude_flagged = FALSE, method = "s_learner", ..., wait = TRUE){
+		overlap_rule = "sd", overlap_cut = NULL, exclude_flagged = FALSE, method = "s_learner", ..., sparse_covariates_only = FALSE, wait = TRUE){
 	assert_flag(wait)
 	assert_number(conf_level, lower = 0, upper = 1)
 	assert_choice(overlap_rule, c("sd", "chisq"))
 	assert_number(overlap_cut, lower = 0, null.ok = TRUE)
 	assert_flag(exclude_flagged)
 	assert_choice(method, c("s_learner", "bcf"))
+	assert_flag(sparse_covariates_only)
 	if (method == "bcf"){
+		if (sparse_covariates_only){
+			stop("sparse_covariates_only is only for method = \"s_learner\": the Bayesian causal forest has no sparse prior.", call. = FALSE)
+		}
 		return(causal_bcf(X, treatment, y, propensity, event_level, conf_level, overlap_rule, overlap_cut, exclude_flagged, list(...), wait))
 	}
 	settings = wrapper_settings(list(...), X, if (isFALSE(propensity)) "treatment" else c("treatment", "propensity_score"),
-		own_defaults = list(sparse = FALSE)) #the sparse prior shrinks small average effects (calibration/causal/small_effects)
+		#the sparse prior shrinks small average effects (calibration/causal/small_effects), unless it is for the covariates only (treatment_outside_sparse); the
+		#engine refuses sparse = FALSE with it
+		own_defaults = list(sparse = sparse_covariates_only))
+	if (sparse_covariates_only) settings$arguments$sparse_covariates_only = TRUE
 	columns = wrapper_columns(X, allow_missing = settings$arguments$use_missing_data)
 	n = nrow(X)
 	z = binary_treatment(treatment, n)
@@ -156,7 +178,8 @@ bart_machine_causal = function(X, treatment, y, propensity = TRUE, event_level =
 	}
 	fit = bart_causal_fit_cpp(columns, n, as.numeric(z), response$y, settings$options, settings$prior,
 		list(binary = response$outcome == "binary", estimate_propensity = isTRUE(propensity), propensity = given, overlap_rule = overlap_rule,
-			overlap_cut = if (is.null(overlap_cut)) NA_real_ else overlap_cut, exclude_flagged = exclude_flagged, coverage = conf_level),
+			overlap_cut = if (is.null(overlap_cut)) NA_real_ else overlap_cut, exclude_flagged = exclude_flagged, coverage = conf_level,
+			sparse_covariates_only = sparse_covariates_only),
 		as.integer(bart_machine_num_cores()), background = !wait)
 	complete = function(fit, built){
 		estimates = data.frame(estimand = c("ATE", "ATT", "ATC"), estimate = fit$estimates[, 1], sd = fit$estimates[, 2], lower = fit$estimates[, 3],

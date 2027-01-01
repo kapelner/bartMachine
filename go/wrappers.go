@@ -131,6 +131,9 @@ type WrapperOptions struct {
 	PriorSD float64
 	// DispersionPrior (negative binomial counts): a and b, kappa / (1 + kappa) ~ Beta(a, b)
 	DispersionPrior [2]float64
+	// SparseCovariatesOnly (causal): the sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share 1 / (number of covariates + 2) of the splits each.
+	// For observational studies with a numeric response and many covariates of which few are expected to matter; it cannot be combined with Sparse false or AddedWeights.
+	SparseCovariatesOnly bool
 }
 
 // DefaultWrapperOptions returns the defaults of the engine.
@@ -141,6 +144,7 @@ func DefaultWrapperOptions() *WrapperOptions {
 		ConfLevel: float64(c.conf_level), Binary: c.binary != 0, Propensity: Propensity(c.propensity), OverlapCut: float64(c.overlap_cut),
 		ExcludeFlagged: c.exclude_flagged != 0, NumTimePoints: int(c.num_time_points), LogTransform: c.log_transform != 0,
 		PriorSD: float64(c.prior_sd), DispersionPrior: [2]float64{float64(c.dispersion_prior[0]), float64(c.dispersion_prior[1])},
+		SparseCovariatesOnly: c.sparse_covariates_only != 0,
 	}
 	if c.negative_binomial != 0 {
 		w.Family = NegativeBinomial
@@ -182,6 +186,7 @@ func (s *session) wrapperOptions(w *WrapperOptions) (*C.bart_wrapper_options, er
 	c.exposure = s.numbers(w.Exposure)
 	c.prior_sd = C.double(w.PriorSD)
 	c.dispersion_prior = [2]C.double{C.double(w.DispersionPrior[0]), C.double(w.DispersionPrior[1])}
+	c.sparse_covariates_only = flag(w.SparseCovariatesOnly)
 	return c, nil
 }
 
@@ -302,103 +307,133 @@ func sameRows(name string, n int, x *Table) error {
 	return nil
 }
 
-type wrapperCall func(table *C.bart_table, o *C.bart_options, w *C.bart_wrapper_options, threads C.int32_t, progress C.bart_progress,
-	user unsafe.Pointer, out **C.bart_wrapper) C.bart_status
+// wrapperInput are the arguments that all functions of the engine for the models built on the fits share.
+type wrapperInput struct {
+	table      *C.bart_table
+	options    *C.bart_options
+	wrapper    *C.bart_wrapper_options
+	numThreads C.int32_t
+}
+
+func wrapperProblem(ctx context.Context, x *Table, kind Kind, opts *Options, w *WrapperOptions, f func(s *session, p *wrapperInput) error) error {
+	if w == nil {
+		w = DefaultWrapperOptions()
+	}
+	if err := opts.noIllustrations("the models built on the fits"); err != nil {
+		return err
+	}
+	return run(ctx, func(s *session) error {
+		p := new(wrapperInput)
+		var err error
+		if p.table, err = s.table(x); err != nil {
+			return err
+		}
+		if p.options, err = s.optionsAdding(opts, x, false, addedColumns(kind, w)); err != nil {
+			return err
+		}
+		if p.wrapper, err = s.wrapperOptions(w); err != nil {
+			return err
+		}
+		if p.numThreads, err = int32Of("NumThreads", opts.NumThreads); err != nil {
+			return err
+		}
+		return f(s, p)
+	})
+}
+
+type wrapperCall func(s *session, p *wrapperInput, progress C.bart_progress, user unsafe.Pointer, out **C.bart_wrapper) C.bart_status
 
 func fitWrapper(ctx context.Context, x *Table, kind Kind, opts *Options, w *WrapperOptions, call wrapperCall) (*WrapperModel, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
-	if w == nil {
-		w = DefaultWrapperOptions()
-	}
-	if err := opts.noIllustrations("the models built on the fits"); err != nil {
-		return nil, err
-	}
 	var m *WrapperModel
-	err := run(ctx, func(s *session) error {
-		table, err := s.table(x)
-		if err != nil {
-			return err
-		}
-		o, err := s.optionsAdding(opts, x, false, addedColumns(kind, w))
-		if err != nil {
-			return err
-		}
-		c, err := s.wrapperOptions(w)
-		if err != nil {
-			return err
-		}
-		threads, err := int32Of("NumThreads", opts.NumThreads)
-		if err != nil {
-			return err
-		}
+	err := wrapperProblem(ctx, x, kind, opts, w, func(s *session, p *wrapperInput) error {
 		var model *C.bart_wrapper
-		err = s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
-			return call(table, o, c, threads, progress, user, &model)
+		err := s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
+			return call(s, p, progress, user, &model)
 		})
 		if err == nil {
-			m = newWrapperModel(model, opts.NumThreads)
-			m.verbose = opts.Verbose
+			m = fittedWrapper(model, opts)
 		}
 		return err
 	})
 	return m, err
 }
 
+// fittedWrapper is a model that was just built, with the settings that it keeps.
+func fittedWrapper(model *C.bart_wrapper, opts *Options) *WrapperModel {
+	m := newWrapperModel(model, opts.NumThreads)
+	m.verbose = opts.Verbose
+	return m
+}
+
+// The checks of the data of each kind, which its fits and its builds in the background share
+
+func checkCausal(x *Table, treatment, y []float64, w *WrapperOptions) error {
+	if err := sameRows("treatment", len(treatment), x); err != nil {
+		return err
+	}
+	if err := sameRows("y", len(y), x); err != nil {
+		return err
+	}
+	if w != nil && w.Propensity == PropensityGiven {
+		return sameRows("PropensityScores", len(w.PropensityScores), x)
+	}
+	return nil
+}
+
+func checkEvents(x *Table, time []float64, event []int32, kind Kind) error {
+	if kind == KindSurvival && slices.ContainsFunc(event, func(e int32) bool { return e != 0 && e != 1 }) {
+		return invalid("the events of survival are 0 (censored) or 1; use BartMachineCompetingRisks for several causes")
+	}
+	if kind == KindCompetingRisks && !slices.ContainsFunc(event, func(c int32) bool { return c > 1 }) {
+		return invalid("competing risks need at least two causes (1 and 2); use BartMachineSurvival for one")
+	}
+	if err := sameRows("time", len(time), x); err != nil {
+		return err
+	}
+	return sameRows("the events", len(event), x)
+}
+
+func checkCount(x *Table, y []float64, w *WrapperOptions) error {
+	if err := sameRows("y", len(y), x); err != nil {
+		return err
+	}
+	if w != nil && w.Exposure != nil {
+		return sameRows("Exposure", len(w.Exposure), x)
+	}
+	return nil
+}
+
 // BartMachineCausal estimates individual and average treatment effects (R's bart_machine_causal()): treatment is 0 or 1 per row, y the response (0 or 1
 // with WrapperOptions.Binary). Options.Sparse is off here unless it is given. Like every fit of this package, it stops when ctx is done and calls Options.Progress.
 func BartMachineCausal(ctx context.Context, x *Table, treatment, y []float64, opts *Options, w *WrapperOptions) (*WrapperModel, error) {
-	if err := sameRows("treatment", len(treatment), x); err != nil {
+	if err := checkCausal(x, treatment, y, w); err != nil {
 		return nil, err
 	}
-	if err := sameRows("y", len(y), x); err != nil {
-		return nil, err
-	}
-	if w != nil && w.Propensity == PropensityGiven {
-		if err := sameRows("PropensityScores", len(w.PropensityScores), x); err != nil {
-			return nil, err
-		}
-	}
-	return fitWrapper(ctx, x, KindCausal, opts, w, func(t *C.bart_table, o *C.bart_options, c *C.bart_wrapper_options, threads C.int32_t,
-		progress C.bart_progress, user unsafe.Pointer, out **C.bart_wrapper) C.bart_status {
-		var p runtime.Pinner
-		defer p.Unpin()
-		return C.bart_fit_causal(t, pinNumbers(&p, treatment), pinNumbers(&p, y), o, c, threads, progress, user, out)
+	return fitWrapper(ctx, x, KindCausal, opts, w, func(s *session, p *wrapperInput, progress C.bart_progress, user unsafe.Pointer, out **C.bart_wrapper) C.bart_status {
+		return C.bart_fit_causal(p.table, s.numbers(treatment), s.numbers(y), p.options, p.wrapper, p.numThreads, progress, user, out)
 	})
 }
 
 // BartMachineSurvival models survival (R's bart_machine_survival()): time is positive, event 1 for an event and 0 for censoring.
 func BartMachineSurvival(ctx context.Context, x *Table, time []float64, event []int32, opts *Options, w *WrapperOptions) (*WrapperModel, error) {
-	for _, e := range event {
-		if e != 0 && e != 1 {
-			return nil, invalid("the events of survival are 0 (censored) or 1; use BartMachineCompetingRisks for several causes")
-		}
-	}
 	return fitEvents(ctx, x, time, event, KindSurvival, opts, w)
 }
 
 // BartMachineCompetingRisks models competing risks (R's bart_machine_competing_risks()): time is positive, cause 0 for censoring and 1, ..., C for the
 // cause, each of which must occur (C at least 2).
 func BartMachineCompetingRisks(ctx context.Context, x *Table, time []float64, cause []int32, opts *Options, w *WrapperOptions) (*WrapperModel, error) {
-	if !slices.ContainsFunc(cause, func(c int32) bool { return c > 1 }) {
-		return nil, invalid("competing risks need at least two causes (1 and 2); use BartMachineSurvival for one")
-	}
 	return fitEvents(ctx, x, time, cause, KindCompetingRisks, opts, w)
 }
 
 func fitEvents(ctx context.Context, x *Table, time []float64, event []int32, kind Kind, opts *Options, w *WrapperOptions) (*WrapperModel, error) {
-	if err := sameRows("time", len(time), x); err != nil {
+	if err := checkEvents(x, time, event, kind); err != nil {
 		return nil, err
 	}
-	if err := sameRows("the events", len(event), x); err != nil {
-		return nil, err
-	}
-	return fitWrapper(ctx, x, kind, opts, w, func(t *C.bart_table, o *C.bart_options, c *C.bart_wrapper_options, threads C.int32_t,
-		progress C.bart_progress, user unsafe.Pointer, out **C.bart_wrapper) C.bart_status {
-		var p runtime.Pinner
-		defer p.Unpin()
-		return C.bart_fit_events(t, pinNumbers(&p, time), pinIntegers(&p, event), o, c, threads, progress, user, out)
+	return fitWrapper(ctx, x, kind, opts, w, func(s *session, p *wrapperInput, progress C.bart_progress, user unsafe.Pointer, out **C.bart_wrapper) C.bart_status {
+		return C.bart_fit_events(p.table, s.numbers(time), s.integers(event), p.options, p.wrapper, p.numThreads, progress, user, out)
 	})
 }
 
@@ -412,11 +447,8 @@ func BartMachineRecurrent(ctx context.Context, x *Table, eventTimes [][]float64,
 	if err != nil {
 		return nil, err
 	}
-	return fitWrapper(ctx, x, KindRecurrent, opts, w, func(t *C.bart_table, o *C.bart_options, c *C.bart_wrapper_options, threads C.int32_t,
-		progress C.bart_progress, user unsafe.Pointer, out **C.bart_wrapper) C.bart_status {
-		var p runtime.Pinner
-		defer p.Unpin()
-		return C.bart_fit_recurrent(t, pinIntegers(&p, offsets), pinNumbers(&p, times), pinNumbers(&p, endTime), o, c, threads, progress, user, out)
+	return fitWrapper(ctx, x, KindRecurrent, opts, w, func(s *session, p *wrapperInput, progress C.bart_progress, user unsafe.Pointer, out **C.bart_wrapper) C.bart_status {
+		return C.bart_fit_recurrent(p.table, s.integers(offsets), s.numbers(times), s.numbers(endTime), p.options, p.wrapper, p.numThreads, progress, user, out)
 	})
 }
 
@@ -425,11 +457,8 @@ func BartMachineHurdle(ctx context.Context, x *Table, y []float64, opts *Options
 	if err := sameRows("y", len(y), x); err != nil {
 		return nil, err
 	}
-	return fitWrapper(ctx, x, KindHurdle, opts, w, func(t *C.bart_table, o *C.bart_options, c *C.bart_wrapper_options, threads C.int32_t,
-		progress C.bart_progress, user unsafe.Pointer, out **C.bart_wrapper) C.bart_status {
-		var p runtime.Pinner
-		defer p.Unpin()
-		return C.bart_fit_hurdle(t, pinNumbers(&p, y), o, c, threads, progress, user, out)
+	return fitWrapper(ctx, x, KindHurdle, opts, w, func(s *session, p *wrapperInput, progress C.bart_progress, user unsafe.Pointer, out **C.bart_wrapper) C.bart_status {
+		return C.bart_fit_hurdle(p.table, s.numbers(y), p.options, p.wrapper, p.numThreads, progress, user, out)
 	})
 }
 
@@ -438,36 +467,12 @@ func BartMachineHurdle(ctx context.Context, x *Table, y []float64, opts *Options
 // DispersionPrior and ConfLevel; of Options not SampleK true, NumWarmStart, DispersedStarts and those of the error variance (Q, Nu, VarianceEstimate, SigSqEst), which a
 // count model does not have. [WrapperModel.PredictCount] predicts.
 func BartMachineCount(ctx context.Context, x *Table, y []float64, opts *Options, w *WrapperOptions) (*WrapperModel, error) {
-	if err := sameRows("y", len(y), x); err != nil {
+	if err := checkCount(x, y, w); err != nil {
 		return nil, err
 	}
-	if w != nil && w.Exposure != nil {
-		if err := sameRows("Exposure", len(w.Exposure), x); err != nil {
-			return nil, err
-		}
-	}
-	return fitWrapper(ctx, x, KindCount, opts, w, func(t *C.bart_table, o *C.bart_options, c *C.bart_wrapper_options, threads C.int32_t,
-		progress C.bart_progress, user unsafe.Pointer, out **C.bart_wrapper) C.bart_status {
-		var p runtime.Pinner
-		defer p.Unpin()
-		return C.bart_fit_count(t, pinNumbers(&p, y), o, c, threads, progress, user, out)
+	return fitWrapper(ctx, x, KindCount, opts, w, func(s *session, p *wrapperInput, progress C.bart_progress, user unsafe.Pointer, out **C.bart_wrapper) C.bart_status {
+		return C.bart_fit_count(p.table, s.numbers(y), p.options, p.wrapper, p.numThreads, progress, user, out)
 	})
-}
-
-func pinNumbers(p *runtime.Pinner, x []float64) *C.double {
-	if len(x) == 0 {
-		return nil
-	}
-	p.Pin(&x[0])
-	return (*C.double)(unsafe.Pointer(&x[0]))
-}
-
-func pinIntegers(p *runtime.Pinner, x []int32) *C.int32_t {
-	if len(x) == 0 {
-		return nil
-	}
-	p.Pin(&x[0])
-	return (*C.int32_t)(unsafe.Pointer(&x[0]))
 }
 
 // A WrapperModel is a model built on the fits: causal effects, survival, competing risks, recurrent events, a hurdle model or counts. The methods of

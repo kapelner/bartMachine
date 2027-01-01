@@ -31,6 +31,7 @@ class Rng {
   double std_gamma(double shape);  // Gamma(shape, 1), Marsaglia and Tsang (2000)
   double ln_gamma(double shape);   // the logarithm of a Gamma(shape, 1) number, also for a shape so small that the number itself would be 0
   double inverse_gamma(double shape, double scale) { return (1 / (scale / 2)) / (2 * std_gamma(shape)); }
+  double poisson(double mean);     // by inversion for a mean below 10, else Hoermann's (1993) transformed rejection
   // N(0, 1) given X >= a, by rejection; NaN if 1000 proposals were rejected
   double lower_truncated_gaussian(double a);
   void shuffle(std::vector<double>& x);  // Fisher-Yates

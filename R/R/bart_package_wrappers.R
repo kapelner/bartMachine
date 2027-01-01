@@ -124,7 +124,7 @@ wrapper_columns = function(X, what = "X", allow_missing = FALSE){
 		if (is.character(column)){
 			column = as.factor(column)
 		}
-		if (!(is.numeric(column) || is.logical(column) || is.factor(column))){
+		if (!(is.numeric(column) || is.logical(column) || is.factor(column)) || length(dim(column)) == 2){
 			stop("The column ", names(X)[j], " of ", what, " must be numeric, logical, character or a factor.", call. = FALSE)
 		}
 		list(name = names(X)[j], values = if (is.factor(column)) unclass(column) else if (is.logical(column)) column else as.numeric(column),
@@ -135,16 +135,27 @@ wrapper_columns = function(X, what = "X", allow_missing = FALSE){
 ##private: the columns of new data in the order of the training data's (by name)
 wrapper_new_columns = function(object, new_data, what = "new_data"){
 	assert_data_frame(new_data, min.rows = 1, .var.name = what)
-	missing = setdiff(colnames(object$X), colnames(new_data))
+	at = match_columns(colnames(object$X), colnames(new_data))
+	missing = unique(colnames(object$X)[is.na(at)])
 	if (length(missing)){
 		stop(what, " must have the columns of the covariates the model was fitted to; it lacks ", paste(missing, collapse = ", "), ".", call. = FALSE)
 	}
-	new_data = new_data[, colnames(object$X), drop = FALSE]
-	#the levels of the training data, so that the dummies are the same
+	new_data = new_data[at]
+	names(new_data) = colnames(object$X)
+	#the levels of the training data, so that the dummies are the same, then those not seen in training, which have no dummy: predict.bartMachine does the same
+	ignored = character(0)
 	for (j in seq_along(new_data)){
 		if (is.factor(object$X[[j]]) || is.character(object$X[[j]])){
-			new_data[[j]] = factor(as.character(new_data[[j]]), levels = levels(as.factor(object$X[[j]])))
+			training_levels = levels(as.factor(object$X[[j]]))
+			values = as.character(new_data[[j]])
+			not_seen = setdiff(unique(values[!is.na(values)]), training_levels)
+			ignored = c(ignored, if (length(not_seen)) paste(names(new_data)[j], not_seen, sep = "_"))
+			new_data[[j]] = factor(values, levels = c(training_levels, not_seen))
 		}
+	}
+	if (length(ignored) > 0){
+		warning("The following features were found in records for prediction which were not found in the original training data:\n    ", paste(ignored, collapse = ", "),
+			"\n  These features will be ignored during prediction.", call. = FALSE)
 	}
 	wrapper_columns(new_data, what, allow_missing = isTRUE(object$settings$use_missing_data))
 }

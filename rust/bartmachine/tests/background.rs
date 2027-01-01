@@ -1,6 +1,7 @@
 //! Models that are built in the background: the functions with `_no_wait` and [`BartMachineBuild`]
 
 use bartmachine::*;
+use std::ops::ControlFlow;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -123,4 +124,81 @@ fn waiting_can_be_ended_and_builds_dropped() {
     assert!(matches!(options().num_trees(0).bart_machine_no_wait(&table, &d.y), Err(Error::Invalid(_))));
     assert!(matches!(options().quantile(0.5).bart_machine_no_wait(&table, &d.y), Err(Error::Invalid(_))));
     assert!(options().bart_machine_no_wait(&table, &d.y[..5]).is_err());
+}
+
+fn watched<M>(build: &BartMachineBuild<M>, of_sigsq: bool) -> M {
+    let mut looks = 0;
+    // the build may have ended before the first look
+    let last = build
+        .bart_machine_watch(Some(0.1), |now| {
+            looks += 1;
+            assert!(now.figure.is_some());
+            ControlFlow::Continue(())
+        })
+        .unwrap();
+    let (now, draws) = (&last.progress, &last.draws);
+    assert!(looks >= 1 && now.done && !now.failed && now.num_samples_completed == 300);
+    let n = 2 * (now.num_iterations + 1);
+    assert_eq!((draws.chain.len(), draws.iteration.len(), draws.num_leaves.len()), (n, n, n));
+    assert_eq!((draws.chain[0], draws.iteration[0], draws.chain[n - 1], draws.iteration[n - 1]), (1, 0, 2, now.num_iterations));
+    assert_eq!(draws.sigsq.as_ref().map(Vec::len), of_sigsq.then_some(n));
+    let figure = last.figure.as_ref().unwrap();
+    assert!(figure.to_json().unwrap().contains(if of_sigsq { "\"Sigsq by MCMC Iteration\"" } else { "\"Number of Leaves by MCMC Iteration\"" }));
+    assert_eq!(&figure.png(400, 300, 1.0).unwrap()[1..4], b"PNG");
+    assert!(build.bart_machine_watch(Some(5.0), |_| ControlFlow::Continue(())).unwrap().progress.done); // after the end: one look, whatever the delay
+    build.bart_machine_wait().unwrap()
+}
+
+#[test]
+fn a_build_that_is_watched_is_that_of_a_fit() {
+    let d = data();
+    let table = Table::new().numbers("a", &d.a).unwrap().numbers("b", &d.b).unwrap();
+    let o = options().num_samples(300);
+    let model = watched(&o.bart_machine_no_wait(&table, &d.y).unwrap(), true);
+    assert_eq!(model.to_bytes().unwrap(), o.bart_machine(&table, &d.y).unwrap().to_bytes().unwrap());
+    let classes: Vec<&str> = d.y.iter().map(|&v| if v > 4.0 { "high" } else { "low" }).collect();
+    let model = watched(&o.bart_machine_no_wait(&table, Response::classes(&classes).unwrap()).unwrap(), false);
+    assert_eq!(model.to_bytes().unwrap(), o.bart_machine(&table, Response::classes(&classes).unwrap()).unwrap().to_bytes().unwrap());
+    let e = ExtendedOptions::new().heteroskedastic(true);
+    let model = watched(&o.bart_machine_extended_no_wait(&table, &d.y, &e).unwrap(), false);
+    assert_eq!(model.to_bytes().unwrap(), o.bart_machine_extended(&table, &d.y, &e).unwrap().to_bytes().unwrap());
+    let levels: Vec<&str> = d.y.iter().map(|&v| if v < 3.0 { "low" } else if v < 5.0 { "mid" } else { "high" }).collect();
+    let (order, none) = (["low", "mid", "high"], ExtendedOptions::new());
+    let model = watched(&o.bart_machine_ordinal_no_wait(&table, &levels, &order, &none).unwrap(), false);
+    assert_eq!(model.to_bytes().unwrap(), o.bart_machine_ordinal(&table, &levels, &order, &none).unwrap().to_bytes().unwrap());
+}
+
+#[test]
+fn watching_a_build_that_runs() {
+    let d = data();
+    let table = Table::new().numbers("a", &d.a).unwrap();
+    let build = options().num_samples(LONG).bart_machine_no_wait(&table, &d.y).unwrap();
+    until_samples(&build);
+    let mut calls = 0;
+    let once = build
+        .bart_machine_watch(None, |_| {
+            calls += 1;
+            ControlFlow::Continue(())
+        })
+        .unwrap();
+    assert!(calls == 1 && !once.progress.done && once.progress.convergence.is_some() && once.draws.chain.len() > 20);
+    build
+        .bart_machine_watch(Some(0.1), |_| {
+            calls += 1;
+            if calls < 4 { ControlFlow::Continue(()) } else { ControlFlow::Break(()) } // which ends the watching
+        })
+        .unwrap();
+    assert_eq!(calls, 4);
+    let stop = Stop::new();
+    stop.request();
+    assert!(matches!(stop.run(|| build.bart_machine_watch(Some(60.0), |_| ControlFlow::Continue(()))), Err(Error::Interrupted)));
+    let now = build.bart_machine_progress().unwrap();
+    assert!(!now.done && !now.stopped); // and not the build
+    for wrong in [0.0, 0.05, -1.0, f64::NAN, f64::INFINITY] {
+        assert!(matches!(build.bart_machine_watch(Some(wrong), |_| ControlFlow::Continue(())), Err(Error::Invalid(why)) if why.contains("time_delay_in_seconds")));
+    }
+    let levels: Vec<&str> = d.y.iter().map(|&v| if v < 3.0 { "low" } else if v < 5.0 { "mid" } else { "high" }).collect();
+    let several = options().bart_machine_multiclass_no_wait(&table, &levels, &MulticlassOptions::new()).unwrap();
+    assert!(matches!(several.bart_machine_watch(None, |_| ControlFlow::Continue(())),
+        Err(Error::Invalid(why)) if why == "There is nothing to plot: this kind of model does not show its draws while it is built."));
 }

@@ -98,6 +98,19 @@ end
         @test causal(sparse = true) == read(joinpath(WRAPPERS, "causal.bart")) != causal()
         @test hurdle() == hurdle(sparse = true) == read(joinpath(WRAPPERS, "hurdle.bart")) != hurdle(sparse = false)
     end
+    @testset "the sparse prior for the covariates only" begin
+        options, _ = wrapper_settings()
+        X = covariates(d, 1:80)
+        fit(; more...) = bart_machine_causal(X, numbers(d["treatment"]), numbers(d["y"]); options..., more...)
+        want = read(joinpath(WRAPPERS, "causal_sparse_x.bart"))
+        @test bytes(fit(; num_threads = 1, sparse_covariates_only = true)) == want
+        @test bytes(fit(; num_threads = 4, sparse_covariates_only = true)) == want
+        @test wrapper_predictions(d, histories, "causal", bart_machine_load(joinpath(WRAPPERS, "causal_sparse_x.bart"))) == expected_predictions("causal_sparse_x")
+        @test bytes(fit(; num_threads = 1, sparse = nothing, sparse_covariates_only = true)) == want  # sparse need not be given
+        @test bytes(fit(; num_threads = 1, sparse_covariates_only = false)) == read(joinpath(WRAPPERS, "causal.bart"))
+        @test_throws ArgumentError fit(; sparse = false, sparse_covariates_only = true)
+        @test_throws ArgumentError fit(; cov_prior_vec = [1, 1, 1], added_weights = [1.0, 1.0], sparse_covariates_only = true)
+    end
     @testset "loaded $kind predicts every number of the reference" for kind in WRAPPER_KINDS
         path = joinpath(WRAPPERS, "$kind.bart")
         @test kind_of(path) === Symbol(kind)
@@ -195,7 +208,7 @@ end
         @test calls[] > 0
         @test size(predict(usual, covariates(d, 1:5); conf_level = 0.9, seed = 3, keep_draws = true).predictive_draws) == (5, 100)
         @test keys(default_wrapper_options()) == (:conf_level, :added_weights, :binary, :propensity, :overlap_rule, :overlap_cut,
-            :exclude_flagged, :event_level, :num_time_points, :log_transform, :family, :exposure, :prior_sd, :dispersion_prior)
+            :exclude_flagged, :event_level, :num_time_points, :log_transform, :family, :exposure, :prior_sd, :dispersion_prior, :sparse_covariates_only)
         # a library that is asked for more bytes than it has tells its own size
         buffer = zeros(UInt8, 1024)
         ccall(BartMachine.sym(:bart_wrapper_options_default), Cvoid, (Ptr{UInt8}, Csize_t), buffer, length(buffer))

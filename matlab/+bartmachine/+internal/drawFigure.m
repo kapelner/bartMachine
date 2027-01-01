@@ -1,9 +1,14 @@
-function [fig, axesHandles] = drawFigure(descriptions, columns)
+function [fig, axesHandles] = drawFigure(descriptions, columns, fig)
 % Draws figures of the engine with MATLAB's or Octave's graphics.
 % descriptions: a cell of JSON texts, one per part (bindings/plot/README.md of the repository says what they hold); columns: how many parts side by side.
-% Returns the figure and the axes of all panels.
+% fig: a figure to draw into again, if it is still there; without it, or with [], a new one. Returns the figure and the axes of all panels.
 parts = cellfun(@jsondecode, descriptions, 'UniformOutput', false);
-fig = figure();
+if nargin < 3 || isempty(fig) || ~ishghandle(fig)
+    fig = figure();
+else
+    set(0, 'CurrentFigure', fig);  % without bringing the window to the front
+    clf(fig);
+end
 axesHandles = [];
 rows = ceil(numel(parts) / columns);
 for i = 1:numel(parts)

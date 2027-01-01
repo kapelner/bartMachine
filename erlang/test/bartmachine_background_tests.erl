@@ -19,7 +19,7 @@ extended(Opts) -> bartmachine:bart_machine_extended(x(), y(), maps:merge(options
 has({error, {Kind, Message}}, Kind, Part) -> ?assertNotEqual({Part, Message, nomatch}, {Part, Message, string:find(Message, Part)}).
 
 until_samples(Build, End) ->
-    {ok, #{num_samples_completed := N} = Now} = bartmachine:bart_machine_progress(Build),
+    {ok, #{num_samples_completed := N} = Now} = bartmachine:bart_machine_progress(Build, #{convergence => false}),
     case N >= 5 orelse erlang:monotonic_time(second) > End of
         true -> Now;
         false -> timer:sleep(10), until_samples(Build, End)
@@ -93,16 +93,74 @@ waiting_test_() ->
 
 refused_test_() ->
     ?T(begin
-           Three = bartmachine:bart_machine(x(), levels(), maps:merge(options(), #{wait => false})),
-           has(Three, invalid, "unordered classes"),
-           {ok, _} = bartmachine:bart_machine(x(), levels(), maps:merge(options(), #{wait => true})),
            has(fit(#{wait => false, progress => self()}), invalid, "progress and stop"),
            has(fit(#{wait => false, stop => bartmachine:new_stop()}), invalid, "progress and stop"),
            has(fit(#{wait => 1}), invalid, "wait must be"),
            has(fit(#{wait => false, num_trees => 0}), invalid, "num_trees"),
-           has(bartmachine:bart_machine_cv(x(), y(), #{wait => false}), invalid, "wait"),
+           has(bartmachine:k_fold_cv(x(), y(), #{wait => false}), invalid, "wait"),
            {ok, Model} = fit(#{}),
            has(bartmachine:bart_machine_wait(Model), invalid, "wait => false"),
            has(bartmachine:bart_machine_progress(Model), invalid, "wait => false"),
            has(bartmachine:bart_machine_stop(Model), invalid, "wait => false")
+       end).
+
+watched_test_() ->
+    Same = [{"regression", true, fun fit/1},
+            {"classes", false, fun(O) -> bartmachine:bart_machine(x(), [if V > 4 -> high; true -> low end || V <- y()], maps:merge(options(), O)) end},
+            {"heteroskedastic", false, fun(O) -> extended(O#{heteroskedastic => true}) end}, {"linear", true, fun(O) -> extended(O#{linear_covariates => [b]}) end},
+            {"ordinal", false, fun(O) -> bartmachine:bart_machine_ordinal(x(), levels(), [low, mid, high], maps:merge(options(), O)) end}],
+    [{Name, ?T(watched(OfSigsq, Make))} || {Name, OfSigsq, Make} <- Same].
+
+watched(OfSigsq, Make) ->
+    {ok, Build} = Make(#{num_samples => 300, wait => false}),
+    Self = self(),
+    %% the build may have ended before the first look
+    {ok, #{figure := Figure, draws := Draws, num_iterations := N} = Last} =
+        bartmachine:bart_machine_watch(Build, #{time_delay_in_seconds => 0.1, on_plot => fun(Now) -> Self ! {plot, Now} end}),
+    ?assertMatch(#{done := true, failed := false, num_samples_completed := 300}, Last),
+    ?assertEqual(Last, lists:last(plots())),
+    ?assertEqual(lists:append([lists:duplicate(N + 1, C) || C <- [1, 2]]), maps:get(chain, Draws)),
+    ?assertEqual(lists:append([lists:seq(0, N) || _ <- [1, 2]]), maps:get(iteration, Draws)),
+    ?assertEqual(2 * (N + 1), length(maps:get(num_leaves, Draws))),
+    ?assertEqual(OfSigsq, is_map_key(sigsq, Draws)),
+    {ok, Json} = bartmachine:figure_json(Figure),
+    ?assertNotEqual(nomatch, string:find(Json, case OfSigsq of true -> "Sigsq by MCMC Iteration"; false -> "Number of Leaves by MCMC Iteration" end)),
+    {ok, <<137, "PNG", _/binary>>} = bartmachine:figure_png(Figure, #{width => 400, height => 300}),
+    {ok, Model} = bartmachine:bart_machine_wait(Build),
+    {ok, Waited} = Make(#{num_samples => 300}),
+    ?assertEqual(bartmachine:to_binary(Waited), bartmachine:to_binary(Model)),
+    ?assertMatch({ok, #{done := true}}, bartmachine:bart_machine_watch(Build)).  % after the end: one look, whatever the delay
+
+plots() -> receive {plot, Now} -> [Now | plots()] after 0 -> [] end.
+
+watching_a_build_that_runs_test_() ->
+    ?T(begin
+           {ok, Build} = fit(#{num_samples => ?LONG, wait => false}),
+           until_samples(Build),
+           Self = self(),
+           Tell = fun(Now) -> Self ! {plot, Now} end,
+           {ok, #{done := false, convergence := #{}, draws := #{chain := Chain}}} = bartmachine:bart_machine_watch(Build, #{time_delay_in_seconds => undefined, on_plot => Tell, verbose => true}),
+           ?assert(length(Chain) > 20),
+           ?assertEqual(1, length(plots())),
+           {ok, Progress} = bartmachine:bart_machine_progress(Build),
+           ?assertNot(is_map_key(draws, Progress)),
+           Calls = counters:new(1, []),
+           {ok, #{done := false}} = bartmachine:bart_machine_watch(Build, #{time_delay_in_seconds => 0.1,  % false ends the watching
+                                                                            on_plot => fun(_) -> counters:add(Calls, 1, 1), counters:get(Calls, 1) < 3 end}),
+           ?assertEqual(3, counters:get(Calls, 1)),
+           ?assertError(badarg, bartmachine:bart_machine_watch(Build, #{on_plot => fun(_) -> error(badarg) end})),  % its own error
+           ?assertEqual({error, interrupted}, bartmachine:bart_machine_watch(Build, #{time_delay_in_seconds => 60, timeout => 200})),
+           ?assertMatch({ok, #{done := false, stopped := false}}, bartmachine:bart_machine_progress(Build)),  % the build goes on
+           [has(bartmachine:bart_machine_watch(Build, #{time_delay_in_seconds => Wrong}), invalid, "time_delay_in_seconds") || Wrong <- [0, 0.05, -1, infinity]],
+           has(bartmachine:bart_machine_watch(Build, #{on_plot => 5}), invalid, "on_plot"),
+           %% not the long one: after a stop the convergence is that of all its draws, which takes long
+           {ok, Small} = fit(#{wait => false}),
+           {ok, Model} = bartmachine:bart_machine_wait(Small),
+           {ok, Record} = bartmachine:sigsq_record(Model),
+           {ok, #{draws := #{sigsq := Sigsq}}} = bartmachine:bart_machine_watch(Small, #{time_delay_in_seconds => undefined}),
+           ?assertEqual(lists:append(Record), Sigsq),
+           has(bartmachine:bart_machine_watch(Model), invalid, "wait => false"),
+           {ok, Several} = bartmachine:bart_machine(x(), levels(), (options())#{wait => false}),  % of three classes, so of several forests
+           ?assertEqual({error, {invalid, <<"There is nothing to plot: this kind of model does not show its draws while it is built.">>}},
+                        bartmachine:bart_machine_watch(Several, #{time_delay_in_seconds => undefined}))
        end).

@@ -77,7 +77,7 @@ struct NamedArray {
   std::string name;
   std::vector<double> values;
   std::vector<int> dim;
-  // of the results of the checks of models only (bart_model_checks.hpp): a column of texts instead of numbers; values is empty then
+  // of the results of the checks of models (bart_model_checks.hpp) and of the progress of builds (bart_build.hpp) only: a column of texts instead of numbers; values is empty then
   std::vector<std::string> texts = {};
 };
 using Results = std::vector<NamedArray>;
@@ -87,6 +87,7 @@ const NamedArray& find(const Results& results, const std::string& name);
 namespace internal {
 struct CheckSubject;   // in bart_internal.hpp: what the checks of bart_model_checks.hpp ask of a model
 struct CausalSubject;
+struct Followed;  // bart_internal.hpp: of a fit that a ModelBuild (bart_build.hpp) runs
 }  // namespace internal
 
 // What bart_machine_convergence_diagnostics() takes besides the model (R's argument names): the rows of f(x) to check are rows (1-based rows of
@@ -271,7 +272,8 @@ class BartModel {
  private:
   // convergence_diagnostics() with the draws of f(x) from f_draws, at the rows of the table it gets: rows x num_samples; probabilities: they are pnorm(f(x))
   using DrawsAt = std::function<std::vector<double>(const Table&)>;
-  Results convergence_with_f(const Table* training, const ConvergenceOptions& options, bool probabilities, const DrawsAt& f_draws) const;
+  Results convergence_with_f(const Table* training, const ConvergenceOptions& options, bool probabilities, const DrawsAt& f_draws,
+                             const std::vector<double>& tau_sq = {}) const;  // tau_sq: the kept draws of the variance of random intercepts, checked too if there are any
   // summary() and summary_values() with the R-hat and the sampling error of that f(x)
   std::string summary_with_f(const std::string& version, const std::vector<std::string>& labels, double prob_rule, const DrawsAt& f_draws) const;
   Results summary_values_with_f(double prob_rule, const DrawsAt& f_draws) const;

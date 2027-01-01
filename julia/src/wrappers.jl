@@ -20,6 +20,7 @@ struct CWrapperOptions
     exposure::Ptr{Cdouble}
     prior_sd::Cdouble
     dispersion_prior::NTuple{2, Cdouble}
+    sparse_covariates_only::Int32
 end
 
 function c_wrapper_defaults()
@@ -45,6 +46,7 @@ models take both as keywords.
 | `propensity` | causal: `true` (a model of the treatment estimates the propensity scores), `false` (none), or the scores, one per row |
 | `overlap_rule`, `overlap_cut` | causal: `:sd` or `:chisq`, and its cut (`nothing`: 1 for `:sd`, 0.05 for `:chisq`) |
 | `exclude_flagged` | causal: leave the rows without overlap out of the average effects |
+| `sparse_covariates_only` | causal: the sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share 1 / (number of covariates + 2) of the splits each. For observational studies with a numeric response and many covariates of which few are expected to matter; it cannot be combined with `sparse = false` or `added_weights` |
 | `event_level` | causal: for display, the level of a binary response coded 1 (`nothing`: none) |
 | `num_time_points` | survival, competing risks, recurrent events: the times of the grid; 0: every distinct time |
 | `log_transform` | hurdle: the positive part on the log scale |
@@ -60,6 +62,7 @@ function default_wrapper_options()
         overlap_rule = w.overlap_chisq != 0 ? :chisq : :sd, overlap_cut = isnan(w.overlap_cut) ? nothing : w.overlap_cut,
         exclude_flagged = w.exclude_flagged != 0, event_level = nothing, num_time_points = Int(w.num_time_points), log_transform = w.log_transform != 0,
         family = COUNT_FAMILIES[w.negative_binomial + 1], exposure = nothing, prior_sd = isnan(w.prior_sd) ? nothing : w.prior_sd, dispersion_prior = w.dispersion_prior,
+        sparse_covariates_only = w.sparse_covariates_only != 0,
     )
 end
 
@@ -95,7 +98,7 @@ function with_wrapper_options(f, w::NamedTuple)
             w.overlap_rule === :chisq, w.overlap_cut === nothing ? NaN : w.overlap_cut, w.exclude_flagged,
             w.event_level === nothing ? C_NULL : pointer(level), int32(:num_time_points, w.num_time_points), w.log_transform,
             w.family === :negative_binomial, w.exposure === nothing ? C_NULL : pointer(exposure), w.prior_sd === nothing ? NaN : w.prior_sd,
-            (Float64(w.dispersion_prior[1]), Float64(w.dispersion_prior[2])),
+            (Float64(w.dispersion_prior[1]), Float64(w.dispersion_prior[2])), w.sparse_covariates_only,
         )
         f(Ref(c))
     end
@@ -129,22 +132,22 @@ function handle(model::BartWrapperModel)
     return model.pointer
 end
 
-function fit_wrapper(f, X, kind::Symbol, progress, stop, options)
+# f(table, options, wrapper_options, threads) gives the two functions of @both
+function fit_wrapper(f, X, kind::Symbol, progress, stop, wait::Bool, options)
+    check_background(wait, progress, stop)
     o, w = split_options(options)
     data = Data(X)
     added = kind === :causal ? (w.propensity === false ? ["treatment"] : ["treatment", "propensity_score"]) :
             kind in (:survival, :competing_risks) ? ["time"] : kind === :recurrent ? ["time", "num_previous", "time_since"] : String[]
-    out = Ref{Ptr{Cvoid}}(C_NULL)
+    made = nothing
     with_table(data) do table
         with_options(o, data, false; added) do c, threads
             with_wrapper_options(w) do cw
-                engine(; progress, stop) do progress, user
-                    f(table, c, cw, threads, progress, user, out)
-                end
+                made = fit_or_start(f(table, c, cw, threads)..., pointer -> BartWrapperModel(pointer, o.num_threads), wait, progress, stop)
             end
         end
     end
-    return BartWrapperModel(out[], o.num_threads)
+    return made
 end
 
 function rows(name, values, X)
@@ -153,49 +156,50 @@ function rows(name, values, X)
 end
 
 """
-    bart_machine_causal(X, treatment, y; progress = nothing, stop = nothing, verbose = false, options...)
+    bart_machine_causal(X, treatment, y; progress = nothing, stop = nothing, verbose = false, wait = true, options...)
 
 Individual and average treatment effects (R's `bart_machine_causal()`): `treatment` is 0 or 1 (or `false`, `true`) per row, `y` the response (0 or 1
 with `binary = true`). `options`: those of [`default_options`](@ref) (`sparse` is off here unless it is given) and [`default_wrapper_options`](@ref). `progress` and `stop` as for
 [`bart_machine`](@ref). `verbose` is accepted here and by the other models built on the fits, as by `bart_machine`, but R prints nothing when it builds them.
+So is `wait`: `false` returns a [`BartMachineBuild`](@ref) at once, without `progress` and `stop`.
 """
-function bart_machine_causal(X, treatment::AbstractVector, y::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, options...)
+function bart_machine_causal(X, treatment::AbstractVector, y::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, wait::Bool = true, options...)
     t, y = Float64.(treatment), Float64.(y)
     rows("treatment", t, X)
     rows("y", y, X)
-    return fit_wrapper(X, :causal, progress, stop, options) do table, c, cw, threads, progress, user, out
-        ccall(sym(:bart_fit_causal), Int32, (Ptr{Cvoid}, Ptr{Float64}, Ptr{Float64}, Ref{COptions}, Ref{CWrapperOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}), table, t, y, c, cw, threads, progress, user, out)
+    return fit_wrapper(X, :causal, progress, stop, wait, options) do table, c, cw, threads
+        @both(:bart_fit_causal, (Ptr{Cvoid}, Ptr{Float64}, Ptr{Float64}, Ref{COptions}, Ref{CWrapperOptions}, Int32), table, t, y, c, cw, threads)
     end
 end
 
 """
-    bart_machine_survival(X, time, event; progress = nothing, stop = nothing, verbose = false, options...)
+    bart_machine_survival(X, time, event; progress = nothing, stop = nothing, verbose = false, wait = true, options...)
 
 Survival (R's `bart_machine_survival()`): `time` positive, `event` 1 (or `true`) for an event and 0 for censoring. See [`bart_machine_causal`](@ref) for the
 other arguments; `num_time_points` sets the grid.
 """
-function bart_machine_survival(X, time::AbstractVector, event::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, options...)
+function bart_machine_survival(X, time::AbstractVector, event::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, wait::Bool = true, options...)
     all(e -> e == 0 || e == 1, event) || throw(ArgumentError("the events of survival are 0 (censored) or 1; use bart_machine_competing_risks for several causes"))
-    return fit_events(X, time, event, :survival, progress, stop, options)
+    return fit_events(X, time, event, :survival, progress, stop, wait, options)
 end
 
 """
-    bart_machine_competing_risks(X, time, cause; progress = nothing, stop = nothing, verbose = false, options...)
+    bart_machine_competing_risks(X, time, cause; progress = nothing, stop = nothing, verbose = false, wait = true, options...)
 
 Competing risks (R's `bart_machine_competing_risks()`): `time` positive, `cause` 0 for censoring and 1, ..., C for the cause, each of which must
 occur (C at least 2).
 """
-function bart_machine_competing_risks(X, time::AbstractVector, cause::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, options...)
+function bart_machine_competing_risks(X, time::AbstractVector, cause::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, wait::Bool = true, options...)
     any(>(1), cause) || throw(ArgumentError("competing risks need at least two causes (1 and 2); use bart_machine_survival for one"))
-    return fit_events(X, time, cause, :competing_risks, progress, stop, options)
+    return fit_events(X, time, cause, :competing_risks, progress, stop, wait, options)
 end
 
-function fit_events(X, time, event, kind, progress, stop, options)
+function fit_events(X, time, event, kind, progress, stop, wait, options)
     time, event = Float64.(time), Int32.(event)
     rows("time", time, X)
     rows("the events", event, X)
-    return fit_wrapper(X, kind, progress, stop, options) do table, c, cw, threads, progress, user, out
-        ccall(sym(:bart_fit_events), Int32, (Ptr{Cvoid}, Ptr{Float64}, Ptr{Int32}, Ref{COptions}, Ref{CWrapperOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}), table, time, event, c, cw, threads, progress, user, out)
+    return fit_wrapper(X, kind, progress, stop, wait, options) do table, c, cw, threads
+        @both(:bart_fit_events, (Ptr{Cvoid}, Ptr{Float64}, Ptr{Int32}, Ref{COptions}, Ref{CWrapperOptions}, Int32), table, time, event, c, cw, threads)
     end
 end
 
@@ -209,50 +213,59 @@ function histories(event_times, end_time, X)
 end
 
 """
-    bart_machine_recurrent(X, event_times, end_time; progress = nothing, stop = nothing, verbose = false, options...)
+    bart_machine_recurrent(X, event_times, end_time; progress = nothing, stop = nothing, verbose = false, wait = true, options...)
 
 Recurrent events (R's `bart_machine_recurrent()`): `event_times[i]` are the event times of subject `i` (a vector, possibly empty), increasing and not
 after `end_time[i]`, the end of its follow-up.
 """
-function bart_machine_recurrent(X, event_times::AbstractVector, end_time::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, options...)
+function bart_machine_recurrent(X, event_times::AbstractVector, end_time::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, wait::Bool = true, options...)
     offsets, times, ends = histories(event_times, end_time, X)
-    return fit_wrapper(X, :recurrent, progress, stop, options) do table, c, cw, threads, progress, user, out
-        ccall(sym(:bart_fit_recurrent), Int32, (Ptr{Cvoid}, Ptr{Int32}, Ptr{Float64}, Ptr{Float64}, Ref{COptions}, Ref{CWrapperOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
-            table, offsets, times, ends, c, cw, threads, progress, user, out)
+    return fit_wrapper(X, :recurrent, progress, stop, wait, options) do table, c, cw, threads
+        @both(:bart_fit_recurrent, (Ptr{Cvoid}, Ptr{Int32}, Ptr{Float64}, Ptr{Float64}, Ref{COptions}, Ref{CWrapperOptions}, Int32), table, offsets, times, ends, c, cw, threads)
     end
 end
 
 """
-    bart_machine_hurdle(X, y; progress = nothing, stop = nothing, verbose = false, options...)
+    bart_machine_hurdle(X, y; progress = nothing, stop = nothing, verbose = false, wait = true, options...)
 
 A hurdle model (R's `bart_machine_hurdle()`) of `y`, which is not negative, with zeros and at least 5 positive values.
 """
-function bart_machine_hurdle(X, y::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, options...)
+function bart_machine_hurdle(X, y::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, wait::Bool = true, options...)
     y = Float64.(y)
     rows("y", y, X)
-    return fit_wrapper(X, :hurdle, progress, stop, options) do table, c, cw, threads, progress, user, out
-        ccall(sym(:bart_fit_hurdle), Int32, (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ref{CWrapperOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}), table, y, c, cw, threads, progress, user, out)
+    return fit_wrapper(X, :hurdle, progress, stop, wait, options) do table, c, cw, threads
+        @both(:bart_fit_hurdle, (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ref{CWrapperOptions}, Int32), table, y, c, cw, threads)
     end
 end
 
 """
-    bart_machine_count(X, y; family = :poisson, exposure = nothing, prior_sd = nothing, dispersion_prior = (5, 3), progress = nothing, stop = nothing, verbose = false, options...)
+    bart_machine_count(X, y; family = :poisson, exposure = nothing, prior_sd = nothing, dispersion_prior = (5, 3), progress = nothing, stop = nothing, verbose = false, wait = true, options...)
 
 Regression of counts with log-linear BART (Murray 2021; R's `bart_machine_count()`): `y` has whole numbers, not negative and not all 0. The logarithm of the rate is a
 sum of trees; the mean of a row is its `exposure` times its rate. Of the other options ([`default_wrapper_options`](@ref) has those of counts), `sample_k = true`,
 `num_warm_start`, `dispersed_starts` and those of the error variance (`q`, `nu`, `s_sq_y`, `sig_sq_est`) are errors: a count model does not have them.
 """
-function bart_machine_count(X, y::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, options...)
+function bart_machine_count(X, y::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, wait::Bool = true, options...)
     y = Float64.(y)
     rows("y", y, X)
     exposure = get(options, :exposure, nothing)
     exposure === nothing || rows("exposure", exposure, X)
-    return fit_wrapper(X, :count, progress, stop, options) do table, c, cw, threads, progress, user, out
-        ccall(sym(:bart_fit_count), Int32, (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ref{CWrapperOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}), table, y, c, cw, threads, progress, user, out)
+    return fit_wrapper(X, :count, progress, stop, wait, options) do table, c, cw, threads
+        @both(:bart_fit_count, (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ref{CWrapperOptions}, Int32), table, y, c, cw, threads)
     end
 end
 
 # ---- results
+
+# One result: texts, or numbers as a vector or a matrix
+function one_result(r::Ptr{Cvoid}, i::Integer)
+    count = Int(ccall(sym(:bart_results_num_texts), Int64, (Ptr{Cvoid}, Int32), r, i))
+    count > 0 && return String[unsafe_string(ccall(sym(:bart_results_text), Cstring, (Ptr{Cvoid}, Int32, Int64), r, i, j)) for j in 0:(count - 1)]
+    n = Int(ccall(sym(:bart_results_length), Int64, (Ptr{Cvoid}, Int32), r, i))
+    v = n == 0 ? Float64[] : copy(unsafe_wrap(Array, ccall(sym(:bart_results_values), Ptr{Float64}, (Ptr{Cvoid}, Int32), r, i), n))
+    ccall(sym(:bart_results_num_dims), Int32, (Ptr{Cvoid}, Int32), r, i) == 2 || return v
+    return reshape(v, (Int(ccall(sym(:bart_results_dim), Int64, (Ptr{Cvoid}, Int32, Int32), r, i, d)) for d in 0:1)...)
+end
 
 # Copies and frees results of the engine: a NamedTuple of vectors and matrices, by R's names
 function take_results(r::Ptr{Cvoid})
@@ -260,12 +273,7 @@ function take_results(r::Ptr{Cvoid})
         names, values = Symbol[], Any[]
         for i in 0:(ccall(sym(:bart_results_count), Int32, (Ptr{Cvoid},), r) - 1)
             push!(names, Symbol(unsafe_string(ccall(sym(:bart_results_name), Cstring, (Ptr{Cvoid}, Int32), r, i))))
-            dims = [Int(ccall(sym(:bart_results_dim), Int64, (Ptr{Cvoid}, Int32, Int32), r, i, d))
-                    for d in 0:(ccall(sym(:bart_results_num_dims), Int32, (Ptr{Cvoid}, Int32), r, i) - 1)]
-            n = Int(ccall(sym(:bart_results_length), Int64, (Ptr{Cvoid}, Int32), r, i))
-            p = ccall(sym(:bart_results_values), Ptr{Float64}, (Ptr{Cvoid}, Int32), r, i)
-            v = n == 0 ? Float64[] : copy(unsafe_wrap(Array, p, n))
-            push!(values, length(dims) == 2 ? reshape(v, dims[1], dims[2]) : v)
+            push!(values, one_result(r, i))
         end
         return NamedTuple{Tuple(names)}(Tuple(values))
     finally
@@ -625,25 +633,23 @@ function handle(model::BartMulticlassModel)
 end
 
 """
-    bart_machine_multiclass(X, y; progress = nothing, stop = nothing, verbose = false, options...)
+    bart_machine_multiclass(X, y; progress = nothing, stop = nothing, verbose = false, wait = true, options...)
 
 A model of the classes `y` (any values; three or more different ones, sorted by their texts' bytes) at the rows of `X`. `options`: those of
 [`default_options`](@ref) and [`default_multiclass_options`](@ref). `verbose` prints what R prints when it starts to build such a model.
+With `wait = false` it returns a [`BartMachineBuild`](@ref) at once, as [`bart_machine`](@ref).
 `fit(BartMulticlassModel, X, y; ...)` is the same, as a method of `StatsAPI.fit`.
 """
 bart_machine_multiclass(X, y; options...) = fit(BartMulticlassModel, X, y; options...)
 
 "The method of `StatsAPI.fit` that [`bart_machine_multiclass`](@ref) calls."
-function StatsAPI.fit(::Type{BartMulticlassModel}, X, y::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, options...)
-    out = Ref{Ptr{Cvoid}}(C_NULL)
+function StatsAPI.fit(::Type{BartMulticlassModel}, X, y::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, wait::Bool = true, options...)
+    check_background(wait, progress, stop)
     return with_multiclass_problem(X, y, options) do table, codes, names, c, cm, threads
         verbose && show_message(multiclass_fit_messages(length(names), cm))
-        engine(; progress, stop) do progress, user
-            ccall(sym(:bart_fit_multiclass), Int32,
-                (Ptr{Cvoid}, Ptr{Int32}, Ptr{Ptr{UInt8}}, Int32, Ref{COptions}, Ref{CMulticlassOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
-                table, codes, names, length(names), c, cm, threads, progress, user, out)
-        end
-        BartMulticlassModel(out[], threads)
+        fit_or_start(@both(:bart_fit_multiclass, (Ptr{Cvoid}, Ptr{Int32}, Ptr{Ptr{UInt8}}, Int32, Ref{COptions}, Ref{CMulticlassOptions}, Int32),
+                table, codes, names, length(names), c, cm, threads)...,
+            pointer -> BartMulticlassModel(pointer, threads), wait, progress, stop)
     end
 end
 

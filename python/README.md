@@ -57,7 +57,7 @@ pip install ./python
 | `split_probabilities`, `split_concentrations` | the split probabilities of the sparse prior and the draws of their concentration |
 | `summary()`, `print(model)` | R's `summary()` / `print()` of a model, line for line (`repr` stays one line) |
 | `regression_errors`, `classification_errors`, `predict_bart_machine_arr`, `bart_machine_arr` | R's errors, the average of several models, R's `bartMachineArr` |
-| `wait=False` of the functions that fit, `BartMachineBuild` with `bart_machine_progress`, `bart_machine_stop`, `bart_machine_wait` | models built in the background (below) |
+| `wait=False` of the functions that fit, `BartMachineBuild` with `bart_machine_progress`, `bart_machine_watch`, `bart_machine_stop`, `bart_machine_wait` | models built in the background (below) |
 | `bart_machine_cv` | R's `bartMachineCV()`: the model with the best hyperparameters, over a grid or by a random, halving or Bayesian search |
 | `var_selection_by_permute_cv` | which rule of variable selection predicts best, and what it selects |
 | `k_fold_cv`, `cov_importance_test` (with `stop_alpha`), `linearity_test`, `var_selection_by_permute`, `investigate_var_importance`, `interaction_investigator`, `rmse_by_num_trees` | many models |
@@ -93,19 +93,21 @@ bartmachine.bart_machine_cv(X, y, search="halving", search_budget=8, seed=1).cv_
 
 ### Building in the background
 
-With `wait=False`, `bart_machine`, `bart_machine_extended` and `bart_machine_ordinal` return a `BartMachineBuild` at once and the chains run in the background, on threads of the
-engine, while Python is free. Its `bart_machine_wait` returns the model, which with a `seed` is the one that `wait=True` gives.
+With `wait=False`, `bart_machine` and the other functions that build a model, `bart_machine_cv` among them, return a `BartMachineBuild` at once and the chains run in the background, on threads
+of the engine, while Python is free. Its `bart_machine_wait` returns what `wait=True` returns, a model or, for `bart_machine_cv`, a `CvFit`, which with a `seed` is the one that `wait=True` gives.
 
 ```python
 build = bartmachine.bart_machine(X, y, num_samples=100_000, seed=1, num_chains=4, wait=False)
-build.bart_machine_progress().progress                                     # also iterations, num_samples_completed, time_remaining_estimate; print(build)
+build.bart_machine_progress().progress                                     # also iterations, num_samples_completed, time_remaining_estimate, convergence, sampling_error; print(build)
+build.bart_machine_watch(time_delay_in_seconds=1)                          # plots the draws of the chains until they are done; Ctrl+C ends the watching only
 build.bart_machine_stop()                                                  # enough: use the draws that there are
 model = build.bart_machine_wait()
 ```
 
 A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its `num_samples` and chains gives. Stopped in the burn-in, it has
-none, and `bart_machine_wait` raises. A build ends when nothing refers to it any more. Not for three or more unordered classes, cross-validation, causal forests and the models
-built on the fits. Unlike a stop, a `progress` function that returns `False` gives a fit up.
+none, and `bart_machine_wait` raises. The forests of several classes, types of event or parts of a hurdle model stop with the same draws. A causal model needs its propensity scores and
+`bart_machine_cv` its choice of the setting: stopped before, there is no model; stopped later, only the outcome model or the last model has fewer draws. A build ends when nothing refers to
+it any more. The convergence and the sampling error are those of models with one forest, or with the parts of `bart_machine_extended` and `bart_machine_ordinal`. Unlike a stop, a `progress` function that returns `False` gives a fit up.
 
 ### Messages
 

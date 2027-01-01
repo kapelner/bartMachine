@@ -100,6 +100,9 @@ Figure sigsq_trace(const BartModel& model);
 Figure acceptance(const BartModel& model);
 Figure tree_num_nodes(const BartModel& model);
 Figure tree_depths(const BartModel& model);
+// bart_machine_watch(): sigma^2, or the number of leaves of a model without a single one, of every iteration so far, from what ModelBuild::progress(convergence, true)
+// gives; the convergence, if it is there, is the subtitle. At most 1000 points per chain. No panels: no chain has begun
+Figure build_draws(const Results& progress);
 
 // plot_y_vs_yhat(): intervals 0 none, 1 credible, 2 prediction, with lower and upper their ends
 Figure y_vs_yhat(const std::vector<double>& y, const std::vector<double>& y_hat, const std::vector<double>& lower, const std::vector<double>& upper,

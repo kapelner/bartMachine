@@ -1518,6 +1518,90 @@ Figure tree_depths(const BartModel& model) {
   return shapes(model, true, "Tree Depth by MCMC Iteration After Burn-in", "Tree Depth for all chains");
 }
 
+namespace {
+// ggplot2's default colors of n groups: hues evenly around the circle from 15 degrees, with chroma 100 and luminance 65, as R's hcl() makes them
+std::uint32_t hue_color(int i, int n) {
+  const double pi = 3.14159265358979323846, luminance = 65, chroma = 100;
+  const double angle = (15 + 360.0 * i / n) * pi / 180;
+  const double y = std::pow((luminance + 16) / 116, 3);
+  const double u = chroma * std::cos(angle) / (13 * luminance) + 0.1978398, v = chroma * std::sin(angle) / (13 * luminance) + 0.4683363;
+  const double x = 9 * y * u / (4 * v), z = -x / 3 - 5 * y + 3 * y / v;
+  const auto channel = [](double linear) {
+    const double s = linear > 0.00304 ? 1.055 * std::pow(linear, 1 / 2.4) - 0.055 : 12.92 * linear;
+    return static_cast<std::uint32_t>(255 * std::min(1.0, std::max(0.0, s)) + 0.5);
+  };
+  return channel(3.240479 * x - 1.537150 * y - 0.498535 * z) << 16 | channel(-0.969256 * x + 1.875992 * y + 0.041556 * z) << 8 |
+         channel(0.055648 * x - 0.204043 * y + 1.057311 * z);
+}
+
+// R's paste(strwrap(s, width), collapse = "\n"): lines of fewer than width letters
+std::string wrapped_at(const std::string& s, std::size_t width) {
+  std::istringstream words(s);
+  std::string out, word;
+  std::size_t length = 0;  // of the line
+  while (words >> word) {
+    if (length > 0 && length + 1 + word.size() >= width) {
+      out += "\n";
+      length = 0;
+    } else if (length > 0) {
+      out += " ";
+      length++;
+    }
+    out += word;
+    length += word.size();
+  }
+  return out;
+}
+}  // namespace
+
+Figure build_draws(const Results& progress) {
+  const auto has = [&](const char* name) { return std::any_of(progress.begin(), progress.end(), [&](const NamedArray& a) { return a.name == name; }); };
+  require(has("draws_chain"), "There is nothing to plot: this kind of model does not show its draws while it is built.");
+  const bool of_sigsq = has("draws_sigsq");
+  const std::vector<double>&chain = find(progress, "draws_chain").values, &iteration = find(progress, "draws_iteration").values,
+      &value = find(progress, of_sigsq ? "draws_sigsq" : "draws_num_leaves").values;
+  if (chain.empty()) {
+    return {};
+  }
+  const int most = 1000;  // points of a chain
+  const long long last = static_cast<long long>(*std::max_element(iteration.begin(), iteration.end())), every = last / most + 1;
+  std::vector<double> chains, all;
+  std::vector<std::vector<double>> x, y;
+  for (std::size_t i = 0; i < chain.size(); i++) {  // chain after chain
+    if (static_cast<long long>(iteration[i]) % every != 0) {
+      continue;
+    }
+    if (chains.empty() || chains.back() != chain[i]) {
+      chains.push_back(chain[i]);
+      x.emplace_back();
+      y.emplace_back();
+    }
+    x.back().push_back(iteration[i]);
+    y.back().push_back(value[i]);
+    all.push_back(value[i]);
+  }
+  Panel p;
+  p.title = of_sigsq ? "Sigsq by MCMC Iteration" : "Number of Leaves by MCMC Iteration";
+  p.subtitle = wrapped_at(internal::convergence_line(progress), 90);
+  p.x_label = "MCMC Iteration (gray line: the end of the burn-in)";
+  p.y_label = of_sigsq ? "Sigsq" : "Number of leaves of all trees";
+  p.legend.title = "Chain";
+  p.legend.lines = true;
+  const int num_chains = static_cast<int>(chains.size());
+  for (int c = 0; c < num_chains; c++) {
+    p.layers.push_back(line(std::move(x[c]), std::move(y[c]), hue_color(c, num_chains), 0.3, 0.7));
+    p.legend.labels.push_back(std::to_string(static_cast<long long>(chains[c])));
+    p.legend.colors.push_back(hue_color(c, num_chains));
+    p.legend.shapes.push_back(Shape::none);
+  }
+  if (const double burn_in = find(progress, "draws_num_burn_in").values.at(0); static_cast<double>(last) >= burn_in) {
+    p.layers.push_back(vlines({burn_in}, GRAY));
+  }
+  p.y_min = quantile(all, 0.01);  // the start is far off
+  p.y_max = quantile(all, 0.99);
+  return {{p}};
+}
+
 Figure y_vs_yhat(const std::vector<double>& y, const std::vector<double>& y_hat, const std::vector<double>& lower, const std::vector<double>& upper,
                  int intervals, double conf_level, bool in_sample) {
   require(y.size() == y_hat.size() && !y.empty(), "there must be a prediction for every response");

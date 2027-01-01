@@ -1,18 +1,18 @@
-##### line 542 (0.0 s) same
+##### line 543 (0.0 s) same
 library("bartMachine")
 set_bart_machine_num_cores(4)
 ----- vignette
 bartMachine now using 4 cores.
 ----- now
 bartMachine now using 4 cores.
-##### line 585 (0.0 s) same
+##### line 586 (0.0 s) same
 data("automobile", package = "bartMachine")
 automobile <- na.omit(automobile)
 y <- automobile$log_price
 X <- automobile; X$log_price <- NULL
 ----- vignette
 ----- now
-##### line 617 (0.3 s)
+##### line 618 (0.1 s)
 bart_machine <- bartMachine(X, y, seed = 1)
 ----- vignette
 bartMachine initializing with 50 trees...
@@ -23,7 +23,7 @@ evaluating in sample data...done
 bartMachine initializing with 50 trees...
 Now building bartMachine for regression...Covariate importance prior ON. 
 evaluating in sample data...done
-##### line 637 (0.2 s)
+##### line 638 (0.0 s)
 bart_machine
 ----- vignette
 bartMachine v2.3.0 for regression
@@ -52,7 +52,7 @@ held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 bartMachine v2.4.0 for regression
 
 training data size: n = 160 and p = 41 
-built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.014 
 avg sigsq estimate after burn-in: 0.00756 
@@ -69,57 +69,57 @@ p-val for zero-mean noise: 0.98717
 
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
-##### line 693 (3.1 s)
+##### line 694 (0.8 s)
 k_fold_cv(X, y, k_folds = 10, seed = 1)
 ----- vignette
 $L1_err
-[1] 15.78809
+[1] 15.82445
 
 $L2_err
-[1] 2.656846
+[1] 2.639056
 
 $rmse
-[1] 0.1288615
+[1] 0.1284294
 
 $PseudoRsq
-[1] 0.9141678
+[1] 0.9147425
 ----- now
 $y_hat
-  [1]  9.368162  9.821278  9.844347  9.904186  9.633653  9.653557  9.822170
+  [1]  9.368162  9.821278  9.844347  9.904186  9.633653  9.653557  9.825278
   [8]  9.960757  8.586644  8.650148  8.774987  8.680091  8.723681  9.049132
  [15]  8.794170  8.808253  8.783443  9.045279  9.109787  9.654574  8.649373
- [22]  8.784974  8.776965  8.810990  8.771385  8.950914  8.913374  9.149754
- [29]  9.043052  9.248575  9.080917  9.273592  9.026220 10.042352  8.753706
- [36]  8.722587  8.690195  8.832410  8.820537  9.199235  9.222592  9.093857
+ [22]  8.784974  8.730307  8.810990  8.771385  8.950914  8.913374  9.149754
+ [29]  9.043052  9.248575  9.080917  9.293138  9.026220 10.042352  8.753706
+ [36]  8.727443  8.690195  8.832410  8.820537  9.199235  9.222592  9.093857
  [43]  9.180411  9.145510  9.414078 10.236411 10.248760 10.145134 10.250864
  [50] 10.018822  8.713613  8.777529  8.772852  9.011053  9.176857  8.948881
- [57]  9.067690  9.030371  9.188221  9.172221  8.844837  8.785065  8.796784
+ [57]  9.067690  9.030371  9.188221  9.172221  8.844837  8.785065  8.787074
  [64]  8.857452  8.938731  8.864384  8.867701  8.865547  8.900013  8.852622
- [71]  9.200339  9.071702  9.585042  9.727929  9.571749  9.654338  9.719237
- [78]  9.779727  9.701871  9.711001  9.639221  9.710294  9.552920  9.714606
- [85]  9.831195  8.681958  8.986963  8.787738  8.913154  8.915477  9.117400
- [92]  9.752722  9.576563  9.629060  9.476458  9.470966  9.744914  9.702442
+ [71]  9.200339  9.071702  9.594330  9.727929  9.571749  9.654338  9.719237
+ [78]  9.736767  9.701871  9.711001  9.666404  9.710294  9.552920  9.714606
+ [85]  9.831195  8.681958  8.986963  8.787738  8.899041  8.915477  9.117400
+ [92]  9.734733  9.576563  9.597039  9.476458  9.470966  9.744914  9.702442
  [99]  8.774567  8.812080  8.805904  8.880195  9.044174  9.081154  9.075764
-[106]  9.314585  9.070656  9.105990  9.165716  9.395727  8.697452  8.726769
-[113]  8.761235  8.897518  8.951463  9.268824  8.941779  8.908365  8.995763
+[106]  9.309543  9.011554  9.105990  9.165716  9.395727  8.697452  8.726769
+[113]  8.761235  8.897518  8.951463  9.268824  8.941779  8.949314  8.995763
 [120]  8.956537  8.866618  8.968110  8.943879  9.033790  9.023614  9.221906
 [127]  9.223558  9.261441  9.200118  9.238821  9.264180  9.361894  9.373790
 [134]  9.252933  9.219994  9.253240  9.235817  9.256822  9.749953  9.734812
 [141]  9.747703  8.914242  9.031002  8.980328  9.040303  9.026205  9.041646
-[148]  9.250002  9.105424  9.652784  9.626474  9.530956  9.539422  9.784473
-[155]  9.816249  9.777437 10.088453  9.786106  9.880726  9.825701
+[148]  9.250002  9.105424  9.652784  9.653822  9.530956  9.539422  9.784473
+[155]  9.816249  9.832063 10.088453  9.786106  9.880726  9.825701
 
 $L1_err
-[1] 15.78809
+[1] 15.82445
 
 $L2_err
-[1] 2.656846
+[1] 2.639056
 
 $rmse
-[1] 0.1288615
+[1] 0.1284294
 
 $PseudoRsq
-[1] 0.9141678
+[1] 0.9147425
 
 $folds
   [1]  1  7  6 10  2  6  4  7  8  5  2 10  7  7  3  3 10  6  8 10  5 10  4
@@ -130,7 +130,7 @@ $folds
 [116]  5 10  4  8  9  1  2  7  8  1 10  8 10  1  8  2  9  8  1  3  3  3  6
 [139]  3  6  9  5  6  1 10  5  5 10  5  7  4  5  5  1  8  4  6 10  3 10
 
-##### line 732 (7329.6 s)
+##### line 733 (7329.6 s)
 rmses <- rmse_by_num_trees(bart_machine, num_trees = c(5, 10, 20, 30, 40,
     50, 100, 200, 500, 1000, 2000, 5000), num_replicates = 200)
 attr(rmses, "plot") + ggplot2::scale_x_log10()
@@ -185,7 +185,7 @@ num_trees = 5, 10, 20, 30, 40, 50, 100, 200, 500, 1000, 2000, 5000
 ..................................................
 ..................................................
 ..................................................
-##### line 779 (2.7 s)
+##### line 780 (3.4 s)
 bart_machine_cv <- bartMachineCV(X, y, seed = 1, verbose = TRUE)
 ----- vignette
 ...
@@ -214,47 +214,47 @@ bart_machine_cv <- bartMachineCV(X, y, seed = 1, verbose = TRUE)
 bartMachine initializing with 200 trees...
 Now building bartMachine for regression...Covariate importance prior ON. 
 evaluating in sample data...done
-##### line 803 (1.4 s)
+##### line 804 (1.6 s)
 k_fold_cv(X, y, k_folds = 10, k = 2, nu = 3, q = 0.99, num_trees = 200,
     seed = 1)
 ----- vignette
 ----- now
 $y_hat
-  [1]  9.379519  9.760796  9.844041  9.918658  9.628279  9.684479  9.836025
+  [1]  9.353801  9.760796  9.844041  9.918658  9.628279  9.684479  9.836025
   [8]  9.923879  8.631974  8.669218  8.754716  8.646806  8.645265  9.000914
  [15]  8.806867  8.825313  8.793843  9.123885  9.123621  9.640855  8.616290
  [22]  8.811063  8.775543  8.798367  8.765917  8.983816  8.891745  9.125867
  [29]  9.011184  9.208567  9.113296  9.307235  9.083254 10.101017  8.795278
  [36]  8.725140  8.690647  8.840589  8.821144  9.215869  9.241886  9.120099
- [43]  9.169499  9.139778  9.539534 10.252931 10.209336 10.155711 10.284885
- [50] 10.115693  8.716134  8.770944  8.813532  9.005088  9.144626  8.954549
- [57]  9.054945  8.995499  9.199665  9.123321  8.822243  8.797209  8.783112
- [64]  8.853498  8.952085  8.870858  8.834909  8.870174  8.919510  8.839239
- [71]  9.136318  9.064345  9.618796  9.692520  9.555148  9.749280  9.855502
+ [43]  9.169499  9.142679  9.539534 10.252931 10.227399 10.155711 10.284885
+ [50] 10.115693  8.716134  8.762301  8.813532  9.023428  9.144626  8.954549
+ [57]  9.054945  8.995499  9.199665  9.123321  8.821872  8.797209  8.783112
+ [64]  8.853498  8.952085  8.877769  8.834909  8.870174  8.919510  8.839239
+ [71]  9.136318  9.064345  9.618796  9.677477  9.555148  9.749280  9.855502
  [78]  9.791449  9.688177  9.737041  9.647414  9.690234  9.511218  9.743581
- [85]  9.855340  8.663997  8.971888  8.790699  8.890564  8.877087  9.102007
+ [85]  9.855340  8.663997  8.971888  8.792520  8.890564  8.877087  9.102007
  [92]  9.700835  9.529774  9.590331  9.500427  9.496324  9.717765  9.725126
  [99]  8.824233  8.815902  8.806741  8.901913  9.025291  9.012365  9.141175
-[106]  9.326938  9.009919  9.245206  9.184817  9.303583  8.706626  8.723494
+[106]  9.326938  9.009919  9.245206  9.184817  9.303583  8.693138  8.723494
 [113]  8.791688  8.863582  8.899021  9.267831  8.963915  8.926633  9.019107
-[120]  9.011990  8.886722  8.994286  8.914049  9.043078  9.011230  9.215520
-[127]  9.222123  9.280253  9.212494  9.265395  9.206483  9.315662  9.367910
-[134]  9.248273  9.326267  9.290550  9.257195  9.253877  9.729482  9.774147
-[141]  9.775037  8.932898  9.022642  8.955696  9.047033  9.050962  9.118385
-[148]  9.265364  9.087905  9.668625  9.642515  9.552498  9.524525  9.803959
+[120]  9.011990  8.878501  8.994286  8.914049  9.043078  9.004373  9.215520
+[127]  9.222123  9.280253  9.223460  9.265395  9.206483  9.315662  9.367910
+[134]  9.227651  9.326267  9.290550  9.257195  9.253877  9.729482  9.774147
+[141]  9.775037  8.932898  9.022642  8.954924  9.047033  9.050962  9.118385
+[148]  9.265364  9.087905  9.668625  9.642515  9.552498  9.524525  9.810009
 [155]  9.818367  9.787994 10.085023  9.878917  9.926746  9.902876
 
 $L1_err
-[1] 15.1241
+[1] 15.1047
 
 $L2_err
-[1] 2.38429
+[1] 2.382758
 
 $rmse
-[1] 0.122073
+[1] 0.1220338
 
 $PseudoRsq
-[1] 0.922973
+[1] 0.9230225
 
 $folds
   [1]  1  7  6 10  2  6  4  7  8  5  2 10  7  7  3  3 10  6  8 10  5 10  4
@@ -265,24 +265,24 @@ $folds
 [116]  5 10  4  8  9  1  2  7  8  1 10  8 10  1  8  2  9  8  1  3  3  3  6
 [139]  3  6  9  5  6  1 10  5  5 10  5  7  4  5  5  1  8  4  6 10  3 10
 
-##### line 818 (4.5 s) same
+##### line 819 (5.5 s) same
 bart_machine_alpha <- bartMachineCV(X, y, alpha_cvs = c(0.5, 0.95),
     seed = 1)
 cv_stats <- bart_machine_alpha$cv_stats
 tapply(cv_stats[, "oos_error"], cv_stats[, "alpha"], min)
 ----- vignette
       0.5      0.95 
-0.1362750 0.1283312 
+0.1362750 0.1281597 
 ----- now
       0.5      0.95 
-0.1362750 0.1283312 
-##### line 889 (0.1 s) same
+0.1362750 0.1281597 
+##### line 890 (0.1 s) same
 predict(bart_machine_cv, X[1:7, ])
 ----- vignette
 [1]  9.487417  9.773217  9.801512 10.050428  9.673369  9.693852  9.908260
 ----- now
 [1]  9.487417  9.773217  9.801512 10.050428  9.673369  9.693852  9.908260
-##### line 920 (0.1 s) same
+##### line 921 (0.6 s) same
 check_assumption_error_normality(bart_machine_cv)
 ----- vignette
               test   statistic    p_value   n
@@ -292,29 +292,29 @@ check_assumption_error_normality(bart_machine_cv)
               test   statistic    p_value   n
 1     shapiro_wilk  0.98316047 0.04885482 160
 2 t_test_mean_zero -0.02000836 0.98406179 160
-##### line 980 (0.3 s) same
+##### line 981 (0.7 s) same
 check_assumption_homoskedasticity(bart_machine_cv, seed = 1)
 ----- vignette
            test  statistic df    p_value   n
 1 breusch_pagan 45.5803200 33 0.07127775 160
 2         white  1.1537656  2 0.56164641 160
-3          bart  0.2003305 NA 0.49019608 160
+3          bart  0.1970375 NA 0.50980392 160
 ----- now
            test  statistic df    p_value   n
 1 breusch_pagan 45.5803200 33 0.07127775 160
 2         white  1.1537656  2 0.56164641 160
-3          bart  0.2003305 NA 0.49019608 160
-##### line 1118 (0.3 s) same
+3          bart  0.1970375 NA 0.50980392 160
+##### line 1119 (0.4 s) same
 check_assumption_independence(bart_machine_cv, groups = "body_style", seed = 1)
 ----- vignette
          test structure    statistic df p_value   n
 1      groups    groups -0.000748279 NA   0.390 160
-2 bart_groups    groups  0.019265876 NA   0.575 160
+2 bart_groups    groups  0.018469780 NA   0.625 160
 ----- now
          test structure    statistic df p_value   n
 1      groups    groups -0.000748279 NA   0.390 160
-2 bart_groups    groups  0.019265876 NA   0.575 160
-##### line 1132 (0.6 s) same
+2 bart_groups    groups  0.018469780 NA   0.625 160
+##### line 1133 (0.8 s) same
 set.seed(7)
 school <- rep(1 : 30, each = 10)
 X_students <- data.frame(hours = runif(300), prior = runif(300))
@@ -331,7 +331,7 @@ check_assumption_independence(students, groups = school, seed = 7)
          test structure statistic df p_value   n
 1      groups    groups 0.7593042 NA   0.005 300
 2 bart_groups    groups 0.7672892 NA   0.025 300
-##### line 1154 (0.2 s) same
+##### line 1155 (0.3 s) same
 X_school <- data.frame(X_students, school = factor(school))
 held_in <- rep(c(TRUE, TRUE, TRUE, TRUE, FALSE), 60)
 plain_s <- bartMachine(X_students[held_in, ], score[held_in], seed = 7,
@@ -343,11 +343,11 @@ round(c(plain = rmse(plain_s, X_students),
     random_intercepts = rmse(ri_s, X_school)), 3)
 ----- vignette
             plain random_intercepts 
-            2.616             1.234 
+            2.616             1.232 
 ----- now
             plain random_intercepts 
-            2.616             1.234 
-##### line 1175 (0.3 s) same
+            2.616             1.232 
+##### line 1176 (0.4 s) same
 set.seed(8)
 X_days <- data.frame(temperature = runif(200), wind = runif(200))
 ozone <- 10 * X_days$temperature + 5 * X_days$wind +
@@ -365,7 +365,7 @@ check_assumption_independence(days, order = 1 : 200, seed = 8)
 1     ljung_box     order 101.7917255 10 2.385169e-17 200
 2 durbin_watson     order   1.0913357 NA 5.000000e-03 200
 3    bart_order     order   0.4101098 NA 2.500000e-02 200
-##### line 1190 (0.4 s) same
+##### line 1191 (0.4 s) same
 place <- data.frame(east = runif(200), north = runif(200))
 X_land <- data.frame(rain = runif(200), slope = runif(200))
 yield <- 10 * X_land$rain + 5 * X_land$slope +
@@ -381,11 +381,11 @@ check_assumption_independence(land, coordinates = place, seed = 8)
               test   structure statistic df p_value   n
 1         morans_i coordinates 0.3904200 NA   0.005 200
 2 bart_coordinates coordinates 0.5680455 NA   0.025 200
-##### line 1259 (2.3 s) same
+##### line 1260 (2.7 s) same
 plot_convergence_diagnostics(bart_machine_cv)
 ----- vignette
 ----- now
-##### line 1320 (0.1 s)
+##### line 1321 (0.1 s)
 set.seed(12)
 X_fr <- data.frame(matrix(runif(500 * 10), ncol = 10))
 y_fr <- 10 * sin(pi * X_fr$X1 * X_fr$X2) + 20 * (X_fr$X3 - .5)^2 +
@@ -426,7 +426,7 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 50 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
 WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.
-##### line 1435 (0.6 s)
+##### line 1436 (0.7 s)
 bart_machine_thin <- bartMachine(X_fr, y_fr, num_chains = 4,
     dispersed_starts = TRUE, thin = 20, seed = 1)
 diagnostics <- bart_machine_convergence_diagnostics(bart_machine_thin,
@@ -443,7 +443,7 @@ evaluating in sample data...done
   rhat ess_bulk ess_tail
 1 1.17    16.20    68.51
 2 1.05    63.85   596.95
-##### line 1487 (0.1 s) same
+##### line 1488 (0.1 s) same
 start <- function() bartMachine(X, y, num_samples = 4000, thin = 100,
     num_chains = 4, seed = 1, verbose = FALSE, wait = FALSE)
 system.time(natural <- start())[["elapsed"]] < 1
@@ -451,88 +451,88 @@ system.time(natural <- start())[["elapsed"]] < 1
 [1] TRUE
 ----- now
 [1] TRUE
-##### line 1502 (10.2 s)
+##### line 1503 (10.2 s) same
 repeat {
     Sys.sleep(2)   # ... do something else ...
     if (bart_machine_progress(natural)$done) break
   }
 ----- vignette
-961 / 4000 draws after the burn-in, 24.3% of the iterations in 2 seconds.
+833 / 4000 draws after the burn-in, 21.1% of the iterations in 2 seconds.
+Estimated time until completion: 8 seconds.
+Split R-hat (ESS): f(x) 1.036 (177), sigma^2 1.025 (269); 4 chains of 201 draws.
+Sampling error of the mean prediction: 0.000047 of the variance of y (4 chains).
+1645 / 4000 draws after the burn-in, 41.3% of the iterations in 4 seconds.
 Estimated time until completion: 6 seconds.
-Split R-hat (ESS): f(x) 1.027 (181), sigma^2 1.011 (308); 4 chains of 244 draws.
-Sampling error of the mean prediction: 0.00004 of the variance of y (4 chains).
-1969 / 4000 draws after the burn-in, 49.4% of the iterations in 4 seconds.
+Split R-hat (ESS): f(x) 1.014 (432), sigma^2 1.008 (678); 4 chains of 404 draws.
+Sampling error of the mean prediction: 0.000037 of the variance of y (4 chains).
+2520 / 4000 draws after the burn-in, 63.1% of the iterations in 6 seconds.
 Estimated time until completion: 4 seconds.
-Split R-hat (ESS): f(x) 1.011 (498), sigma^2 1.006 (666); 4 chains of 480 draws.
-Sampling error of the mean prediction: 0.000026 of the variance of y (4 chains).
-2808 / 4000 draws after the burn-in, 70.3% of the iterations in 6 seconds.
-Estimated time until completion: 3 seconds.
-Split R-hat (ESS): f(x) 1.007 (587), sigma^2 1.004 (720); 4 chains of 688 draws.
-Sampling error of the mean prediction: 0.000019 of the variance of y (4 chains).
-3394 / 4000 draws after the burn-in, 84.9% of the iterations in 8 seconds.
-Estimated time until completion: 1 seconds.
-Split R-hat (ESS): f(x) 1.006 (704), sigma^2 1.004 (895); 4 chains of 835 draws.
-Sampling error of the mean prediction: 0.000015 of the variance of y (4 chains).
-4000 / 4000 draws after the burn-in, 100% of the iterations in 10 seconds (done).
-Split R-hat (ESS): f(x) 1.004 (891), sigma^2 1.002 (1080); 4 chains of 1000 draws.
-Sampling error of the mean prediction: 0.000011 of the variance of y (4 chains).
------ now
-977 / 4000 draws after the burn-in, 24.7% of the iterations in 2 seconds.
-Estimated time until completion: 7 seconds.
-Split R-hat (ESS): f(x) 1.024 (192), sigma^2 1.011 (320); 4 chains of 240 draws.
-Sampling error of the mean prediction: 0.000041 of the variance of y (4 chains).
-1910 / 4000 draws after the burn-in, 47.9% of the iterations in 4 seconds.
-Estimated time until completion: 5 seconds.
-Split R-hat (ESS): f(x) 1.011 (488), sigma^2 1.006 (659); 4 chains of 473 draws.
-Sampling error of the mean prediction: 0.000025 of the variance of y (4 chains).
-2876 / 4000 draws after the burn-in, 72% of the iterations in 6 seconds.
+Split R-hat (ESS): f(x) 1.010 (643), sigma^2 1.008 (955); 4 chains of 623 draws.
+Sampling error of the mean prediction: 0.000017 of the variance of y (4 chains).
+3364 / 4000 draws after the burn-in, 84.2% of the iterations in 8 seconds.
 Estimated time until completion: 2 seconds.
-Split R-hat (ESS): f(x) 1.008 (651), sigma^2 1.004 (771); 4 chains of 715 draws.
-Sampling error of the mean prediction: 0.000018 of the variance of y (4 chains).
-3745 / 4000 draws after the burn-in, 93.7% of the iterations in 8 seconds.
-Estimated time until completion: 1 seconds.
-Split R-hat (ESS): f(x) 1.005 (863), sigma^2 1.003 (1018); 4 chains of 931 draws.
-Sampling error of the mean prediction: 0.000013 of the variance of y (4 chains).
-4000 / 4000 draws after the burn-in, 100% of the iterations in 9 seconds (done).
-Split R-hat (ESS): f(x) 1.004 (891), sigma^2 1.002 (1080); 4 chains of 1000 draws.
-Sampling error of the mean prediction: 0.000011 of the variance of y (4 chains).
-##### line 1538 (0.0 s) same
+Split R-hat (ESS): f(x) 1.010 (786), sigma^2 1.005 (996); 4 chains of 831 draws.
+Sampling error of the mean prediction: 0.0000096 of the variance of y (4 chains).
+4000 / 4000 draws after the burn-in, 100% of the iterations in 10 seconds (done).
+Split R-hat (ESS): f(x) 1.009 (867), sigma^2 1.005 (1188); 4 chains of 1000 draws.
+Sampling error of the mean prediction: 0.0000076 of the variance of y (4 chains).
+----- now
+833 / 4000 draws after the burn-in, 21.1% of the iterations in 2 seconds.
+Estimated time until completion: 8 seconds.
+Split R-hat (ESS): f(x) 1.036 (177), sigma^2 1.025 (269); 4 chains of 201 draws.
+Sampling error of the mean prediction: 0.000047 of the variance of y (4 chains).
+1645 / 4000 draws after the burn-in, 41.3% of the iterations in 4 seconds.
+Estimated time until completion: 6 seconds.
+Split R-hat (ESS): f(x) 1.014 (432), sigma^2 1.008 (678); 4 chains of 404 draws.
+Sampling error of the mean prediction: 0.000037 of the variance of y (4 chains).
+2520 / 4000 draws after the burn-in, 63.1% of the iterations in 6 seconds.
+Estimated time until completion: 4 seconds.
+Split R-hat (ESS): f(x) 1.010 (643), sigma^2 1.008 (955); 4 chains of 623 draws.
+Sampling error of the mean prediction: 0.000017 of the variance of y (4 chains).
+3364 / 4000 draws after the burn-in, 84.2% of the iterations in 8 seconds.
+Estimated time until completion: 2 seconds.
+Split R-hat (ESS): f(x) 1.010 (786), sigma^2 1.005 (996); 4 chains of 831 draws.
+Sampling error of the mean prediction: 0.0000096 of the variance of y (4 chains).
+4000 / 4000 draws after the burn-in, 100% of the iterations in 10 seconds (done).
+Split R-hat (ESS): f(x) 1.009 (867), sigma^2 1.005 (1188); 4 chains of 1000 draws.
+Sampling error of the mean prediction: 0.0000076 of the variance of y (4 chains).
+##### line 1539 (0.0 s) same
 natural <- bart_machine_wait(natural)
 ----- vignette
 ----- now
-##### line 1552 (0.2 s) same
+##### line 1553 (0.3 s) same
 unlist(summary(natural, verbose = FALSE)[c("rhat", "sampling_error")])
 ----- vignette
           rhat sampling_error 
-  1.004165e+00   1.112519e-05 
+  1.009105e+00   7.623546e-06 
 ----- now
           rhat sampling_error 
-  1.004165e+00   1.112519e-05 
-##### line 1566 (6.9 s) same
+  1.009105e+00   7.623546e-06 
+##### line 1567 (5.7 s) same
 build <- bartMachine(X, y, num_samples = 4000, num_chains = 4, seed = 1,
     verbose = FALSE, wait = FALSE)
 bart_machine_watch(build, verbose = FALSE)
 ----- vignette
 ----- now
-##### line 1597 (2.2 s)
+##### line 1598 (2.2 s) same
 manual <- start()
 Sys.sleep(2)
 bart_machine_progress(manual)
 bart_machine_stop(manual)
 manual <- bart_machine_wait(manual)
 ----- vignette
-634 / 4000 draws after the burn-in, 16.1% of the iterations in 2 seconds.
-Estimated time until completion: 11 seconds.
-Split R-hat (ESS): f(x) 1.025 (159), sigma^2 1.013 (276); 4 chains of 156 draws.
-Sampling error of the mean prediction: 0.000061 of the variance of y (4 chains).
+813 / 4000 draws after the burn-in, 20.6% of the iterations in 2 seconds.
+Estimated time until completion: 8 seconds.
+Split R-hat (ESS): f(x) 1.038 (178), sigma^2 1.026 (275); 4 chains of 198 draws.
+Sampling error of the mean prediction: 0.000049 of the variance of y (4 chains).
 Stopping: bart_machine_wait() returns the model with the draws that there are.
 ----- now
-887 / 4000 draws after the burn-in, 22.4% of the iterations in 2 seconds.
-Estimated time until completion: 7 seconds.
-Split R-hat (ESS): f(x) 1.022 (206), sigma^2 1.007 (356); 4 chains of 219 draws.
-Sampling error of the mean prediction: 0.000045 of the variance of y (4 chains).
+813 / 4000 draws after the burn-in, 20.6% of the iterations in 2 seconds.
+Estimated time until completion: 8 seconds.
+Split R-hat (ESS): f(x) 1.038 (178), sigma^2 1.026 (275); 4 chains of 198 draws.
+Sampling error of the mean prediction: 0.000049 of the variance of y (4 chains).
 Stopping: bart_machine_wait() returns the model with the draws that there are.
-##### line 1621 (0.1 s)
+##### line 1622 (0.2 s) same
 sigsq <- function(model) bart_machine_convergence_diagnostics(model,
     verbose = FALSE)$diagnostics[1, c("rhat", "ess_bulk")]
 data.frame(model = c("natural end", "manual stop"),
@@ -542,13 +542,13 @@ data.frame(model = c("natural end", "manual stop"),
     rmse_train = round(c(natural$rmse_train, manual$rmse_train), 3))
 ----- vignette
         model draws rhat ess_bulk rmse_train
-1 natural end  4000 1.00  1080.22      0.059
-2 manual stop   680 1.01   294.91      0.059
+1 natural end  4000 1.00  1187.91      0.059
+2 manual stop   880 1.02   314.48      0.059
 ----- now
         model draws rhat ess_bulk rmse_train
-1 natural end  4000 1.00  1080.22      0.059
-2 manual stop   952 1.01   303.56      0.059
-##### line 1645 (2.2 s) same
+1 natural end  4000 1.00  1187.91      0.059
+2 manual stop   880 1.02   314.48      0.059
+##### line 1646 (2.3 s) same
 again <- bartMachine(X, y,
     num_samples = manual$num_iterations_after_burn_in, thin = 100,
     num_chains = 4, seed = 1, verbose = FALSE)
@@ -557,7 +557,7 @@ identical(predict(again, X), predict(manual, X))
 [1] TRUE
 ----- now
 [1] TRUE
-##### line 1689 (0.0 s) same
+##### line 1690 (0.0 s) same
 round(calc_credible_intervals(bart_machine_cv, X[100, ], 
     conf_level = 0.95), 2)
 ----- vignette
@@ -566,7 +566,7 @@ round(calc_credible_intervals(bart_machine_cv, X[100, ],
 ----- now
      ci_lower ci_upper
 [1,]     8.75     8.99
-##### line 1697 (0.0 s) same
+##### line 1698 (0.0 s) same
 round(calc_prediction_intervals(bart_machine_cv, X[100, ], 
     conf_level = 0.95), 2)
 ----- vignette
@@ -575,7 +575,7 @@ round(calc_prediction_intervals(bart_machine_cv, X[100, ],
 ----- now
      pi_lower pi_upper
 [1,]     8.66     9.07
-##### line 1728 (0.0 s) same
+##### line 1729 (0.0 s) same
 set.seed(13)
 X_test <- data.frame(matrix(runif(10000 * 10), ncol = 10))
 f_test <- 10 * sin(pi * X_test$X1 * X_test$X2) +
@@ -583,42 +583,42 @@ f_test <- 10 * sin(pi * X_test$X1 * X_test$X2) +
 y_test <- f_test + rnorm(10000)
 ----- vignette
 ----- now
-##### line 1735 (0.1 s) same
+##### line 1736 (0.2 s) same
 ci <- calc_credible_intervals(bart_machine_fr, X_test)
 mean(ci[, 1] <= f_test & f_test <= ci[, 2])
 ----- vignette
 [1] 0.9733
 ----- now
 [1] 0.9733
-##### line 1742 (0.5 s) same
+##### line 1743 (0.5 s) same
 pred <- calc_prediction_intervals(bart_machine_fr, X_test)
 mean(pred[, 1] <= y_test & y_test <= pred[, 2])
 ----- vignette
 [1] 0.9705
 ----- now
 [1] 0.9705
-##### line 1749 (1.2 s) same
+##### line 1750 (0.8 s) same
 plot_y_vs_yhat(bart_machine_fr, X_test[1:500, ], f_test[1:500],
     credible_intervals = TRUE)
 plot_y_vs_yhat(bart_machine_fr, X_test[1:500, ], y_test[1:500],
     prediction_intervals = TRUE)
 ----- vignette
 ----- now
-##### line 1838 (1.9 s) same
+##### line 1839 (1.4 s) same
 check_calibration(bart_machine_cv, seed = 1)
 ----- vignette
       test  statistic df   p_value   n
-1 location  0.6240070 NA 0.5326230 160
-2   spread -0.7411229 NA 0.4586189 160
-3 skewness -1.0195363 NA 0.3079484 160
-4  omnibus  1.9781021  3 0.5769641 160
+1 location  0.6445189 NA 0.5192390 160
+2   spread -0.6759022 NA 0.4991028 160
+3 skewness -0.9290196 NA 0.3528789 160
+4  omnibus  1.7353259  3 0.6291088 160
 ----- now
       test  statistic df   p_value   n
-1 location  0.6240070 NA 0.5326230 160
-2   spread -0.7411229 NA 0.4586189 160
-3 skewness -1.0195363 NA 0.3079484 160
-4  omnibus  1.9781021  3 0.5769641 160
-##### line 1859 (3.0 s) same
+1 location  0.6445189 NA 0.5192390 160
+2   spread -0.6759022 NA 0.4991028 160
+3 skewness -0.9290196 NA 0.3528789 160
+4  omnibus  1.7353259  3 0.6291088 160
+##### line 1860 (2.4 s) same
 set.seed(1)
 n <- 400
 X_count <- data.frame(x1 = runif(n), x2 = runif(n))
@@ -639,7 +639,7 @@ check_calibration(poisson, seed = 1)
 2   spread  18.590045 NA 3.868561e-77 400
 3 skewness  -2.962469 NA 3.051826e-03 400
 4  omnibus 375.236431  3 5.113164e-81 400
-##### line 1917 (0.7 s) same
+##### line 1918 (0.5 s) same
 check_posterior_predictive(poisson, seed = 1)
 ----- vignette
     statistic  observed      mean     lower     upper p_value num_draws
@@ -653,7 +653,7 @@ check_posterior_predictive(poisson, seed = 1)
 2    variance 33.962249 17.657941 13.679826 22.223800   0.000      1000
 3    skewness  2.358803  2.513833  1.697597  3.802644   0.878      1000
 4         max 42.000000 34.873000 24.000000 50.000000   0.332      1000
-##### line 1937 (4.3 s) same
+##### line 1938 (3.4 s) same
 lpd <- list(poisson = log_predictive_density(poisson, seed = 1),
     nb = log_predictive_density(negative_binomial, seed = 1))
 do.call(rbind, lpd)
@@ -665,7 +665,7 @@ nb        -1058.751 21.03030 -2.646878 400
         log_density       se      mean   n
 poisson   -1447.268 60.90164 -3.618170 400
 nb        -1058.751 21.03030 -2.646878 400
-##### line 1959 (0.7 s) same
+##### line 1960 (0.5 s) same
 set.seed(1)
 n <- 500
 X_region <- data.frame(x1 = runif(n), x2 = runif(n), x3 = runif(n))
@@ -686,7 +686,7 @@ regions[, c("region", "n", "mean_error", "p_value")]
 2 x2 <= 0.7776 & x3 <= 0.8824 345 -0.2106883   0.145
 3  x2 <= 0.7776 & x3 > 0.8824  43  0.2661251   0.970
 4  x2 > 0.7776 & x3 <= 0.6982  83 -0.1460732   1.000
-##### line 1990 (0.3 s) same
+##### line 1991 (0.2 s) same
 new_cars <- X[1:3, ]
 new_cars$horsepower <- c(100, 200, 600)
 new_cars$width <- c(66, 66, 90)
@@ -701,12 +701,12 @@ check_extrapolation(bart_machine_cv, new_cars)
 1    0.02560638   FALSE       1                  
 2    0.67449839   FALSE       2                  
 3    3.98780650    TRUE      77 width, horsepower
-##### line 2023 (0.8 s)
+##### line 2024 (0.6 s)
 investigate_var_importance(bart_machine_cv, num_replicates = 20)
 ----- vignette
 ----- now
 ....................
-##### line 2052 (0.2 s)
+##### line 2053 (0.2 s)
 vi <- investigate_var_importance(bart_machine_cv, type = "trees",
     num_replicates = 5, plot = FALSE)
 round(head(vi$avg_var_props, 5), 3)
@@ -717,7 +717,7 @@ round(head(vi$avg_var_props, 5), 3)
 .....
  horsepower curb_weight       width    city_mpg      length 
       0.089       0.089       0.074       0.067       0.061 
-##### line 2162 (148.5 s)
+##### line 2163 (133.9 s)
 cov_importance_test(bart_machine_cv, covariates = "width")
 cov_importance_test(bart_machine_cv, covariates = "body_style")
 cov_importance_test(bart_machine_cv, covariates = c("width",
@@ -733,7 +733,7 @@ p_val =  0.980198
 bartMachine test for importance of covariate(s): body_style 
 ..................................................
 ..................................................
-p_val =  0.5247525 
+p_val =  0.5346535 
 bartMachine test for importance of 10 covariates 
 ..................................................
 ..................................................
@@ -742,7 +742,7 @@ bartMachine omnibus test for covariate importance
 ..................................................
 ..................................................
 p_val =  0.00990099 
-##### line 2238 (11.2 s)
+##### line 2239 (7.4 s)
 linearity_test(X = X, y = y, seed = 1)$pval
 ----- vignette
 [1] 0.00990099
@@ -755,12 +755,12 @@ bartMachine omnibus test for covariate importance
 ..................................................
 p_val =  0.00990099 
 [1] 0.00990099
-##### line 2295 (1.2 s) same
+##### line 2296 (0.7 s) same
 pd_plot(bart_machine_cv, j = "horsepower")
 pd_plot(bart_machine_cv, j = "stroke")
 ----- vignette
 ----- now
-##### line 2347 (0.5 s)
+##### line 2348 (0.4 s)
 bart_machine_trees <- bartMachine(X, y, num_trees = 3, num_samples = 4,
     num_chains = 1, seed = 10, print_tree_illustrations = TRUE)
 list.files(pattern = "^BART_sample")
@@ -774,7 +774,7 @@ evaluating in sample data...done
 printing the illustrations of the trees of 4 posterior samples, which is slow...
 [1] "BART_sample_00001.png" "BART_sample_00002.png" "BART_sample_00003.png"
 [4] "BART_sample_00004.png"
-##### line 2405 (0.3 s)
+##### line 2406 (0.1 s)
 data("automobile", package = "bartMachine")
 y <- automobile$log_price
 X <- automobile; X$log_price <- NULL
@@ -785,7 +785,7 @@ bart_machine <- bartMachine(X, y, use_missing_data = TRUE,
 bartMachine initializing with 50 trees...
 Now building bartMachine for regression...Covariate importance prior ON. Missing data feature ON. Missingness used as covariates. 
 evaluating in sample data...done
-##### line 2418 (0.1 s)
+##### line 2419 (0.0 s)
 bart_machine
 ----- vignette
 bartMachine v2.3.0 for regression
@@ -816,7 +816,7 @@ bartMachine v2.4.0 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
-built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.016 
 avg sigsq estimate after burn-in: 0.00879 
@@ -833,14 +833,14 @@ p-val for zero-mean noise: 0.94426
 
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
-##### line 2474 (0.2 s)
+##### line 2475 (0.1 s)
 bart_machine <- bartMachine(X, y, use_missing_data = TRUE, seed = 1)
 ----- vignette
 ----- now
 bartMachine initializing with 50 trees...
 Now building bartMachine for regression...Covariate importance prior ON. Missing data feature ON. 
 evaluating in sample data...done
-##### line 2485 (0.0 s) same
+##### line 2486 (0.0 s) same
 x_star <- X[20, ]
 round(calc_credible_intervals(bart_machine, x_star), 2)
 ----- vignette
@@ -849,7 +849,7 @@ round(calc_credible_intervals(bart_machine, x_star), 2)
 ----- now
      ci_lower ci_upper
 [1,]     8.62      8.9
-##### line 2493 (0.0 s) same
+##### line 2494 (0.0 s) same
 is.na(x_star[c("curb_weight", "symboling")]) <- TRUE
 round(calc_credible_intervals(bart_machine, x_star), 2)
 ----- vignette
@@ -858,7 +858,7 @@ round(calc_credible_intervals(bart_machine, x_star), 2)
 ----- now
      ci_lower ci_upper
 [1,]     8.61     9.31
-##### line 2523 (4.2 s)
+##### line 2524 (2.4 s)
 vs <- var_selection_by_permute(bart_machine, bottom_margin = 10)
 vs$important_vars_local_names
 ----- vignette
@@ -874,19 +874,19 @@ vs$important_vars_local_names
 [3] "city_mpg"               "wheel_base"            
 [5] "width"                  "body_style_convertible"
 [7] "engine_type_ohc"        "engine_type_l"         
-##### line 2533 (0.0 s) same
+##### line 2534 (0.0 s) same
 vs$important_vars_global_max_names
 ----- vignette
 [1] "horsepower"  "curb_weight"
 ----- now
 [1] "horsepower"  "curb_weight"
-##### line 2539 (0.0 s) same
+##### line 2540 (0.0 s) same
 vs$important_vars_global_se_names
 ----- vignette
 [1] "horsepower"             "body_style_convertible"
 ----- now
 [1] "horsepower"             "body_style_convertible"
-##### line 2586 (14.7 s)
+##### line 2587 (20.6 s)
 var_selection_by_permute_cv(bart_machine)
 ----- vignette
 cross-validation of the selection rules in 5 folds
@@ -925,13 +925,13 @@ $important_vars_cv
 [5] "horsepower"             "length"                
 [7] "peak_rpm"               "width"                 
 
-##### line 2641 (0.0 s) same
+##### line 2642 (0.0 s) same
 p <- 5
 p0 <- 95
 prior <- c(rep(10, times = p), rep(1, times = p0))
 ----- vignette
 ----- now
-##### line 2652 (0.0 s) same
+##### line 2653 (0.0 s) same
 gen_friedman_data = function(n, p, sigma){
     if (p < 5){stop("p must be greater than or equal to 5")}
     X <- matrix(runif(n * p), nrow = n, ncol = p)
@@ -951,7 +951,7 @@ Xtest <- fr_data[, 2:101]
 ytest <- fr_data$y
 ----- vignette
 ----- now
-##### line 2679 (0.3 s)
+##### line 2680 (0.4 s)
 bart_machine <- bartMachine(X, y, sparse = FALSE, seed = 1)
 bart_machine_informed <- bartMachine(X, y, cov_prior_vec = prior,
     sparse = FALSE, seed = 1)
@@ -966,13 +966,13 @@ bartMachine initializing with 50 trees...
 Now building bartMachine for regression...Covariate importance prior ON. 
 evaluating in sample data...done
 [1] 1.570589
-##### line 2688 (0.0 s) same
+##### line 2689 (0.0 s) same
 bart_predict_for_test_data(bart_machine_informed, Xtest, ytest)$rmse
 ----- vignette
 [1] 1.247462
 ----- now
 [1] 1.247462
-##### line 2706 (0.3 s)
+##### line 2707 (0.4 s)
 bart_machine_sparse <- bartMachine(X, y, sparse = TRUE, seed = 1)
 bart_predict_for_test_data(bart_machine_sparse, Xtest, ytest)$rmse
 ----- vignette
@@ -982,7 +982,7 @@ bartMachine initializing with 50 trees...
 Now building bartMachine for regression...
 evaluating in sample data...done
 [1] 1.230399
-##### line 2713 (0.0 s) same
+##### line 2714 (0.0 s) same
 round(sort(bart_machine_sparse$fit$split_probs, decreasing = TRUE)[1:7], 3)
 ----- vignette
    X1    X2    X4    X3    X5   X14    X7 
@@ -990,7 +990,7 @@ round(sort(bart_machine_sparse$fit$split_probs, decreasing = TRUE)[1:7], 3)
 ----- now
    X1    X2    X4    X3    X5   X14    X7 
 0.284 0.253 0.158 0.142 0.089 0.007 0.007 
-##### line 2765 (1.4 s)
+##### line 2766 (2.3 s)
 set.seed(12)
 fr_data <- gen_friedman_data(500, 10, sigma)
 y <- fr_data$y
@@ -1004,7 +1004,7 @@ bartMachine initializing with 50 trees...
 Now building bartMachine for regression...
 evaluating in sample data...done
 .........................
-##### line 2828 (0.2 s)
+##### line 2829 (0.2 s)
 fr_data <- gen_friedman_data(1000, 10, sigma)
 Xtest <- fr_data[, 2:11]
 ytest <- fr_data$y
@@ -1018,13 +1018,13 @@ bartMachine initializing with 50 trees...
 Now building bartMachine for regression...
 evaluating in sample data...done
 [1] 1.218388
-##### line 2839 (0.0 s) same
+##### line 2840 (0.0 s) same
 bart_predict_for_test_data(bart_machine_constrained, Xtest, ytest)$rmse
 ----- vignette
 [1] 1.181743
 ----- now
 [1] 1.181743
-##### line 2865 (0.3 s)
+##### line 2866 (0.3 s)
 set.seed(2)
 gen_heavy_tailed_data <- function(n) {
     X <- data.frame(matrix(exp(2 * rnorm(n * 3)), ncol = 3))
@@ -1046,13 +1046,13 @@ bartMachine initializing with 50 trees...
 Now building bartMachine for regression...Split point grid ON (num_cuts = 100). 
 evaluating in sample data...done
 [1] 42.26121
-##### line 2881 (0.0 s) same
+##### line 2882 (0.0 s) same
 bart_predict_for_test_data(bart_machine_grid, test$X, test$y)$rmse
 ----- vignette
 [1] 36.35189
 ----- now
 [1] 36.35189
-##### line 2915 (0.2 s) same
+##### line 2919 (0.2 s) same
 set.seed(1)
 n <- 300
 X_sim <- data.frame(x1 = runif(n), x2 = runif(n),
@@ -1066,17 +1066,17 @@ lp <- get_linear_part(bm)
 quantile(lp$beta[, "x1"], c(0.025, 0.5, 0.975))
 ----- vignette
     2.5%      50%    97.5% 
-2.806565 2.961763 3.117467 
+2.822310 2.975146 3.119302 
 ----- now
     2.5%      50%    97.5% 
-2.806565 2.961763 3.117467 
-##### line 2932 (0.0 s) same
+2.822310 2.975146 3.119302 
+##### line 2936 (0.0 s) same
 round(cor(b, colMeans(lp$random_intercepts)), 3)
 ----- vignette
-[1] 0.999
+[1] 1
 ----- now
-[1] 0.999
-##### line 2955 (0.5 s) same
+[1] 1
+##### line 2959 (0.9 s) same
 set.seed(2)
 n <- 400
 X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
@@ -1100,7 +1100,7 @@ naive 1.12 1.85 2.29
 truth 1.20 2.00 2.80
 aft   1.11 2.03 2.80
 naive 1.12 1.85 2.29
-##### line 2987 (0.0 s) same
+##### line 2991 (0.0 s) same
 curves <- bart_machine_aft_survival(aft, grid, times = c(5, 10, 20, 40))
 round(curves$survival, 3)
 ----- vignette
@@ -1113,7 +1113,7 @@ round(curves$survival, 3)
 [1,] 0.058 0.000 0.000 0.000
 [2,] 0.907 0.192 0.001 0.000
 [3,] 1.000 0.940 0.273 0.003
-##### line 2997 (0.0 s) same
+##### line 3001 (0.0 s) same
 curves$median_survival
 ----- vignette
    estimate     lower     upper
@@ -1125,7 +1125,7 @@ curves$median_survival
 1  3.049146  2.490416  3.664041
 2  7.581713  6.354699  9.220342
 3 16.441463 13.348138 20.547744
-##### line 3027 (0.9 s) same
+##### line 3031 (1.0 s) same
 set.seed(4)
 n <- 500
 X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
@@ -1138,7 +1138,7 @@ round(bart_machine_get_sd_posterior(het, new)$sd_hat, 2)
 [1] 0.16 0.60 0.96
 ----- now
 [1] 0.16 0.60 0.96
-##### line 3040 (0.0 s) same
+##### line 3044 (0.0 s) same
 round(calc_prediction_intervals(het, new), 2)
 ----- vignette
      pi_lower pi_upper
@@ -1150,7 +1150,7 @@ round(calc_prediction_intervals(het, new), 2)
 [1,]     1.50     2.73
 [2,]     0.83     3.45
 [3,]     0.16     4.13
-##### line 3061 (1.1 s) same
+##### line 3065 (1.3 s) same
 set.seed(6)
 f <- function(X) 5 * X$x1 + 3 * X$x2
 s <- function(X) 0.05 + 2.5 * X$x1^2
@@ -1164,7 +1164,7 @@ het <- bartMachine(X_train, y_train, heteroskedastic = TRUE, seed = 6,
     num_chains = 1, verbose = FALSE)
 ----- vignette
 ----- now
-##### line 3102 (0.2 s) same
+##### line 3106 (0.3 s) same
 error <- function(m) sqrt(mean((f(X_test) - predict(m, X_test))^2))
 round(c(plain = error(plain), heteroskedastic = error(het)), 3)
 ----- vignette
@@ -1173,7 +1173,7 @@ round(c(plain = error(plain), heteroskedastic = error(het)), 3)
 ----- now
           plain heteroskedastic 
           0.504           0.302 
-##### line 3117 (1.9 s) same
+##### line 3121 (2.3 s) same
 noise <- cut(s(X_test), quantile(s(X_test), 0:3 / 3),
     include.lowest = TRUE, labels = c("low", "middle", "high"))
 coverage <- function(m){
@@ -1189,7 +1189,7 @@ heteroskedastic 0.946  0.973 0.906
                   low middle  high
 plain           1.000  0.992 0.711
 heteroskedastic 0.946  0.973 0.906
-##### line 3140 (0.7 s) same
+##### line 3144 (1.0 s) same
 check_assumption_homoskedasticity(plain, seed = 6)
 ----- vignette
            test  statistic df      p_value   n
@@ -1201,7 +1201,7 @@ check_assumption_homoskedasticity(plain, seed = 6)
 1 breusch_pagan 98.6986820  3 2.959951e-21 500
 2         white 74.8543705  2 5.566471e-17 500
 3          bart  0.5242429 NA 1.960784e-02 500
-##### line 3154 (0.9 s) same
+##### line 3158 (0.9 s) same
 y_flat <- f(X_train) + rnorm(500, 0, 1)
 plain_flat <- bartMachine(X_train, y_flat, seed = 6, num_chains = 1,
     verbose = FALSE)
@@ -1216,7 +1216,7 @@ check_assumption_homoskedasticity(plain_flat, seed = 6)
 1 breusch_pagan 1.1065051  3 0.7755040 500
 2         white 2.0114700  2 0.3657757 500
 3          bart 0.1661536 NA 0.5098039 500
-##### line 3175 (0.5 s) same
+##### line 3179 (0.4 s) same
 set.seed(8)
 y_mult <- exp(1 + 2 * X_train$x1 + X_train$x2 + rnorm(500, 0, 0.5))
 log_fit <- bartMachine(X_train, y_mult, response_transform = "log",
@@ -1225,7 +1225,7 @@ y_hat <- predict(log_fit, X_test)
 y_interval <- calc_prediction_intervals(log_fit, X_test)
 ----- vignette
 ----- now
-##### line 3232 (1.3 s) same
+##### line 3236 (0.4 s) same
 set.seed(11)
 X_skew <- data.frame(x1 = runif(500), x2 = runif(500))
 y_skew <- 4 * X_skew$x1 + (0.5 + X_skew$x1) * rexp(500)
@@ -1247,7 +1247,7 @@ round(data.frame(q05 = predict(q05, three_rows), true_q05 = truth(0.05),
 1 0.42     0.43 2.09     2.20
 2 2.04     2.05 4.31     5.00
 3 3.71     3.67 6.82     7.79
-##### line 3256 (0.9 s) same
+##### line 3260 (0.3 s) same
 X_fresh <- data.frame(x1 = runif(5000), x2 = runif(5000))
 y_fresh <- 4 * X_fresh$x1 + (0.5 + X_fresh$x1) * rexp(5000)
 round(c(below = mean(y_fresh < predict(q05, X_fresh)),
@@ -1258,7 +1258,7 @@ below above
 ----- now
 below above 
 0.075 0.078 
-##### line 3282 (1.5 s) same
+##### line 3286 (0.4 s) same
 set.seed(12)
 y_exp <- 4 * X_skew$x1 + rexp(500)
 any_shape <- bartMachine(X_skew, y_exp, nonparametric_errors = TRUE,
@@ -1281,7 +1281,7 @@ round(data.frame(error = errors_at, truth = dexp(errors_at + 1),
 3  0.00 0.368    0.404       0.308       0.512
 4  1.00 0.135    0.126       0.092       0.159
 5  3.00 0.018    0.019       0.011       0.027
-##### line 3300 (18.5 s) same
+##### line 3304 (7.8 s) same
 normal <- bartMachine(X_skew, y_exp, seed = 12, num_chains = 1,
     verbose = FALSE)
 y_fresh <- 4 * X_fresh$x1 + rexp(5000)
@@ -1298,7 +1298,7 @@ normal    0.000 0.046
           below above
 any_shape 0.008 0.020
 normal    0.000 0.046
-##### line 3329 (1.4 s) same
+##### line 3333 (0.6 s) same
 set.seed(13)
 X_visits <- data.frame(x1 = runif(500), x2 = runif(500))
 hours <- runif(500, 1, 5)
@@ -1317,7 +1317,7 @@ round(cbind(truth = c(1, 1, 4) * exp(1 + three_rows$x1), expected), 2)
 1  3.00  3.10     2.17     4.15        0       10      0.15
 2  4.48  4.77     3.46     6.13        0       15      0.08
 3 26.74 37.74    24.28    54.91        4      109      0.00
-##### line 3345 (0.0 s) same
+##### line 3349 (0.0 s) same
 round(quantile(visit_model$dispersion, c(0.025, 0.5, 0.975)), 2)
 ----- vignette
  2.5%   50% 97.5% 
@@ -1325,7 +1325,7 @@ round(quantile(visit_model$dispersion, c(0.025, 0.5, 0.975)), 2)
 ----- now
  2.5%   50% 97.5% 
  1.85  2.18  2.55 
-##### line 3372 (1.4 s) same
+##### line 3376 (1.0 s) same
 set.seed(1)
 bart_machine_arr <- bartMachineArr(bart_machine, R = 10)
 y_hat_arr <- predict_bartMachineArr(bart_machine_arr, Xtest)
@@ -1334,7 +1334,7 @@ sqrt(mean((y_hat_arr - ytest)^2))
 [1] 1.187795
 ----- now
 [1] 1.187795
-##### line 3400 (0.3 s)
+##### line 3404 (0.3 s)
 bart_machine <- bartMachine(X, y, seed = 1)
 saveRDS(bart_machine, "bart_demo.rds")
 ----- vignette
@@ -1342,7 +1342,7 @@ saveRDS(bart_machine, "bart_demo.rds")
 bartMachine initializing with 50 trees...
 Now building bartMachine for regression...
 evaluating in sample data...done
-##### line 3410 (0.0 s) same
+##### line 3414 (0.0 s) same
 library("bartMachine")
 bart_machine <- readRDS("bart_demo.rds")
 predict(bart_machine, X[1:4, ])
@@ -1350,7 +1350,7 @@ predict(bart_machine, X[1:4, ])
 [1] 11.793451 22.800002 17.371068  4.943553
 ----- now
 [1] 11.793451 22.800002 17.371068  4.943553
-##### line 3433 (0.4 s) same
+##### line 3437 (0.4 s) same
 bart_machine_export(bart_machine, "bart_demo_export.rds")
 str(readRDS("bart_demo_export.rds"), max.level = 1)
 ----- vignette
@@ -1379,7 +1379,7 @@ List of 11
  $ samples       :'data.frame':	1000 obs. of  2 variables:
  $ in_sample     :List of 6
  $ settings      :List of 27
-##### line 3487 (0.1 s) same
+##### line 3491 (0.1 s) same
 bart_machine_save(bart_machine, "bart_demo.bart")
 file.size("bart_demo.bart") / 1e6
 loaded <- bart_machine_load("bart_demo.bart")
@@ -1390,7 +1390,7 @@ identical(predict(loaded, X[1:4, ]), predict(bart_machine, X[1:4, ]))
 ----- now
 [1] 1.29143
 [1] TRUE
-##### line 3571 (0.6 s)
+##### line 3575 (0.4 s)
 set_bart_machine_num_cores(4)
 bm4 <- bartMachine(X, y, num_chains = 4, seed = 1)
 set_bart_machine_num_cores(1)
@@ -1408,7 +1408,7 @@ bartMachine initializing with 50 trees...
 Now building bartMachine for regression...
 evaluating in sample data...done
 [1] TRUE
-##### line 3623 (6.1 s)
+##### line 3627 (7.5 s)
 set_bart_machine_num_cores(4)
 data("Pima.te", package = "MASS")
 X <- data.frame(Pima.te[, -8])
@@ -1426,7 +1426,7 @@ bartMachine now using 4 cores.
 bartMachine initializing with 200 trees...
 Now building bartMachine for classification where "No" is considered the target level...
 evaluating in sample data...done
-##### line 3634 (0.2 s)
+##### line 3638 (0.1 s)
 bart_machine_cv
 ----- vignette
 bartMachine v2.3.0 for classification
@@ -1454,7 +1454,7 @@ bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.7 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+built in 1.2 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 sampling error of the mean prediction: 0.00018 of the variance of y (4 chains)
@@ -1468,7 +1468,7 @@ use errors        0.154         0.165        0.157
 
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
-##### line 3663 (0.0 s) same
+##### line 3667 (0.0 s) same
 round(bart_machine_cv$cv_stats[, c("k", "num_trees", "oos_error")], 4)
 ----- vignette
      k num_trees oos_error
@@ -1478,7 +1478,7 @@ round(bart_machine_cv$cv_stats[, c("k", "num_trees", "oos_error")], 4)
      k num_trees oos_error
 [1,] 2       200    0.1577
 [2,] 2        50    0.1580
-##### line 3703 (0.3 s)
+##### line 3707 (0.5 s)
 bartMachine(X, y, prob_rule_class = 0.7, seed = 1)
 ----- vignette
 bartMachine v2.3.0 for classification
@@ -1509,7 +1509,7 @@ bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
-built in 0.3 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
+built in 0.4 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 sampling error of the mean prediction: 0.00044 of the variance of y (4 chains)
@@ -1523,7 +1523,7 @@ use errors        0.064         0.326        0.178
 
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
-##### line 3735 (2.2 s) same
+##### line 3739 (2.9 s) same
 oos_stats <- k_fold_cv(X, y, k_folds = 10, seed = 1)
 oos_stats$confusion_matrix
 ----- vignette
@@ -1536,7 +1536,7 @@ use errors        0.199         0.302        0.226
 actual No       197.000        26.000        0.117
 actual Yes       49.000        60.000        0.450
 use errors        0.199         0.302        0.226
-##### line 3745 (0.0 s)
+##### line 3749 (0.0 s) same
 oos_stats[c("brier_score", "log_loss")]
 ----- vignette
 $brier_score
@@ -1551,14 +1551,14 @@ $brier_score
 $log_loss
 [1] 0.4595751
 
-##### line 3766 (0.1 s)
+##### line 3770 (0.1 s)
 round(predict(bart_machine_cv, X[1 : 2, ], type = "prob"), 3)
 ----- vignette
 [1] 0.363 0.902
 ----- now
 predicting probabilities where "No" is considered the target level...
 [1] 0.363 0.902
-##### line 3772 (0.0 s) same
+##### line 3776 (0.0 s) same
 predict(bart_machine_cv, X[1:2, ], type = "class")
 ----- vignette
 [1] Yes No 
@@ -1566,7 +1566,7 @@ Levels: No Yes
 ----- now
 [1] Yes No 
 Levels: No Yes
-##### line 3795 (89.7 s)
+##### line 3799 (49.2 s)
 cov_importance_test(bart_machine_cv, covariates = "age")
 ----- vignette
 ----- now
@@ -1574,11 +1574,11 @@ bartMachine test for importance of covariate(s): age
 ..................................................
 ..................................................
 p_val =  0.07920792 
-##### line 3817 (0.5 s) same
+##### line 3821 (0.3 s) same
 pd_plot(bart_machine_cv, j = "glu")
 ----- vignette
 ----- now
-##### line 3843 (0.0 s) same
+##### line 3847 (0.0 s) same
 round(calc_credible_intervals(bart_machine_cv, X[1:2, ]), 3)
 ----- vignette
      ci_lower ci_upper
@@ -1588,7 +1588,7 @@ round(calc_credible_intervals(bart_machine_cv, X[1:2, ]), 3)
      ci_lower ci_upper
 [1,]    0.106    0.697
 [2,]    0.698    0.990
-##### line 3862 (4.8 s) same
+##### line 3866 (2.0 s) same
 check_calibration(bart_machine_cv, seed = 1)
 ----- vignette
   level     test statistic df   p_value   n
@@ -1598,7 +1598,7 @@ check_calibration(bart_machine_cv, seed = 1)
   level     test statistic df   p_value   n
 1    No location 0.1536027 NA 0.8779230 332
 2    No   spread 0.8364503 NA 0.4029016 332
-##### line 3911 (0.3 s) same
+##### line 3915 (0.2 s) same
 set.seed(1)
 train = sample(150, 100)
 mc = bartMachine(iris[train, 1:4], iris$Species[train],
@@ -1607,26 +1607,26 @@ mc = bartMachine(iris[train, 1:4], iris$Species[train],
 round(predict(mc, iris[-train, 1:4][c(1, 20, 40), ]), 3)
 ----- vignette
      setosa versicolor virginica
-[1,]  0.967      0.032     0.001
-[2,]  0.024      0.916     0.060
-[3,]  0.007      0.060     0.933
+[1,]  0.965      0.033     0.002
+[2,]  0.026      0.907     0.066
+[3,]  0.007      0.113     0.880
 ----- now
      setosa versicolor virginica
-[1,]  0.967      0.032     0.001
-[2,]  0.024      0.916     0.060
-[3,]  0.007      0.060     0.933
-##### line 3925 (0.0 s) same
+[1,]  0.965      0.033     0.002
+[2,]  0.026      0.907     0.066
+[3,]  0.007      0.113     0.880
+##### line 3929 (0.0 s) same
 test = bart_predict_for_test_data(mc, iris[-train, 1:4],
     iris$Species[-train])
 round(unlist(test[c("misclassification_error", "brier_score",
     "log_loss")]), 3)
 ----- vignette
 misclassification_error             brier_score                log_loss 
-                  0.040                   0.059                   0.142 
+                  0.040                   0.065                   0.158 
 ----- now
 misclassification_error             brier_score                log_loss 
-                  0.040                   0.059                   0.142 
-##### line 3960 (1.9 s) same
+                  0.040                   0.065                   0.158 
+##### line 3964 (0.7 s) same
 logit <- bartMachine(iris[train, 1:4], iris$Species[train],
     multiclass_method = "logit", seed = 1, num_chains = 1, verbose = FALSE)
 logit_test <- bart_predict_for_test_data(logit, iris[-train, 1:4],
@@ -1635,28 +1635,28 @@ round(unlist(logit_test[c("misclassification_error", "brier_score",
     "log_loss")]), 3)
 ----- vignette
 misclassification_error             brier_score                log_loss 
-                  0.040                   0.060                   0.133 
+                  0.040                   0.059                   0.135 
 ----- now
 misclassification_error             brier_score                log_loss 
-                  0.040                   0.060                   0.133 
-##### line 3991 (8.1 s)
+                  0.040                   0.059                   0.135 
+##### line 3995 (4.9 s) same
 cv = bartMachineCV(iris[train, 1:4], iris$Species[train],
     num_trees_cvs = c(20, 50), k_cvs = c(1, 2), k_folds = 3, seed = 1,
     num_chains = 1, verbose = FALSE)
 round(cv$cv_stats[, c("k", "num_trees", "brier_score", "log_loss")], 3)
 ----- vignette
      k num_trees brier_score log_loss
-[1,] 1        20       0.091    0.176
-[2,] 1        50       0.093    0.181
-[3,] 2        50       0.113    0.239
-[4,] 2        20       0.114    0.235
+[1,] 1        20       0.091    0.173
+[2,] 1        50       0.093    0.178
+[3,] 2        20       0.103    0.221
+[4,] 2        50       0.115    0.242
 ----- now
      k num_trees brier_score log_loss
-[1,] 1        20       0.091    0.176
-[2,] 1        50       0.093    0.181
-[3,] 2        50       0.113    0.239
-[4,] 2        20       0.114    0.235
-##### line 4004 (3.0 s) same
+[1,] 1        20       0.091    0.173
+[2,] 1        50       0.093    0.178
+[3,] 2        20       0.103    0.221
+[4,] 2        50       0.115    0.242
+##### line 4008 (1.8 s) same
 mc = bartMachine(iris[train, 1:4], iris$Species[train], seed = 1,
     num_chains = 1, verbose = FALSE)
 pd = pd_plot(mc, j = "Petal.Length", levs = c(0.1, 0.5, 0.9),
@@ -1664,15 +1664,15 @@ pd = pd_plot(mc, j = "Petal.Length", levs = c(0.1, 0.5, 0.9),
 round(pd$bart_avg_predictions_by_quantile, 3)
 ----- vignette
      setosa versicolor virginica
-[1,]  0.378      0.421     0.201
-[2,]  0.323      0.475     0.202
-[3,]  0.276      0.142     0.582
+[1,]  0.501      0.355     0.143
+[2,]  0.259      0.495     0.245
+[3,]  0.168      0.168     0.664
 ----- now
      setosa versicolor virginica
-[1,]  0.378      0.421     0.201
-[2,]  0.323      0.475     0.202
-[3,]  0.276      0.142     0.582
-##### line 4017 (22.2 s) same
+[1,]  0.501      0.355     0.143
+[2,]  0.259      0.495     0.245
+[3,]  0.168      0.168     0.664
+##### line 4021 (12.8 s) same
 imp = cov_importance_test(mc, covariates = "Petal.Width",
     num_permutations = 20, plot = FALSE, verbose = FALSE)
 imp$pval
@@ -1680,7 +1680,7 @@ imp$pval
 [1] 0.04761905
 ----- now
 [1] 0.04761905
-##### line 4056 (0.8 s) same
+##### line 4060 (0.3 s) same
 set.seed(3)
 n <- 500
 X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
@@ -1697,7 +1697,7 @@ round(predict(ord, data.frame(x1 = c(0.1, 0.9), x2 = 0.5)), 3)
      poor  fair  good excellent
 [1,] 0.44 0.364 0.166     0.030
 [2,] 0.01 0.082 0.290     0.618
-##### line 4071 (0.0 s) same
+##### line 4075 (0.0 s) same
 round(colMeans(get_cutpoints(ord)), 2)
 ----- vignette
  c_1  c_2  c_3 
@@ -1705,7 +1705,7 @@ round(colMeans(get_cutpoints(ord)), 2)
 ----- now
  c_1  c_2  c_3 
 0.00 1.05 2.12 
-##### line 4116 (0.5 s) same
+##### line 4120 (0.2 s) same
 set.seed(1)
 n <- 500
 X <- data.frame(x1 = rnorm(n), x2 = runif(n))
@@ -1731,7 +1731,7 @@ overlap rule "sd" flags 14 units
       ATE    1.278 0.09898    1.091    1.480 500
       ATT    1.299 0.10657    1.080    1.517 263
       ATC    1.253 0.10702    1.048    1.464 237
-##### line 4149 (0.0 s) same
+##### line 4153 (0.0 s) same
 generics::tidy(causal)
 ----- vignette
   term estimate  std.error conf.low conf.high   n
@@ -1743,7 +1743,7 @@ generics::tidy(causal)
 1  ATE 1.277571 0.09897919 1.090626  1.479518 500
 2  ATT 1.299431 0.10657320 1.080369  1.516910 263
 3  ATC 1.253312 0.10701538 1.048388  1.464290 237
-##### line 4190 (1.8 s) same
+##### line 4199 (1.1 s) same
 assumptions <- check_causal_assumptions(causal, seed = 1)
 assumptions$balance[, c("covariate", "difference", "weighted_difference")]
 ----- vignette
@@ -1754,7 +1754,7 @@ assumptions$balance[, c("covariate", "difference", "weighted_difference")]
   covariate  difference weighted_difference
 1        x1 0.635299786         0.067878309
 2        x2 0.007213029        -0.002564045
-##### line 4199 (0.0 s) same
+##### line 4208 (0.0 s) same
 assumptions$sensitivity[1, c("estimate", "lower", "strength_estimate",
     "strength_interval")]
 ----- vignette
@@ -1763,7 +1763,7 @@ assumptions$sensitivity[1, c("estimate", "lower", "strength_estimate",
 ----- now
   estimate    lower strength_estimate strength_interval
 1 1.277571 1.090626         0.8171452          0.754996
-##### line 4207 (0.0 s) same
+##### line 4216 (0.0 s) same
 assumptions$benchmarks
 ----- vignette
   covariate  difference    effect        bias
@@ -1773,7 +1773,7 @@ assumptions$benchmarks
   covariate  difference    effect        bias
 1        x1  0.60590574 0.5267472  0.61065203
 2        x2 -0.03204808 0.4425192 -0.02713443
-##### line 4243 (1.1 s)
+##### line 4252 (0.8 s)
 bart_machine_causal(X, z, y, method = "bcf", seed = 1)
 ----- vignette
 bartMachine causal effects of a binary treatment by a Bayesian causal
@@ -1794,7 +1794,7 @@ overlap rule "sd" flags 33 units
       ATE    1.283 0.09757    1.094    1.473 500
       ATT    1.302 0.10416    1.094    1.506 263
       ATC    1.261 0.11016    1.054    1.480 237
-##### line 4275 (1.3 s) same
+##### line 4284 (0.8 s) same
 set.seed(5)
 n <- 500
 X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
@@ -1810,14 +1810,14 @@ round(quantile(bcf$ate_draws, c(0.025, 0.5, 0.975)), 2)
 ----- now
  2.5%   50% 97.5% 
  1.87  1.96  2.05 
-##### line 4290 (0.0 s) same
+##### line 4299 (0.0 s) same
 round(bcf_effects(bcf, data.frame(x1 = 0.5, x2 = c(0.1, 0.9)),
     propensity = c(0.5, 0.5))$cate, 2)
 ----- vignette
 [1] 1.00 2.75
 ----- now
 [1] 1.00 2.75
-##### line 4316 (0.8 s) same
+##### line 4325 (0.4 s) same
 lung <- survival::lung
 lung <- na.omit(lung[, c("time", "status", "age", "sex", "ph.ecog")])
 X <- lung[, c("age", "sex", "ph.ecog")]
@@ -1834,7 +1834,7 @@ round(curves$survival[, 1:6], 3)
         53    81   107   145   167   181
 [1,] 0.937 0.880 0.824 0.771 0.722 0.677
 [2,] 0.969 0.938 0.907 0.877 0.849 0.822
-##### line 4331 (0.0 s) same
+##### line 4340 (0.0 s) same
 curves$median_survival
 ----- vignette
   estimate lower upper
@@ -1844,7 +1844,7 @@ curves$median_survival
   estimate lower upper
 1      284   210   363
 2      457   301   624
-##### line 4339 (0.0 s) same
+##### line 4348 (0.0 s) same
 round(curves$rmst, 1)
 ----- vignette
   estimate   sd lower upper
@@ -1854,7 +1854,7 @@ round(curves$rmst, 1)
   estimate   sd lower upper
 1    256.0 15.2 224.5 286.2
 2    300.7 15.4 267.9 327.9
-##### line 4358 (0.3 s) same
+##### line 4367 (0.3 s) same
 hr <- bart_machine_hazard_ratio(surv, transform(X, sex = 2), transform(X, sex = 1))
 tail(hr, 1)
 ----- vignette
@@ -1863,41 +1863,41 @@ tail(hr, 1)
 ----- now
       time  estimate    median     lower     upper
 21 average 0.6695904 0.6610069 0.5015585 0.8777568
-##### line 4371 (4.7 s) same
+##### line 4380 (3.4 s) same
 check_survival_predictions(surv, seed = 1)
 ----- vignette
 Survival predictions of 227 subjects (164 events), out of fold (5 folds)
 
 summary:
              measure estimate lower upper
-         concordance   0.6180 0.567 0.669
-    integrated_brier   0.1751    NA    NA
+         concordance   0.6171 0.566 0.669
+    integrated_brier   0.1752    NA    NA
  integrated_brier_km   0.1841    NA    NA
-        scaled_brier   0.0491    NA    NA
+        scaled_brier   0.0483    NA    NA
 
 risk groups:
             group   n observed expected statistic p_value
- 1 (highest risk)  75       59     73.1   -1.7784  0.0753
-                2  76       62     48.4    2.0491  0.0405
-  3 (lowest risk)  76       43     42.9    0.0239  0.9809
-              all 227      164    164.4   -0.0331  0.9736
+ 1 (highest risk)  75       59     73.2   -1.7894  0.0735
+                2  76       61     49.2    1.7804  0.0750
+  3 (lowest risk)  76       44     41.9    0.3459  0.7294
+              all 227      164    164.2   -0.0188  0.9850
 ----- now
 Survival predictions of 227 subjects (164 events), out of fold (5 folds)
 
 summary:
              measure estimate lower upper
-         concordance   0.6180 0.567 0.669
-    integrated_brier   0.1751    NA    NA
+         concordance   0.6171 0.566 0.669
+    integrated_brier   0.1752    NA    NA
  integrated_brier_km   0.1841    NA    NA
-        scaled_brier   0.0491    NA    NA
+        scaled_brier   0.0483    NA    NA
 
 risk groups:
             group   n observed expected statistic p_value
- 1 (highest risk)  75       59     73.1   -1.7784  0.0753
-                2  76       62     48.4    2.0491  0.0405
-  3 (lowest risk)  76       43     42.9    0.0239  0.9809
-              all 227      164    164.4   -0.0331  0.9736
-##### line 4410 (1.2 s)
+ 1 (highest risk)  75       59     73.2   -1.7894  0.0735
+                2  76       61     49.2    1.7804  0.0750
+  3 (lowest risk)  76       44     41.9    0.3459  0.7294
+              all 227      164    164.2   -0.0188  0.9850
+##### line 4419 (0.9 s) same
 set.seed(2)
 n <- 400
 X <- data.frame(x1 = runif(n), x2 = runif(n))
@@ -1934,7 +1934,7 @@ round(pred$incidence[, c(5, 10, 15), ], 3)
 [1,]      0.062      0.112      0.169
 [2,]      0.267      0.531      0.700
 
-##### line 4447 (1.5 s) same
+##### line 4456 (1.2 s) same
 set.seed(3)
 n <- 200
 X <- data.frame(x = runif(n))
@@ -1947,15 +1947,15 @@ round(head(cbind(x = X$x, end_time, observed = lengths(event_times),
     expected), 3), 3)
 ----- vignette
       x end_time observed estimate    sd lower upper
-1 0.168       23        1    0.828 0.161 0.499 1.133
-2 0.808       29        2    3.651 0.377 2.955 4.391
-3 0.385       42        1    2.121 0.393 1.281 2.857
+1 0.168       23        1    0.830 0.167 0.499 1.147
+2 0.808       29        2    3.667 0.376 2.955 4.438
+3 0.385       42        1    2.149 0.394 1.281 2.876
 ----- now
       x end_time observed estimate    sd lower upper
-1 0.168       23        1    0.828 0.161 0.499 1.133
-2 0.808       29        2    3.651 0.377 2.955 4.391
-3 0.385       42        1    2.121 0.393 1.281 2.857
-##### line 4481 (0.2 s) same
+1 0.168       23        1    0.830 0.167 0.499 1.147
+2 0.808       29        2    3.667 0.376 2.955 4.438
+3 0.385       42        1    2.149 0.394 1.281 2.876
+##### line 4490 (0.2 s) same
 set.seed(4)
 n <- 500
 X <- data.frame(x1 = runif(n), x2 = runif(n))
@@ -1970,7 +1970,7 @@ round(predict(hurdle, data.frame(x1 = c(0.1, 0.9), x2 = 0.5))$summary, 3)
   y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean
 1 1.379    0.589    2.453        0    9.013     0.745         5.417
 2 3.309    2.354    4.550        0    9.544     0.192         4.102
-##### line 4524 (0.3 s) same
+##### line 4533 (0.3 s) same
 set.seed(5)
 n <- 500
 X <- data.frame(x1 = rnorm(n), x2 = runif(n))
@@ -1991,13 +1991,13 @@ causal$estimates
 1      ATE 1.454538 0.1076921 1.247077 1.678727 500
 2      ATT 1.454538 0.1076921 1.247077 1.678727 247
 3      ATC 1.454538 0.1076921 1.247077 1.678727 253
-##### line 4542 (0.0 s) same
+##### line 4551 (0.0 s) same
 range(causal$cate$estimate)
 ----- vignette
 [1] 1.454538 1.454538
 ----- now
 [1] 1.454538 1.454538
-##### line 5298 (0.1 s) same
+##### line 5307 (0.1 s) same
 bart_machine_save(bart_machine, "bart_demo.bart")
 write.csv(bart_machine$X[1:4, ], "x_new.csv", row.names = FALSE)
 predict(bart_machine, read.csv("x_new.csv"))
@@ -2005,7 +2005,7 @@ predict(bart_machine, read.csv("x_new.csv"))
 [1] 11.786411 22.810381 17.655042  4.929971
 ----- now
 [1] 11.786411 22.810381 17.655042  4.929971
-##### line 5387 (0.4 s)
+##### line 5396 (0.3 s)
 library("bartMachine"); library("bartMan"); library("bartXViz")
 set.seed(1)
 n <- 200
@@ -2019,7 +2019,7 @@ bm <- bartMachine(X, y, num_trees = 20, num_burn_in = 200,
 bartMachine initializing with 20 trees...
 Now building bartMachine for regression...
 evaluating in sample data...done
-##### line 5410 (20.4 s)
+##### line 5419 (15.1 s)
 trees <- extractTreeData(model = bm, data = X)
 head(trees$structure[, c("var", "splitValue", "terminal", "leafValue",
     "iteration", "treeNum")])
@@ -2669,7 +2669,7 @@ head(trees$structure[, c("var", "splitValue", "terminal", "leafValue",
 4 <NA>      NA     TRUE        0.0136         1       1
 5 <NA>      NA     TRUE       -0.124          1       1
 6 x4         0.858 FALSE      NA              1       2
-##### line 5435 (1.0 s)
+##### line 5444 (0.7 s)
 vimpBart(trees, type = "prop")
 vivi <- viviBart(trees, out = "vivi")
 vivi$Vimp[, c("variable", "propMean", "lowerQ", "median", "upperQ")]
@@ -2981,7 +2981,7 @@ x1       x1 0.37863574 0.3435268 0.3823529 0.41666667
 x2       x2 0.36629772 0.3235294 0.3611111 0.40540541
 x3       x3 0.23386632 0.2000000 0.2285714 0.25714286
 x4       x4 0.02120021 0.0000000 0.0000000 0.02857143
-##### line 5447 (0.0 s)
+##### line 5456 (0.0 s)
 vivi$Vint[, c("var", "propMean", "lowerQ", "median", "upperQ")]
 ----- vignette
 # A tibble: 10 x 5
@@ -3011,13 +3011,13 @@ vivi$Vint[, c("var", "propMean", "lowerQ", "median", "upperQ")]
  8 x3:x3 0.0316   0      0.0312 0.0491
  9 x3:x4 0.00842  0      0      0     
 10 x4:x4 0.000574 0      0      0     
-##### line 5473 (5.6 s) same
+##### line 5482 (4.5 s) same
 plotTrees(trees, iter = 300)
 vimpPlot(trees, plotType = "point")
 viviBartPlot(viviBartMatrix(trees, type = "vsup", metric = "propMean"))
 ----- vignette
 ----- now
-##### line 5546 (0.5 s) same
+##### line 5555 (0.3 s) same
 pfun <- function(object, newdata)
     bart_machine_get_posterior(object, newdata)$y_hat_posterior_samples
 set.seed(1)

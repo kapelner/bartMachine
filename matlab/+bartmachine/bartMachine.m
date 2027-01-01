@@ -19,8 +19,7 @@ function model = bartMachine(X, y, varargin)
 %                           BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value.
 %                           This is slow, and there are as many files as samples: use it with few trees and samples. Not for three or more classes, as in R.
 %     'Wait'                false returns a bartmachine.BartMachineBuild at once, while the model is built in the background: its bartMachineProgress tells how
-%                           far it is, bartMachineStop ends it early and bartMachineWait gives the model. Not for three or more classes that have no order,
-%                           and without 'Progress'
+%                           far it is, bartMachineStop ends it early and bartMachineWait gives the model. Without 'Progress'
 %   and the options of the model, whose defaults bartmachine.defaultOptions gives:
 %     'NumTrees'            trees in the sum
 %     'NumBurnIn'           first iterations of every chain, which are dropped
@@ -74,9 +73,7 @@ if isa(y, 'categorical') && isordinal(y) && numel(categories(y)) > 2
     model = bartmachine.bartMachineOrdinal(X, y, varargin{:});
     return
 elseif bartmachine.internal.isMulticlass(y, varargin)
-    [waits, others] = withoutWait(varargin);
-    if ~waits, bartmachine.internal.fail('wait = FALSE does not go with a response of more than two unordered classes.'); end
-    model = bartmachine.bartMachineMulticlass(X, y, others{:});
+    model = bartmachine.bartMachineMulticlass(X, y, varargin{:});
     return
 end
 [columns, numbers, engine, call, classes] = bartmachine.internal.problem(X, y, varargin, struct('PrintTreeIllustrations', false, 'Wait', true));
@@ -85,24 +82,7 @@ if (isfield(engine, 'response_transform') && strcmp(engine.response_transform, '
     model = bartmachine.bartMachineExtended(X, y, varargin{:});
     return
 end
-wait = bartmachine.internal.waitOption(call);
+bartmachine.internal.waitOption(call);
 if call.Verbose, bartmachine.internal.printFit(columns, numbers, engine, classes, isinteger(y)); end
-if wait
-    model = bartmachine.internal.completeModel(false, bartmachine.internal.bartmex('fit', columns, numbers, engine), classes, call);
-else
-    model = bartmachine.BartMachineBuild(bartmachine.internal.bartmex('kfit', columns, numbers, engine), false, classes, call);
-end
-end
-
-function [waits, others] = withoutWait(arguments)
-% Whether the pairs of options have no 'Wait', false, and the others of them
-is = false(1, numel(arguments));
-waits = true;
-for i = 1:2:numel(arguments) - 1
-    if (ischar(arguments{i}) || isa(arguments{i}, 'string')) && strcmpi(char(arguments{i}), 'wait')
-        is(i:i + 1) = true;
-        waits = isempty(arguments{i + 1}) || ~isequal(double(arguments{i + 1}), 0);
-    end
-end
-others = arguments(~is);
+model = bartmachine.internal.newModel('fit', @(id) bartmachine.internal.completeModel(false, id, classes, call), call, columns, numbers, engine);
 end

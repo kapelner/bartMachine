@@ -319,7 +319,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     end_block(&[]);
 
     println!("{}", bart_machine.summary()?);
-    end_block(&[637]);
+    end_block(&[638]);
 
     fn k_fold_cv(options: &Options, x: &Table, y: &[f64], k_folds: usize) -> bartmachine::Result<String> {
         let y_hat = options.k_fold_cv(x, y, &Grid::new(), &Folds::KFolds(k_folds))?;
@@ -329,7 +329,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     end_block(&[]);
 
     println!("{}", k_fold_cv(&options.clone().seed(1).num_chains(1), &x, &y, 10)?);
-    end_block(&[693]);
+    end_block(&[694]);
 
     struct Cv {
         model: Model,
@@ -361,11 +361,11 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let best = bart_machine_cv.best;
     let (k, nu, q, m) = (best.k.unwrap(), best.nu.unwrap(), best.q.unwrap(), best.num_trees.unwrap());
     println!("bartMachine CV win: k: {k} nu, q: {nu}, {q} m: {m}");
-    end_block(&[779]);
+    end_block(&[780]);
 
     let cv_options = options.clone().seed(1).k(k).nu(nu).q(q).num_trees(m);
     println!("{}", k_fold_cv(&cv_options.clone().num_chains(1), &x, &y, 10)?);
-    end_block(&[803]);
+    end_block(&[804]);
 
     // as R prints a vector: with the same decimals for all, as many as one of them needs for 7 significant digits
     fn r_vector(values: &[f64]) -> String {
@@ -384,11 +384,11 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
         errors.fold(f64::INFINITY, f64::min)
     };
     println!("      0.5      0.95\n{}", r_vector(&[lowest(0.5), lowest(0.95)]));
-    end_block(&[818]);
+    end_block(&[819]);
 
     let first_seven = automobile.rows(&complete[..7]).without(&["log_price"]).table()?;
     println!("{}", r_vector(&bart_machine_cv.model.predict(&first_seven)?));
-    end_block(&[889]);
+    end_block(&[890]);
 
     // numbers as R prints a column of a data frame: with the same decimals for all, as many as one of them needs for 7 significant digits, or all as
     // powers of ten if that takes more than 10 decimals
@@ -421,23 +421,23 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let normality = bart_machine_cv.model.check_assumption_error_normality(&bartmachine::NormalityOptions::new())?;
     println!("{}", tests_table(&normality));
     std::fs::write("residuals_qq.png", normality.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
-    end_block(&[920]);
+    end_block(&[921]);
 
     let variance = bart_machine_cv.model.check_assumption_homoskedasticity(&x, &bartmachine::HomoskedasticityOptions::new().seed(1))?;
     println!("{}", tests_table(&variance));
     std::fs::write("residuals.png", variance.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
-    end_block(&[980]);
+    end_block(&[981]);
 
     let by_body_style = bartmachine::IndependenceOptions::new().groups(automobile.rows(&complete).labels("body_style")).seed(1);
     println!("{}", tests_table(&bart_machine_cv.model.check_assumption_independence(&by_body_style)?));
-    end_block(&[1118]);
+    end_block(&[1119]);
 
     let schools = read_csv(&data.join("independence_groups.csv"));
     let student_options = options.clone().num_chains(1).seed(7);
     let students = student_options.bart_machine(&schools.without(&["school", "score"]).table()?, &schools.numbers("score"))?;
     let by_school = bartmachine::IndependenceOptions::new().groups(schools.labels("school")).seed(7);
     println!("{}", tests_table(&students.check_assumption_independence(&by_school)?));
-    end_block(&[1132]);
+    end_block(&[1133]);
 
     let (held_out, held_in): (Vec<usize>, Vec<usize>) = (0..schools.num_rows()).partition(|i| i % 5 == 4);
     let (training, new_students) = (schools.rows(&held_in), schools.rows(&held_out));
@@ -452,7 +452,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
         bartmachine::regression_errors(&new_scores, &plain_mean)?.rmse,
         bartmachine::regression_errors(&new_scores, &intercept_prediction["mean"].values)?.rmse
     );
-    end_block(&[1154]);
+    end_block(&[1155]);
 
     let readings = read_csv(&data.join("independence_order.csv"));
     let seed_eight = options.clone().num_chains(1).seed(8);
@@ -460,14 +460,14 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let day_numbers: Vec<f64> = (1..=readings.num_rows()).map(|day| day as f64).collect();
     let by_day = bartmachine::IndependenceOptions::new().order(day_numbers).seed(8);
     println!("{}", tests_table(&day_model.check_assumption_independence(&by_day)?));
-    end_block(&[1175]);
+    end_block(&[1176]);
 
     let land_plots = read_csv(&data.join("independence_coordinates.csv"));
     let land = seed_eight.bart_machine(&land_plots.without(&["east", "north", "yield"]).table()?, &land_plots.numbers("yield"))?;
     let place = bartmachine::Matrix::from_columns(land_plots.num_rows(), 2, [land_plots.numbers("east"), land_plots.numbers("north")].concat());
     let by_place = bartmachine::IndependenceOptions::new().coordinates(place).seed(8);
     println!("{}", tests_table(&land.check_assumption_independence(&by_place)?));
-    end_block(&[1190]);
+    end_block(&[1191]);
 
     let model = &bart_machine_cv.model;
     let plots = model.plot_convergence_diagnostics(&[])?;
@@ -482,11 +482,11 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let bart_machine_fr = options.clone().num_chains(4).dispersed_starts(true).seed(1).bart_machine(&x_fr, &y_fr)?;
     let c = bart_machine_fr.convergence()?;
     println!("sigsq  R-hat {:.3}  ESS bulk {:.0}  ESS tail {:.0}", c.rhat, c.ess_bulk, c.ess_tail);
-    end_block(&[1320]);
+    end_block(&[1321]);
 
     let diagnostics_fr = bart_machine_fr.bart_machine_convergence_diagnostics(Some(&x_fr), &bartmachine::ConvergenceOptions::new())?;
     print!("{diagnostics_fr}");
-    end_block(&[1320]);
+    end_block(&[1321]);
 
     std::fs::write("sigsqs_friedman.png", bart_machine_fr.plot_convergence_diagnostics(&["sigsqs"])?.sigsqs.unwrap().png(800, 600, 1.0)?)?;
     end_block(&[]);
@@ -494,7 +494,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let bart_machine_thin = options.clone().num_chains(4).dispersed_starts(true).thin(20).seed(1).bart_machine(&x_fr, &y_fr)?;
     let c = bart_machine_thin.convergence()?;
     println!("sigsq  rhat {:.2}  ess_bulk {:.2}  ess_tail {:.2}", c.rhat, c.ess_bulk, c.ess_tail);
-    end_block(&[1435]);
+    end_block(&[1436]);
 
     let diagnostics_thin = bart_machine_thin.bart_machine_convergence_diagnostics(Some(&x_fr), &bartmachine::ConvergenceOptions::new())?;
     let thin_values = |name: &str| diagnostics_thin.results().get(name).map(|a| a.values.clone()).ok_or("no such diagnostic");
@@ -503,7 +503,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     for i in 0..2 {
         println!("{} {:.2} {:.2} {:.2}", i + 1, rhat[i], ess_bulk[i], ess_tail[i]);
     }
-    end_block(&[1435]);
+    end_block(&[1436]);
 
     // as R's format() prints a column: rounded to `digits` decimals or, with `significant`, to so many significant digits, and every value with the
     // decimals that the value needing most of them needs
@@ -525,21 +525,21 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
 
     let row_100 = automobile.rows(&complete[99..100]).without(&["log_price"]).table()?;
     println!("{}", ends(&bart_machine_cv.model.calc_credible_intervals(&row_100, 0.95)?, 2));
-    end_block(&[1689]);
+    end_block(&[1690]);
 
     println!("{}", ends(&bart_machine_cv.model.calc_prediction_intervals(&row_100, 0.95, None)?, 2));
-    end_block(&[1697]);
+    end_block(&[1698]);
 
     let test = read_csv(&data.join("friedman_intervals_test.csv"));
     let (x_test, f_test, y_test) = (test.without(&["y", "f"]).table()?, test.numbers("f"), test.numbers("y"));
     let ci = bart_machine_fr.calc_credible_intervals(&x_test, 0.95)?;
     let covered = |intervals: &[Interval], v: &[f64]| intervals.iter().zip(v).filter(|(i, &v)| i.lower <= v && v <= i.upper).count() as f64 / 10000.0;
     println!("{}", covered(&ci, &f_test));
-    end_block(&[1735]);
+    end_block(&[1736]);
 
     let pred = bart_machine_fr.calc_prediction_intervals(&x_test, 0.95, None)?;
     println!("{}", covered(&pred, &y_test));
-    end_block(&[1742]);
+    end_block(&[1743]);
 
     let y_hat_test = bart_machine_fr.predict(&x_test)?;
     let credible = plot::plot_y_vs_yhat(&f_test[..500], &y_hat_test[..500], Some((&ci[..500], plot::Intervals::Credible)), 0.95, false)?;
@@ -550,7 +550,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
 
     let checking = bartmachine::CalibrationOptions::new().seed(1);
     println!("{}", bart_machine_cv.model.check_calibration(&x, &checking)?);
-    end_block(&[1838]);
+    end_block(&[1839]);
 
     let count_data = read_csv(&data.join("counts.csv"));
     let (x_count, y_count) = (count_data.without(&["y"]).table()?, count_data.numbers("y"));
@@ -563,10 +563,10 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write("calibration_poisson.png", calibration.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
     let calibration = negative_binomial.check_calibration(&x_count, &checking)?;
     std::fs::write("calibration_negative_binomial.png", calibration.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
-    end_block(&[1859]);
+    end_block(&[1860]);
 
     println!("{}", poisson.check_posterior_predictive(&x_count, &bartmachine::PosteriorPredictiveOptions::new().seed(1))?);
-    end_block(&[1917]);
+    end_block(&[1918]);
 
     let comparing = bartmachine::LogPredictiveDensityOptions::new().seed(1);
     let densities = [poisson.log_predictive_density(&x_count, &comparing)?.table, negative_binomial.log_predictive_density(&x_count, &comparing)?.table];
@@ -577,7 +577,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     for (i, name) in ["poisson", "negative_binomial"].iter().enumerate() {
         println!("{name:>17} {:>11} {:>8} {:>9} {:>3}", log_density[i], se[i], mean[i], densities[i].n[0]);
     }
-    end_block(&[1937]);
+    end_block(&[1938]);
 
     let region_data = read_csv(&data.join("error_regions.csv"));
     let x_region = region_data.without(&["x2", "x3", "y"]).table()?; // x1 alone
@@ -590,7 +590,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     for (i, region) in regions.region.iter().enumerate() {
         println!("{region:>27} {:>3} {:>10} {:>7}", regions.n[i], mean_error[i], p_value[i]);
     }
-    end_block(&[1959]);
+    end_block(&[1960]);
 
     let mut new_cars = automobile.rows(&complete[..3]).without(&["log_price"]);
     for (name, values) in [("horsepower", [100.0, 200.0, 600.0]), ("width", [66.0, 66.0, 90.0])] {
@@ -598,7 +598,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
         new_cars.columns[j] = Column::Numbers(values.to_vec());
     }
     println!("{}", bart_machine_cv.model.check_extrapolation(&x, &new_cars.table()?, &bartmachine::ExtrapolationOptions::new())?);
-    end_block(&[1990]);
+    end_block(&[1991]);
 
     let replicate_options = cv_options.clone().num_chains(4).num_trees(20);
     let inclusion = replicate_options.investigate_var_importance(&x, &y, 20, 20, CountType::Splits)?;
@@ -612,7 +612,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let names: Vec<&str> = top[..5].iter().map(|&j| by_trees.features[j].as_str()).collect();
     let shares: Vec<String> = top[..5].iter().map(|&j| round(mean[j], 3).to_string()).collect();
     println!("{}\n{}", names.join(" "), shares.join(" "));
-    end_block(&[2052]);
+    end_block(&[2053]);
 
     let test_options = cv_options.clone().num_chains(4);
     let cov_test = |columns: &[&str]| test_options.cov_importance_test(&x, &y, columns, 100, None);
@@ -624,7 +624,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     for test in [&width, &body_style, &top_10, &omnibus] {
         println!("p_val =  {}", r7(test.p_value));
     }
-    end_block(&[2162]);
+    end_block(&[2163]);
 
     let n = x.num_rows();
     let titled = [
@@ -640,7 +640,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
 
     let linearity = options.clone().seed(1).num_chains(4).linearity_test(&x, &y, 100, None)?;
     println!("p_val =  {}", r7(linearity.p_value));
-    end_block(&[2238]);
+    end_block(&[2239]);
 
     fn quantile(values: &[f64], p: f64) -> f64 {
         let mut v: Vec<f64> = values.iter().copied().filter(|v| !v.is_nan()).collect();
@@ -675,7 +675,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let y_all = automobile.numbers("log_price");
     let bart_machine_missing = options.clone().use_missing_data(true).missing_indicators(true).seed(1).num_threads(4).bart_machine(&x_all, &y_all)?;
     println!("{}", bart_machine_missing.summary()?);
-    end_block(&[2418]);
+    end_block(&[2419]);
 
     let before = bart_machine.feature_names();
     let new: Vec<String> = bart_machine_missing.feature_names().into_iter().filter(|f| !before.contains(f)).collect();
@@ -685,7 +685,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let bart_machine = options.clone().use_missing_data(true).seed(1).num_chains(4).bart_machine(&x_all, &y_all)?;
     let mut x_star = automobile.rows(&[19]).without(&["log_price"]);
     println!("{}", ends(&bart_machine.calc_credible_intervals(&x_star.table()?, 0.95)?, 2));
-    end_block(&[2485]);
+    end_block(&[2486]);
 
     for (name, column) in x_star.names.iter().zip(x_star.columns.iter_mut()) {
         if name == "curb_weight" || name == "symboling" {
@@ -693,7 +693,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     println!("{}", ends(&bart_machine.calc_credible_intervals(&x_star.table()?, 0.95)?, 2));
-    end_block(&[2493]);
+    end_block(&[2494]);
 
     let selection = Selection { num_replicates: 10, num_permutations: 100, num_trees: 20, alpha: 0.05 };
     let vs = options.clone().use_missing_data(true).seed(1).num_chains(1).var_selection_by_permute(&x_all, &y_all, selection)?;
@@ -723,11 +723,11 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let bart_machine_informed = options.clone().cov_prior_vec(prior).sparse(false).seed(1).num_chains(4).bart_machine(&x, &y)?;
     println!("{}", r7(rmse(&bart_machine.predict(&x_test)?, &y_test)));
     println!("{}", r7(rmse(&bart_machine_informed.predict(&x_test)?, &y_test)));
-    end_block(&[2679, 2688]);
+    end_block(&[2680, 2689]);
 
     let bart_machine_sparse = options.clone().sparse(true).seed(1).num_chains(4).bart_machine(&x, &y)?;
     println!("{}", r7(rmse(&bart_machine_sparse.predict(&x_test)?, &y_test)));
-    end_block(&[2706]);
+    end_block(&[2707]);
 
     let train = read_csv(&data.join("friedman_interactions_train.csv"));
     let (x, y) = (train.without(&["y"]).table()?, train.numbers("y"));
@@ -742,7 +742,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let bart_machine_constrained = options.clone().interaction_constraints(groups).seed(1).num_chains(4).bart_machine(&x, &y)?;
     println!("{}", r7(rmse(&bart_machine.predict(&x_test)?, &y_test)));
     println!("{}", r7(rmse(&bart_machine_constrained.predict(&x_test)?, &y_test)));
-    end_block(&[2828, 2839]);
+    end_block(&[2829, 2840]);
 
     let heavy_train = read_csv(&data.join("heavy_tailed_train.csv"));
     let heavy_test = read_csv(&data.join("heavy_tailed_test.csv"));
@@ -752,13 +752,13 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let bart_machine_grid = options.clone().num_cuts(100).seed(2).num_chains(4).bart_machine(&x_heavy, &y_heavy)?;
     println!("{}", r7(rmse(&bart_machine_default.predict(&x_heavy_test)?, &y_heavy_test)));
     println!("{}", r7(rmse(&bart_machine_grid.predict(&x_heavy_test)?, &y_heavy_test)));
-    end_block(&[2865, 2881]);
+    end_block(&[2866, 2882]);
 
     let replicates = options.clone().seed(1).num_chains(4).replicates(&x, &y, 9)?;
     let arr: Vec<&Model> = std::iter::once(&bart_machine).chain(&replicates).collect();
     let y_hat_arr = bartmachine::predict_bart_machine_arr(&arr, &x_test)?;
     println!("{}", r7(rmse(&y_hat_arr, &y_test)));
-    end_block(&[3372]);
+    end_block(&[3376]);
 
     let bart_machine = options.clone().seed(1).num_chains(4).bart_machine(&x, &y)?;
     let demo = std::env::temp_dir().join("bart_demo.bart");
@@ -766,12 +766,12 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let first_four = train.rows(&[0, 1, 2, 3]).without(&["y"]).table()?;
     println!("{}", r7(std::fs::metadata(&demo)?.len() as f64 / 1e6));
     println!("{}", Model::try_from(bart_machine_load(&demo)?)?.predict(&first_four)? == bart_machine.predict(&first_four)?);
-    end_block(&[3487]);
+    end_block(&[3491]);
 
     let bart_machine = Model::try_from(bart_machine_load(&demo)?)?;
     let first_four = train.rows(&[0, 1, 2, 3]).without(&["y"]).table()?;
     println!("{}", r_vector(&bart_machine.predict(&first_four)?));
-    end_block(&[3410]);
+    end_block(&[3414]);
 
     let bm4 = options.clone().num_chains(4).seed(1).num_threads(4).bart_machine(&x, &y)?;
     let bm1 = options.clone().num_chains(4).seed(1).num_threads(1).bart_machine(&x, &y)?;
@@ -816,21 +816,21 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let (k, m) = (best.k.unwrap(), best.num_trees.unwrap());
     let model = options.clone().k(k).num_trees(m).seed(1).num_threads(4).bart_machine(&x, y.clone())?;
     println!("bartMachine CV win: k: {k} m: {m}");
-    end_block(&[3623]);
+    end_block(&[3627]);
 
     println!("{}", model.summary()?);
-    end_block(&[3634]);
+    end_block(&[3638]);
 
     let mut order: Vec<usize> = (0..grid.len()).collect();
     order.sort_by(|&a, &b| oos_error[a].total_cmp(&oos_error[b]));
     for g in order {
         println!("{} {} {:.4}", grid[g].k.unwrap(), grid[g].num_trees.unwrap(), oos_error[g]);
     }
-    end_block(&[3663]);
+    end_block(&[3667]);
 
     let default_model = options.clone().seed(1).num_threads(4).bart_machine(&x, y.clone())?;
     println!("{}", default_model.summary_with(default_model.classes(), 0.7)?);
-    end_block(&[3703]);
+    end_block(&[3707]);
 
     // the counts of the engine (as R's k_fold_cv), "No" being the first class, whose probability the model predicts
     fn confusion_matrix(p: &[f64], labels: &[String], rule: f64) -> String {
@@ -854,12 +854,12 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let errors = bartmachine::classification_errors(&is_no, oos, 0.5)?; // as R's k_fold_cv computes them
     println!("{}\n", confusion_matrix(oos, &labels, 0.5));
     println!("brier_score {}\nlog_loss {}", r7(errors.brier), r7(errors.log_loss));
-    end_block(&[3735, 3745]);
+    end_block(&[3739, 3749]);
 
     let first_two = pima.rows(&[0, 1]).without(&["type"]).table()?;
     let p: Vec<String> = model.predict(&first_two)?.iter().map(|p| format!("{p:.3}")).collect();
     println!("{}", p.join(" "));
-    end_block(&[3766]);
+    end_block(&[3770]);
 
     println!("{:?}", model.predict_class(&first_two, 0.5)?);
     end_block(&[]);
@@ -868,18 +868,18 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     println!("p_val =  {}", r7(age.p_value));
     let figure = plot::cov_importance_test(&age, true, labels.len(), "bartMachine test for importance of covariate(s): age")?;
     std::fs::write("cov_test_age.png", figure.png(800, 600, 1.0)?)?;
-    end_block(&[3795]);
+    end_block(&[3799]);
 
     std::fs::write("pd_glu.png", pd_plot(&model, &x, &pima.numbers("glu"), "glu")?)?;
     end_block(&[]);
 
     println!("{}", ends(&model.calc_credible_intervals(&first_two, 0.95)?, 3));
-    end_block(&[3843]);
+    end_block(&[3847]);
 
     let calibration = model.check_calibration(&x, &checking)?;
     println!("{calibration}");
     std::fs::write("calibration_pima.png", calibration.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
-    end_block(&[3862]);
+    end_block(&[3866]);
 
     fn table_text(row_names: &[String], columns: &[(&str, Vec<String>)]) -> String {
         let mut text = format!("{:>9}", "");
@@ -918,7 +918,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
             ("n", counts.clone()),
         ])
     );
-    end_block(&[4116]);
+    end_block(&[4120]);
 
     println!(
         "{}",
@@ -930,7 +930,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
             ("n", counts),
         ])
     );
-    end_block(&[4149]);
+    end_block(&[4153]);
 
     let assumptions = causal.check_causal_assumptions(&x, &bartmachine::CausalAssumptionsOptions::new().seed(1))?;
     let balance = &assumptions.balance;
@@ -949,7 +949,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
         println!("{covariate:>9} {:>11} {:>9} {:>11}", difference[i], effect[i], bias[i]);
     }
     std::fs::write("causal_sensitivity.png", assumptions.figures.as_ref().unwrap().sensitivity.png(800, 600, 1.0)?)?;
-    end_block(&[4190, 4199, 4207]);
+    end_block(&[4199, 4208, 4216]);
 
     fn lung(data: &Path) -> Frame {
         let file = data.join("downloaded/lung.csv");
@@ -983,7 +983,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     for i in 0..2 {
         println!("[{},] {}", i + 1, column(&survival[i * k..i * k + 6], 3, false).join(" "));
     }
-    end_block(&[4316]);
+    end_block(&[4325]);
 
     let median = |name: &str| curves[name].values.iter().map(|v| format!("{v}")).collect::<Vec<_>>();
     println!(
@@ -994,7 +994,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
             ("upper", median("median_upper"))
         ])
     );
-    end_block(&[4331]);
+    end_block(&[4340]);
 
     println!(
         "{}",
@@ -1005,7 +1005,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
             ("upper", column(&curves["rmst_upper"].values, 1, false))
         ])
     );
-    end_block(&[4339]);
+    end_block(&[4348]);
 
     let with_sex = |sex: f64| -> bartmachine::Result<Table<'static>> {
         let n = lung_data.num_rows();
@@ -1014,10 +1014,10 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let hr = surv.bart_machine_hazard_ratio(&with_sex(2.0)?, &with_sex(1.0)?, 1, 0.95)?;
     let last = |name: &str| r7(*hr[name].values.last().unwrap());
     println!("{} average {} {} {} {}", k + 1, last("mean"), last("median"), last("lower"), last("upper"));
-    end_block(&[4358]);
+    end_block(&[4367]);
 
     println!("{}", surv.check_survival_predictions(&x, &bartmachine::SurvivalPredictionsOptions::new().seed(1))?);
-    end_block(&[4371]);
+    end_block(&[4380]);
 
     let risks_data = read_csv(&data.join("competing_risks.csv"));
     let x = risks_data.without(&["time", "cause"]).table()?;
@@ -1036,7 +1036,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
         }
         println!("");
     }
-    end_block(&[4410]);
+    end_block(&[4419]);
 
     let subjects = read_csv(&data.join("recurrent.csv"));
     let events = read_csv(&data.join("recurrent_events.csv"));
@@ -1063,7 +1063,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
             ("upper", first("expected_upper"))
         ])
     );
-    end_block(&[4447]);
+    end_block(&[4456]);
 
     let hurdle_data = read_csv(&data.join("hurdle.csv"));
     let x = hurdle_data.without(&["y"]).table()?;
@@ -1073,7 +1073,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let headers = ["y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"];
     let columns: Vec<(&str, Vec<String>)> = headers.iter().zip(names).map(|(h, n)| (*h, column(&p[n].values, 3, false))).collect();
     println!("{}", table_text(&["1".into(), "2".into()], &columns));
-    end_block(&[4481]);
+    end_block(&[4490]);
 
     let options_data = read_csv(&data.join("wrapper_options.csv"));
     let x = options_data.without(&["z", "y"]).table()?;
@@ -1100,11 +1100,11 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     fn names_of_estimands() -> Vec<String> {
         ["1 ATE", "2 ATT", "3 ATC"].map(String::from).to_vec()
     }
-    end_block(&[4524]);
+    end_block(&[4533]);
 
     let cate = &constrained.fit_results()?["cate_mean"].values;
     println!("{} {}", r7(cate.iter().copied().fold(f64::INFINITY, f64::min)), r7(cate.iter().copied().fold(f64::NEG_INFINITY, f64::max)));
-    end_block(&[4542]);
+    end_block(&[4551]);
 
     let rows = train.rows(&[0, 1, 2, 3]).without(&["y"]);
     let mut csv = rows.names.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(",") + "\n";
@@ -1114,7 +1114,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let x_new = std::env::temp_dir().join("x_new.csv");
     std::fs::write(&x_new, csv)?;
     println!("{}", r_vector(&bart_machine.predict(&read_csv(&x_new).table()?)?));
-    end_block(&[5298]);
+    end_block(&[5307]);
 
     // END OF BLOCKS
 

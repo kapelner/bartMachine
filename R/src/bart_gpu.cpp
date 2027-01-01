@@ -60,10 +60,10 @@ struct Gpu {
   std::string status = "CPU (no GPU was asked for)";
 };
 
-Gpu& gpu() {
-  static Gpu one;
-  return one;
-}
+// Made when the library is loaded, not at its first use: a model that is built in the background may still ask for it when the program ends, and what is made
+// first is destroyed last
+Gpu the_gpu;
+Gpu& gpu() { return the_gpu; }
 
 bool is_choice(const std::string& s) { return s == "off" || s == "auto" || (s != "other" && place_in(VENDORS, s) < static_cast<std::ptrdiff_t>(VENDORS.size())); }
 

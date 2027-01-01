@@ -69,7 +69,7 @@ Builds a model of `y` at the rows of `X`.
   `BART_sample_00001.png`, `BART_sample_00002.png`, .... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and there
   are as many files as samples: use it with few trees and samples. Not for more than two classes, as in R.
 - `wait`: with `false` the call returns a [`BartMachineBuild`](@ref) at once and the model is built in the background: [`bart_machine_progress`](@ref) tells how far it is,
-  [`bart_machine_stop`](@ref) ends it early and [`bart_machine_wait`](@ref) returns the model. Not for more than two unordered classes, and without `progress` and `stop`.
+  [`bart_machine_stop`](@ref) ends it early and [`bart_machine_wait`](@ref) returns the model. Without `progress` and `stop`.
 - `options`: see [`default_options`](@ref), for example `num_trees = 100, seed = 1`.
 
 ```jldoctest
@@ -97,9 +97,8 @@ bart_machine(X, y; options...) = fit(BartModel, X, y; options...)
 function StatsAPI.fit(::Type{BartModel}, X, y; target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, print_tree_illustrations::Bool = false,
         wait::Bool = true, options...)
     check_background(wait, progress, stop)
-    is_multiclass(y, target) && !wait && throw(ArgumentError("wait = FALSE does not go with a response of more than two unordered classes."))
     is_multiclass(y, target) && print_tree_illustrations && no_illustrations()
-    is_multiclass(y, target) && return fit(BartMulticlassModel, X, y; progress, stop, verbose, options...)
+    is_multiclass(y, target) && return fit(BartMulticlassModel, X, y; progress, stop, verbose, wait, options...)
     o = merged(options)
     (o.response_transform === :log || o.quantile !== nothing || o.nonparametric_errors) && return bart_machine_extended(X, y; target, progress, stop, verbose, print_tree_illustrations, wait, options...)
     data, response = problem(X, y, target)

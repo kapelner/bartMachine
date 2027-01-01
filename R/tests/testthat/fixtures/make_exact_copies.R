@@ -14,7 +14,7 @@
 if (.Machine$sizeof.longdouble <= 8){
   stop("long double is no wider than double here, so R's parse of decimal text may not be correctly rounded: run this on x86")
 }
-fixtures = file.path("bartMachine", "tests", "testthat", "fixtures")
+fixtures = file.path("R", "tests", "testthat", "fixtures")
 read_csv_fixture = function(file){
   header = names(utils::read.csv(file, nrows = 1))
   if ("g" %in% header) utils::read.csv(file, stringsAsFactors = FALSE, colClasses = c(g = "character")) else utils::read.csv(file, stringsAsFactors = FALSE)

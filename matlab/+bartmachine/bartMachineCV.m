@@ -31,6 +31,8 @@ function [model, cv] = bartMachineCV(X, y, varargin)
 %     'ShareModels'   whether settings that differ in Nu and Q only share their models where that is accurate (true)
 %     'Verbose'       true prints R's lines about the settings tried, the one chosen and the model built with it
 %     'PrintTreeIllustrations'  true draws the trees of the model that is built, as in bartmachine.bartMachine
+%     'Wait'          false returns a bartmachine.BartMachineBuild at once, as in bartmachine.bartMachine: [model, cv] = bartMachineWait(build) gives what is described here. A
+%                     stop during the cross-validation leaves nothing; after it, only the last model has fewer draws. 'Verbose' then prints only that it began
 %
 %   If y has more than two classes, model is a bartmachine.MulticlassModel, from a grid of 'NumTreesCvs', 'KCvs' and 'AlphaCvs' only; the options of
 %   bartmachine.bartMachineMulticlass may be given too, and CvStats has k, num_trees, alpha, brier_score, log_loss, misclassification_error, oos_error
@@ -47,29 +49,27 @@ function [model, cv] = bartMachineCV(X, y, varargin)
 %   See also bartmachine.kFoldCv, bartmachine.bartMachine.
 own = struct('NumTreesCvs', [], 'KCvs', [], 'NuQCvs', [], 'AlphaCvs', [], 'NumCutsCvs', [], 'SampleKCvs', [], 'SparseCvs', [], ...
              'HeteroskedasticCvs', [], 'Heteroskedastic', [], 'NumVarianceTrees', [], 'VariancePriorSd', [], 'KFolds', [], 'FoldsVec', [], 'LossFunction', [], 'ProbRuleClass', [], ...
-             'Search', [], 'SearchBudget', [], 'CvChainShare', [], 'ShareModels', [], 'PrintTreeIllustrations', false);
+             'Search', [], 'SearchBudget', [], 'CvChainShare', [], 'ShareModels', [], 'PrintTreeIllustrations', false, 'Wait', true);
 ordinal = bartmachine.internal.isOrdinal(y, varargin);
 if ordinal
     own.LossFunction = 'rps';
     [columns, codes, levels, engine, o, call] = bartmachine.internal.ordinalProblem(X, y, varargin, own);
     options = cvOptions(call);
     messages = @(r) bartmachine.internal.printText(bartmachine.internal.bartmex('xcv_messages', engine, o, options, r));
-    if call.Verbose, messages([]); end
-    [id, r] = bartmachine.internal.bartmex('xfit_ordinal_cv', columns, codes, engine, o, options);
-    model = bartmachine.ExtendedModel(id, levels);
+    make = @(id, extended) bartmachine.ExtendedModel(id, levels);
+    fit = {'xfit_ordinal_cv', columns, codes, engine, o, options};
 elseif bartmachine.internal.isMulticlass(y, varargin)
     [columns, codes, texts, labels, engine, m, call] = bartmachine.internal.multiclassProblem(X, y, varargin, own);
     if call.PrintTreeIllustrations, bartmachine.internal.fail('PrintTreeIllustrations is not available for models of three or more classes'); end
     options = cvOptions(call);
     messages = @(r) bartmachine.internal.printText(bartmachine.internal.bartmex('mcv_messages', engine, m, options, r));
-    if call.Verbose, messages([]); end
-    [id, r] = bartmachine.internal.bartmex('mfit_cv', columns, codes, texts, engine, m, options);
-    model = bartmachine.MulticlassModel(id, labels);
+    make = @(id, extended) bartmachine.MulticlassModel(id, labels);
+    fit = {'mfit_cv', columns, codes, texts, engine, m, options};
 else
     [columns, numbers, engine, call, classes] = bartmachine.internal.problem(X, y, varargin, own);
     options = cvOptions(call);
     messages = @(r) bartmachine.internal.printText(bartmachine.internal.bartmex('cv_messages', engine, options, r));
-    if call.Verbose, messages([]); end
+    make = @(id, extended) plainOrExtended(id, extended, classes);
     ofLog = isfield(engine, 'response_transform') && strcmp(engine.response_transform, 'log');
     prior = ~isempty(call.VariancePriorSd);  % which the engine refuses without heteroskedastic models
     if prior && ~isempty(classes), bartmachine.internal.fail('VariancePriorSd needs a numeric response'); end
@@ -78,16 +78,28 @@ else
         forest = struct();
         if ~isempty(call.NumVarianceTrees), forest.num_variance_trees = double(call.NumVarianceTrees); end
         if prior, forest.variance_prior_sd = double(call.VariancePriorSd); end
-        [id, r, extended] = bartmachine.internal.bartmex('xfit_regression_cv', columns, numbers, engine, forest, options);
-        if extended, model = bartmachine.ExtendedModel(id); else, model = bartmachine.BartModel(id, classes); end
+        fit = {'xfit_regression_cv', columns, numbers, engine, forest, options};
     elseif ofLog
-        [id, r] = bartmachine.internal.bartmex('xfit_cv', columns, numbers, engine, options);
-        model = bartmachine.ExtendedModel(id);
+        fit = {'xfit_cv', columns, numbers, engine, options};
     else
-        [id, r] = bartmachine.internal.bartmex('fit_cv', columns, numbers, engine, options);
-        model = bartmachine.BartModel(id, classes);
+        fit = {'fit_cv', columns, numbers, engine, options};
     end
 end
+if ~bartmachine.internal.waitOption(call)
+    id = bartmachine.internal.bartmex(['k' fit{1}], fit{2:end});
+    model = bartmachine.BartMachineBuild(id, @(id, extended, r) complete(make(id, extended), r, call));
+    cv = [];  % bartMachineWait gives it
+    if call.Verbose, fprintf('bartMachine cross-validates in the background...\n'); end
+    return
+end
+if call.Verbose, messages([]); end
+if strcmp(fit{1}, 'xfit_regression_cv')
+    [id, r, extended] = bartmachine.internal.bartmex(fit{:});
+else
+    [id, r] = bartmachine.internal.bartmex(fit{:});
+    extended = strcmp(fit{1}, 'xfit_cv');
+end
+model = make(id, extended);
 if call.Verbose
     messages(r);
     % then what R prints of the model that is built with the chosen setting
@@ -104,6 +116,15 @@ if call.Verbose
         end
     end
 end
+[model, cv] = complete(model, r, call);
+end
+
+function model = plainOrExtended(id, extended, classes)
+if extended, model = bartmachine.ExtendedModel(id); else, model = bartmachine.BartModel(id, classes); end
+end
+
+function [model, cv] = complete(model, r, call)
+% What bartMachineCV returns, of its model and the results of the engine, with the trees drawn if 'PrintTreeIllustrations' asks for it
 if call.PrintTreeIllustrations
     drawn = model;
     if isa(model, 'bartmachine.ExtendedModel'), drawn = treeModel(model); end

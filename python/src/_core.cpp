@@ -224,6 +224,7 @@ O wrapper_options(const py::dict& given, const py::dict& wrapper) {
     set("overlap_cut", o.overlap_cut);
     set("exclude_flagged", o.exclude_flagged);
     set("event_level", o.event_level);
+    set("sparse_covariates_only", o.sparse_covariates_only);
   }
   if constexpr (std::is_same_v<O, bart::EventFitOptions>) {
     set("num_time_points", o.num_time_points);
@@ -257,6 +258,7 @@ py::dict default_wrapper_options() {
   out["overlap_cut"] = c.overlap_cut;
   out["exclude_flagged"] = c.exclude_flagged;
   out["event_level"] = c.event_level;
+  out["sparse_covariates_only"] = c.sparse_covariates_only;
   out["num_time_points"] = e.num_time_points;
   out["log_transform"] = h.log_transform;
   const bart::CountFitOptions n;
@@ -1513,10 +1515,114 @@ PYBIND11_MODULE(_core, m) {
                     const std::int32_t* codes = level.data();
                     return run([&] { return bart::ModelBuild::fit_ordinal(data.table, codes, o, num_threads); });
                   })
-      .def("progress", [](const bart::ModelBuild& build) { return results(build.progress()); })
+      .def_static("fit_causal",
+                  [](const py::list& columns, int num_rows, const Numbers& treatment, const Numbers& y, const py::dict& given, const py::dict& wrapper, int num_threads) {
+                    check_length(treatment, num_rows);
+                    check_length(y, num_rows);
+                    const Data data(columns, num_rows);
+                    const auto o = wrapper_options<bart::CausalFitOptions>(given, wrapper);
+                    const double *z = treatment.data(), *response = y.data();
+                    return run([&] { return bart::ModelBuild::fit_causal(data.table, z, response, o, num_threads); });
+                  })
+      .def_static("fit_events",
+                  [](const py::list& columns, int num_rows, const Numbers& time, const Codes& event, const py::dict& given, const py::dict& wrapper, int num_threads) {
+                    check_length(time, num_rows);
+                    if (event.ndim() != 1 || event.shape(0) != num_rows) {
+                      throw std::invalid_argument("event must have an element per row of the data");
+                    }
+                    const Data data(columns, num_rows);
+                    const auto o = wrapper_options<bart::EventFitOptions>(given, wrapper);
+                    const double* t = time.data();
+                    const std::int32_t* e = event.data();
+                    return run([&] { return bart::ModelBuild::fit_events(data.table, t, e, o, num_threads); });
+                  })
+      .def_static("fit_recurrent",
+                  [](const py::list& columns, int num_rows, const py::object& offsets, const py::object& times, const py::object& end_time, const py::dict& given, const py::dict& wrapper, int num_threads) {
+                    const Data data(columns, num_rows);
+                    const auto o = wrapper_options<bart::EventFitOptions>(given, wrapper);
+                    const Histories h(offsets, times, end_time, num_rows);
+                    return run([&] { return bart::ModelBuild::fit_recurrent(data.table, h.view, o, num_threads); });
+                  })
+      .def_static("fit_hurdle",
+                  [](const py::list& columns, int num_rows, const Numbers& y, const py::dict& given, const py::dict& wrapper, int num_threads) {
+                    check_length(y, num_rows);
+                    const Data data(columns, num_rows);
+                    const auto o = wrapper_options<bart::HurdleFitOptions>(given, wrapper);
+                    const double* response = y.data();
+                    return run([&] { return bart::ModelBuild::fit_hurdle(data.table, response, o, num_threads); });
+                  })
+      .def_static("fit_count",
+                  [](const py::list& columns, int num_rows, const Numbers& y, const py::dict& given, const py::dict& wrapper, int num_threads) {
+                    check_length(y, num_rows);
+                    const Data data(columns, num_rows);
+                    const auto o = wrapper_options<bart::CountFitOptions>(given, wrapper);
+                    const double* response = y.data();
+                    return run([&] { return bart::ModelBuild::fit_count(data.table, response, o, num_threads); });
+                  })
+      .def_static("fit_bcf",
+                  [](const py::list& columns, int num_rows, const Numbers& treatment, const Numbers& y, const py::dict& given, const py::dict& bcf, int num_threads) {
+                    check_length(treatment, num_rows);
+                    check_length(y, num_rows);
+                    const Data data(columns, num_rows);
+                    const auto o = bcf_options(given, bcf);
+                    const double *z = treatment.data(), *response = y.data();
+                    return run([&] { return bart::ModelBuild::fit_bcf(data.table, z, response, o, num_threads); });
+                  })
+      .def_static("fit_multiclass",
+                  [](const py::list& columns, const Codes& y, const std::vector<std::string>& labels, const py::dict& given, const py::dict& multiclass, int num_threads) {
+                    const Data data(columns, static_cast<int>(y.size()));
+                    const auto o = multiclass_options(given, multiclass);
+                    const std::int32_t* codes = y.data();
+                    return run([&] { return bart::ModelBuild::fit_multiclass(data.table, codes, labels, o, num_threads); });
+                  })
+      .def_static("fit_cv",
+                  [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, const py::dict& cv_given, int num_threads) {
+                    check_length(y, static_cast<int>(y.size()));
+                    const Data data(columns, static_cast<int>(y.size()));
+                    const bart::FitOptions o = options(given, classification);
+                    const bart::CvOptions cv = cv_options(cv_given);
+                    const double* response = y.data();
+                    return run([&] { return bart::ModelBuild::fit_cv(data.table, response, o, cv, num_threads); });
+                  })
+      .def_static("fit_regression_cv",
+                  [](const py::list& columns, const Numbers& y, const py::dict& given, const py::dict& extended, const py::dict& cv_given, int num_threads) {
+                    check_length(y, static_cast<int>(y.size()));
+                    const Data data(columns, static_cast<int>(y.size()));
+                    const bart::ExtendedFitOptions o = extended_options(given, extended, false);
+                    const bart::CvOptions cv = cv_options(cv_given);
+                    const double* response = y.data();
+                    return run([&] { return bart::ModelBuild::fit_regression_cv(data.table, response, o, cv, num_threads); });
+                  })
+      .def_static("fit_ordinal_cv",
+                  [](const py::list& columns, const Codes& level, const py::dict& given, const py::dict& extended, const py::dict& cv_given, int num_threads) {
+                    const Data data(columns, static_cast<int>(level.size()));
+                    const bart::ExtendedFitOptions o = extended_options(given, extended, false);
+                    const bart::CvOptions cv = cv_options(cv_given);
+                    const std::int32_t* codes = level.data();
+                    return run([&] { return bart::ModelBuild::fit_ordinal_cv(data.table, codes, o, cv, num_threads); });
+                  })
+      .def_static("fit_multiclass_cv",
+                  [](const py::list& columns, const Codes& y, const std::vector<std::string>& labels, const py::dict& given, const py::dict& multiclass,
+                     const py::dict& cv_given, int num_threads) {
+                    const Data data(columns, static_cast<int>(y.size()));
+                    const bart::MulticlassFitOptions o = multiclass_options(given, multiclass);
+                    const bart::CvOptions cv = cv_options(cv_given);
+                    const std::int32_t* codes = y.data();
+                    return run([&] { return bart::ModelBuild::fit_multiclass_cv(data.table, codes, labels, o, cv, num_threads); });
+                  })
+      .def("progress", [](const bart::ModelBuild& build, bool convergence, bool draws) { return results(run([&] { return build.progress(convergence, draws); })); })
       .def("stop", &bart::ModelBuild::stop)
-      .def("wait", [](const bart::ModelBuild& build) { run([&] { return build.wait(-1); }); })
-      .def("model", [](const bart::ModelBuild& build) { return build.is_extended() ? py::cast(build.extended_model()) : py::cast(build.model()); });
+      .def("wait", [](const bart::ModelBuild& build, double seconds) { return run([&] { return build.wait(seconds); }); })
+      .def("stats", [](const bart::ModelBuild& build) { return results(build.stats()); })
+      .def("model", [](const bart::ModelBuild& build) {
+        switch (build.kind()) {
+          case bart::BuildKind::extended: return py::cast(build.extended_model());
+          case bart::BuildKind::multiclass: return py::cast(build.multiclass_model());
+          case bart::BuildKind::wrapper: return py::cast(build.wrapper_model());
+          case bart::BuildKind::bcf: return py::cast(build.bcf_model());
+          default: return py::cast(build.model());  // or the error of a cross-validation that has not chosen
+        }
+      });
   m.def("build_text", [](const py::list& progress, bool whole) { return bart::ModelBuild::text(results_of(progress), whole); });
   m.def("build_stop_text", &bart::ModelBuild::stop_text);
 
@@ -1748,6 +1854,10 @@ PYBIND11_MODULE(_core, m) {
   m.def("figure_residuals_vs", [](const Vector& x, const Vector& residuals, bool x_is_fitted) { return bart::plot::residuals_vs(x, residuals, x_is_fitted); });
   m.def("figure_sigsq_trace", &bart::plot::sigsq_trace);
   m.def("figure_acceptance", &bart::plot::acceptance);
+  m.def("figure_build_draws", [](const py::list& progress) {
+    bart::plot::Figure figure = bart::plot::build_draws(results_of(progress));
+    return figure.panels.empty() ? std::optional<bart::plot::Figure>() : std::optional<bart::plot::Figure>(std::move(figure));
+  });
   m.def("figure_tree_num_nodes", &bart::plot::tree_num_nodes);
   m.def("figure_tree_depths", &bart::plot::tree_depths);
   m.def("figure_y_vs_yhat", &bart::plot::y_vs_yhat);

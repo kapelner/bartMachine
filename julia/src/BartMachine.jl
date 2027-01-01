@@ -29,7 +29,7 @@ export get_var_props_over_chain, get_linear_part, get_cutpoints, get_error_densi
 export node_prediction_training_data_indices, get_projection_weights, bart_machine_convergence_diagnostics, check_assumption_homoskedasticity
 export check_calibration, log_predictive_density, check_posterior_predictive, check_survival_predictions, check_causal_assumptions, check_systematic_error_regions, check_extrapolation
 export check_assumption_independence, check_assumption_error_normality, summary_values, tidy, glance, augment, bart_machine_build_info, bart_machine_save, bart_machine_load
-export bart_machine_progress, bart_machine_stop, bart_machine_wait
+export bart_machine_progress, bart_machine_watch, bart_machine_stop, bart_machine_wait
 export set_bart_machine_gpu, bart_machine_gpu_status, bart_machine_gpu_devices
 # The models, their options and what they are
 export BartModel, BartMulticlassModel, BartWrapperModel, BartExtendedModel, BartBcfModel, BartMachineBuild, StopFlag, request!, reset!, fit

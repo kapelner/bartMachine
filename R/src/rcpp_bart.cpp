@@ -73,6 +73,10 @@ bart::ModelSpec model_spec(const Rcpp::List& s) {
   b.num_warm_start = num_warm_start.isNULL() ? 0 : Rcpp::as<int>(num_warm_start);
   const Rcpp::RObject sparse = optional_setting(s, "sparse");
   b.sparse = !sparse.isNULL() && Rcpp::as<bool>(sparse);
+  const Rcpp::RObject fixed_split_probs = optional_setting(s, "fixed_split_probs");  // experimental
+  if (!fixed_split_probs.isNULL()) {
+    b.fixed_split_probs = Rcpp::as<std::vector<double>>(fixed_split_probs);
+  }
   const Rcpp::RObject keep_leaf_y_avg = optional_setting(s, "keep_leaf_y_avg");
   b.keep_leaf_y_avg = !keep_leaf_y_avg.isNULL() && Rcpp::as<bool>(keep_leaf_y_avg);
   const Rcpp::RObject sample_k = optional_setting(s, "sample_k");
@@ -1057,6 +1061,9 @@ Rcpp::List bart_settings_cpp(Rcpp::List options, Rcpp::List matrix, bool classif
       Rcpp::Named("cov_split_prior") = or_null(s.cov_split_prior), Rcpp::Named("interaction_groups") = or_null(s.interaction_groups));
   out.push_back(s.sample_k, "sample_k");
   out.push_back(s.sparse, "sparse");
+  if (!s.fixed_split_probs.empty()) {  // absent when none is exempt from the sparse prior
+    out.push_back(Rcpp::wrap(s.fixed_split_probs), "fixed_split_probs");
+  }
   if (s.keep_leaf_y_avg) {  // absent when off, so that the settings of a model are as before
     out.push_back(true, "keep_leaf_y_avg");
   }
@@ -1418,7 +1425,7 @@ Rcpp::List count_fit_to_r(const bart::CountFit& f, bool negative_binomial) {
 // bart_background_result_cpp() has the result.
 
 // causal: binary, estimate_propensity, propensity (NULL or scores), overlap_rule ("sd" or "chisq"), overlap_cut (NA: the default),
-// exclude_flagged, coverage
+// exclude_flagged, coverage, sparse_covariates_only
 // [[Rcpp::export]]
 Rcpp::List bart_causal_fit_cpp(Rcpp::List columns, int n, Rcpp::NumericVector treatment, Rcpp::NumericVector y, Rcpp::List options,
                                Rcpp::List prior, Rcpp::List causal, int num_cores, bool background = false) {
@@ -1435,6 +1442,7 @@ Rcpp::List bart_causal_fit_cpp(Rcpp::List columns, int n, Rcpp::NumericVector tr
   o.overlap_cut = Rcpp::as<double>(causal["overlap_cut"]);
   o.exclude_flagged = Rcpp::as<bool>(causal["exclude_flagged"]);
   o.coverage = Rcpp::as<double>(causal["coverage"]);
+  o.sparse_covariates_only = Rcpp::as<bool>(causal["sparse_covariates_only"]);
   if (background) {
     const auto held = std::make_shared<const HeldColumns>(columns, n);
     const auto f = std::make_shared<bart::CausalFit>();
@@ -1715,8 +1723,8 @@ std::shared_ptr<const bart::Augmentation> augmentation(const Rcpp::List& l) {
   a->linear_prior_var = optional_double(l, "linear_prior_var", a->linear_prior_var);
   a->group = optional_ints(l, "group");
   a->num_groups = static_cast<int>(optional_double(l, "num_groups", 0));
-  a->group_var_shape = optional_double(l, "group_var_shape", a->group_var_shape);
-  a->group_var_rate = optional_double(l, "group_var_rate", a->group_var_rate);
+  a->group_scale_sq = optional_double(l, "group_scale_sq", a->group_scale_sq);
+  a->group_rescaling = optional_double(l, "group_rescaling", 1) != 0;
   a->upper = optional_doubles(l, "upper");
   a->level = optional_ints(l, "level");
   a->num_levels = static_cast<int>(optional_double(l, "num_levels", 0));

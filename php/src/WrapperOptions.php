@@ -51,6 +51,9 @@ final class WrapperOptions
     public readonly ?float $priorSd;
     /** @var array{float, float} negative binomial counts: a and b, kappa / (1 + kappa) ~ Beta(a, b) */
     public readonly array $dispersionPrior;
+    /** Causal effects: the sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share 1 / (number of covariates + 2) of the splits each.
+     * For observational studies with a numeric response and many covariates of which few are expected to matter; it cannot be combined with sparse: false or $addedWeights. */
+    public readonly bool $sparseCovariatesOnly;
 
     /**
      * @param ?list<float> $addedWeights
@@ -74,6 +77,7 @@ final class WrapperOptions
         ?array $exposure = null,
         ?float $priorSd = null,
         ?array $dispersionPrior = null,
+        ?bool $sparseCovariatesOnly = null,
     ) {
         $d = self::defaults();
         $this->confLevel = $confLevel ?? $d->conf_level;
@@ -100,6 +104,7 @@ final class WrapperOptions
             throw new \InvalidArgumentException('dispersionPrior must be two positive numbers');
         }
         $this->dispersionPrior = $dispersionPrior === null ? [$d->dispersion_prior[0], $d->dispersion_prior[1]] : array_map(floatval(...), array_values($dispersionPrior));
+        $this->sparseCovariatesOnly = $sparseCovariatesOnly ?? $d->sparse_covariates_only !== 0;
     }
 
     /**
@@ -167,6 +172,7 @@ final class WrapperOptions
         }
         $w->prior_sd = $this->priorSd ?? NAN;
         [$w->dispersion_prior[0], $w->dispersion_prior[1]] = $this->dispersionPrior;
+        $w->sparse_covariates_only = (int) $this->sparseCovariatesOnly;
         return [$w, $keep];
     }
 }

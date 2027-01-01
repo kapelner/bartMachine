@@ -38,6 +38,9 @@ struct Settings {
   std::vector<double> cov_split_prior;                  // empty: uniform over the predictors that can split a node
   // Linero's (2018) sparse Dirichlet prior: these weights are only the mean of the split probabilities, which are drawn in every iteration
   bool sparse = false;
+  // Experimental, with sparse only: predictors exempt from the Dirichlet prior, whose split probabilities are fixed. One number per predictor, 0 for those
+  // under the prior, which share what the others leave; their sum must be below 1. Empty: none is exempt
+  std::vector<double> fixed_split_probs;
   std::vector<std::vector<int>> interaction_groups;     // 0-based predictors; empty: no constraints
   // The leaf values are logarithms of variances, the product of whose exponentials is the variance of the records (the variance forest of
   // heteroskedastic BART, bart_augment.h): each exp(leaf value) has an inverse gamma prior with this shape and rate. sigma^2 is then fixed at 1.
@@ -365,7 +368,9 @@ class Chain {
     double ln_many = -INF;
   };
   std::vector<Picks> picks_;
-  std::vector<double> base_;              // the mean of the split probabilities, of root_predictors_
+  std::vector<int> dirichlet_predictors_;  // those of root_predictors_ under the Dirichlet prior: all but the exempt ones
+  double ln_dirichlet_share_ = 0;         // the logarithm of the sum of their split probabilities
+  std::vector<double> base_;              // the mean of their split probabilities as shares of that sum
   std::vector<double> ln_prior_of_theta_;  // of every value of the concentration on its grid, with the factors that do not depend on the probabilities
   std::vector<double> scratch_weights_;
   std::vector<char> allowed_;

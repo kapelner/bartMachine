@@ -1055,6 +1055,7 @@ O wrapper_options(VALUE given, VALUE wrapper) {
     take("overlap_cut", o.overlap_cut);
     take("exclude_flagged", o.exclude_flagged);
     take("event_level", o.event_level);
+    take("sparse_covariates_only", o.sparse_covariates_only);
   }
   if constexpr (std::is_same_v<O, bart::EventFitOptions>) {
     take("num_time_points", o.num_time_points);
@@ -1087,6 +1088,7 @@ VALUE default_wrapper_options() {
   add("overlap_cut", protect(rb_float_new, c.overlap_cut));
   add("exclude_flagged", c.exclude_flagged ? Qtrue : Qfalse);
   add("event_level", text(c.event_level));
+  add("sparse_covariates_only", c.sparse_covariates_only ? Qtrue : Qfalse);
   add("num_time_points", INT2NUM(e.num_time_points));
   add("log_transform", h.log_transform ? Qtrue : Qfalse);
   const bart::CountFitOptions n;
@@ -1531,11 +1533,106 @@ Build start_ordinal(VALUE columns, VALUE level, VALUE given, VALUE extended, int
   return started([&] { return Build::fit_ordinal(data.table, codes.data(), o, num_threads); });
 }
 
-VALUE build_progress(const Build& build) { return results(build.progress()); }
+Build start_causal(VALUE columns, VALUE treatment, VALUE y, VALUE given, VALUE wrapper, int num_threads) {
+  const std::vector<double> z = unpacked<double>(treatment), response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  if (z.size() != response.size()) {
+    throw std::invalid_argument("treatment must have an element per row of the data");
+  }
+  const auto o = wrapper_options<bart::CausalFitOptions>(given, wrapper);
+  return started([&] { return Build::fit_causal(data.table, z.data(), response.data(), o, num_threads); });
+}
+
+Build start_events(VALUE columns, VALUE time, VALUE event, VALUE given, VALUE wrapper, int num_threads) {
+  const std::vector<double> t = unpacked<double>(time);
+  const std::vector<std::int32_t> e = unpacked<std::int32_t>(event);
+  const Data data(columns, static_cast<int>(t.size()));
+  if (e.size() != t.size()) {
+    throw std::invalid_argument("event must have an element per row of the data");
+  }
+  const auto o = wrapper_options<bart::EventFitOptions>(given, wrapper);
+  return started([&] { return Build::fit_events(data.table, t.data(), e.data(), o, num_threads); });
+}
+
+Build start_recurrent(VALUE columns, int num_rows, VALUE offsets, VALUE times, VALUE end_time, VALUE given, VALUE wrapper, int num_threads) {
+  const Data data(columns, num_rows);
+  const Histories h(offsets, times, end_time, num_rows);
+  const auto o = wrapper_options<bart::EventFitOptions>(given, wrapper);
+  return started([&] { return Build::fit_recurrent(data.table, h.view, o, num_threads); });
+}
+
+Build start_hurdle(VALUE columns, VALUE y, VALUE given, VALUE wrapper, int num_threads) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const auto o = wrapper_options<bart::HurdleFitOptions>(given, wrapper);
+  return started([&] { return Build::fit_hurdle(data.table, response.data(), o, num_threads); });
+}
+
+Build start_count(VALUE columns, VALUE y, VALUE given, VALUE wrapper, int num_threads) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const auto o = wrapper_options<bart::CountFitOptions>(given, wrapper);
+  return started([&] { return Build::fit_count(data.table, response.data(), o, num_threads); });
+}
+
+Build start_multiclass(VALUE columns, VALUE y, VALUE labels, VALUE given, VALUE multiclass, int num_threads) {
+  const std::vector<std::int32_t> codes = unpacked<std::int32_t>(y);
+  const Data data(columns, static_cast<int>(codes.size()));
+  const std::vector<std::string> names = texts(labels);
+  const auto o = multiclass_options(given, multiclass);
+  return started([&] { return Build::fit_multiclass(data.table, codes.data(), names, o, num_threads); });
+}
+
+Build start_cv(VALUE columns, VALUE y, bool classification, VALUE given, VALUE cv_given, int num_threads) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const bart::FitOptions o = options(given, classification);
+  const bart::CvOptions cv = cv_options(cv_given);
+  return started([&] { return Build::fit_cv(data.table, response.data(), o, cv, num_threads); });
+}
+
+// Also what fit_extended_cv() does
+Build start_regression_cv(VALUE columns, VALUE y, VALUE given, VALUE extended, VALUE cv_given, int num_threads) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const auto o = extended_options(given, extended, false);
+  const bart::CvOptions cv = cv_options(cv_given);
+  return started([&] { return Build::fit_regression_cv(data.table, response.data(), o, cv, num_threads); });
+}
+
+Build start_ordinal_cv(VALUE columns, VALUE level, VALUE given, VALUE extended, VALUE cv_given, int num_threads) {
+  const std::vector<std::int32_t> codes = unpacked<std::int32_t>(level);
+  const Data data(columns, static_cast<int>(codes.size()));
+  const auto o = extended_options(given, extended, false);
+  const bart::CvOptions cv = cv_options(cv_given);
+  return started([&] { return Build::fit_ordinal_cv(data.table, codes.data(), o, cv, num_threads); });
+}
+
+Build start_multiclass_cv(VALUE columns, VALUE y, VALUE labels, VALUE given, VALUE multiclass, VALUE cv_given, int num_threads) {
+  const std::vector<std::int32_t> codes = unpacked<std::int32_t>(y);
+  const Data data(columns, static_cast<int>(codes.size()));
+  const std::vector<std::string> names = texts(labels);
+  const auto o = multiclass_options(given, multiclass);
+  const bart::CvOptions cv = cv_options(cv_given);
+  return started([&] { return Build::fit_multiclass_cv(data.table, codes.data(), names, o, cv, num_threads); });
+}
+
+// convergence: also that of the draws so far, which can take a second or two when there are many; other threads of Ruby run meanwhile
+VALUE build_progress(const Build& build, bool convergence, bool draws) {
+  bart::Results now;
+  run([&] { now = build.progress(convergence, draws); });
+  return results(now);
+}
+// of a progress with draws; without panels before the first iteration
+Figure figure_build_draws(VALUE progress) { return bart::plot::build_draws(results_of(progress)); }
+VALUE build_stats(const Build& build) { return results(build.stats()); }
+int build_kind(const Build& build) { return static_cast<int>(build.kind()); }
 VALUE build_text(VALUE progress, bool whole) { return text(Build::text(results_of(progress), whole)); }
 VALUE build_stop_text(bool was_running) { return text(Build::stop_text(was_running)); }
-void build_wait(const Build& build) {
-  run([&] { build.wait(-1); });
+bool build_wait(const Build& build, double seconds) {
+  bool done = false;
+  run([&] { done = build.wait(seconds); });
+  return done;
 }
 
 // ---- Many ordinal models: (columns, packed levels from 0, options, extended options, ...)
@@ -1900,6 +1997,16 @@ Bcf fit_bcf(VALUE columns, VALUE treatment, VALUE y, VALUE given, VALUE bcf, int
   return *model;
 }
 
+Build start_bcf(VALUE columns, VALUE treatment, VALUE y, VALUE given, VALUE bcf, int num_threads) {
+  const std::vector<double> z = unpacked<double>(treatment), response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  if (z.size() != response.size()) {
+    throw std::invalid_argument("treatment must have an element per row of the data");
+  }
+  const auto o = bcf_options(given, bcf);
+  return started([&] { return Build::fit_bcf(data.table, z.data(), response.data(), o, num_threads); });
+}
+
 VALUE bcf_serialize(const Bcf& m) { return packed(m.serialize()); }
 VALUE bcf_summary(const Bcf& m) { return results(m.summary()); }
 VALUE bcf_fit_results(const Bcf& m) { return results(m.fit_results()); }
@@ -2094,13 +2201,40 @@ void Init_bartmachine() {
         .define_singleton_function("fit_extended", &start_extended, given("columns"), given("y"), Rice::Arg("classification"), given("options"), given("extended"),
                                    Rice::Arg("num_threads"))
         .define_singleton_function("fit_ordinal", &start_ordinal, given("columns"), given("level"), given("options"), given("extended"), Rice::Arg("num_threads"))
-        .define_method("progress", &build_progress, value)
+        .define_singleton_function("fit_causal", &start_causal, given("columns"), given("treatment"), given("y"), given("options"), given("wrapper"),
+                                   Rice::Arg("num_threads"))
+        .define_singleton_function("fit_events", &start_events, given("columns"), given("time"), given("event"), given("options"), given("wrapper"),
+                                   Rice::Arg("num_threads"))
+        .define_singleton_function("fit_recurrent", &start_recurrent, given("columns"), Rice::Arg("num_rows"), given("offsets"), given("times"), given("end_time"), given("options"), given("wrapper"),
+                                   Rice::Arg("num_threads"))
+        .define_singleton_function("fit_hurdle", &start_hurdle, given("columns"), given("y"), given("options"), given("wrapper"),
+                                   Rice::Arg("num_threads"))
+        .define_singleton_function("fit_count", &start_count, given("columns"), given("y"), given("options"), given("wrapper"),
+                                   Rice::Arg("num_threads"))
+        .define_singleton_function("fit_bcf", &start_bcf, given("columns"), given("treatment"), given("y"), given("options"), given("bcf"),
+                                   Rice::Arg("num_threads"))
+        .define_singleton_function("fit_multiclass", &start_multiclass, given("columns"), given("y"), given("labels"), given("options"), given("multiclass"),
+                                   Rice::Arg("num_threads"))
+        .define_singleton_function("fit_cv", &start_cv, given("columns"), given("y"), Rice::Arg("classification"), given("options"), given("cv"),
+                                   Rice::Arg("num_threads"))
+        .define_singleton_function("fit_regression_cv", &start_regression_cv, given("columns"), given("y"), given("options"), given("extended"), given("cv"),
+                                   Rice::Arg("num_threads"))
+        .define_singleton_function("fit_ordinal_cv", &start_ordinal_cv, given("columns"), given("level"), given("options"), given("extended"), given("cv"),
+                                   Rice::Arg("num_threads"))
+        .define_singleton_function("fit_multiclass_cv", &start_multiclass_cv, given("columns"), given("y"), given("labels"), given("options"), given("multiclass"), given("cv"),
+                                   Rice::Arg("num_threads"))
+        .define_method("progress", &build_progress, value, Rice::Arg("convergence"), Rice::Arg("draws"))
+        .define_method("stats", &build_stats, value)
+        .define_method("kind", &build_kind)
         .define_method("stop", &Build::stop)
-        .define_method("wait", &build_wait)
-        .define_method("extended?", &Build::is_extended)
+        .define_method("wait", &build_wait, Rice::Arg("seconds"))
         .define_method("plain_model", &Build::model)
-        .define_method("extended_model", &Build::extended_model);
+        .define_method("extended_model", &Build::extended_model)
+        .define_method("multiclass_model", &Build::multiclass_model)
+        .define_method("wrapper_model", &Build::wrapper_model)
+        .define_method("bcf_model", &Build::bcf_model);
     core.define_singleton_function("build_text", &build_text, value, given("progress"), Rice::Arg("whole"));
+    core.define_singleton_function("figure_build_draws", &figure_build_draws, given("progress"));
     core.define_singleton_function("build_stop_text", &build_stop_text, value, Rice::Arg("was_running"));
     Rice::define_class_under<Extended>(core, "Extended")
         .define_method("check", &check_model<Extended>, value, Rice::Arg("name"), given("training"), given("options"), Rice::Arg("num_threads"), given("progress"))

@@ -268,6 +268,28 @@ sparse_default_test_() ->
          end || {Kind, File, ByDefault} <- [{causal, "causal.bart", false}, {hurdle, "hurdle.bart", true}]]
     end}.
 
+sparse_covariates_only_test_() ->
+    {timeout, 600, fun() ->
+        {D, H} = data(),
+        {O, _} = settings(),
+        Fit = fun(More) ->
+                  bartmachine:bart_machine_causal(rows(D, 1, 80), nums(maps:get(<<"treatment">>, D)), nums(maps:get(<<"y">>, D)),
+                                                  maps:merge(O#{sparse_covariates_only => true}, More))
+              end,
+        Want = bytes(causal_sparse_x),
+        [begin {ok, M} = Fit(#{num_threads => T}), ?assert(bartmachine:to_binary(M) =:= {ok, Want}) end || T <- [1, 4]],
+        {ok, Loaded} = bartmachine:from_binary(Want),
+        Expected = expected(causal_sparse_x),
+        ?assert(predictions(D, H, causal, Loaded, [N || {N, _} <- Expected]) =:= Expected),
+        {ok, Unset} = Fit(#{sparse => undefined}),  % sparse need not be given
+        ?assert(bartmachine:to_binary(Unset) =:= {ok, Want}),
+        {error, {invalid, Contradiction}} = Fit(#{sparse => false}),
+        ?assertNotEqual(nomatch, string:find(Contradiction, "cannot be combined with sparse = FALSE")),
+        {error, {invalid, Weights}} = Fit(#{cov_prior_vec => [1, 1, 1], added_weights => [1, 1]}),
+        ?assertNotEqual(nomatch, string:find(Weights, "of the covariates only")),
+        ?assertMatch(#{sparse_covariates_only := false}, bartmachine:default_wrapper_options())
+    end}.
+
 options_test_() ->
     {timeout, 600, fun() ->
         {D, _} = data(),

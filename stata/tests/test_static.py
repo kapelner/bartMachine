@@ -15,7 +15,7 @@ HELPS = sorted(STATA.glob("*.sthlp"))
 # commands without a help file of their own, as Stata installs only so many files: MOST_FILES
 SHARED_HELP = {"bart_machine_gpu_status": "set_bart_machine_gpu", "bart_machine_gpu_devices": "set_bart_machine_gpu",
                "get_error_density": "get_sigsqs", "get_linear_part": "bartmachine_draws", "get_cutpoints": "bartmachine_draws",
-               "bart_machine_progress": "bart_machine", "bart_machine_stop": "bart_machine", "bart_machine_wait": "bart_machine",
+               "bart_machine_progress": "bart_machine", "bart_machine_watch": "bart_machine", "bart_machine_stop": "bart_machine", "bart_machine_wait": "bart_machine",
                "bart_machine_competing_risks": "bart_machine_survival", "bart_machine_recurrent": "bart_machine_survival",
                "bart_machine_hazard_ratio": "bart_machine_survival", "bart_machine_aft_survival": "bart_machine_survival",
                "bart_machine_load": "bart_machine_save", "bartmachine_drop": "bart_machine_save", "var_selection_by_permute_cv": "var_selection_by_permute",
@@ -27,8 +27,9 @@ SHARED_HELP = {"bart_machine_gpu_status": "set_bart_machine_gpu", "bart_machine_
 # StataNow 19.5 installs at most 100 files of a package: more are refused with "package file too long", r(640). The files that count are the lines f and
 # the plugin of the user's computer; the lines g of other computers, h and d do not. (Each measured with packages of 95 to 107 files, 2026-12-24.)
 MOST_FILES = 100
-# The lines f that bartmachine.pkg may have: below MOST_FILES in all, with the plugin of the user's computer and the licenses that the release adds
-MOST_LISTED = 97
+# The lines f that bartmachine.pkg may have: MOST_FILES in all, with the plugin of the user's computer and the licenses that the release adds. It has them: the next
+# command needs a second package, or a file less
+MOST_LISTED = 98
 ISSUES = "https://github.com/kapelner/bartMachine/issues"
 SOURCE = (STATA / "plugin" / "commands.cpp").read_text(encoding="utf-8")
 CALLS = """    _bartmachine_run load
@@ -49,7 +50,7 @@ def commands_of(path):
 def function_of(command):
     """The source of the function of a command (commands.cpp)"""
     name = {"fit": "fit_model", "fit_cv": "fit_model", "causal": "wrapper_fit", "survival": "wrapper_fit", "competing_risks": "wrapper_fit", "hurdle": "wrapper_fit", "count": "wrapper_fit",
-            "check": "check_assumption", "progress": "build_progress", "stop": "build_stop", "wait": "build_wait"}.get(command, command)
+            "check": "check_assumption", "progress": "build_progress", "watch": "build_watch", "stop": "build_stop", "wait": "build_wait"}.get(command, command)
     return re.search(rf"^void {name}\([^{{]*\) \{{\n(.*?)^\}}", SOURCE, re.M | re.S).group(1)
 
 
@@ -75,7 +76,7 @@ def options_of(command):
 
 def test_there_are_ado_and_help_files():
     # besides the help file of every command, the overview (help bartmachine) and that of the vignette
-    assert len(ADOS) == 59 and len(HELPERS) == 1 and {p.stem for p in ADOS} - set(SHARED_HELP) | {"bartmachine", "bartmachine_vignette"} == {p.stem for p in HELPS}
+    assert len(ADOS) == 60 and len(HELPERS) == 1 and {p.stem for p in ADOS} - set(SHARED_HELP) | {"bartmachine", "bartmachine_vignette"} == {p.stem for p in HELPS}
     assert (STATA / "bart_machine.ado").exists() and (STATA / "bartmachine_p.ado").exists()
     assert all(len(p.stem) <= 32 for p in ADOS)  # Stata's limit
 
@@ -106,7 +107,7 @@ def test_the_package_file_lists_every_file():
         assert (STATA / name).is_file(), name
     installed = {p.name for pattern in ("*.ado", "*.sthlp", "*.do") for p in STATA.glob(pattern)}
     assert set(listed) == installed
-    assert len(listed) <= MOST_LISTED and MOST_LISTED + 2 < MOST_FILES, (
+    assert len(listed) <= MOST_LISTED and MOST_LISTED + 2 <= MOST_FILES, (
         f"the package lists {len(listed)} files, and may list {MOST_LISTED}, as Stata's net install takes at most {MOST_FILES} (r(640)) with the plugin of the user's "
         "computer and bartmachine_licenses.sthlp, which scripts/place_stata_package.sh adds: let a new command share a help file (SHARED_HELP)")
     # a plugin for every platform of Stata, under one name on the user's computer, without which nothing is installed

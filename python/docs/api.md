@@ -50,12 +50,15 @@ The checks of fitted models (`check_calibration` and its relatives) are methods 
 
 ## Building in the background
 
-R's `wait = FALSE`, with `bart_machine_progress()`, `bart_machine_stop()` and `bart_machine_wait()`.
+R's `wait = FALSE`, with `bart_machine_progress()`, `bart_machine_watch()`, `bart_machine_stop()` and `bart_machine_wait()`.
 
 ```{eval-rst}
 .. autoclass:: bartmachine.BartMachineBuild
    :members:
 .. autoclass:: bartmachine.BuildProgress
+   :members:
+   :undoc-members:
+.. autoclass:: bartmachine.BuildConvergence
    :members:
    :undoc-members:
 ```

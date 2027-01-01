@@ -92,6 +92,12 @@ public sealed unsafe record WrapperOptions
     /// <summary>Causal effects: whether the flagged units are left out of the average effects.</summary>
     public bool ExcludeFlagged { get => o.ExcludeFlagged != 0; init => o.ExcludeFlagged = value ? 1 : 0; }
 
+    /// <summary>
+    /// Causal effects: the sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share 1 / (number of covariates + 2) of the splits each.
+    /// For observational studies with a numeric response and many covariates of which few are expected to matter; it cannot be combined with <see cref="BartOptions.Sparse"/> false or <see cref="AddedWeights"/>.
+    /// </summary>
+    public bool SparseCovariatesOnly { get => o.SparseCovariatesOnly != 0; init => o.SparseCovariatesOnly = value ? 1 : 0; }
+
     /// <summary>Causal effects: for display, the level of a binary response that is coded 1. Null: none.</summary>
     public string? EventLevel { get; init; }
 

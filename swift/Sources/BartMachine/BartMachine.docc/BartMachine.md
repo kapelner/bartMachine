@@ -69,6 +69,9 @@ convergence diagnostics numbers rows from 1, as R does.
 - ``BartError``
 - ``BartMachineBuild``
 - ``BuildProgress``
+- ``WatchedProgress``
+- ``BuildDraws``
+- ``BuildConvergence``
 
 ### Models built on the fits, and three or more classes
 

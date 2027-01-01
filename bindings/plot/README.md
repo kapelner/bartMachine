@@ -16,6 +16,7 @@ The R package draws its plots with ggplot2. The other languages draw the same fi
 | QQ plot of the residuals, with the Shapiro-Wilk p-value | `check_assumption_error_normality()` | `bart_plot_residuals_qq` |
 | residuals against fitted values or the response | `check_assumption_homoskedasticity()` | `bart_plot_residuals_vs` |
 | sigma^2 by iteration | `plot_convergence_diagnostics()` | `bart_plot_sigsqs` |
+| sigma^2, or the number of leaves, of a build in the background so far, by iteration and chain | `bart_machine_watch()` | `bart_plot_build` |
 | share of trees accepting, by iteration and chain | `plot_convergence_diagnostics()` | `bart_plot_acceptance` |
 | nodes and depths of the trees | `plot_convergence_diagnostics()` | `bart_plot_tree_num_nodes`, `bart_plot_tree_depths` |
 | fitted against actual values, with credible or prediction intervals | `plot_y_vs_yhat()` | `bart_plot_y_vs_yhat` |
@@ -35,6 +36,9 @@ The R package draws its plots with ggplot2. The other languages draw the same fi
 | dissimilarity of new rows and of the training rows | `check_extrapolation()` | `bart_plot_check` |
 
 `bart_plot_check()` takes the results of the check, and the number of the figure where there are several. R's panels side by side are one above the other here.
+
+`bart_plot_build()` takes the results of `bart_build_progress_draws()` and makes no figure (NULL) before the first iteration. `cpp_tests/test_bindings.cpp` compares it with R's plots of the same draws
+(`bindings/reference/watch/`): the texts, the limits of the axis, the points that are left of long chains, and ggplot2's colors.
 
 The convergence plots need the record of the sampler, which a model has only in the program that built it (`bart_num_iterations()` is 0 after
 `bart_load()`), as an imported model in R has none.

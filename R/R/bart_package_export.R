@@ -327,14 +327,14 @@ export_list_multiclass = function(bart_machine){
 ##factor or character column (named column_level, in level order), then the
 ##missingness dummies (named M_column). Stops if the names do not match the model's, which would be a bug.
 export_feature_map = function(bart_machine){
-	X = bart_machine$X
+	X = without_matrix_columns(bart_machine$X)
 	is_character = vapply(X, is.character, logical(1))
 	is_factor = vapply(X, is.factor, logical(1))
 	categorical = names(X)[is_character | is_factor]
-	factor_levels = lapply(categorical, function(column) levels(as.factor(X[[column]])))
+	factor_levels = lapply(which(is_character | is_factor), function(j) levels(as.factor(X[[j]])))
 	names(factor_levels) = categorical
 
-	non_categorical = setdiff(names(X), categorical)
+	non_categorical = names(X)[!(is_character | is_factor)]
 	map = data.frame(name = non_categorical, kind = rep("numeric", length(non_categorical)), source = non_categorical,
 		level = rep(NA_character_, length(non_categorical)), stringsAsFactors = FALSE)
 	features = bart_machine$training_data_features_with_missing_features
@@ -342,8 +342,9 @@ export_feature_map = function(bart_machine){
 		features = colnames(bart_machine$model_matrix_training_data)[seq_len(bart_machine$p)]
 	}
 	level_places = list()
-	for (column in categorical){
-		levs = factor_levels[[column]]
+	for (j in seq_along(categorical)){
+		column = categorical[j]
+		levs = factor_levels[[j]]
 		orders = paste(column, "order", seq_len(max(0L, bart_machine$factor_orders)), sep = "_")
 		if (length(orders) > 0 && orders[1] %in% features){
 			map = rbind(map, data.frame(name = orders, kind = "order", source = column, level = as.character(seq_along(orders)), stringsAsFactors = FALSE))
@@ -486,9 +487,11 @@ bart_machine_import = function(file){
 	features = map$name
 	#a data frame without rows stands in for the training data: new data are made into the model matrix by its columns
 	training = exported$features$training_columns
+	categorical = which(training$is_factor | training$is_character)
+	by_position = anyDuplicated(training$name) > 0 #the levels are in the order of the columns
 	X = lapply(seq_len(nrow(training)), function(j){
 		if (training$is_factor[j]){
-			factor(character(0), levels = exported$features$factor_levels[[training$name[j]]])
+			factor(character(0), levels = exported$features$factor_levels[[if (by_position) match(j, categorical) else training$name[j]]])
 		} else if (training$is_character[j]){
 			character(0)
 		} else {

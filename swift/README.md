@@ -84,19 +84,31 @@ let shown = try tuned.pdPlot(x, j: "age", values: [30, 50, 70])    // shown.aver
 
 ## Building in the background
 
-R's `bartMachine(wait = FALSE)` is `Bart.bartMachineNoWait` (and `bartMachineExtendedNoWait`, `bartMachineOrdinalNoWait`), as it returns another type: a `BartMachineBuild`, at once, while
-threads of the engine build the model.
+R's `bartMachine(wait = FALSE)` is `Bart.bartMachineNoWait`, as it returns another type: a `BartMachineBuild`, at once, while threads of the engine build the model. Every function that builds a
+model has such a relative: `bartMachineMulticlassNoWait`, `bartMachineCVNoWait`, `bartMachineCausalNoWait`, `bartMachineSurvivalNoWait`, ...
 
 ```swift
 let build = try Bart.bartMachineNoWait(x, .numeric(y), options: options)
-let share = try build.bartMachineProgress().progress    // also numSamplesCompleted, timeRemainingEstimate; print(build)
+let share = try build.bartMachineProgress().progress    // also numSamplesCompleted, timeRemainingEstimate, convergence, samplingError; print(build)
 try build.bartMachineStop()                             // enough: use the draws that there are
 let model = try build.bartMachineWait()                 // its StopFlag ends the waiting, not the build
 ```
 
 A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
-`bartMachineWait` throws. A build that nothing refers to is given up. Not for three or more unordered classes, cross-validation, causal forests and the models built on the fits.
+`bartMachineWait` throws. The forests of several classes, types of event or parts of a hurdle model stop with the same draws. A causal model needs its propensity scores and a cross-validation
+its choice of the setting: stopped before, there is no model; stopped later, only the outcome model or the last model has fewer draws. The convergence and the sampling error, which
+`bartMachineProgress(convergence: false)` leaves out, are those of a `BartModel` and an `ExtendedModel` without a cross-validation. A build that nothing refers to is given up.
 (`Bart.bartMachineAsync` waits for the whole model in a task, and cancelling it gives the fit up.)
+
+`bartMachineWatch`, R's `bart_machine_watch()`, is for the same models as the convergence. Its function gets the plot of sigma^2, or the number of leaves, of every chain by iteration, a `Figure`,
+with the progress and the draws, until the build has ended or the function returns `false`: to show it in a view, or to write a file again and again. `timeDelayInSeconds: nil` plots once.
+
+```swift
+try build.bartMachineWatch(timeDelayInSeconds: 1) { now in
+    try now.figure!.png(width: 800, height: 550).write(to: file)
+    return true
+}
+```
 
 ## Cross-validation as in R, and R's messages
 
