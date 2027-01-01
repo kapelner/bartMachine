@@ -490,10 +490,8 @@ bart_machine_import = function(file){
 	categorical = which(training$is_factor | training$is_character)
 	by_position = anyDuplicated(training$name) > 0 #the levels are in the order of the columns
 	X = lapply(seq_len(nrow(training)), function(j){
-		if (training$is_factor[j]){
+		if (training$is_factor[j] || training$is_character[j]){ #a text as the factor that it is for the trees, so that its levels are known
 			factor(character(0), levels = exported$features$factor_levels[[if (by_position) match(j, categorical) else training$name[j]]])
-		} else if (training$is_character[j]){
-			character(0)
 		} else {
 			numeric(0)
 		}

@@ -120,7 +120,7 @@ importance_test_of = function(bart_machine, covariates, num_permutations, plot, 
 	stop_if_sampler_additions(bart_machine, "cov_importance_test", ordinal_ok = TRUE)
 	is_ordinal = bart_machine$pred_type == "ordinal"
 	need_training_data(bart_machine, "cov_importance_test()")
-	need_in_sample_fit(bart_machine, "cov_importance_test()")
+	if (!is_ordinal) need_in_sample_fit(bart_machine, "cov_importance_test()")
 	#be able to handle regular expressions to find the covariates
 	
 	all_covariates = bart_machine$training_data_features_with_missing_features

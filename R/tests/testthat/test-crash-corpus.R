@@ -90,6 +90,7 @@ test_that("a missing text is predicted the same whichever rows come with it, als
 	expect_equal(predict(m, X[3, ], verbose = FALSE), m$y_hat_train[3], tolerance = 1e-12)
 	expect_equal(predict(m, X[c(2, 20), ], verbose = FALSE), m$y_hat_train[c(2, 20)], tolerance = 1e-12)
 	expect_identical(predict(saved_cc(m), X[c(2, 20), ], verbose = FALSE), predict(m, X[c(2, 20), ], verbose = FALSE))
+	expect_identical(predict(saved_cc(m, bart_machine_export, bart_machine_import), X[c(2, 20), ], verbose = FALSE), predict(m, X[c(2, 20), ], verbose = FALSE))
 })
 
 test_that("a number named like the order of a factor is no order", {
@@ -111,9 +112,9 @@ test_that("analyses of models without in-sample predictions, without splits, and
 	expect_error(check_assumption_error_normality(m), "run_in_sample = TRUE")
 	expect_error(cov_importance_test(m, num_permutations = 2, plot = FALSE, verbose = FALSE), "run_in_sample = TRUE")
 	stumps = fit_cc(X_cc, y_cc, alpha = 1e-9)
-	expect_s3_class(check_extrapolation(stumps, X_cc[1:5, ], plot = FALSE), "bartMachine_check")
+	expect_identical(nrow(check_extrapolation(stumps, X_cc[1:5, ], plot = FALSE)), 5L)
 	one = do.call(bartMachine, c(list(X = X_cc, y = y_cc, verbose = FALSE), replace(args_cc, "num_samples", 1)))
-	expect_s3_class(check_posterior_predictive(one, plot = FALSE, seed = 1), "bartMachine_check")
+	expect_false(anyNA(check_posterior_predictive(one, plot = FALSE, seed = 1)$p_value))
 })
 
 test_that("soft splits stay stable if a predictor explains the response exactly", {
