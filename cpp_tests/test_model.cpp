@@ -1,5 +1,9 @@
 #include <numeric>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <stdexcept>
+#include <thread>
 #include "bart_core.h"
 
 #include "bart_elementary.h"
@@ -201,6 +205,24 @@ TEST_CASE("errors and interrupts stop all jobs and name the one that failed") {
     CHECK(done == std::vector<int>(100, 1));
     CHECK_THROWS_WITH(bart::parallel_blocks(100, threads, [&] { return [&](int b) { if (b == 50) throw std::runtime_error("block 50"); }; }), "block 50");
   }
+}
+
+TEST_CASE("blocks get done although the buffers of a thread take longer than a slice of time") {
+  bart::interrupt_check = [] {};  // without it there are no slices
+  for (int threads : {1, 3}) {
+    std::vector<int> done(6, 0);
+    std::atomic<int> made{0};
+    const auto make_worker = [&] {
+      if (++made > 30) {
+        throw std::runtime_error("no block gets done");
+      }
+      std::this_thread::sleep_for(bart::SLICE + std::chrono::milliseconds(20));
+      return [&](int b) { done[b]++; };
+    };
+    CHECK_NOTHROW(bart::parallel_blocks(6, threads, make_worker));
+    CHECK(done == std::vector<int>(6, 1));
+  }
+  bart::interrupt_check = nullptr;
 }
 
 TEST_CASE("whole fits have the same bits on every platform") {
