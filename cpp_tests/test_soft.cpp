@@ -4,8 +4,6 @@
 
 #include "catch_amalgamated.hpp"
 
-#include <Eigen/Dense>
-
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -67,58 +65,147 @@ void leaf_weights(const SoftForest& f, int start, int at, double bandwidth, cons
   leaf_weights(f, start, f.left_child[start + at] + 1, bandwidth, u, weight * (1 - left), out);
 }
 
+// Dense matrices for the calculations by definition: nothing here is the engine's
+struct Matrix {
+  int rows, cols;
+  std::vector<double> v;  // by columns
+  Matrix(int r, int c, double value = 0) : rows(r), cols(c), v(static_cast<std::size_t>(r) * c, value) {}
+  double& operator()(int i, int j) { return v[static_cast<std::size_t>(j) * rows + i]; }
+  double operator()(int i, int j) const { return v[static_cast<std::size_t>(j) * rows + i]; }
+};
+
+// a' b
+Matrix cross_product(const Matrix& a, const Matrix& b) {
+  Matrix out(a.cols, b.cols);
+  for (int i = 0; i < a.cols; i++) {
+    for (int j = 0; j < b.cols; j++) {
+      for (int k = 0; k < a.rows; k++) {
+        out(i, j) += a(k, i) * b(k, j);
+      }
+    }
+  }
+  return out;
+}
+
+// diagonal I + scale a
+Matrix scaled_plus_identity(const Matrix& a, double scale, double diagonal) {
+  Matrix out = a;
+  for (int j = 0; j < a.cols; j++) {
+    for (int i = 0; i < a.rows; i++) {
+      out(i, j) = scale * a(i, j) + (i == j ? diagonal : 0);
+    }
+  }
+  return out;
+}
+
+// Solves a x = b by Gauss-Jordan elimination with row pivots; ln_determinant gets log |det a|
+Matrix solve(Matrix a, Matrix b, double* ln_determinant = nullptr) {
+  const int n = a.rows;
+  double ln = 0;
+  for (int k = 0; k < n; k++) {
+    int pivot = k;
+    for (int i = k + 1; i < n; i++) {
+      if (std::fabs(a(i, k)) > std::fabs(a(pivot, k))) {
+        pivot = i;
+      }
+    }
+    for (int j = 0; j < n; j++) {
+      std::swap(a(k, j), a(pivot, j));
+    }
+    for (int j = 0; j < b.cols; j++) {
+      std::swap(b(k, j), b(pivot, j));
+    }
+    const double d = a(k, k);
+    ln += std::log(std::fabs(d));
+    for (int i = 0; i < n; i++) {
+      const double factor = i == k ? 0 : a(i, k) / d;
+      for (int j = k; j < n; j++) {
+        a(i, j) -= factor * a(k, j);
+      }
+      for (int j = 0; j < b.cols; j++) {
+        b(i, j) -= factor * b(k, j);
+      }
+    }
+  }
+  for (int j = 0; j < b.cols; j++) {
+    for (int i = 0; i < n; i++) {
+      b(i, j) /= a(i, i);
+    }
+  }
+  if (ln_determinant != nullptr) {
+    *ln_determinant = ln;
+  }
+  return b;
+}
+
 }  // namespace
 
 TEST_CASE("the marginal likelihood and the draws of the leaves are those of the dense normal distributions") {
   bart::Rng rng(3);
   const int n = 25, leaves = 4;
-  Eigen::MatrixXd w(n, leaves);
-  Eigen::VectorXd r(n);
+  Matrix w(n, leaves), r(n, 1);
   for (int i = 0; i < n; i++) {
     double total = 0;
     for (int l = 0; l < leaves; l++) {
       w(i, l) = rng.uniform();
       total += w(i, l);
     }
-    w.row(i) /= total;
-    r(i) = rng.gaussian();
+    for (int l = 0; l < leaves; l++) {
+      w(i, l) /= total;
+    }
+    r(i, 0) = rng.gaussian();
   }
   const double sigsq = 0.7, sigsq_mu = 0.3;
-  const auto dense = [&](const Eigen::MatrixXd& weights) {  // log N(r; 0, sigsq I + sigsq_mu W W')
-    const Eigen::MatrixXd v = sigsq * Eigen::MatrixXd::Identity(n, n) + sigsq_mu * weights * weights.transpose();
-    return -0.5 * (std::log(v.fullPivLu().determinant()) + r.dot(v.fullPivLu().solve(r)));
+  const auto dense = [&](const Matrix& weights) {  // log N(r; 0, sigsq I + sigsq_mu W W')
+    Matrix v(n, n);
+    for (int i = 0; i < n; i++) {
+      for (int j = 0; j < n; j++) {
+        v(i, j) = i == j ? sigsq : 0;
+        for (int l = 0; l < weights.cols; l++) {
+          v(i, j) += sigsq_mu * weights(i, l) * weights(j, l);
+        }
+      }
+    }
+    double ln_determinant = 0;
+    const Matrix solved = solve(v, r, &ln_determinant);
+    return -0.5 * (ln_determinant + cross_product(r, solved)(0, 0));
   };
-  const auto ours = [&](const Eigen::MatrixXd& weights) {
-    const Eigen::MatrixXd gram = weights.transpose() * weights;
-    const Eigen::VectorXd cross = weights.transpose() * r;
+  const auto ours = [&](const Matrix& weights) {
+    const Matrix gram = cross_product(weights, weights), cross = cross_product(weights, r);
     bart::soft::LeafPosterior p;
-    p.factor(gram.data(), static_cast<int>(gram.rows()), cross.data(), static_cast<int>(gram.rows()), sigsq, sigsq_mu);
+    p.factor(gram.v.data(), gram.rows, cross.v.data(), gram.rows, sigsq, sigsq_mu);
     return p.ln_marginal();
   };
-  Eigen::MatrixXd merged = w.leftCols(leaves - 1);
-  merged.col(1) += w.col(leaves - 1);
-  const Eigen::MatrixXd one = Eigen::MatrixXd::Ones(n, 1);
+  Matrix merged(n, leaves - 1);
+  for (int i = 0; i < n; i++) {
+    for (int l = 0; l < leaves - 1; l++) {
+      merged(i, l) = w(i, l) + (l == 1 ? w(i, leaves - 1) : 0);
+    }
+  }
+  const Matrix one(n, 1, 1.0);
   const double constant = dense(one) - ours(one);  // what does not depend on the tree
   CHECK(dense(w) - ours(w) == Catch::Approx(constant).epsilon(1e-10));
   CHECK(dense(merged) - ours(merged) == Catch::Approx(constant).epsilon(1e-10));
 
-  const Eigen::MatrixXd covariance = (w.transpose() * w / sigsq + Eigen::MatrixXd::Identity(leaves, leaves) / sigsq_mu).inverse();
-  const Eigen::VectorXd mean = covariance * (w.transpose() * r) / sigsq;
-  const Eigen::MatrixXd gram = w.transpose() * w;
-  const Eigen::VectorXd cross = w.transpose() * r;
+  const Matrix gram = cross_product(w, w), cross = cross_product(w, r);
+  const Matrix precision = scaled_plus_identity(gram, 1 / sigsq, 1 / sigsq_mu);
+  const Matrix covariance = solve(precision, scaled_plus_identity(Matrix(leaves, leaves), 0, 1));
+  const Matrix mean = solve(scaled_plus_identity(gram, 1, sigsq / sigsq_mu), cross);
   bart::soft::LeafPosterior p;
-  p.factor(gram.data(), leaves, cross.data(), leaves, sigsq, sigsq_mu);
+  p.factor(gram.v.data(), leaves, cross.v.data(), leaves, sigsq, sigsq_mu);
   const int draws = 200000;
-  Eigen::VectorXd sum = Eigen::VectorXd::Zero(leaves), mu(leaves);
-  Eigen::MatrixXd squares = Eigen::MatrixXd::Zero(leaves, leaves);
+  Matrix sum(leaves, 1), mu(leaves, 1), squares(leaves, leaves);
   for (int d = 0; d < draws; d++) {
-    p.draw(rng, mu.data());
-    sum += mu;
-    squares += (mu - mean) * (mu - mean).transpose();
+    p.draw(rng, mu.v.data());
+    for (int a = 0; a < leaves; a++) {
+      sum(a, 0) += mu(a, 0);
+      for (int b = 0; b < leaves; b++) {
+        squares(a, b) += (mu(a, 0) - mean(a, 0)) * (mu(b, 0) - mean(b, 0)) / draws;
+      }
+    }
   }
-  squares /= draws;
   for (int a = 0; a < leaves; a++) {
-    CHECK(std::fabs(sum(a) / draws - mean(a)) < 5 * std::sqrt(covariance(a, a) / draws));
+    CHECK(std::fabs(sum(a, 0) / draws - mean(a, 0)) < 5 * std::sqrt(covariance(a, a) / draws));
     for (int b = 0; b < leaves; b++) {
       const double se = std::sqrt((covariance(a, a) * covariance(b, b) + covariance(a, b) * covariance(a, b)) / draws);
       CHECK(std::fabs(squares(a, b) - covariance(a, b)) < 5 * se);

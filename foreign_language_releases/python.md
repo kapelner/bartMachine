@@ -74,7 +74,7 @@ re-read the linked page before you rely on a step. The wheels are built by `.git
 
 ### What the script does for Python
 
-`ready_releases.sh python` copies the engine into `python/engine` (`bindings/vendor.py`, which needs R with RcppEigen, BH and dqrng, or
+`ready_releases.sh python` copies the engine into `python/engine` (`bindings/vendor.py`, which needs R with BH and dqrng, or
 `BART_INCLUDE_DIRS`: see the top of `bindings/vendor.py`), deletes `python/build` so the build is not incremental, runs `uv build --sdist
 --wheel`, and fails if the sdist has no `engine/`. The engine copy is git-ignored and must be in the sdist (`sdist.include = ["engine"]`;
 scikit-build-core otherwise leaves out what `.gitignore` names:

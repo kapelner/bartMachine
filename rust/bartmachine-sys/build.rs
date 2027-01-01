@@ -64,7 +64,6 @@ fn compile() {
         .files(sources)
         .file(engine.join("c/bart_c.cpp"))
         .flag_if_supported("-fvisibility=hidden")
-        .flag_if_supported("-Wno-ignored-attributes")
         .flag_if_supported("/bigobj");
     let openmp = env::var_os("CARGO_FEATURE_OPENMP").and_then(|_| openmp(&build));
     if let Some(openmp) = &openmp {

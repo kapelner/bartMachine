@@ -22,7 +22,7 @@ export ASAN_OPTIONS=detect_leaks=0
 build() { # directory, compiler flags, libraries to preload
   mkdir -p "$1/lib"
   scripts/copy_package.sh "$1"
-  printf 'CXXFLAGS=-g -O1 -fno-omit-frame-pointer -Wno-ignored-attributes %s\nCXX17FLAGS=$(CXXFLAGS)\nCXX20FLAGS=$(CXXFLAGS)\nLDFLAGS=%s\nMAKEFLAGS=-j4\n' "$2" "$2" > "$1/Makevars"
+  printf 'CXXFLAGS=-g -O1 -fno-omit-frame-pointer %s\nCXX17FLAGS=$(CXXFLAGS)\nCXX20FLAGS=$(CXXFLAGS)\nLDFLAGS=%s\nMAKEFLAGS=-j4\n' "$2" "$2" > "$1/Makevars"
   LD_PRELOAD="$3" R_MAKEVARS_USER="$1/Makevars" R CMD INSTALL --no-docs --no-test-load -l "$1/lib" "$1/bartMachine" > "$1/install.log" 2>&1 ||
     { tail -40 "$1/install.log"; exit 1; }
 }

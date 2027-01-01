@@ -7,7 +7,7 @@
 cmake -S cpp_tests -B build && cmake --build build -j 4 && ctest --test-dir build --output-on-failure
 ```
 
-The headers of Eigen, Boost and dqrng come from the installed R packages RcppEigen, BH and dqrng, from
+The headers of Boost and dqrng come from the installed R packages BH and dqrng, from
 `-DBART_INCLUDE_DIRS=...`, or are downloaded from CRAN.
 
 | Test | What it checks |

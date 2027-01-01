@@ -7,6 +7,7 @@
 
 #include "catch_amalgamated.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <functional>
 #include <limits>

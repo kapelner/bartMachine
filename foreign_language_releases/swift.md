@@ -82,7 +82,7 @@ nothing but Swift. Consequences to know:
 - There are no prebuilt binaries to make. A binary target (`.xcframework`) would be the way to ship a threaded engine to Apple platforms; it
   is not done and not needed for a first release.
 - Without the sources, the package links a system `libbart`: `swift build -Xlinker -L<dir of libbart>`.
-- The vendored sources carry Eigen (MPL 2.0) and Boost headers: keep `Sources/CBartEngine/LICENSES` and the package's `THIRD_PARTY`.
+- The vendored sources carry Boost's headers: keep `Sources/CBartEngine/LICENSES` and the package's `THIRD_PARTY`.
 
 Tags must be semantic versions (`2.4.0`). Users then write `.package(url: "https://github.com/kapelner/bartMachine-swift.git", from: "2.4.0")`.
 

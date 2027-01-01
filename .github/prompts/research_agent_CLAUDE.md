@@ -97,7 +97,7 @@ these, or the finding says plainly which it breaks:
   `bart_kernels.cpp` give the same bits with SSE2, NEON and AVX2);
 - **numerical accuracy** at least as good, including tails and boundaries;
 - **portability to CRAN**: C++17 with R's toolchains on Linux, macOS (Intel and ARM) and Windows, no new system libraries;
-  a dependency must be worth it (now: Rcpp, RcppEigen, dqrng, BH);
+  a dependency must be worth it (now: Rcpp, dqrng, BH);
 - for code to copy, a **license that an MIT package can include**;
 - a **win at bartMachine's sizes** (see the problem's description and the entry details), not only asymptotically.
 

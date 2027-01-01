@@ -23,7 +23,7 @@ def run(cmd, **kw):
 
 def includes():
     out = []
-    for package in ["RcppEigen", "BH", "sitmo", "dqrng"]:
+    for package in ["BH", "sitmo", "dqrng"]:
         out += ["-isystem", run(["Rscript", "-e", f"cat(system.file('include', package = '{package}'))"])]
     return out
 
