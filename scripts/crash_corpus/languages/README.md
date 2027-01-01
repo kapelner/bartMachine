@@ -56,7 +56,7 @@ package made for its user (no such method, a null pointer, an index).
 | `text ok` | the model's summary as text could be made |
 | `end` | |
 
-and `finished` after the last case. Numbers must be read back exactly (17 digits, or the shortest form that does).
+and `finished` after the last case. A runner that knows the analysis functions (below) writes after `threads` and before `lacking` a line `fn:<analysis> <result> <number>...` per result. Numbers must be read back exactly (17 digits, or the shortest form that does).
 
 ## The results, by function
 
@@ -75,6 +75,36 @@ All numbers of the first row first, then those of the second, and so on.
 | `bart_machine_recurrent` | `expected_mean`, with the histories of the subjects in `rows` |
 | `bart_machine_causal` | `cate_mean`, `mu_0`, `mu_1` |
 | `bart_machine_bcf` (`bcf_effects`) | `cate_mean`, `cate_lower`, `cate_upper` |
+
+## The analysis functions
+
+`analyses.txt` has lines `<case> <analysis> [<column> [<value>...]]`: four of the functions below, by R's names, for each case of `bart_machine` with an ordinary number of rows. A runner calls its own function of each
+with the model of the case, or for those that fit models of their own (marked *) with its data and all its options (except `num_trees`, if the table gives another), **on one thread**, as R did: a refit of a classification
+has a chain per thread. All others keep their defaults. A matrix is written column by column; features are in the order of the model. What a language does not have is left out of its `fn:` lines and listed in
+`compare.py`. Until a runner writes any, `compare.py` does not expect them. Settings: `num_permutations = 3`, `num_trees = 5`, `num_replicates = 2`, `k_folds = 2`, `seed = 1` where the function has them, and
+
+| Analysis | Further arguments | Results |
+|---|---|---|
+| `get_var_counts_over_chain`, `get_var_props_over_chain` | | `splits`, `trees`: of both types |
+| `get_sigsqs` | | `sigsqs` |
+| `bart_machine_convergence_diagnostics` | `num_rows = 5` | `rhat`, `ess_bulk`, `ess_tail`, `geweke_z_max`, `max_rhat` |
+| `check_assumption_homoskedasticity` | | `statistic`, `p_value`, `residuals` |
+| `check_assumption_independence` | the order n, ..., 1; `num_permutations = 9`, `bart_permutations = 3` | `statistic`, `p_value` |
+| `check_assumption_error_normality` | | `statistic`, `p_value` (compared to 1e-9) |
+| `check_calibration` | `num_bins = 5` | `statistic`, `p_value`, `folds` (from 0), `pit` or `p_hat` |
+| `log_predictive_density` | | `log_density`, `se`, `mean`, `pointwise` |
+| `check_posterior_predictive` | `mean`, `variance`, `min`, `max`; `num_draws = 20` | `observed`, `mean`, `lower`, `upper`, `p_value`, `replicated` |
+| `check_systematic_error_regions` | `num_sign_flips = 9` | `n`, `mean_error`, `lower`, `upper`, `statistic`, `p_value`, `share_of_mse`, `errors` |
+| `check_extrapolation` | the table `odd` | `dissimilarity`, `flagged`, `threshold` |
+| `cov_importance_test`* (of `<column>`), `linearity_test`* | | `fit`, `permuted_fits`, `p_value` |
+| `k_fold_cv`* | | `predictions`, `folds` (from 0), `rmse`, `L1_err` or `brier_score`, `log_loss` |
+| `investigate_var_importance`*, `interaction_investigator`* | | `mean` |
+| `var_selection_by_permute`* | | `inclusion` |
+| `rmse_by_num_trees`* | 2 and 5 trees, one replicate | `rmses` |
+| `pd_plot` | of `<column>` at the `<value>`s | `averages`: values x draws |
+| `get_projection_weights` | the table `training` | `weights` |
+| `tidy.bartMachine`, `glance.bartMachine` | | their columns of numbers |
+| `bartMachineArr`* | 2 models | `mean`: the predictions of `training` |
 
 ## A language's folder
 

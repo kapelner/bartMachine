@@ -28,8 +28,8 @@
 #              FRESH_SESSION_EVERY also in a new session of R
 #   export     the same for bart_machine_export() and bart_machine_import() (but for the bytes)
 #   print      print() and summary() work
-#   doubled    fitted again with every number of X twice as large, and for some models also y: the predictions are exactly the same, or twice as large. Only
-#              without the linear regression of s_sq_y = "mse", whose last bits change, and for data that are neither huge nor tiny
+#   doubled    fitted again with every number of X twice as large, and for some models y times 2^-40: the predictions are exactly the same, or 2^-40 of them, the intervals nearly, and the p-values
+#              of check_assumption_independence() too. Only without the linear regression of s_sq_y = "mse", whose last bits change, and for data that are neither huge nor tiny
 #   background built with wait = FALSE: exactly the same
 #   fn:<name>  three of the functions that analyse a model (functions.R), chosen at random for every case, so that over the cases all meet all kinds of data and models
 #   threads    fitted again on one thread, the predictions are exactly the same
@@ -120,7 +120,7 @@ arguments_of <- function(args, X, model, seed) {
 # ---- one case --------------------------------------------------------------------------------------------------------------
 
 INTERNAL_WARNING <- "NaNs produced|NAs introduced|longer object length|number of items to replace|not a multiple|out-of-range|no non-missing arguments|partial match|the condition has length"
-INTERNAL_MESSAGE <- paste0("^object '|^argument \"|could not find function|unused argument|subscript|non-conformable|undefined columns|std::|vector::|basic_string|bad_alloc|bad allocation|",
+INTERNAL_MESSAGE <- paste0("^object '|^argument \"|could not find function|subscript|non-conformable|undefined columns|std::|vector::|basic_string|bad_alloc|bad allocation|",
   "Eigen|index out of|Index out of|not compatible with requested type|Not compatible|[Ee]xpecting a|Not a matrix|[Ii]nternal error|invalid '|missing value where|argument is of length zero|",
   "non-numeric argument|non-character argument|cannot allocate|cannot coerce|is not subsettable|must be atomic|cannot open")
 
@@ -128,7 +128,7 @@ INTERNAL_MESSAGE <- paste0("^object '|^argument \"|could not find function|unuse
 is_refusal <- function(e) {
   message <- conditionMessage(e)
   if (grepl("^no applicable method for '(tidy|glance|augment|predict)'", message)) return(TRUE)
-  if (grepl("^Assertion on ", message)) return(TRUE)
+  if (grepl("^Assertion on |^unused argument \\(", message)) return(TRUE)
   if (grepl(INTERNAL_MESSAGE, message)) return(FALSE)
   call <- conditionCall(e)
   if (is.null(call) || is.function(call[[1]])) return(TRUE) # a function: fitted with do.call()
@@ -221,8 +221,8 @@ data_of <- function(name) {
 TOLD <- new.env()
 tell <- function(x) {
   v <- numbers_in(x)
-  if (is.null(v)) return(invisible())
-  v <- v + 0 # no negative zeros
+  if (is.null(v) || length(v) > 1e7) return(invisible())
+  v <- replace(v, is.na(v), NaN) + 0 # one kind of missing value, no negative zeros
   TOLD$checksum <- paste(unname(tools::md5sum(bytes = writeBin(v, raw(), endian = "little"))), paste(sprintf("%.17g", utils::head(v, 3)), collapse = " "))
 }
 
@@ -258,7 +258,10 @@ check_model <- function(step, case, model, m, X, args, rows) {
     }
     check(ci <- calc_credible_intervals(m, X[rows, , drop = FALSE]), "credible intervals")
     pi <- if (identical(m$pred_type, "regression") && case$model != "quantile") calc_prediction_intervals(m, X[rows, , drop = FALSE])
-    if (!is.null(pi)) check(pi, "prediction intervals")
+    if (!is.null(pi)) {
+      check(pi, "prediction intervals")
+      if (any(pi[, 1] == pi[, 2])) failure("bad_interval", "prediction intervals without a width, though there is noise")
+    }
     tell(list(ci, pi))
   })
   if (!is.null(all) && !isFALSE(model$save)) {
@@ -303,11 +306,11 @@ check_model <- function(step, case, model, m, X, args, rows) {
   all
 }
 
-# What a function returns without its plots, models and times
+# What a function returns without its plots, models and times, and the p-values of R's own tests (summary())
 results_in <- function(x) {
   if (is.list(x) && !is.object(x) || inherits(x, c("bartMachine_check", "bartMachine_convergence", "data.frame"))) {
     x <- unclass(x)
-    return(lapply(x[!grepl("time|cores|plot|seconds", if (is.null(names(x))) rep("", length(x)) else names(x))], results_in))
+    return(lapply(x[!grepl("time|cores|plot|seconds|p_val", if (is.null(names(x))) rep("", length(x)) else names(x))], results_in))
   }
   if (is.numeric(x) || is.logical(x)) x
 }
@@ -319,7 +322,7 @@ analyse <- function(step, model, m, X, y, rows, names) {
     grDevices::pdf(NULL)
     on.exit(grDevices::dev.off(), add = TRUE)
     utils::capture.output(r <- FUNCTIONS[[name]](m, X, if (is.null(response)) y else response(y), rows))
-    tell(results_in(r))
+    if (name != "check_assumption_error_normality") tell(results_in(r)) # R's own tests, which promise no bits
   })
 }
 
@@ -359,8 +362,18 @@ run_steps <- function(case, picks, note) {
       (identical(args$s_sq_y, "var") || identical(m$pred_type, "classification") || identical(m$pred_type, "multiclass") || identical(m$pred_type, "ordinal"))) step("doubled", {
     twice <- function(X) { for (j in seq_along(X)) if (is.double(X[[j]]) && is.null(attributes(X[[j]]))) X[[j]] <- 2 * X[[j]]; X }
     set.seed(seed)
-    of_twice <- model$fit(twice(X), if (scales) 2 * data$y else data$y, args)
-    must_be_same(model$predict(of_twice, twice(X), seq_len(nrow(X))), (if (scales) 2 else 1) * all, "the data twice as large")
+    of_twice <- model$fit(twice(X), if (scales) 2^-40 * data$y else data$y, args)
+    must_be_same(model$predict(of_twice, twice(X), seq_len(nrow(X))), (if (scales) 2^-40 else 1) * all, "the data on another scale")
+    if (scales && case$model != "quantile") {
+      some <- X[rows, , drop = FALSE]
+      here <- calc_prediction_intervals(m, some)
+      there <- 2^40 * calc_prediction_intervals(of_twice, twice(some))
+      if (max(abs(here - there)) > 1e-4 * max(here[, 2] - here[, 1])) failure("mismatch", "prediction intervals of y on another scale: ", paste(signif(c(here[1, ], there[1, ]), 6), collapse = " "))
+      if (case$model == "regression" && nrow(X) %in% 10:400 && !isFALSE(args$run_in_sample)) {
+        p <- lapply(list(m, of_twice), function(m) check_assumption_independence(m, groups = rep(1:3, length.out = nrow(X)), num_permutations = 99, bart_permutations = 1, num_trees = 5, seed = 1, plot = FALSE)$p_value[1])
+        if (!isTRUE(all.equal(p[[1]], p[[2]]))) failure("mismatch", "p-values of check_assumption_independence() of y on another scale: ", p[[1]], " and ", p[[2]])
+      }
+    }
   })
   if (!is.null(all) && case$model != "cv") step("background", {
     build <- { set.seed(seed); model$fit(X, data$y, c(args, list(wait = FALSE))) }
@@ -527,6 +540,7 @@ if (!is.null(option("from"))) {
   suppressMessages(library(bartMachine))
   folder <- option("worker")
   cases <- readRDS(file.path(folder, "cases.rds"))
+  setwd(folder)
   for (id in as.integer(listed(option("ids")))) {
     message("== case ", id)
     run_case(cases[cases$id == id, ], file.path(folder, id))

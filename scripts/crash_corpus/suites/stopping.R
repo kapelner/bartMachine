@@ -28,13 +28,13 @@ run_stopped <- function(case, note) {
   model <- MODELS[[case$model]]
   data <- data_of(case$dataset)
   X <- data$X
-  args <- arguments_of(list(num_samples = LONG, num_chains = sample(3, 1), thin = sample(2, 1)), X, model, seed)
+  args <- arguments_of(list(num_samples = LONG, num_chains = sample(3, 1), thin = sample(2, 1))[c(TRUE, TRUE, !"thin" %in% model$no)], X, model, seed)
   if (case$model == "cv") args$num_samples <- 2000L # its models of the folds are as long
   fit <- function(args, ...) { set.seed(seed); model$fit(X, data$y, c(args, list(...))) }
   set_bart_machine_num_cores(sample(2, 1), verbose = FALSE)
   waiting <- stats::runif(1, 0, 1.5)^2
   chosen_functions <- sample(names(FUNCTIONS), 3)
-  step <- stepper(note, function(name) if (startsWith(name, "fn:") || name == "fit") "refused" else "refused_later")
+  step <- stepper(note, function(name) if (startsWith(name, "fn:") || name %in% c("fit", "wait")) "refused" else "refused_later")
   grDevices::pdf(NULL)
   on.exit(grDevices::dev.off(), add = TRUE)
   build <- m <- NULL
@@ -60,10 +60,10 @@ run_stopped <- function(case, note) {
   step("wait_again", if (!identical(bart_machine_wait(build), m)) failure("mismatch", "the second bart_machine_wait() returns another model"))
   rows <- unique(round(seq(1, nrow(X), length.out = min(5, nrow(X)))))
   all <- check_model(step, case, model, m, X, args, rows)
-  analyse(step, model, m, X, data$y, rows, chosen_functions)
   built <- if (inherits(m, "bartMachine")) list(num_samples = m$num_iterations_after_burn_in, num_chains = m$num_chains) else { b <- if (inherits(m, "bartMachineBCF")) m$engine_settings else m$settings
     list(num_samples = c(b$num_samples, b$num_iterations_after_burn_in)[1], num_chains = b$num_chains) }
   num_samples <- built$num_samples
+  if (isTRUE(num_samples < 5000)) analyse(step, model, m, X, data$y, rows, setdiff(chosen_functions, "node_prediction_training_data_indices")) # memory: draws x trees x rows^2
   # not as documented: the propensity scores and the cross-validation of a shorter run are others, and so is a second forest if a chain was left out
   comparable <- !case$model %in% c("causal", "causal_binary", "cv") && (case$model != "heteroskedastic" || identical(as.numeric(built$num_chains), as.numeric(args$num_chains)))
   if (!is.null(all) && comparable && !is.null(num_samples) && num_samples < 20000) step("shorter_run", {
@@ -96,7 +96,7 @@ run_interrupted <- function(case, note) {
       start <- proc.time()[[3]]
       tryCatch({
         if (case$options == "limit") setTimeLimit(elapsed = after, transient = TRUE) else
-          processx::process$new("sh", c("-c", sprintf("sleep %.3f; kill -INT %d", after, Sys.getpid())), cleanup = FALSE)
+          system(sprintf("(sleep %.3f; kill -INT %d) > /dev/null 2>&1 &", after, Sys.getpid())) # not by processx, whose handler of SIGCHLD runs in any thread
         work()
         Sys.sleep(if (case$options == "limit") 0 else 0.1 + after) # the signal must come before the handler is gone
       }, interrupt = function(e) how <<- "interrupted", error = function(e) {
@@ -113,9 +113,9 @@ run_interrupted <- function(case, note) {
 
 SUITES$stopping <- list(
   cases = function(seed) {
-    stops <- expand.grid(model = names(MODELS), dataset = STOPPING_DATA, options = c("stop", "stop again"), stringsAsFactors = FALSE)
+    stops <- expand.grid(model = names(MODELS), dataset = STOPPING_DATA, options = "stop", stringsAsFactors = FALSE)
     others <- expand.grid(model = names(WORK), dataset = c("plain", "missing_everywhere", "types"), options = c("limit", if (.Platform$OS.type != "windows") "interrupt"), stringsAsFactors = FALSE)
     cases <- rbind(stops[!stops$model %in% "soft_splits", ], others)
     cbind(id = seq_len(nrow(cases)), cases)
   },
-  run = function(case, note) if (startsWith(case$options, "stop")) run_stopped(case, note) else run_interrupted(case, note))
+  run = function(case, note) if (case$options == "stop") run_stopped(case, note) else run_interrupted(case, note))

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import warnings
 
+import numpy as np
 import pandas as pd
 
 import bartmachine as bm
@@ -66,9 +67,9 @@ def cases():
         yield case
 
 
-def fit(case, X, num_threads):
+def arguments_of(case):
+    """The arguments of a case by this package's names, the response and the like among them"""
     a = dict(case["arguments"])
-    function = getattr(bm, case["function"])
     if "nu_cvs" in a:
         a["nu_q_cvs"] = list(zip(a.pop("nu_cvs"), a.pop("q_cvs")))
         a["k_folds"] = 2
@@ -81,6 +82,11 @@ def fit(case, X, num_threads):
             a[name], a["levels"] = labels, levels
         else:
             a[name] = labels
+    return a
+
+
+def fit(case, X, num_threads):
+    a, function = arguments_of(case), getattr(bm, case["function"])
     first_arguments = {"bart_machine_causal": ("treatment", "y"), "bart_machine_bcf": ("treatment", "y"), "bart_machine_survival": ("time", "event"),
                        "bart_machine_competing_risks": ("time", "event"), "bart_machine_recurrent": ("event_times", "end_time")}.get(case["function"], ("y",))
     m = function(X, *[a.pop(name) for name in first_arguments], num_threads=num_threads, **a)
@@ -124,6 +130,82 @@ def predictions(case, m, X):
     return picked
 
 
+def analysis(case, m, X, name, values):
+    """{result: numbers, a matrix column by column} of an analysis function, on one thread as R's: refits of a classification have a chain per thread"""
+    a = arguments_of(case)
+    y, seed, one = a.pop("y"), dict(seed=1, num_threads=1), dict(num_threads=1)
+    kind = {"positive_class": a.pop("positive_class")} if "positive_class" in a else {}
+    fewer = {k: v for k, v in a.items() if k != "num_trees"}
+    column = lambda check, names, **more: {**{n: check.table[n] for n in names if n in check.table}, **{n: check.results[n] for n in more if n in check.results}}
+    permuted = lambda t: {"fit": [t.fit], "permuted_fits": t.permuted_fits, "p_value": [t.p_value]}
+    if name == "get_var_counts_over_chain":
+        return {t: m.get_var_counts_over_chain(t) for t in ("splits", "trees")}
+    if name == "get_var_props_over_chain":
+        return {t: list(m.get_var_props_over_chain(t).values()) for t in ("splits", "trees")}
+    if name == "get_sigsqs":
+        return {"sigsqs": m.get_sigsqs()}
+    if name == "bart_machine_convergence_diagnostics":
+        d = m.bart_machine_convergence_diagnostics(X, num_rows=5, **one)
+        return {n: d[n] for n in ("rhat", "ess_bulk", "ess_tail", "geweke_z_max", "max_rhat")}
+    if name == "check_assumption_homoskedasticity":
+        t = m.check_assumption_homoskedasticity(X, num_permutations=3, num_trees=5, plot=False, **seed)
+        return {"statistic": t.table["statistic"], "p_value": t.table["p_value"], "residuals": t.residuals}
+    if name == "check_assumption_independence":
+        t = m.check_assumption_independence(order=list(range(len(X), 0, -1)), num_permutations=9, bart_permutations=3, num_trees=5, **seed)
+        return {n: t.table[n] for n in ("statistic", "p_value")}
+    if name == "check_assumption_error_normality":
+        t = m.check_assumption_error_normality(plot=False)
+        return {n: t.table[n] for n in ("statistic", "p_value")}
+    if name == "check_calibration":
+        return column(m.check_calibration(X, k_folds=2, num_bins=5, plot=False, **seed), ("statistic", "p_value"), folds=1, pit=1, p_hat=1)
+    if name == "log_predictive_density":
+        return column(m.log_predictive_density(X, k_folds=2, **seed), ("log_density", "se", "mean"), pointwise=1)
+    if name == "check_posterior_predictive":
+        t = m.check_posterior_predictive(X, statistics=["mean", "variance", "min", "max"], num_draws=20, plot=False, **seed)
+        return column(t, ("observed", "mean", "lower", "upper", "p_value"), replicated=1)
+    if name == "check_systematic_error_regions":
+        t = m.check_systematic_error_regions(X, num_sign_flips=9, k_folds=2, plot=False, **seed)
+        return column(t, ("n", "mean_error", "lower", "upper", "statistic", "p_value", "share_of_mse"), errors=1)
+    if name == "check_extrapolation":
+        return column(m.check_extrapolation(X, case["odd"], plot=False, **one), ("dissimilarity", "flagged"), threshold=1)
+    if name == "cov_importance_test":
+        return permuted(bm.cov_importance_test(X, y, values[0], num_permutations=3, **kind, **a, **one))
+    if name == "linearity_test":
+        return permuted(bm.linearity_test(X, y, num_permutations=3, **a, **one))
+    if name == "k_fold_cv":
+        r = bm.k_fold_cv(X, y, k_folds=2, **kind, **a, **one)
+        return {"predictions": r.predictions, "folds": r.folds, **r.errors}
+    if name == "investigate_var_importance":
+        return {"mean": list(bm.investigate_var_importance(X, y, num_replicates=2, num_trees=5, **kind, **fewer, **one).mean.values())}
+    if name == "interaction_investigator":
+        return {"mean": bm.interaction_investigator(X, y, num_replicates=2, num_trees=5, **kind, **fewer, **one).mean}
+    if name == "var_selection_by_permute":
+        s = bm.var_selection_by_permute(X, y, num_replicates=2, num_permutations=3, num_trees=5, options=a, **kind, **one)
+        return {"inclusion": list(s.inclusion_proportions.values())}
+    if name == "rmse_by_num_trees":
+        return {"rmses": bm.rmse_by_num_trees(X, y, [2, 5], num_replicates=1, **fewer, **one).rmses}
+    if name == "pd_plot":
+        return {"averages": m.pd_plot(X, values[0], [float(v) for v in values[1:]], plot=False, **one).averages}
+    if name == "get_projection_weights":
+        return {"weights": m.get_projection_weights(X, case["training"], **one)}
+    if name == "tidy.bartMachine":
+        return {n: v for n, v in m.tidy().items() if n != "term"}
+    if name == "glance.bartMachine":
+        return {n: [v] for n, v in m.glance().items() if n != "pred_type"}
+    if name == "bartMachineArr":
+        return {"mean": bm.predict_bart_machine_arr(bm.bart_machine_arr(X, y, 2, **kind, **a, **one), case["training"], **one)}
+    raise NameError(f"the runner does not know the analysis {name}")
+
+
+def write_analysis(case, m, X, name, values):
+    for result, v in analysis(case, m, X, name, values).items():
+        say("fn:" + name, result, *map(text_of, np.ravel(np.asarray(v, dtype=float), order="F")))
+
+
+def text_of(v):
+    return "NaN" if math.isnan(v) else ("Inf" if v > 0 else "-Inf") if math.isinf(v) else repr(float(v))
+
+
 def attempt(what, action):
     try:
         return action()
@@ -144,11 +226,13 @@ def saved(m, what):
 
 def write_predictions(what, case, m, X):
     for name, values in predictions(case, m, X).items():
-        say(what, name, *["NaN" if math.isnan(v) else ("Inf" if v > 0 else "-Inf") if math.isinf(v) else repr(v) for v in numbers(values)])
+        say(what, name, *map(text_of, numbers(values)))
 
 
 warnings.simplefilter("ignore")
-tables = {}
+tables, analyses = {}, {}
+for number, *analysis_of_case in read(os.path.join(corpus, "analyses.txt")):
+    analyses.setdefault(number, []).append(analysis_of_case)
 for case in cases():
     if int(case["id"]) < first:
         continue
@@ -168,6 +252,8 @@ for case in cases():
             again = attempt("threads", lambda: fit(case, X, 1))
             if again is not None:
                 attempt("threads", lambda: saved(again, "threads"))
+        for name, *values in analyses.get(case["id"], []):
+            attempt("fn:" + name, lambda: write_analysis(case, m, X, name, values))
         if X.shape[1] > 1 and attempt("lacking", lambda: predictions(case, m, case["training"].iloc[:, 1:])) is not None:
             say("lacking", "ok")
         if attempt("text", lambda: m.summary()) is not None:

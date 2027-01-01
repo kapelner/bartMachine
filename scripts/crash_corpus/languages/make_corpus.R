@@ -3,7 +3,7 @@
 #
 #   Rscript scripts/crash_corpus/languages/make_corpus.R OUT_DIR [--seed N] [--cores N] [--datasets A,B] [--models A,B]
 #
-# Writes OUT_DIR/data/<data set>.txt, OUT_DIR/cases.txt and OUT_DIR/expected.txt.
+# Writes OUT_DIR/data/<data set>.txt, OUT_DIR/cases.txt, OUT_DIR/analyses.txt and OUT_DIR/expected.txt.
 arguments <- commandArgs(trailingOnly = TRUE)
 option <- function(name, default = NULL) { at <- match(paste0("--", name), arguments); if (is.na(at)) default else arguments[at + 1L] }
 out <- arguments[1]
@@ -118,6 +118,52 @@ predictions_of <- function(name, m, X, rows, a) {
   lapply(out, function(v) { v <- as.numeric(v); if (length(v) == 0) stop("no numbers of ", name); v })
 }
 
+# ---- the analysis functions, by R's names: ANALYSES_PER_CASE of them for each model of bart_machine, whose numbers every language must give too --------
+
+# Each is called with the model, its predictors, the response as bart_machine has it, the tables of new rows, and what follows its name in the line of the case; the other arguments are in README.md
+ANALYSES_PER_CASE <- 4L
+of_columns <- function(d, columns = names(d)) { d <- d[intersect(columns, names(d))]; d[vapply(d, function(v) is.numeric(v) || is.logical(v), NA)] }
+of_features <- function(m, v) v[m$training_data_features_with_missing_features]
+NO_REGRESSION_ONLY <- c("get_sigsqs", "check_assumption_homoskedasticity", "check_assumption_independence", "check_assumption_error_normality", "check_posterior_predictive", "linearity_test", "rmse_by_num_trees")
+ANALYSES <- list(
+  get_var_counts_over_chain = function(m, ...) list(splits = get_var_counts_over_chain(m), trees = get_var_counts_over_chain(m, "trees")),
+  get_var_props_over_chain = function(m, ...) list(splits = get_var_props_over_chain(m), trees = get_var_props_over_chain(m, "trees")),
+  get_sigsqs = function(m, ...) list(sigsqs = get_sigsqs(m, verbose = FALSE)),
+  bart_machine_convergence_diagnostics = function(m, ...) { d <- bart_machine_convergence_diagnostics(m, num_rows = 5, verbose = FALSE); c(of_columns(d$diagnostics, c("rhat", "ess_bulk", "ess_tail", "geweke_z_max")), max_rhat = d$max_rhat) },
+  check_assumption_homoskedasticity = function(m, ...) { t <- check_assumption_homoskedasticity(m, num_permutations = 3, num_trees = 5, seed = 1, plot = FALSE); c(of_columns(t, c("statistic", "p_value")), list(residuals = attr(t, "residuals"))) },
+  check_assumption_independence = function(m, X, ...) of_columns(check_assumption_independence(m, order = rev(seq_len(nrow(X))), num_permutations = 9, bart_permutations = 3, num_trees = 5, seed = 1, plot = FALSE), c("statistic", "p_value")),
+  check_assumption_error_normality = function(m, ...) of_columns(check_assumption_error_normality(m, plot = FALSE), c("statistic", "p_value")),
+  check_calibration = function(m, ...) { t <- check_calibration(m, k_folds = 2, num_bins = 5, seed = 1, plot = FALSE); c(of_columns(t, c("statistic", "p_value")), Filter(Negate(is.null), list(folds = attr(t, "folds") - 1, pit = attr(t, "pit"), p_hat = attr(t, "p_hat")))) },
+  log_predictive_density = function(m, ...) { t <- log_predictive_density(m, k_folds = 2, seed = 1); c(of_columns(t, c("log_density", "se", "mean")), list(pointwise = attr(t, "pointwise"))) },
+  check_posterior_predictive = function(m, ...) { t <- check_posterior_predictive(m, statistics = c("mean", "variance", "min", "max"), num_draws = 20, seed = 1, plot = FALSE); c(of_columns(t, c("observed", "mean", "lower", "upper", "p_value")), list(replicated = attr(t, "replicated"))) },
+  check_systematic_error_regions = function(m, ...) { t <- check_systematic_error_regions(m, num_sign_flips = 9, k_folds = 2, seed = 1, plot = FALSE); c(of_columns(t, c("n", "mean_error", "lower", "upper", "statistic", "p_value", "share_of_mse")), list(errors = attr(t, "errors"))) },
+  check_extrapolation = function(m, X, y, new, ...) { t <- check_extrapolation(m, new$odd, plot = FALSE); c(of_columns(t, c("dissimilarity", "flagged")), threshold = attr(t, "threshold")) },
+  cov_importance_test = function(m, X, y, new, column, ...) { t <- cov_importance_test(m, column, num_permutations = 3, plot = FALSE, verbose = FALSE); list(fit = t$observed_error_estimate, permuted_fits = t$permutation_samples_of_error, p_value = t$pval) },
+  linearity_test = function(m, X, y, new, fit, ...) { t <- do.call(linearity_test, c(list(X = X, y = y, num_permutations = 3, plot = FALSE, verbose = FALSE), fit)); list(fit = t$observed_error_estimate, permuted_fits = t$permutation_samples_of_error, p_value = t$pval) },
+  k_fold_cv = function(m, X, y, new, fit, ...) { r <- do.call(k_fold_cv, c(list(X, y, k_folds = 2), fit)); c(list(predictions = if (is.null(r$phat)) r$y_hat else r$phat, folds = r$folds - 1), r[intersect(c("rmse", "L1_err", "brier_score", "log_loss"), names(r))]) },
+  investigate_var_importance = function(m, ...) list(mean = of_features(m, investigate_var_importance(m, num_replicates = 2, num_trees = 5, plot = FALSE, verbose = FALSE)$avg_var_props)),
+  interaction_investigator = function(m, ...) list(mean = interaction_investigator(m, num_replicates = 2, num_trees = 5, plot = FALSE, verbose = FALSE)$interaction_counts_avg),
+  var_selection_by_permute = function(m, ...) { s <- var_selection_by_permute(m, num_replicates = 2, num_permutations = 3, num_trees = 5, plot = FALSE, verbose = FALSE); list(inclusion = of_features(m, s$var_true_props_avg)) },
+  rmse_by_num_trees = function(m, ...) list(rmses = as.numeric(rmse_by_num_trees(m, num_trees = c(2, 5), num_replicates = 1, plot = FALSE, verbose = FALSE))),
+  pd_plot = function(m, X, y, new, column, ...) list(averages = pd_plot(m, column, levs = c(0.1, 0.5, 0.9), verbose = FALSE)$bart_avg_predictions_by_quantile_by_gibbs),
+  get_projection_weights = function(m, X, y, new, ...) list(weights = get_projection_weights(m, new$training)),
+  tidy.bartMachine = function(m, ...) of_columns(generics::tidy(m), c("inclusion_proportion", "count")),
+  glance.bartMachine = function(m, ...) of_columns(generics::glance(m)),
+  bartMachineArr = function(m, X, y, new, ...) list(mean = predict_bartMachineArr(bartMachineArr(m, R = 2), new$training)))
+
+# The line of analyses.txt: the case, the analysis, for two the first column of numbers, and for pd_plot its values (R takes quantiles, the other languages values)
+analysis_line <- function(id, name, X) {
+  column <- first_numeric(X)
+  line(id, name, if (name %in% c("cov_importance_test", "pd_plot")) column, if (name == "pd_plot") number(unique(stats::quantile(X[[column]], c(0.1, 0.5, 0.9)))))
+}
+analyses_of <- function(m, X) {
+  names <- names(ANALYSES)
+  if (m$pred_type != "regression") names <- setdiff(names, NO_REGRESSION_ONLY)
+  column <- first_numeric(X)
+  if (is.null(column)) names <- setdiff(names, c("cov_importance_test", "pd_plot")) else if (length(unique(stats::quantile(X[[column]], c(0.1, 0.5, 0.9)))) < 2) names <- setdiff(names, "pd_plot")
+  if (anyDuplicated(m$training_data_features_with_missing_features) || nrow(X) < 6 || nrow(X) > 400 || m$p > 60) character() else sample(names, ANALYSES_PER_CASE)
+}
+
 # ---- writing: lines of fields separated by tabs, without quotes ---------------------------------------------------------------------------------
 
 number <- function(v) ifelse(is.nan(v) | is.na(v), "NaN", ifelse(is.infinite(v), ifelse(v > 0, "Inf", "-Inf"), sprintf("%.17g", v)))
@@ -182,7 +228,13 @@ run <- function(case) {
     expected <- c(expected, attempt("saved", { bart_machine_save(m, file); line("saved", "sha256", tools::sha256sum(file)) }))
     unlink(file)
   }
-  list(text = text, expected = c(expected, "end"))
+  analyses <- character()
+  if (fun == "bart_machine") for (name in analyses_of(m, X)) {
+    y <- if (m$pred_type == "regression") a$y else as_class(a$y)
+    expected <- c(expected, attempt(paste0("fn:", name), written(paste0("fn:", name), Filter(length, lapply(ANALYSES[[name]](m, X, y, new, column = first_numeric(X), fit = of_r), as.numeric)))))
+    analyses <- c(analyses, analysis_line(case$id, name, X))
+  }
+  list(text = text, analyses = analyses, expected = c(expected, "end"))
 }
 
 DATASETS_HERE <- lapply(DATASETS[setdiff(names(DATASETS), NOT_FOR_LANGUAGES)], identity)
@@ -211,5 +263,6 @@ write_lines <- function(text, file) { con <- file(file.path(out, file), "wb"); o
 for (name in names(DATASETS)) write_lines(c(table_lines(DATASETS[[name]]$X, "table"), "end"), file.path("data", paste0(gsub("::", "_", name), ".txt")))
 write_lines(gsub("::", "_", unlist(lapply(results, `[[`, "text"))), "cases.txt")
 write_lines(gsub("::", "_", unlist(lapply(results, `[[`, "expected"))), "expected.txt")
+write_lines(as.character(unlist(lapply(results, `[[`, "analyses"))), "analyses.txt")
 refused <- sum(vapply(results, function(r) any(startsWith(r$expected, "fit\trefused")), NA))
 cat(nrow(cases), "cases of", length(DATASETS), "data sets;", refused, "refused by R\n")

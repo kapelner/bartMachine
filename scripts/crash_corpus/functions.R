@@ -1,6 +1,6 @@
 # What the package can do with a model, for the step "functions" of the crash corpus (crash_corpus.R): every function with the smallest settings that do something. Each is called with
 # the model m, its covariates X, the response y as the model got it (a factor for a classification) and some rows of them. A refusal is no failure: many are for some kinds of model only.
-LITTLE <- list(num_trees = 5, num_burn_in = 10, num_samples = 20)
+LITTLE <- list(num_trees = 5, num_burn_in = 10, num_samples = 20, seed = 1)
 little <- function(f, ...) do.call(f, c(list(...), LITTLE))
 last <- function(X) ncol(X)
 

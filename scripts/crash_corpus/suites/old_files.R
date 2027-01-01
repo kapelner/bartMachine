@@ -5,12 +5,14 @@
 # wrong until 2.4.0 (corrected()).
 OLD_MODELS <- c("regression", "log_response", "quantile", "heteroskedastic", "nonparametric_errors", "censored", "linear_and_groups", "binary", "ordinal", "ordinal_cloglog", "multiclass", "multiclass_probit", "multiclass_logit",
   "multiclass_sequential", "poisson", "negative_binomial", "hurdle", "survival", "competing_risks", "recurrent", "causal", "causal_binary", "bcf")
-# The predictions of new data that have a text column with missing values, or columns with the names of dummies (or orders) of factors or of each other
-corrected <- function(new, trained) {
-  texts <- vapply(trained, is.character, NA)
-  levels <- unlist(lapply(which(!vapply(trained, is.numeric, NA)), function(j) paste0(names(trained)[j], "_", c(unique(as.character(trained[[j]])), "order_1"))))
-  if (any(texts & vapply(trained, anyNA, NA)) || any(vapply(new, function(v) is.character(v) && anyNA(v), NA))) "a text column with missing values" else
-    if (anyDuplicated(c(names(trained), levels))) "columns that share a name"
+# Why the version predicted new data wrongly, NULL if it did not: R/NEWS.md, Corrections. wrapper: of a model made of bartMachine()'s, such as a survival model
+corrected <- function(new, trained, version, wrapper) {
+  missing <- function(is_kind) any(vapply(new, function(v) is_kind(v) && anyNA(v), NA))
+  levels <- lapply(trained, function(v) if (is.factor(v) || is.character(v)) unique(as.character(v)))
+  dummies <- unlist(Map(function(name, l) if (length(l)) paste0(name, "_", c(l, "order_1")), names(trained), levels))
+  if (version < "2.3.0" && missing(is.factor)) "missing values of a factor" else if (missing(is.character)) "missing values of a text column" else
+    if (anyDuplicated(c(names(trained), dummies))) "columns that share a name" else
+      if (wrapper && any(vapply(names(new), function(n) length(levels[[n]]) > 0 && !all(as.character(new[[n]]) %in% c(levels[[n]], NA)), NA))) "a level that training did not have"
 }
 
 if (!exists("SUITES")) { # the old version writes
@@ -25,7 +27,7 @@ if (!exists("SUITES")) { # the old version writes
   version <- as.character(utils::packageVersion("bartMachine"))
   java <- version < "2"
   for (e in parse(file.path(corpus, "crash_corpus.R"), keep.source = FALSE)) # odd_rows() and the small arguments of a fit
-    if (is.call(e) && identical(e[[1]], as.name("<-")) && as.character(e[[2]])[1] %in% c("odd_rows", "arguments_of")) eval(e)
+    if (is.call(e) && identical(e[[1]], as.name("<-")) && as.character(e[[2]])[1] %in% c("odd_rows", "arguments_of", "numbers_in")) eval(e)
   cases <- expand.grid(model = if (java) c("regression", "binary") else OLD_MODELS, dataset = names(DATASETS), stringsAsFactors = FALSE)
   if (java) cases <- cases[!cases$dataset %in% c("list_column", "complex_column", "raw_column", "time_as_list"), ] # columns that were taken by mistake and are refused now
   seed <- if (length(arguments) > 1) as.integer(arguments[2]) else 1L
@@ -51,6 +53,15 @@ if (!exists("SUITES")) { # the old version writes
       write <- function(kind, code) tryCatch({ force(code); "" }, error = function(e) paste0(kind, ": ", conditionMessage(e), "; "))
       said <- paste0(if (!java) write("file", bart_machine_save(m, paste0(base, ".bart"))),
         if (inherits(m, c("bartMachine", "bartMachineBCF"))) write("export", suppressWarnings(bart_machine_export(m, paste0(base, ".export")))), if (!java) write("rds", saveRDS(m, paste0(base, ".rds"))))
+      # a file with which the old version itself does not predict the same is none of this version's affair
+      if (!java && cases$model[i] != "recurrent") for (kind in c("bart", "export")) if (file.exists(paste0(base, ".", kind))) {
+        read <- if (kind == "bart") bart_machine_load else bart_machine_import
+        again <- tryCatch(suppressWarnings(model$predict(read(paste0(base, ".", kind)), new$training, rows)), error = function(e) NULL)
+        if (!identical(numbers_in(again), numbers_in(predictions$training))) {
+          unlink(paste0(base, ".", kind))
+          said <- paste0(said, kind, ": not even read by the version that wrote it; ")
+        }
+      }
       saveRDS(list(new = new, predictions = predictions, rows = rows, more = m[c("event_times", "end_time")], X = data$X), paste0(base, ".expected"))
       if (nzchar(said)) said else "ok"
     }, error = function(e) paste("refused:", conditionMessage(e)))
@@ -84,7 +95,7 @@ SUITES$old_files <- list(
       if (case$model == "recurrent") m[names(old$more)] <- old$more
       for (what in names(old$new)) step(paste0(kind, ":", what), {
         before <- old$predictions[[what]]
-        if (!is.null(why <- corrected(old$new[[what]], old$X))) warning("not compared, as corrected: ", why) else if (!is.character(before)) {
+        if (!is.null(why <- corrected(old$new[[what]], old$X, case$version, !identical(model$kind, "bart")))) warning("not compared, as corrected: ", why) else if (!is.character(before)) {
           now <- model$predict(m, old$new[[what]], old$rows)
           if (startsWith(case$version, "1.")) { # its means are sums in another order
             if (!isTRUE(all.equal(numbers_in(now), numbers_in(before), tolerance = 1e-9))) failure("mismatch", "version ", case$version, " predicted something else: ", all.equal(numbers_in(now), numbers_in(before)))

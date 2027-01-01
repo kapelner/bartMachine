@@ -8,6 +8,7 @@ import os
 import re
 import sys
 
+CLOSE = {"fn:check_assumption_error_normality": 1e-9}  # R's own shapiro.test() and t.test()
 INTERNAL = re.compile(r"std::|vector::|basic_string|bad_alloc|index out of|out of range|undefined method|nil|null pointer|NullPointer|unwrap|panicked|segfault|badarg|badmatch", re.I)
 
 # Differences that are meant: (data set, model, step, why)
@@ -39,11 +40,11 @@ def read(path):
     return cases
 
 
-def same(a, b):
+def same(a, b, tolerance=0):
     a, b = [float(v) for v in a], [float(v) for v in b]
     if len(a) != len(b):
         return f"{len(a)} numbers, not {len(b)}"
-    wrong = [(x, y) for x, y in zip(a, b) if not (x == y or math.isnan(x) and math.isnan(y))]
+    wrong = [(x, y) for x, y in zip(a, b) if not (x == y or math.isnan(x) and math.isnan(y) or abs(x - y) <= tolerance * abs(y))]
     if not wrong:
         return None
     x, y = max(wrong, key=lambda p: abs(p[0] - p[1]) if math.isfinite(p[0] - p[1]) else math.inf)
@@ -57,8 +58,8 @@ def message(step):
     return None, ""
 
 
-def check(r, got):
-    """(step, kind, text) of everything that is wrong"""
+def check(r, got, analyses):
+    """(step, kind, text) of everything that is wrong. analyses: whether the runner of this language knows the analysis functions"""
     for how in ("crash", "timeout"):
         if how in got:
             done = [s for s in got if s not in ("case", "end", how)]
@@ -77,7 +78,7 @@ def check(r, got):
     if refused_by_r:
         yield "fit", "fitted, refused by R", message(r["fit"])[1]
         return
-    for step in ("training", "odd"):
+    for step in ("training", "odd", *(s for s in r if analyses and s.startswith("fn:"))):
         theirs, ours = r.get(step, {}), got.get(step, {})
         status, text = message(ours)
         if message(theirs)[0]:
@@ -91,10 +92,10 @@ def check(r, got):
             if name not in ours:
                 yield step, "result missing", name
                 continue
-            difference = same(ours[name], values)
+            difference = same(ours[name], values, CLOSE.get(step, 0))
             if difference:
                 yield step, f"{name} differs from R's", difference
-            elif any(math.isnan(float(v)) for v in values):
+            elif not step.startswith("fn:") and any(math.isnan(float(v)) for v in values):
                 yield step, f"{name} is NaN, in R too", ""
     if "sha256" in r.get("saved", {}):
         status, text = message(got.get("saved", {}))
@@ -126,9 +127,10 @@ details = []
 for argument in sys.argv[3:]:
     language, _, path = argument.partition("=")
     got = read(path) if os.path.exists(path) else {}
+    analyses = any(step.startswith("fn:") for g in got.values() for step in g)
     groups, bad, refused, meant = collections.OrderedDict(), set(), 0, 0
     for number, r in expected.items():
-        found = list(check(r, got[number])) if number in got else [("fit", "the case was not run", "")]
+        found = list(check(r, got[number], analyses)) if number in got else [("fit", "the case was not run", "")]
         wrong = [w for w in found if not known(language, r["case"], w[0], w[2]) or w[1] in ("crash", "timeout", "the case was not run")]
         meant += len(found) > 0 and not wrong
         refused += not found and "refused" in r["fit"]

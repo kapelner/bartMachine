@@ -135,7 +135,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [data 1/32, data 2/32, data 3/32, data 4/32, arguments 1/1, together 1/4, stopping 1/4, tuning 1/4]
+        part: [data 1/32, data 2/32, data 3/32, data 4/32, arguments 1/4, arguments 2/4, arguments 3/4, arguments 4/4, together 1/4, stopping 1/2, stopping 2/2, tuning 1/4]
     steps:
       - uses: actions/checkout@v7
       - uses: r-lib/actions/setup-r@v2
