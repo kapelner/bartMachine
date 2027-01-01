@@ -1,0 +1,7 @@
+| unit | shift | difference of the mean of f / sd(y) | of the median of log s |
+|---|---|---|---|
+| 1e-06 | 0 | 4.5e-15 | 4.9e-14 |
+| 1e+06 | 0 | 2.7e-15 | 4.0e-14 |
+| 1 | 1000 | 1.7e-14 | 4.2e-14 |
+| 0.001 | -5 | 1.5e-13 | 1.3e-13 |
+floor off against the engine without the patch: identical: TRUE 
