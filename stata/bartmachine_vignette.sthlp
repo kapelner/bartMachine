@@ -338,7 +338,7 @@ CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn-in iterations and 
     bartMachine v2.4.0 for regression
     
     training data size: n = 160 and p = 41 
-    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.00756 
@@ -375,7 +375,7 @@ varlist shows it again:{p_end}
     bartMachine v2.4.0 for regression
     
     training data size: n = 160 and p = 41 
-    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.00756 
@@ -1149,7 +1149,7 @@ trees and the prediction time do not change:{p_end}
     Dispersed starting trees ON
     Thinning ON: 1 of every 20 sweeps after burn-in kept
     training data size: n = 500 and p = 10 
-    built in 0.9 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.5 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 0.99215 
@@ -1934,7 +1934,7 @@ sends the rows with a missing value to the left or to the right, or splits on wh
     
     Missing data feature ON
     training data size: n = 201 and p = 50 
-    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.016 
     avg sigsq estimate after burn-in: 0.00879 
@@ -1984,7 +1984,7 @@ indicators, and suppose that {cmd:curb_weight} and {cmd:symboling} of the 20th a
     
     Missing data feature ON
     training data size: n = 201 and p = 45 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.017 
     avg sigsq estimate after burn-in: 0.00923 
@@ -2047,9 +2047,20 @@ fell below the global cutoff more often. With small linear effects the global ru
 for weak effects, so the local rule is the one to use when weak effects matter.{p_end}
 
 {pstd}
-Which rule is best depends on how sparse the problem is, which is usually unknown. R's {cmd:var_selection_by_permute_cv} chooses the rule by
-cross-validation, and here it chooses the local rule. The package has it as {helpb var_selection_by_permute##var_selection_by_permute_cv:var_selection_by_permute_cv}, with
-R's results; it repeats the selection in every fold, so this page does not run it.{p_end}
+Which rule is best depends on how sparse the problem is, which is usually unknown. {helpb var_selection_by_permute##var_selection_by_permute_cv:var_selection_by_permute_cv}
+(R's {cmd:var_selection_by_permute_cv}) chooses the rule by cross-validation on the out-of-sample RMSE (for classification, the number of
+misclassifications): in each of 5 folds, every rule selects predictors without the rows of the fold, and a model of 50 trees of those predictors
+predicts these rows. The best rule then selects from all rows:{p_end}
+
+{p 8 12 2}{cmd:. var_selection_by_permute_cv, nolog}{p_end}
+
+    Variable selection by cross-validation: the local rule predicts best out of fold
+      variables selected: body_style_convertible curb_weight engine_type_ohc fuel_system_mpfi horsepower length peak_rpm width
+
+
+{pstd}
+On these data the best approach, as defined by the out-of-sample error, is the local rule. The models on permuted responses are built in parallel and
+use the settings of the model and its prior on σ²; with a seed, the selection is reproducible.{p_end}
 
 {title:Priors and interactions}
 
@@ -2194,11 +2205,30 @@ as above are then their prior means:{p_end}
 
 
 {pstd}
-In R the posterior means of the weights ({cmd:bart_machine_sparse$fit$split_probs}) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
-and 0.089 for x₁, x₂, x₄, x₃ and x₅, and at most 0.007 for the others; here the option {cmd:splitprobs} of {cmd:get_var_counts_over_chain} gives them. By
-default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric column.
-With {cmd:factor_orders(30)}, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a random
-order, so that a split separates two random sets of levels, as in flexBART (Deshpande 2025).{p_end}
+The posterior means of the weights (R's {cmd:bart_machine_sparse$fit$split_probs}), the second column of the matrix of {cmd:get_var_props_over_chain} with the
+option {cmd:splitprobs}, single out the five predictors that matter:{p_end}
+
+{p 8 12 2}{cmd:. quietly get_var_props_over_chain, splitprobs}{p_end}
+{p 8 12 2}{cmd:. matrix W = r(importance)}{p_end}
+{p 8 12 2}{cmd:. svmat double W, names(w)}{p_end}
+{p 8 12 2}{cmd:. generate feature = "x" + string(_n) if _n <= 100}{p_end}
+{p 8 12 2}{cmd:. gsort -w2}{p_end}
+{p 8 12 2}{cmd:. list feature w2 in 1/7}{p_end}
+
+                feature            w2
+       1.            x1     0.2836571
+       2.            x2     0.2531532
+       3.            x4     0.1580857
+       4.            x3     0.1422523
+       5.            x5    0.08946354
+       6.           x14   0.007257924
+       7.            x7   0.007052155
+
+
+{pstd}
+By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric
+column. With {cmd:factor_orders(30)}, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a
+random order, so that a split separates two random sets of levels, as in flexBART (Deshpande 2025).{p_end}
 
 {pstd}
 In our experiments the sparse prior lowered the RMSE by a third when 5 of 200 predictors matter, and did no harm when all do. A split on an indicator
@@ -2228,7 +2258,7 @@ below it, adding the counts of (j, k) and (k, j). Summed over the trees and the 
     bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
@@ -2346,7 +2376,7 @@ linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
     bartMachine v2.4.0 for regression
     
     training data size: n = 300 and p = 3 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.944 
     avg sigsq estimate after burn-in: 1.21417 
@@ -2511,10 +2541,10 @@ and the median survival times with their intervals:{p_end}
 
 {p 8 12 2}{cmd:. list c_median_estimate c_median_lower c_median_upper}{p_end}
 
-         c_median_estimatec_median_lowerc_median_upper
-       1.      3.049146      2.490416      3.664041
-       2.      7.581713      6.354699      9.220342
-       3.      16.44146      13.34814      20.54774
+           c_median_estimate  c_median_lower  c_median_upper
+       1.           3.049146        2.490416        3.664041
+       2.           7.581713        6.354699        9.220342
+       3.           16.44146        13.34814        20.54774
 
 
 {pstd}
@@ -2856,7 +2886,7 @@ model's seed, and {cmd:predict_bartMachineArr} averages the predictions of the 1
     bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
@@ -2914,7 +2944,7 @@ and saves it; the file written here is R's, byte for byte, so it has R's size, a
     bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
@@ -3010,7 +3040,7 @@ the seed, so that with {cmd:num_chains()} a seeded model is the same for any num
     bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
@@ -3141,7 +3171,7 @@ models of the folds have four chains here:{p_end}
     
     k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
     training data size: n = 332 and p = 7 
-    built in 0.5 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+    built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
     sampling error of the mean prediction: 0.00018 of the variance of y (4 chains)
@@ -3177,7 +3207,7 @@ error rates of the rows and of the columns. {cmd:bart_predict_for_test_data} mak
     
     k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
     training data size: n = 332 and p = 7 
-    built in 0.5 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+    built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
     sampling error of the mean prediction: 0.00018 of the variance of y (4 chains)
@@ -3213,7 +3243,7 @@ threshold does not change the model, only its labels ({cmd:prob_rule_class(0.7)}
     
     k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
     training data size: n = 332 and p = 7 
-    built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
+    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
     sampling error of the mean prediction: 0.00044 of the variance of y (4 chains)
@@ -3239,7 +3269,7 @@ threshold does not change the model, only its labels ({cmd:prob_rule_class(0.7)}
     
     k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
     training data size: n = 332 and p = 7 
-    built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
+    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
     sampling error of the mean prediction: 0.00044 of the variance of y (4 chains)
@@ -3739,8 +3769,8 @@ The survival times of 227 patients with advanced lung cancer, {cmd:lung} of the 
 {cmd:Pima.te}; as in R, the rows with a missing value in the five columns used are left out, and the event is {cmd:status == 2}. The model is a discrete-time
 probit model on a grid of 20 times ({cmd:num_time_points(20)}), with the time as a covariate. {cmd:predict} gives the survival probability at a time of the
 grid ({cmd:survival(#)}), the median survival time and the restricted mean survival time (RMST) up to a horizon ({cmd:rmst_horizon()}) with its credible
-interval. The hazard ratio of two sets of rows is {helpb bart_machine_survival##bart_machine_hazard_ratio:bart_machine_hazard_ratio}, and the standard deviation of the
-RMST and the interval of the median are given by {helpb bartmachine_curves}.{p_end}
+interval. {helpb bartmachine_curves} gives all of these at once, with the interval of the median and the standard deviation of
+the RMST.{p_end}
 
 {p 8 12 2}{cmd:. capture mkdir "`data'/downloaded"}{p_end}
 {p 8 12 2}{cmd:. capture confirm file "`data'/downloaded/lung.csv"}{p_end}
@@ -3778,27 +3808,65 @@ RMST and the interval of the median are given by {helpb bartmachine_curves}.{p_e
 
 
 {pstd}
-The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time, a time of the grid:{p_end}
+The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
+grid:{p_end}
 
-{p 8 12 2}{cmd:. predict median, median}{p_end}
-{p 8 12 2}{cmd:. list median}{p_end}
+{p 8 12 2}{cmd:. bartmachine_curves, generate(c) rmst_horizon(365)}{p_end}
+{p 8 12 2}{cmd:. list c_median_estimate c_median_lower c_median_upper}{p_end}
 
-                 median
-       1.           284
-       2.           457
+    Curves of 2 observations at 20 times in c_...; the averages are in r(survival) and r(rmst)
+           c_median_estimate  c_median_lower  c_median_upper
+       1.                284             210             363
+       2.                457             301             624
 
 
 {pstd}
-The restricted mean survival time up to 365 days, the expected days alive in the first year, with its credible interval:{p_end}
+The restricted mean survival time up to 365 days, the expected days alive in the first year:{p_end}
 
-{p 8 12 2}{cmd:. predict rmst, rmst rmst_horizon(365)}{p_end}
-{p 8 12 2}{cmd:. predict rmst_lo rmst_hi, credible rmst_horizon(365)}{p_end}
-{p 8 12 2}{cmd:. list rmst rmst_lo rmst_hi}{p_end}
+{p 8 12 2}{cmd:. list c_rmst_mean c_rmst_sd c_rmst_lower c_rmst_upper}{p_end}
 
-                   rmst       rmst_lo       rmst_hi
-       1.      256.0467      224.5189       286.168
-       2.      300.6907      267.8938      327.9083
+            c_rmst_mean     c_rmst_sd  c_rmst_lower  c_rmst_upper
+       1.      256.0467      15.19398      224.5189       286.168
+       2.      300.6907      15.43867      267.8938      327.9083
 
+
+{pstd}
+The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the grid
+and over the whole grid (the last row). {helpb bart_machine_survival##bart_machine_hazard_ratio:bart_machine_hazard_ratio} gives it; here every patient is in the data once
+as a man and once as a woman:{p_end}
+
+{p 8 12 2}{cmd:. restore, preserve}{p_end}
+{p 8 12 2}{cmd:. expand 2, generate(woman)}{p_end}
+{p 8 12 2}{cmd:. replace sex = 1 + woman}{p_end}
+{p 8 12 2}{cmd:. bart_machine_hazard_ratio if !missing(woman), over(woman)}{p_end}
+
+    Hazard ratio of event 1, woman = 1 (227 observations) to woman = 0 (227), over the whole follow-up: 0.6696
+                     time    estimate      median       lower       upper
+          t1      53.0000      0.5052      0.4840      0.2420      0.8759
+          t2      81.0000      0.5400      0.5128      0.2935      0.9697
+          t3     107.0000      0.5201      0.5071      0.3146      0.7920
+          t4     145.0000      0.5200      0.5111      0.3187      0.7672
+          t5     167.0000      0.5184      0.5099      0.3148      0.7672
+          t6     181.0000      0.5257      0.5109      0.3275      0.7906
+          t7     196.0000      0.5320      0.5166      0.3216      0.8182
+          t8     210.0000      0.5432      0.5262      0.3457      0.8265
+          t9     229.0000      0.5430      0.5249      0.3449      0.8292
+         t10     259.0000      0.5569      0.5380      0.3459      0.8901
+         t11     284.0000      0.5607      0.5414      0.3426      0.9031
+         t12     301.0000      0.5958      0.5686      0.3690      0.9850
+         t13     332.0000      0.6157      0.5920      0.3872      0.9740
+         t14     363.0000      0.6556      0.6339      0.4374      1.0218
+         t15     404.0000      0.6573      0.6395      0.4326      0.9992
+         t16     457.0000      0.6789      0.6600      0.4583      1.0166
+         t17     529.0000      0.6978      0.6785      0.4790      1.0357
+         t18     624.0000      0.7238      0.7080      0.4820      1.0567
+         t19     735.0000      0.8015      0.7694      0.5347      1.2596
+         t20    1022.0000      0.7927      0.7681      0.4821      1.2515
+     average            .      0.6696      0.6610      0.5016      0.8778
+
+
+{pstd}
+Women die at about two thirds of the rate of men.{p_end}
 
 {pstd}
 {bf:Checking the predictions.} {cmd:check_survival_predictions} predicts every patient out of fold and compares with what happened:{p_end}
@@ -3842,25 +3910,71 @@ independent and their draws can be paired.{p_end}
 {pstd}
 With causes 1, ..., C of the event (and 0 for censoring), a forest per cause c gives the probability of an event of cause c at each time for the
 subjects at risk who had none of the events of causes 1, …, c - 1 there (as R's {cmd:bart_machine_competing_risks}); the cumulative incidence of each
-cause follows ({cmd:predict, incidence(#)}). 400 subjects with two causes whose hazards grow with x₁ and x₂ (drawn by R with {cmd:set.seed(2)}), on R's grid
-of 15 times:{p_end}
+cause follows ({cmd:predict, incidence(#)}, or {cmd:bartmachine_curves} for all times and causes). 400 subjects with two causes whose hazards grow with x₁ and
+x₂ (drawn by R with {cmd:set.seed(2)}), on R's grid of 15 times; we list the incidences at the 5th, 10th and 15th:{p_end}
 
 {p 8 12 2}{cmd:. restore}{p_end}
 {p 8 12 2}{cmd:. import delimited using "`data'/competing_risks.csv", clear}{p_end}
 {p 8 12 2}{cmd:. bart_machine_competing_risks time cause x1 x2, num_time_points(15) seed(1) num_chains(4) threads(`threads') name(risks) nolog}{p_end}
 {p 8 12 2}{cmd:. matrix list e(times)}{p_end}
+{p 8 12 2}{cmd:. drop if _n > 2}{p_end}
+{p 8 12 2}{cmd:. replace x1 = cond(_n == 1, 0.9, 0.1)}{p_end}
+{p 8 12 2}{cmd:. replace x2 = cond(_n == 1, 0.1, 0.9)}{p_end}
+{p 8 12 2}{cmd:. bartmachine_curves, generate(r)}{p_end}
+{p 8 12 2}{cmd:. list r_i1_5 r_i1_10 r_i1_15}{p_end}
+{p 8 12 2}{cmd:. list r_i2_5 r_i2_10 r_i2_15}{p_end}
 
     BART: competing_risks                     Number of obs =      400
     Forests: event_1 event_2   trees = 50   draws = 1000
                        t1          t2          t3          t4          t5          t6          t7          t8          t9         t10         t11         t12         t13         t14         t15
         time       0.1275      0.2203      0.3499      0.4944      0.6255      0.7917      0.9849      1.2438      1.4181      1.6174      1.9339      2.3151      3.1345      4.1114     12.7674
+    Curves of 2 observations at 15 times in r_...; the averages are in r(survival), r(incidence) and r(rmst)
+                 r_i1_5       r_i1_10       r_i1_15
+       1.     0.3324845      0.632792     0.8144654
+       2.     0.1195179     0.2234725     0.2910091
+                 r_i2_5       r_i2_10       r_i2_15
+       1.    0.06196615     0.1123316     0.1686083
+       2.      0.266504     0.5306792     0.7003958
 
 
 {pstd}
 {bf:Recurrent events.} Recurrent events are modeled as by Sparapani et al. (2020). Each subject has a list of event times and an end of follow-up; its records run to the end
 of follow-up and carry, besides the covariates and the grid time, the number of its earlier events and the time since the last one, so the intensity
-can depend on the history. The command is {helpb bart_machine_survival##bart_machine_recurrent:bart_machine_recurrent}, whose data are a history of event times per
-subject.{p_end}
+can depend on the history. {cmd:predict} gives its running sum over the records of a subject up to the end of its follow-up, the expected number of its
+events given the history.{p_end}
+
+{pstd}
+200 subjects followed for 20 to 60 days, with events whose daily probability grows with x (drawn by R with {cmd:set.seed(3)}; the days of the events are
+in {cmd:data/recurrent_events.csv}). The data of {helpb bart_machine_survival##bart_machine_recurrent:bart_machine_recurrent} are as in Stata's multiple-record survival data:
+an observation for each event of a subject, and one for the end of its follow-up. The model is a probit model of the intensity on the person-days,
+with the time, the number of earlier events and the time since the last as covariates; the expected numbers of events of the first three subjects
+follow ({cmd:predict} has no option for their posterior standard deviations, which R's table shows too; {helpb bartmachine_records}
+writes the intensities at every record to a file):{p_end}
+
+{p 8 12 2}{cmd:. import delimited using "`data'/recurrent.csv", clear}{p_end}
+{p 8 12 2}{cmd:. generate subject = _n}{p_end}
+{p 8 12 2}{cmd:. generate time = end_time}{p_end}
+{p 8 12 2}{cmd:. generate event = 0}{p_end}
+{p 8 12 2}{cmd:. tempfile ends}{p_end}
+{p 8 12 2}{cmd:. save "`ends'"}{p_end}
+{p 8 12 2}{cmd:. import delimited using "`data'/recurrent_events.csv", clear}{p_end}
+{p 8 12 2}{cmd:. generate event = 1}{p_end}
+{p 8 12 2}{cmd:. append using "`ends'"}{p_end}
+{p 8 12 2}{cmd:. bysort subject (event): replace x = x[1]}{p_end}
+{p 8 12 2}{cmd:. bysort subject (event): generate observed = _N - 1}{p_end}
+{p 8 12 2}{cmd:. bart_machine_recurrent time event x, id(subject) seed(1) num_chains(4) threads(`threads') name(recurrent) nolog}{p_end}
+{p 8 12 2}{cmd:. predict expected}{p_end}
+{p 8 12 2}{cmd:. predict lower upper, credible}{p_end}
+{p 8 12 2}{cmd:. drop if event == 1}{p_end}
+{p 8 12 2}{cmd:. list x end_time observed expected lower upper in 1/3}{p_end}
+
+    BART: recurrent                     Number of obs =      773
+    Forests: intensity   trees = 50   draws = 1000
+                      x      end_time      observed      expected         lower         upper
+       1.     0.1680415            23             1     0.8295735     0.4990364      1.146875
+       2.     0.8075164            29             2      3.667391      2.955397      4.438047
+       3.     0.3849424            42             1      2.149454      1.281454      2.876389
+
 
 {pstd}
 {bf:Responses with many zeros.} A response that is zero for many rows and positive otherwise, such as an amount spent or an area burnt, fits a single BART model badly: its noise is
