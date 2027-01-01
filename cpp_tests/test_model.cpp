@@ -1,5 +1,9 @@
 #include <numeric>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <stdexcept>
+#include <thread>
 #include "bart_core.h"
 
 #include "bart_elementary.h"
