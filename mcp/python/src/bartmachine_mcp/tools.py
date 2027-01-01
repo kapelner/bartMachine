@@ -45,6 +45,8 @@ BART_OPTIONS = ("num_trees", "num_burn_in", "num_samples", "num_chains", "seed",
 LOG_SCALE = "log(y): these numbers are about the model of log(y), so they do not compare with those of a model of y; predict and cross_validate are on the scale of y"
 NO_PREDICTION_INTERVALS = ("intervals: a quantile model has no prediction intervals; for an interval that contains a new y with probability 0.9, fit two models, "
                            "with quantile 0.05 and 0.95, and take their predictions")
+UNRELIABLE_MEANS = ("the predictions of {} rows are posterior means that a few extreme draws rule, so they can be far too large: use "
+                    "summarize_posterior_via median")
 ORDINAL_DEPENDENCE = "average_prediction is the average probability of the level; in latent it is the average latent mean, whose larger values mean higher levels"
 CALIBRATED_CLASSES = ("bins has groups of rows with similar probabilities: observed is the share with the level, with its interval; calibration_error is the mean distance of "
                       "observed from predicted. location: is the level as frequent as predicted; spread: positive for probabilities too close to 0 and 1, negative for too cautious ones")
@@ -767,11 +769,11 @@ class Session:
         table = self._frame(a)
         X, warnings = new_predictors(m.columns, table)
         extra: dict[str, Any] = {"warnings": warnings} if warnings else {}
-        kinds_of = {"intervals": ("regression",), "type": ("classification", "multiclass", "ordinal"), "propensity_column": ("causal", "bcf"),
+        kinds_of = {"intervals": ("regression",), "summarize_posterior_via": ("regression",), "type": ("classification", "multiclass", "ordinal"), "propensity_column": ("causal", "bcf"),
                     "rmst_horizon": ("survival", "competing_risks", *(("regression",) if "times" in a else ())),
                      "end_time": ("recurrent",), "event_times": ("recurrent",), "event_times_column": ("recurrent",), "exposure_column": ("count",)}
         for name, kinds in kinds_of.items():
-            if name in a and f.kind not in kinds and a[name] != "none":
+            if name in a and f.kind not in kinds and a[name] not in ("none", "mean"):
                 raise ToolError(f"{name} is for {' or '.join(kinds)} models; this one is {f.kind}")
         if "times" in a:
             if not (f.extended and m.censored):
@@ -783,10 +785,13 @@ class Session:
         if "log_scale" in a:
             raise ToolError("log_scale is for the survival curves of a censored regression: give times too")
         rows: Rows
+        via = a.get("summarize_posterior_via", "mean")
         if f.extended and f.kind != "ordinal":
-            r = m.predict(X, conf_level=conf_level_of(a), **self.threads)
+            r = m.predict(X, conf_level=conf_level_of(a), summarize_posterior_via=via, **self.threads)
+            if "unreliable_means" in r and r["unreliable_means"][0] > 0:
+                extra["warnings"] = [*extra.get("warnings", []), UNRELIABLE_MEANS.format(int(r["unreliable_means"][0]))]
         if f.kind == "regression":
-            columns = {"prediction": r["mean"] if f.extended else m.predict(X, **self.threads)}
+            columns = {"prediction": r["y_hat"] if f.extended else m.predict(X, summarize_posterior_via=via, **self.threads)}
             intervals = a.get("intervals", "none")
             if intervals == "prediction" and f.quantile is not None:
                 raise ToolError(NO_PREDICTION_INTERVALS)
@@ -798,8 +803,8 @@ class Session:
                 ends = find(X, conf_level=conf_level_of(a), **self.threads)
                 columns |= {f"{prefix}_lower": ends[:, 0], f"{prefix}_upper": ends[:, 1]}
             rows = table_rows(**columns)
-            note = ("posterior mean of E(y | x), on the scale of y (the model is one of log(y))" if f.log
-                    else "posterior mean of f(x)" if f.quantile is None else f"posterior mean of the {text(f.quantile)} quantile of y given x")
+            note = (f"posterior {via} of E(y | x), on the scale of y (the model is one of log(y))" if f.log
+                    else f"posterior {via} of f(x)" if f.quantile is None else f"posterior {via} of the {text(f.quantile)} quantile of y given x")
         elif f.kind == "classification":
             p = r["mean"] if f.extended else m.predict(X, **self.threads)
             if a.get("type", "prob") == "prob":
@@ -1271,7 +1276,10 @@ class Session:
         self._check_folds(folds, len(column))
         settings = {"num_trees": 50, **bart_settings(a)}
         noise = [name for name in ("heteroskedastic", "log_density") if a.get(name)]
+        via = a.get("summarize_posterior_via", "mean")
         if "ordered_levels" in a:
+            if via != "mean":
+                raise ToolError("summarize_posterior_via is for regression models; this one is ordinal")
             if noise:
                 raise ToolError(f"{', '.join(noise)}: only for a regression")
             wants_quantile(a, False)
@@ -1289,9 +1297,12 @@ class Session:
         given = {"response_transform": "log"} if wants_log(a, column, not labelled) else {}
         if noise and labelled:
             raise ToolError(f"{', '.join(noise)}: only for a regression")
+        if via != "mean" and labelled:
+            raise ToolError("summarize_posterior_via is for regression models; this one is classification")
         if quantile and noise:
             raise ToolError(f"quantile does not take {', '.join(noise)}: a quantile model is not one of the distribution of the response")
-        more: dict[str, Any] = {**({"heteroskedastic": True} if "heteroskedastic" in noise else {}), **({"loss_function": "log_density"} if "log_density" in noise else {})}
+        more: dict[str, Any] = {**({"heteroskedastic": True} if "heteroskedastic" in noise else {}), **({"loss_function": "log_density"} if "log_density" in noise else {}),
+                                **({"summarize_posterior_via": via} if via != "mean" else {})}
         if labelled:
             y, classes = self._classification(column)
             if len(classes) > 2:

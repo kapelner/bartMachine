@@ -57,6 +57,8 @@ work since 2.3.0 (`?bartMachine_multiclass`, recipe 2).
     rejects, or its residual plot fans out (`check_assumption_error_normality(fit)` checks normal noise), refit with `heteroskedastic = TRUE` for honest
     prediction intervals. For a positive, right-skewed `y` also try `response_transform = "log"`, which models `log(y)` and predicts on the scale of `y`: it wins
     when effects are multiplicative and loses when they are additive, which the tests cannot tell, so compare by `k_fold_cv(...)$rmse` (on the scale of `y` for both).
+    With both options at once pass `summarize_posterior_via = "median"` (2.4.0) to `predict()`, `bart_predict_for_test_data()` and `k_fold_cv()`: the posterior mean of that model does not
+    exist, and a few extreme draws can make the average of the draws absurdly large. A warning of `predict()` about extreme draws means the same.
     If the noise is alike everywhere but not normal (skewed, several modes, heavy tails), `nonparametric_errors = TRUE` estimates its distribution, for prediction intervals of
     that shape; `get_error_density(fit)` shows it.
 13. **Independent rows** (2.3.0): BART assumes independent noise. If rows have an order (time), groups (repeated measures, students of

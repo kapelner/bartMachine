@@ -8,6 +8,10 @@ version.
 
 The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor.
 
+- `SummarizePosteriorVia` (`.mean`, `.median` or `.mode`), R's `summarize_posterior_via`: whether the prediction of a regression is the mean (the default), the median or the mode of the
+  posterior draws of a row, for `predict`, `bartPredictForTestData` and `Bart.kFoldCv`, whose errors are then those of these predictions. Use the median for a
+  model of log(y) with heteroskedastic noise, of which a few extreme draws can make the mean far too large: `unreliable_means` of the results counts the rows where they
+  do, and with `verbose` R's warning says so.
 - Models built in the background, R's `wait = FALSE`: every function of `Bart` that builds a model has a relative whose name ends in `NoWait` (`bartMachineNoWait`, `bartMachineCVNoWait`,
   `bartMachineCausalNoWait`, ...) and which returns a `BartMachineBuild` at once. Its `bartMachineProgress` tells how far it is, with the convergence of the chains and the sampling error of the
   mean prediction so far, `bartMachineStop` ends it early with the draws that there are, and `bartMachineWait` returns the model.

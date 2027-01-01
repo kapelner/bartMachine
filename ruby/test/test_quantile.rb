@@ -38,6 +38,7 @@ class TestQuantile < Minitest::Test
         assert_instance_of BartMachine::ExtendedModel, m
         assert_equal ["quantile", given[:quantile]], [m.kind, m.quantile]
         predicted = m.predict(name == "mixed" ? NEW_GROUP : NEW, keep_draws: true, num_threads: 2)
+        assert_equal predicted["mean"], predicted.delete("y_hat")
         assert_equal %w[draws lower mean upper], predicted.keys.sort
         predicted.merge!(m.get_linear_part) if name == "mixed"
         predicted.each { |key, values| same(want, key, values) }

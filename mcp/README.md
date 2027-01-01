@@ -63,10 +63,12 @@ probability 0.9, fit two models, with 0.05 and 0.95. The tools about the mean of
 
 `fit_model` with `response_transform: "log"` models log(y) for a response above 0 and predicts on the scale of y. It wins when effects and noise are
 multiplicative and loses when they are additive: compare the two with `cross_validate`, whose errors are on the scale of y either way.
+With `heteroskedastic` too, give `predict` and `cross_validate` `summarize_posterior_via: "median"`: a few extreme draws can make the posterior mean of such a model far too large, and the
+`warnings` of `predict` then say at how many rows they do.
 
 | Tool | Scale of its numbers for a model of log(y) |
 |---|---|
-| `predict` | y: the posterior mean of E(y \| x), its credible intervals, and prediction intervals for a new y |
+| `predict` | y: the posterior mean (or median or mode, `summarize_posterior_via`) of E(y \| x), its credible intervals, and prediction intervals for a new y |
 | `cross_validate` with `response_transform: "log"` | y |
 | `summarize_model` with `plot: true` | the plot: y; the numbers: log(y) |
 | the summaries of `fit_model`, `load_model` and `list_models` (training RMSE and pseudo-R^2, sigma) | log(y) |

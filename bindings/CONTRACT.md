@@ -149,6 +149,11 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     The common option `response_transform` ("none" or "log") makes a model of log(y) of this kind too, alone or with the other parts but censoring. Its predictions, their draws and intervals are on
     the scale of y and all else on that of log(y); an accessor says so (`bart_extended_is_log_response()`). `k_fold_cv` takes the option, and `bart_machine_cv` gives such a model
     (`bart_fit_extended_cv()`), by a function of its own (`bart_machine_extended_cv`) where the type of the model must be known when the program is compiled. Whatever else takes the options refuses it.
+    **What the prediction is of the posterior draws**: `summarize_posterior_via` of `predict`, `bart_predict_for_test_data` and `k_fold_cv`, in every language: `mean` (the default), `median` or `mode`, for a regression of any kind
+    (of a quantile, of the draws of the quantile; of a model of log(y), of those of E(y | x) on the scale of y). Classification, multiclass and ordinal models refuse the other two. The engine computes them: `bart_predict_via()`, `bart_extended_predict_via()`,
+    whose `y_hat` is the prediction while `mean` stays the mean, and `bart_k_fold_cv_via()`, whose errors are those of the predictions; a binding only passes the name on. Java, Go and Rust have overloads or functions that end in `via` for it. For a model of log(y)
+    with the mean the results have `unreliable_means`, the number of rows whose mean a few extreme draws rule (R counts the same and always warns); with `verbose` (item 11), which `k_fold_cv` takes for this alone, the text of `bart_unreliable_means_warning()` is
+    a warning, once per call. A test of a binding compares with `reference/posterior_summary/`.
     The common option `quantile` (a probability strictly between 0 and 1; NaN in C: none) makes a regression of that quantile of y, alone or with a linear part and random intercepts; the other
     parts, `response_transform = "log"` and `num_warm_start` are refused, with R's words. The default of `k` is then 5 instead of 2, and a `k` that the user gives always wins, also a `k` of 2:
     the engine cannot tell, so a binding must keep apart "not given" and "2" (`k` NaN in `bart_options`, which is its default; `bart::default_k()` in C++). The predictions, their draws and

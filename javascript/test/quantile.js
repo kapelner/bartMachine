@@ -30,7 +30,8 @@ export function quantileSuite(name, bart, { threaded }) {
         const fresh = model === "mixed" ? { ...NEW, g: [...NEW.g.slice(0, 9), "d"] } : NEW; // the reference's tenth row: a new group
         for (const [m, state] of [[fitted, "fit"], [loaded, "loaded"]]) {
           assert.deepEqual([m.kind, m.quantile, m.logResponse], ["quantile", given.quantile, false]);
-          const all = await m.predict(fresh, { keepDraws: true, numThreads: 2 });
+          const { y_hat: predicted, ...all } = await m.predict(fresh, { keepDraws: true, numThreads: 2 });
+          assert.deepEqual(predicted, all.mean);
           assert.deepEqual(Object.keys(all).sort(), ["draws", "lower", "mean", "upper"]);
           for (const [key, values] of Object.entries({ ...all, ...(model === "mixed" ? m.getLinearPart() : {}) })) same(values, want[key], `${state} ${key}`);
           same(m.trees().getSigsqs(), want.sigsqs, "sigsqs");

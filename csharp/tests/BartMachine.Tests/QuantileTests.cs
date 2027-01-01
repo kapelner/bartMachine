@@ -45,8 +45,8 @@ public class QuantileTests
             Assert.Equal(file, m.ToBytes());
             Assert.Equal((ModelKind.Quantile, quantile), (m.Kind, m.Quantile!.Value));
             NamedArrays p = m.Predict(NewRows(name == "mixed" ? "d" : ""), keepDraws: true, numThreads: 2);
-            Assert.Equal(["draws", "lower", "mean", "upper"], p.Keys.Order());
-            Assert.All(p.Keys, key => Assert.Equal(want[key], p[key].Values));
+            Assert.Equal(["draws", "lower", "mean", "upper", "y_hat"], p.Keys.Order());
+            Assert.All(p.Keys, key => Assert.Equal(want[key == "y_hat" ? "mean" : key], p[key].Values));
             if (name == "mixed")
             {
                 NamedArrays part = m.GetLinearPart();

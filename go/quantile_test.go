@@ -58,11 +58,11 @@ func TestQuantileModelsAreRs(t *testing.T) {
 					t.Error(m.Kind(), m.Quantile())
 				}
 				p := must(m.Predict(background, fresh, 0.95, true))(t)
-				if len(p) != 4 {
+				if len(p) != 5 {
 					t.Errorf("%d results", len(p))
 				}
 				for _, a := range p {
-					r.same(a.Name, a.Values...)
+					r.same(strings.Replace(a.Name, "y_hat", "mean", 1), a.Values...)
 				}
 				if c.name == "mixed" {
 					r.sameResults("", must(m.GetLinearPart())(t))

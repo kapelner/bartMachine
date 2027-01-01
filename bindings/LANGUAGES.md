@@ -192,6 +192,9 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_predict_for_test_data (multiclass)` | `MulticlassModel.bart_predict_for_test_data` | `MulticlassModel#bart_predict_for_test_data` | `bart_predict_for_test_data(::BartMulticlassModel)` | `MulticlassModel::bart_predict_for_test_data` | `bart_predict_for_test_data(multiclass)` |
 | `summary.bartMachine (new_data)` | `new_data` (option) | `new_data` (option) | `new_data` (option) | `Model::summary_held_out` | `new_data` (option) |
 | `summary.bartMachine (sampling_error)` | `BartMachine.summary_values` | `Model#summary_values` | `summary_values` | `Model::summary_values` | `summary_values` |
+| `predict.bartMachine (summarize_posterior_via)` | `summarize_posterior_via` (option) | `summarize_posterior_via` (option) | `summarize_posterior_via` (option) | `Model::predict_via`, `ExtendedModel::predict_via` | `summarize_posterior_via` (option) |
+| `bart_predict_for_test_data (summarize_posterior_via)` | `summarize_posterior_via` (option) | `summarize_posterior_via` (option) | `summarize_posterior_via` (option) | `Model::bart_predict_for_test_data_via`, `ExtendedModel::bart_predict_for_test_data_via` | `summarize_posterior_via` (option) |
+| `k_fold_cv (summarize_posterior_via)` | `summarize_posterior_via` (option) | `summarize_posterior_via` (option) | `summarize_posterior_via` (option) | `Options::k_fold_cv_via` | `summarize_posterior_via` (option) |
 | `predict.bartMachineCausal (draws)` | `CausalModel.predict` | `CausalModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_causal` | `predict(wrapper)` |
 | `predict.bartMachineHurdle (draws)` | `HurdleModel.predict` | `HurdleModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_hurdle` | `predict(wrapper)` |
 | `bcf_effects (draws of a bcf)` | `BcfModel.bcf_effects` | `BcfModel#bcf_effects` | `bcf_effects(::BartBcfModel)` | `BcfModel::bcf_effects` | `bcf_effects(bcf)` |
@@ -335,6 +338,9 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_predict_for_test_data (multiclass)` | `MulticlassModel.bartPredictForTestData` | `MulticlassModel.bartPredictForTestData` | `MulticlassModel.bartPredictForTestData` | `MulticlassModel::bartPredictForTestData` | `MulticlassModel.bartPredictForTestData` |
 | `summary.bartMachine (new_data)` | `newData` (option) | `NewData` (option) | `HeldOutData` | `newData` (option) | `HeldOutData` |
 | `summary.bartMachine (sampling_error)` | `BartMachine.summaryValues` | `BartModel.summaryValues` | `BartModel.summaryValues` | `Model::summaryValues` | `BartModel.summaryValues` |
+| `predict.bartMachine (summarize_posterior_via)` | `summarizePosteriorVia` (option) | `SummarizePosteriorVia` (option) | `summarizePosteriorVia` (option) | `summarizePosteriorVia` (option) | `summarizePosteriorVia` (option) |
+| `bart_predict_for_test_data (summarize_posterior_via)` | `summarizePosteriorVia` (option) | `SummarizePosteriorVia` (option) | `summarizePosteriorVia` (option) | `summarizePosteriorVia` (option) | `summarizePosteriorVia` (option) |
+| `k_fold_cv (summarize_posterior_via)` | `summarizePosteriorVia` (option) | `SummarizePosteriorVia` (option) | `summarizePosteriorVia` (option) | `summarizePosteriorVia` (option) | `summarizePosteriorVia` (option) |
 | `predict.bartMachineCausal (draws)` | `CausalModel.predict` | `WrapperModel.predict` | `WrapperModel.predictCausal` | `WrapperModel::predictCausal` | `WrapperModel.predictCausal` |
 | `predict.bartMachineHurdle (draws)` | `HurdleModel.predict` | `WrapperModel.predict` | `WrapperModel.predictHurdle` | `WrapperModel::predictHurdle` | `WrapperModel.predictHurdle` |
 | `bcf_effects (draws of a bcf)` | `BcfModel.bcfEffects` | `BcfModel.bcfEffects` | `BcfModel.bcfEffects` | `BcfModel::bcfEffects` | `BcfModel.bcfEffects` |
@@ -478,6 +484,9 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_predict_for_test_data (multiclass)` | `MulticlassModel.BartPredictForTestData` | `MulticlassModel.BartPredictForTestData` | `bart_predict_for_test_data (multiclass)` |
 | `summary.bartMachine (new_data)` | `HeldOutData` | `HeldOutData` | `bartmachine_summary` |
 | `summary.bartMachine (sampling_error)` | `BartModel.SummaryValues` | `Model.SummaryValues` | `bartmachine_summary` |
+| `predict.bartMachine (summarize_posterior_via)` | `summarizePosteriorVia` (option) | `Model.PredictVia`, `ExtendedModel.PredictVia` | `predict, summarize_posterior_via` |
+| `bart_predict_for_test_data (summarize_posterior_via)` | `summarizePosteriorVia` (option) | `Model.BartPredictForTestDataVia`, `ExtendedModel.BartPredictForTestDataVia` | `bart_predict_for_test_data, summarize_posterior_via` |
+| `k_fold_cv (summarize_posterior_via)` | `summarizePosteriorVia` (option) | `KFoldCvVia` | `k_fold_cv, summarize_posterior_via` |
 | `predict.bartMachineCausal (draws)` | `WrapperModel.PredictCausal` | `WrapperModel.PredictCausal` | `predict, draws` |
 | `predict.bartMachineHurdle (draws)` | `WrapperModel.PredictHurdle` | `WrapperModel.PredictHurdle` | `predict, draws` |
 | `bcf_effects (draws of a bcf)` | `BcfModel.BcfEffects` | `BCFModel.BcfEffects` | `predict, draws` |

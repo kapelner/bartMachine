@@ -1,0 +1,58 @@
+
+ RMSE relative to the median 
+                          half_sample kernel     mean median
+log concrete                    1.080  1.070 1.01e+00      1
+log fps                         0.928  0.897 3.97e+00      1
+log health                      1.000  1.000 1.00e+00      1
+log sim_const                   1.060  1.030 1.02e+00      1
+log sim_vary                    1.080  1.060 9.98e-01      1
+log superconductivity           1.080  1.050 1.05e+00      1
+log+het concrete                1.080  1.060 9.99e-01      1
+log+het fps                     0.905  0.844 1.15e+25      1
+log+het health                  0.994  0.993 1.02e+00      1
+log+het sim_const               1.080  1.040 1.02e+00      1
+log+het sim_vary                0.992  0.956 1.54e+00      1
+log+het superconductivity       1.030  1.030 5.88e+04      1
+y concrete                      1.050  1.040 1.00e+00      1
+y health                        1.000  1.000 1.00e+00      1
+y superconductivity             1.030  1.030 9.99e-01      1
+
+ mean prediction / mean target 
+                          half_sample kernel     mean median
+log concrete                    0.982  0.983 1.00e+00  0.994
+log fps                         1.000  1.000 1.00e+00  1.000
+log health                      1.010  1.010 1.02e+00  1.020
+log sim_const                   0.976  0.974 1.02e+00  1.000
+log sim_vary                    0.907  0.909 9.98e-01  0.963
+log superconductivity           0.962  0.973 1.11e+00  1.050
+log+het concrete                0.987  0.988 1.00e+00  0.996
+log+het fps                     1.000  1.000 4.10e+22  1.000
+log+het health                  1.040  1.040 1.05e+00  1.040
+log+het sim_const               0.970  0.972 1.02e+00  1.000
+log+het sim_vary                0.934  0.940 1.08e+00  1.010
+log+het superconductivity       0.963  0.970 2.84e+03  1.050
+y concrete                      0.995  0.994 9.95e-01  0.995
+y health                        1.000  1.000 1.00e+00  1.000
+y superconductivity             1.020  1.020 1.02e+00  1.020
+
+ difference between two pairs of chains, in posterior sds 
+                          half_sample kernel  mean median
+log concrete                    0.703  0.667 0.606  0.597
+log fps                         0.399  0.357 0.902  0.495
+log health                      0.399  0.337 0.232  0.236
+log sim_const                   0.374  0.303 0.244  0.240
+log sim_vary                    0.325  0.270 0.233  0.219
+log superconductivity           0.564  0.544 0.600  0.554
+log+het concrete                0.806  0.807 0.659  0.662
+log+het fps                     0.434  0.406 1.260  0.719
+log+het health                  0.368  0.329 0.330  0.307
+log+het sim_const               0.349  0.322 0.257  0.261
+log+het sim_vary                0.349  0.303 0.327  0.288
+log+het superconductivity       0.568  0.542 0.690  0.570
+y concrete                      0.740  0.698 0.568  0.580
+y health                        0.385  0.318 0.266  0.261
+y superconductivity             0.694  0.678 0.569  0.564
+
+seconds for 300 rows, in R
+half_sample      kernel        mean      median 
+      0.837       3.128       0.046       0.194 
