@@ -173,7 +173,8 @@ odd_rows <- function(X, rows, missing, complete = NULL) {
 }
 
 # The ways to keep a model: the file of all languages, which documents that it does not have factor_orders, and for the classes that it takes R's own export
-formats_of <- function(m, args) Filter(Negate(is.null), list(
+# a causal model of method "bcf" is kept as its forest, which the models bcf and bcf_confounded test
+formats_of <- function(m, args) if (!identical(m$method, "bcf")) Filter(Negate(is.null), list(
   file = if (is.null(args$factor_orders)) list(write = bart_machine_save, read = bart_machine_load),
   export = if (inherits(m, c("bartMachine", "bartMachineBCF"))) list(write = bart_machine_export, read = bart_machine_import)))
 
