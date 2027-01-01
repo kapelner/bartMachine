@@ -22,3 +22,5 @@
 * `bartMachineCV()` says to give `k_cvs`, `num_trees_cvs` or `nu_q_cvs` if it is given `k`, `num_trees`, `nu` or `q`. It was an internal error of R.
 * Interaction constraints may name a column by its number in the languages that took only names (Go, Java, C#, Julia, PHP, Rust, Stata, Swift, Erlang), so that the column that a model adds can be given if a
   covariate has its name.
+* `nonparametric_errors = TRUE` with both `s_sq_y = "var"` and `sig_sq_est`: the other languages gave another model than R, as they forgot the first.
+* JavaScript: a number given as `covPriorVec` or `mhProbSteps` is refused. It was ignored.

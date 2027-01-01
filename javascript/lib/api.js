@@ -350,7 +350,10 @@ export function createApi(core, io) {
         throw new TypeError(`there is no option ${name}; the options are ${Object.keys(defaults).map(camel).join(", ")}`);
       }
       if (value === null || value === undefined) continue;
-      if (key === "mh_prob_steps" || key === "cov_prior_vec") out[key] = Float64Array.from(value, Number);
+      if (key === "mh_prob_steps" || key === "cov_prior_vec") {
+        if (typeof value !== "object" || value === null || !(Symbol.iterator in value)) throw invalid(`${name} must be an array of numbers`); // Float64Array.from(1) is an empty array
+        out[key] = Float64Array.from(value, Number);
+      }
       else if (key === "interaction_constraints") out[key] = Array.from(value, (group) => Int32Array.from(group, (c) => indexOf(c, names)));
       else if (key === "s_sq_y" || key === "response_transform") out[key] = String(value);
       else if (key === "error_prior") {

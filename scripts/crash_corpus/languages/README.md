@@ -25,7 +25,7 @@ UTF-8 text, lines ended by `\n`, fields separated by tabs, without quotes; names
 
 `cases.txt`, for each case: `case <id> <data set> <model> <function>`, then the arguments of the function, one per line, by R's names, which every language has in its own case style:
 
-- `real`, `integer`, `flag` (0 or 1), `text`: `<kind> <name> <value>`; `reals`, `integers`, `flags`, `texts`: a vector. A vector may also come under the singular name if it has more than one value
+- `real`, `integer`, `flag` (0 or 1), `text`: `<kind> <name> <value>`; `reals`, `integers`, `flags`, `texts`: a vector. A vector may also come under the singular name if it has more than one value, and an argument that is always a vector comes under the plural one even with a single value
 - `classes <name> <number of levels> <level>... <code>...`: a response of classes, its codes from 0. In `bart_machine` the probability of the **first** level is predicted (`positive_class`)
 - `events event_times <subjects>`, then for each subject `of <time>...` (possibly `of` alone)
 - `groups interaction_constraints <groups>`, then for each group `of <column name>...`

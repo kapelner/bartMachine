@@ -12,6 +12,7 @@ INTERNAL = re.compile(r"std::|vector::|basic_string|bad_alloc|index out of|out o
 
 # Differences that are meant: (data set, model, step, why)
 KNOWN = [
+    ("one_row", re.compile("binary|rare_class|ordinal"), "fit", "a class without rows: R fits the model, the other languages refuse it"),
     ("two_rows", re.compile("ordinal"), "fit", "a level without rows: R fits the model, the other languages refuse it"),
 ]
 

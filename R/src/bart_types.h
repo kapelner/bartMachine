@@ -21,6 +21,7 @@ struct PriorVariance {
   From from = From::ols;
   bool impute = true;  // ols: give missing predictors the column's mean, else leave the records out
   double given = NaN;  // an estimate on the scale of y
+  bool no_regression = false;  // from was variance before an estimate was given: what else is taken from the regression (largest_residual()) is not either
   // on the scale of the transformed response, as Settings::sample_var_y
   double estimate(const Columns& x, const std::vector<double>& y, int num_threads = 1) const;
 };

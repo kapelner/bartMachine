@@ -109,7 +109,8 @@ final class CovariateNamesTests: XCTestCase {
     func testCausalForestsImputeTheirCovariates() throws {
         let options = small(BcfModel.defaultOptions)
         let m = try Bart.bartMachineBcf(missing(n), treatment: z, y: y, options: options, run: one), loaded = try BcfModel(serialized: m.serialized())
-        XCTAssertTrue(try m.summary().contains("missing values imputed: 9 of x3, 7 of g\n"), try m.summary())
+        let text = try m.summary()
+        XCTAssertTrue(text.contains("missing values imputed: 9 of x3, 7 of g\n"), text)
         var b = BcfOptions()
         b.propensity = [Double](repeating: 0.5, count: n) // given, as scores that are estimated anew can differ in the last bit and then fall on the other side of a split
         let given = try Bart.bartMachineBcf(missing(n), treatment: z, y: y, options: options, bcfOptions: b, run: one)

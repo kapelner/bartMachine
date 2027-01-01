@@ -3122,7 +3122,7 @@ ExtendedProblem::ExtendedProblem(const Table& data, const double* y, const std::
     // the scale of the clusters' means, from the residuals of the regression behind sig_sq_est, as in R
     const ModelMatrix& m = trees->matrix;
     a.errors.largest_residual = largest_residual(Columns(m.x.data(), n, static_cast<int>(m.names.size())), trees->data.y, o.prior_variance.impute,
-                                                 o.prior_variance.from == PriorVariance::From::variance);
+                                                 o.prior_variance.from == PriorVariance::From::variance || o.prior_variance.no_regression);
   }
 }
 
@@ -5826,7 +5826,7 @@ static internal::CheckSubject subject_of_trees(const BartModel& model, bool log_
     data.x = std::make_shared<const Predictors>(d.encode_training(training), d.num_rows_, static_cast<int>(d.features_.size()), num_threads);
     data.y = d.y_;
     data.prior_variance = d.prior_variance_;
-    data.variance_only = d.prior_variance_.from == PriorVariance::From::variance;
+    data.variance_only = d.prior_variance_.from == PriorVariance::From::variance || d.prior_variance_.no_regression;
     data.log_response = log_response;
     return held_out(spec, data, o, num_threads, builds_done(progress, o.num_folds));
   };
@@ -5932,7 +5932,7 @@ internal::CheckSubject ExtendedModel::check_subject() const {
     data.x = problem.trees->data.x;
     data.y = problem.trees->data.y;
     data.prior_variance = problem.trees->data.prior_variance;
-    data.variance_only = data.prior_variance.from == PriorVariance::From::variance;
+    data.variance_only = data.prior_variance.from == PriorVariance::From::variance || data.prior_variance.no_regression;
     data.parts = problem.parts;
     data.log_response = shared->fitted->options.log_response;
     return held_out(spec_of(problem), data, o, num_threads, builds_done(progress, o.num_folds));

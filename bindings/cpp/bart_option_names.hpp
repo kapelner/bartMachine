@@ -68,7 +68,10 @@ inline void set_s_sq_y(bart::FitOptions& o, const std::string& value) {
   if (value != "mse" && value != "var") {
     throw std::invalid_argument("s_sq_y must be \"mse\" or \"var\"");
   }
-  o.prior_variance.from = value == "var" ? bart::PriorVariance::From::variance : bart::PriorVariance::From::ols;
+  o.prior_variance.no_regression = value == "var";
+  if (o.prior_variance.from != bart::PriorVariance::From::given) {  // in whatever order the options come
+    o.prior_variance.from = value == "var" ? bart::PriorVariance::From::variance : bart::PriorVariance::From::ols;
+  }
 }
 
 inline void set_sig_sq_est(bart::FitOptions& o, double value) {

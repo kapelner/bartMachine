@@ -166,6 +166,7 @@ bart::FitOptions options(const bart_options* given, int num_columns) {
     out.prior_variance.from = bart::PriorVariance::From::variance;
   }
   if (!std::isnan(o->sig_sq_est)) {
+    out.prior_variance.no_regression = out.prior_variance.from == bart::PriorVariance::From::variance;
     out.prior_variance.from = bart::PriorVariance::From::given;
     out.prior_variance.given = o->sig_sq_est;
   }
