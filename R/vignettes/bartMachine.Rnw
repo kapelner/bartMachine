@@ -5319,7 +5319,7 @@ is loaded in \proglang{Python} by
 \begin{CodeChunk}
 \begin{CodeInput}
 >>> import bartmachine, pandas
->>> model = bartmachine.load("bart_demo.bart")
+>>> model = bartmachine.bart_machine_load("bart_demo.bart")
 >>> model.predict(pandas.read_csv("x_new.csv"))
 \end{CodeInput}
 \end{CodeChunk}
@@ -5329,13 +5329,13 @@ which prints the same four numbers, and in \proglang{Ruby} by
 \begin{CodeChunk}
 \begin{CodeInput}
 require "bartmachine"
-model = BartMachine.load("bart_demo.bart")
+model = BartMachine.bart_machine_load("bart_demo.bart")
 \end{CodeInput}
 \end{CodeChunk}
 %
-and similarly in the other languages (\code{BartModel.load} in
-\proglang{Java} and \proglang{C\#}, \code{Model::load} in \proglang{PHP},
-\code{BartModel(contentsOf:)} in \proglang{Swift}). A model fitted in any of
+and similarly in the other languages, by the same name in the style of each (\code{Bart.bartMachineLoad} in
+\proglang{Java} and \proglang{Swift}, \code{Bart.BartMachineLoad} in \proglang{C\#},
+\code{Bart::bartMachineLoad} in \proglang{PHP}). A model fitted in any of
 these languages is read in \proglang{R} by \code{bart\_machine\_load}. (The
 predictions agree bit for bit when the data agree bit for bit:
 \code{write.csv} writes 15 significant digits, so the example predicts in
@@ -5608,7 +5608,7 @@ claude mcp add bartmachine -- Rscript -e "bartMachine::mcp_serve()"
 \end{CodeInput}
 \end{CodeChunk}
 %
-Installing \pkg{bartMachine} and \pkg{jsonlite} is the whole setup. The
+Installing \pkg{bartMachine} and \pkg{jsonlite} is the whole setup. Two more servers need no \proglang{R}: \code{uvx bartmachine-mcp} starts the one in \proglang{Python}, \code{npx -y bartmachine-mcp} that in \proglang{JavaScript}. Each
 server offers the models of Sections~\ref{sec:regression_features}
 to~\ref{sec:wrappers}, predictions with intervals, summaries, variable
 importance and selection, permutation tests, convergence diagnostics,
@@ -5710,8 +5710,8 @@ registries of Table~\ref{tab:languages}.
 
 \section*{Replication}
 
-Version 2.3.0 of \pkg{bartMachine} is released at
-\url{https://github.com/kapelner/bartMachine} (tag \texttt{v2.3.0}); the latest
+\pkg{bartMachine} is released at
+\url{https://github.com/kapelner/bartMachine}; the latest
 version can also be installed from R-universe
 (\url{https://kapelner.r-universe.dev/bartMachine}). CRAN has an earlier version,
 1.4.4, with the \proglang{Java} engine. The package code is
@@ -5719,7 +5719,7 @@ under the MIT license (versions before 1.4.3 were released under the
 GPL-3). The results of the original article can be replicated via the
 scripts located in the \texttt{bart\_package\_paper} folder within the
 \texttt{git} repository. The output and figures of this vignette were
-produced with version 2.3.0 by the same code, with a \code{seed} for
+produced with version 2.4.0 by the same code, with a \code{seed} for
 every model; the main study of Section~\ref{sec:calibration} was run with a
 development version of 2.3.0 (commit \texttt{a5c75b0}), and the comparison on 35 data sets
 in Section~\ref{sec:roadmap} with the engine of 2.2.0.

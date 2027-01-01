@@ -26655,7 +26655,7 @@ have an asymmetric Laplace distribution whose <span class="math inline">\(p\)</s
 mixture of normals <span class="citation" data-cites="Kozumi2011">(<a href="#ref-Kozumi2011" role="doc-biblioref">Kozumi and Kobayashi 2011</a>)</span>, so that the trees are updated as usual. Here the noise is skewed and its spread grows with <code>x1</code>:</p>
 <div class="sourceCode" id="cb142" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb142-1"><a href="#cb142-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">11</span>)</span>
 <span id="cb142-2"><a href="#cb142-2" aria-hidden="true" tabindex="-1"></a>X_skew <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">runif</span>(<span class="dv">500</span>), <span class="at">x2 =</span> <span class="fu">runif</span>(<span class="dv">500</span>))</span>
-<span id="cb142-3"><a href="#cb142-3" aria-hidden="true" tabindex="-1"></a>y_skew <span class="ot">&lt;-</span> <span class="dv">4</span> <span class="sc">*</span> X_skew<span class="sc">$</span>x1 <span class="sc">+</span> (<span class="fl">0.5</span> <span class="sc">+</span> X_skew<span class="sc">$</span>x1) <span class="sc">*</span> <span class="fu">rexp</span>(<span class="dv">500</span>)</span>
+<span id="cb142-3"><a href="#cb142-3" aria-hidden="true" tabindex="-1"></a>y_skew <span class="ot">&lt;-</span> <span class="fu">round</span>(<span class="dv">4</span> <span class="sc">*</span> X_skew<span class="sc">$</span>x1 <span class="sc">+</span> (<span class="fl">0.5</span> <span class="sc">+</span> X_skew<span class="sc">$</span>x1) <span class="sc">*</span> <span class="fu">rexp</span>(<span class="dv">500</span>), <span class="dv">6</span>)</span>
 <span id="cb142-4"><a href="#cb142-4" aria-hidden="true" tabindex="-1"></a>quantile_fit <span class="ot">&lt;-</span> <span class="cf">function</span>(p) <span class="fu">bartMachine</span>(X_skew, y_skew, <span class="at">quantile =</span> p,</span>
 <span id="cb142-5"><a href="#cb142-5" aria-hidden="true" tabindex="-1"></a>   <span class="at">seed =</span> <span class="dv">11</span>, <span class="at">num_chains =</span> <span class="dv">1</span>, <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
 <span id="cb142-6"><a href="#cb142-6" aria-hidden="true" tabindex="-1"></a>q05 <span class="ot">&lt;-</span> <span class="fu">quantile_fit</span>(<span class="fl">0.05</span>)</span>
@@ -26665,17 +26665,17 @@ mixture of normals <span class="citation" data-cites="Kozumi2011">(<a href="#ref
 <span id="cb142-10"><a href="#cb142-10" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">data.frame</span>(<span class="at">q05 =</span> <span class="fu">predict</span>(q05, three_rows), <span class="at">true_q05 =</span> <span class="fu">truth</span>(<span class="fl">0.05</span>),</span>
 <span id="cb142-11"><a href="#cb142-11" aria-hidden="true" tabindex="-1"></a>   <span class="at">q95 =</span> <span class="fu">predict</span>(q95, three_rows), <span class="at">true_q95 =</span> <span class="fu">truth</span>(<span class="fl">0.95</span>)), <span class="dv">2</span>)</span></code></pre></div>
 <pre><code>   q05 true_q05  q95 true_q95
-1 0.42     0.43 2.09     2.20
-2 2.04     2.05 4.31     5.00
-3 3.71     3.67 6.82     7.79</code></pre>
+1 0.50     0.43 2.25     2.20
+2 2.18     2.05 4.38     5.00
+3 3.92     3.67 6.77     7.79</code></pre>
 <p>The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows:</p>
 <div class="sourceCode" id="cb144" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb144-1"><a href="#cb144-1" aria-hidden="true" tabindex="-1"></a>X_fresh <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">runif</span>(<span class="dv">5000</span>), <span class="at">x2 =</span> <span class="fu">runif</span>(<span class="dv">5000</span>))</span>
-<span id="cb144-2"><a href="#cb144-2" aria-hidden="true" tabindex="-1"></a>y_fresh <span class="ot">&lt;-</span> <span class="dv">4</span> <span class="sc">*</span> X_fresh<span class="sc">$</span>x1 <span class="sc">+</span> (<span class="fl">0.5</span> <span class="sc">+</span> X_fresh<span class="sc">$</span>x1) <span class="sc">*</span> <span class="fu">rexp</span>(<span class="dv">5000</span>)</span>
+<span id="cb144-2"><a href="#cb144-2" aria-hidden="true" tabindex="-1"></a>y_fresh <span class="ot">&lt;-</span> <span class="fu">round</span>(<span class="dv">4</span> <span class="sc">*</span> X_fresh<span class="sc">$</span>x1 <span class="sc">+</span> (<span class="fl">0.5</span> <span class="sc">+</span> X_fresh<span class="sc">$</span>x1) <span class="sc">*</span> <span class="fu">rexp</span>(<span class="dv">5000</span>), <span class="dv">6</span>)</span>
 <span id="cb144-3"><a href="#cb144-3" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">c</span>(<span class="at">below =</span> <span class="fu">mean</span>(y_fresh <span class="sc">&lt;</span> <span class="fu">predict</span>(q05, X_fresh)),</span>
 <span id="cb144-4"><a href="#cb144-4" aria-hidden="true" tabindex="-1"></a>   <span class="at">above =</span> <span class="fu">mean</span>(y_fresh <span class="sc">&gt;</span> <span class="fu">predict</span>(q95, X_fresh))), <span class="dv">3</span>)</span></code></pre></div>
 <pre><code>below above 
-0.075 0.078 </code></pre>
-<p>About 7.5% of the responses are beyond each end instead of 5%, so the interval contains 85% of them, not 90%. With 500 rows, two quantiles this far out
+0.087 0.079 </code></pre>
+<p>About 8.7% of the responses are below the lower end and 7.9% above the upper one instead of 5%, so the interval contains 83% of them, not 90%. With 500 rows, two quantiles this far out
 leave the trees only about 25 responses each beyond them.
 The estimate of a quantile with few responses beyond it, here the upper one, is uncertain. Its credible intervals are not
 automatically calibrated either, because the asymmetric Laplace distribution is a device and not a model of the noise <span class="citation" data-cites="Yang2016">(<a href="#ref-Yang2016" role="doc-biblioref">Yang, Wang, and He 2016</a>)</span>: in our simulation with right-skewed noise
@@ -26688,7 +26688,7 @@ automatically calibrated either, because the asymmetric Laplace distribution is 
 normals <span class="citation" data-cites="George2019">(<a href="#ref-George2019" role="doc-biblioref">George et al. 2019</a>)</span>. The noise may then be skewed, heavy-tailed or have several modes. <code>get_error_density</code> gives the estimated density,
 for errors whose mean is 0. In this example the errors are exponential:</p>
 <div class="sourceCode" id="cb146" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb146-1"><a href="#cb146-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">12</span>)</span>
-<span id="cb146-2"><a href="#cb146-2" aria-hidden="true" tabindex="-1"></a>y_exp <span class="ot">&lt;-</span> <span class="dv">4</span> <span class="sc">*</span> X_skew<span class="sc">$</span>x1 <span class="sc">+</span> <span class="fu">rexp</span>(<span class="dv">500</span>)</span>
+<span id="cb146-2"><a href="#cb146-2" aria-hidden="true" tabindex="-1"></a>y_exp <span class="ot">&lt;-</span> <span class="fu">round</span>(<span class="dv">4</span> <span class="sc">*</span> X_skew<span class="sc">$</span>x1 <span class="sc">+</span> <span class="fu">rexp</span>(<span class="dv">500</span>), <span class="dv">6</span>)</span>
 <span id="cb146-3"><a href="#cb146-3" aria-hidden="true" tabindex="-1"></a>any_shape <span class="ot">&lt;-</span> <span class="fu">bartMachine</span>(X_skew, y_exp, <span class="at">nonparametric_errors =</span> <span class="cn">TRUE</span>,</span>
 <span id="cb146-4"><a href="#cb146-4" aria-hidden="true" tabindex="-1"></a>   <span class="at">seed =</span> <span class="dv">12</span>, <span class="at">num_chains =</span> <span class="dv">1</span>, <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
 <span id="cb146-5"><a href="#cb146-5" aria-hidden="true" tabindex="-1"></a>errors_at <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="sc">-</span><span class="fl">1.5</span>, <span class="sc">-</span><span class="fl">0.75</span>, <span class="dv">0</span>, <span class="dv">1</span>, <span class="dv">3</span>)</span>
@@ -26703,7 +26703,7 @@ for errors whose mean is 0. In this example the errors are exponential:</p>
 5  3.00 0.018    0.019       0.011       0.027</code></pre>
 <div class="sourceCode" id="cb148" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb148-1"><a href="#cb148-1" aria-hidden="true" tabindex="-1"></a>normal <span class="ot">&lt;-</span> <span class="fu">bartMachine</span>(X_skew, y_exp, <span class="at">seed =</span> <span class="dv">12</span>, <span class="at">num_chains =</span> <span class="dv">1</span>,</span>
 <span id="cb148-2"><a href="#cb148-2" aria-hidden="true" tabindex="-1"></a>   <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
-<span id="cb148-3"><a href="#cb148-3" aria-hidden="true" tabindex="-1"></a>y_fresh <span class="ot">&lt;-</span> <span class="dv">4</span> <span class="sc">*</span> X_fresh<span class="sc">$</span>x1 <span class="sc">+</span> <span class="fu">rexp</span>(<span class="dv">5000</span>)</span>
+<span id="cb148-3"><a href="#cb148-3" aria-hidden="true" tabindex="-1"></a>y_fresh <span class="ot">&lt;-</span> <span class="fu">round</span>(<span class="dv">4</span> <span class="sc">*</span> X_fresh<span class="sc">$</span>x1 <span class="sc">+</span> <span class="fu">rexp</span>(<span class="dv">5000</span>), <span class="dv">6</span>)</span>
 <span id="cb148-4"><a href="#cb148-4" aria-hidden="true" tabindex="-1"></a>misses <span class="ot">&lt;-</span> <span class="cf">function</span>(model){</span>
 <span id="cb148-5"><a href="#cb148-5" aria-hidden="true" tabindex="-1"></a>   ends <span class="ot">&lt;-</span> <span class="fu">calc_prediction_intervals</span>(model, X_fresh)</span>
 <span id="cb148-6"><a href="#cb148-6" aria-hidden="true" tabindex="-1"></a>   <span class="fu">c</span>(<span class="at">below =</span> <span class="fu">mean</span>(y_fresh <span class="sc">&lt;</span> ends[, <span class="dv">1</span>]), <span class="at">above =</span> <span class="fu">mean</span>(y_fresh <span class="sc">&gt;</span> ends[, <span class="dv">2</span>]))</span>
@@ -29096,9 +29096,9 @@ draws can be paired. <code>predict</code> adds the cumulative incidence of each
 type of event, an array of rows, times and types. In a simulation where
 the rate of event 1 grows with <span class="math inline">\(x_1\)</span> and that of event 2 with <span class="math inline">\(x_2\)</span>:</p>
 <div class="sourceCode" id="cb232" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb232-1"><a href="#cb232-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">2</span>)</span>
-<span id="cb232-2"><a href="#cb232-2" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="dv">400</span></span>
-<span id="cb232-3"><a href="#cb232-3" aria-hidden="true" tabindex="-1"></a>X <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">runif</span>(n), <span class="at">x2 =</span> <span class="fu">runif</span>(n))</span>
-<span id="cb232-4"><a href="#cb232-4" aria-hidden="true" tabindex="-1"></a>t1 <span class="ot">&lt;-</span> <span class="fu">rexp</span>(n, <span class="fl">0.1</span> <span class="sc">*</span> <span class="fu">exp</span>(<span class="dv">2</span> <span class="sc">*</span> X<span class="sc">$</span>x1)); t2 <span class="ot">&lt;-</span> <span class="fu">rexp</span>(n, <span class="fl">0.1</span> <span class="sc">*</span> <span class="fu">exp</span>(<span class="dv">2</span> <span class="sc">*</span> X<span class="sc">$</span>x2))</span>
+<span id="cb232-2"><a href="#cb232-2" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="dv">400</span>; X <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">runif</span>(n), <span class="at">x2 =</span> <span class="fu">runif</span>(n))</span>
+<span id="cb232-3"><a href="#cb232-3" aria-hidden="true" tabindex="-1"></a>t1 <span class="ot">&lt;-</span> <span class="fu">round</span>(<span class="fu">rexp</span>(n, <span class="fl">0.1</span> <span class="sc">*</span> <span class="fu">exp</span>(<span class="dv">2</span> <span class="sc">*</span> X<span class="sc">$</span>x1)), <span class="dv">6</span>)</span>
+<span id="cb232-4"><a href="#cb232-4" aria-hidden="true" tabindex="-1"></a>t2 <span class="ot">&lt;-</span> <span class="fu">round</span>(<span class="fu">rexp</span>(n, <span class="fl">0.1</span> <span class="sc">*</span> <span class="fu">exp</span>(<span class="dv">2</span> <span class="sc">*</span> X<span class="sc">$</span>x2)), <span class="dv">6</span>)</span>
 <span id="cb232-5"><a href="#cb232-5" aria-hidden="true" tabindex="-1"></a>t_censor <span class="ot">&lt;-</span> <span class="fu">runif</span>(n, <span class="dv">0</span>, <span class="dv">15</span>)</span>
 <span id="cb232-6"><a href="#cb232-6" aria-hidden="true" tabindex="-1"></a>time <span class="ot">&lt;-</span> <span class="fu">pmin</span>(t1, t2, t_censor)</span>
 <span id="cb232-7"><a href="#cb232-7" aria-hidden="true" tabindex="-1"></a>cause <span class="ot">&lt;-</span> <span class="fu">ifelse</span>(time <span class="sc">==</span> t_censor, <span class="dv">0</span>, <span class="fu">ifelse</span>(t1 <span class="sc">&lt;</span> t2, <span class="dv">1</span>, <span class="dv">2</span>))</span>
@@ -29108,13 +29108,13 @@ the rate of event 1 grows with <span class="math inline">\(x_1\)</span> and that
 <span id="cb232-11"><a href="#cb232-11" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(pred<span class="sc">$</span>incidence[, <span class="fu">c</span>(<span class="dv">5</span>, <span class="dv">10</span>, <span class="dv">15</span>), ], <span class="dv">3</span>)</span></code></pre></div>
 <pre><code>, , event_1
 
-      0.6254741  1.6173695 12.7674382
+      0.6254740  1.6173690 12.7674382
 [1,]      0.332      0.633      0.814
 [2,]      0.120      0.223      0.291
 
 , , event_2
 
-      0.6254741  1.6173695 12.7674382
+      0.6254740  1.6173690 12.7674382
 [1,]      0.062      0.112      0.169
 [2,]      0.267      0.531      0.700</code></pre>
 <p><code>bart_machine_recurrent</code> fits recurrent events
@@ -31814,14 +31814,14 @@ exactly.</p>
 <pre><code>[1] 11.786411 22.810381 17.655042  4.929971</code></pre>
 <p>is loaded in <span class="sans-serif">Python</span> by</p>
 <div class="sourceCode" id="cb244" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb244-1"><a href="#cb244-1" aria-hidden="true" tabindex="-1"></a><span class="sc">&gt;</span><span class="er">&gt;&gt;</span> import bartmachine, pandas</span>
-<span id="cb244-2"><a href="#cb244-2" aria-hidden="true" tabindex="-1"></a><span class="sc">&gt;</span><span class="er">&gt;&gt;</span> model <span class="ot">=</span> <span class="fu">bartmachine.load</span>(<span class="st">&quot;bart_demo.bart&quot;</span>)</span>
+<span id="cb244-2"><a href="#cb244-2" aria-hidden="true" tabindex="-1"></a><span class="sc">&gt;</span><span class="er">&gt;&gt;</span> model <span class="ot">=</span> <span class="fu">bartmachine.bart_machine_load</span>(<span class="st">&quot;bart_demo.bart&quot;</span>)</span>
 <span id="cb244-3"><a href="#cb244-3" aria-hidden="true" tabindex="-1"></a><span class="sc">&gt;</span><span class="er">&gt;&gt;</span> <span class="fu">model.predict</span>(<span class="fu">pandas.read_csv</span>(<span class="st">&quot;x_new.csv&quot;</span>))</span></code></pre></div>
 <p>which prints the same four numbers, and in <span class="sans-serif">Ruby</span> by</p>
 <div class="sourceCode" id="cb245" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb245-1"><a href="#cb245-1" aria-hidden="true" tabindex="-1"></a>require <span class="st">&quot;bartmachine&quot;</span></span>
-<span id="cb245-2"><a href="#cb245-2" aria-hidden="true" tabindex="-1"></a>model <span class="ot">=</span> <span class="fu">BartMachine.load</span>(<span class="st">&quot;bart_demo.bart&quot;</span>)</span></code></pre></div>
-<p>and similarly in the other languages (<code>BartModel.load</code> in
-<span class="sans-serif">Java</span> and <span class="sans-serif">C#</span>, <code>Model::load</code> in <span class="sans-serif">PHP</span>,
-<code>BartModel(contentsOf:)</code> in <span class="sans-serif">Swift</span>). A model fitted in any of
+<span id="cb245-2"><a href="#cb245-2" aria-hidden="true" tabindex="-1"></a>model <span class="ot">=</span> <span class="fu">BartMachine.bart_machine_load</span>(<span class="st">&quot;bart_demo.bart&quot;</span>)</span></code></pre></div>
+<p>and similarly in the other languages, by the same name in the style of each (<code>Bart.bartMachineLoad</code> in
+<span class="sans-serif">Java</span> and <span class="sans-serif">Swift</span>, <code>Bart.BartMachineLoad</code> in <span class="sans-serif">C#</span>,
+<code>Bart::bartMachineLoad</code> in <span class="sans-serif">PHP</span>). A model fitted in any of
 these languages is read in <span class="sans-serif">R</span> by <code>bart_machine_load</code>. (The
 predictions agree bit for bit when the data agree bit for bit:
 <code>write.csv</code> writes 15 significant digits, so the example predicts in
@@ -32964,7 +32964,7 @@ such a server on standard input and output; the assistant starts it
 itself, as the program <code>Rscript</code> with the arguments <code>-e</code> and
 <code>bartMachine::mcp_serve()</code>, for example in Claude Code by</p>
 <div class="sourceCode" id="cb255" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb255-1"><a href="#cb255-1" aria-hidden="true" tabindex="-1"></a>claude mcp add bartmachine <span class="sc">--</span> Rscript <span class="sc">-</span>e <span class="st">&quot;bartMachine::mcp_serve()&quot;</span></span></code></pre></div>
-<p>Installing <strong>bartMachine</strong> and <strong>jsonlite</strong> is the whole setup. The
+<p>Installing <strong>bartMachine</strong> and <strong>jsonlite</strong> is the whole setup. Two more servers need no <span class="sans-serif">R</span>: <code>uvx bartmachine-mcp</code> starts the one in <span class="sans-serif">Python</span>, <code>npx -y bartmachine-mcp</code> that in <span class="sans-serif">JavaScript</span>. Each
 server offers the models of Sections <a href="#sec-regression_features">4</a>
 to <a href="#sec-wrappers">11</a>, predictions with intervals, summaries, variable
 importance and selection, permutation tests, convergence diagnostics,
@@ -33060,8 +33060,8 @@ registries of Table <a href="#tab-languages">1</a>.</p>
 </section>
 <section id="replication" class="level2 unnumbered">
 <h2 class="unnumbered">Replication</h2>
-<p>Version 2.3.0 of <strong>bartMachine</strong> is released at
-<a href="https://github.com/kapelner/bartMachine" class="uri">https://github.com/kapelner/bartMachine</a> (tag <code>v2.3.0</code>); the latest
+<p><strong>bartMachine</strong> is released at
+<a href="https://github.com/kapelner/bartMachine" class="uri">https://github.com/kapelner/bartMachine</a>; the latest
 version can also be installed from R-universe
 (<a href="https://kapelner.r-universe.dev/bartMachine" class="uri">https://kapelner.r-universe.dev/bartMachine</a>). CRAN has an earlier version,
 1.4.4, with the <span class="sans-serif">Java</span> engine. The package code is
@@ -33069,7 +33069,7 @@ under the MIT license (versions before 1.4.3 were released under the
 GPL-3). The results of the original article can be replicated via the
 scripts located in the <code>bart_package_paper</code> folder within the
 <code>git</code> repository. The output and figures of this vignette were
-produced with version 2.3.0 by the same code, with a <code>seed</code> for
+produced with version 2.4.0 by the same code, with a <code>seed</code> for
 every model; the main study of Section <a href="#sec-calibration">12</a> was run with a
 development version of 2.3.0 (commit <code>a5c75b0</code>), and the comparison on 35 data sets
 in Section <a href="#sec-roadmap">14.1</a> with the engine of 2.2.0.</p>
