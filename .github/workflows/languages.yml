@@ -7,8 +7,8 @@
 #   gh workflow run languages.yml --ref BRANCH -f languages="python go"          these (c is the C interface)
 #
 #   changes     which languages a push or pull request touched (its folder, bindings/, the engine), or those asked for by hand
-#   engine      first `sha256sum -c` of the reference models, then the headers that bindings/vendor.py needs (Eigen, Boost.Random,
-#               xoshiro.h), taken from the R packages RcppEigen, BH and dqrng once, here, so that no other job needs R. Each job then runs
+#   engine      first `sha256sum -c` of the reference models, then the headers that bindings/vendor.py needs (Boost.Random,
+#               xoshiro.h), taken from the R packages BH and dqrng once, here, so that no other job needs R. Each job then runs
 #               `python bindings/vendor.py <package>/engine` itself with BART_INCLUDE_DIRS set to them (this job checks that this gives the
 #               same copy of the engine as R's headers do).
 #   <language>  build, compare with the reference models (scripts/install_all_language_packages_checks/, or the language's own reference
@@ -148,21 +148,20 @@ jobs:
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
-      - name: Install RcppEigen, BH and dqrng
-        run: Rscript -e 'install.packages(c("RcppEigen", "BH", "dqrng"))'
+      - name: Install BH and dqrng
+        run: Rscript -e 'install.packages(c("BH", "dqrng"))'
       - name: Copy the engine with R's headers
         run: python3 bindings/vendor.py "$RUNNER_TEMP/engine"
-      - name: Split the headers the engine uses into the three directories of BART_INCLUDE_DIRS
+      - name: Split the headers the engine uses into the two directories of BART_INCLUDE_DIRS
         run: |
           h=$RUNNER_TEMP/headers
-          mkdir -p "$h/eigen" "$h/boost" "$h/dqrng"
-          cp -r "$RUNNER_TEMP/engine/include/Eigen" "$h/eigen/"
+          mkdir -p "$h/boost" "$h/dqrng"
           cp -r "$RUNNER_TEMP/engine/include/boost" "$h/boost/"
           cp "$RUNNER_TEMP/engine/include/xoshiro.h" "$RUNNER_TEMP/engine/include/mystdint.h" "$h/dqrng/"
       - name: The same engine from these headers alone
         run: |
           h=$RUNNER_TEMP/headers
-          BART_INCLUDE_DIRS="$h/eigen;$h/boost;$h/dqrng" python3 bindings/vendor.py "$RUNNER_TEMP/engine2"
+          BART_INCLUDE_DIRS="$h/boost;$h/dqrng" python3 bindings/vendor.py "$RUNNER_TEMP/engine2"
           diff -r "$RUNNER_TEMP/engine" "$RUNNER_TEMP/engine2"
       - uses: actions/upload-artifact@v7
         with:
@@ -191,7 +190,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python bindings/vendor.py python/engine
       - name: Build and install
@@ -241,7 +240,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python bindings/vendor.py javascript/engine
       - name: Build the Node addon (npm install compiles it with node-gyp)
@@ -295,7 +294,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python bindings/vendor.py matlab/engine
       - uses: matlab-actions/setup-matlab@v2
@@ -332,7 +331,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$RUNNER_TEMP/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python3 bindings/vendor.py matlab/engine
       - name: Install Octave
@@ -384,7 +383,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit and compile it (julia/dev/build.jl runs bindings/vendor.py)
         run: julia julia/dev/build.jl
       - name: Install the dependencies
@@ -440,7 +439,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python bindings/vendor.py java/engine
       - name: Build the native library
@@ -502,7 +501,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python bindings/vendor.py ruby/ext/bartmachine/engine
       - name: Install the dependencies (rice, minitest, rake-compiler)
@@ -562,7 +561,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python bindings/vendor.py csharp/engine
       - name: Build the native library
@@ -616,7 +615,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python bindings/vendor.py rust/bartmachine-sys/engine
       # no program in scripts/install_all_language_packages_checks: the crate's own reference test compares with == as they do
@@ -674,7 +673,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit where cgo compiles it (go/vendor_engine.py runs bindings/vendor.py)
         run: python go/vendor_engine.py
       - name: Compare with the reference models
@@ -724,7 +723,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python bindings/vendor.py php/engine
       - name: Install the dependencies
@@ -784,7 +783,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$RUNNER_TEMP/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit where SwiftPM compiles it
         run: python bindings/vendor.py swift/Sources/CBartEngine
       # no program in scripts/install_all_language_packages_checks: the package's own reference test compares exactly as they do
@@ -860,7 +859,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$RUNNER_TEMP/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python bindings/vendor.py erlang/c_src/engine
       - name: Compile (the hook builds the NIF)
@@ -925,7 +924,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$RUNNER_TEMP/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the Python package
         run: python bindings/vendor.py python/engine
       - name: Build the plugin
@@ -964,7 +963,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: The copy of the engine compiles by itself (bindings/vendor.py --check)
         run: python bindings/vendor.py "$RUNNER_TEMP/engine" --check
       - name: Build the C interface and its tests (cpp_tests/)
@@ -995,7 +994,7 @@ jobs:
         shell: bash
         run: |
           h=$(cygpath -m "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Build and run with MSVC
         shell: bash
         run: |
@@ -1064,7 +1063,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: The engine built by MSVC (julia/dev/build.jl, as the job julia)
         run: |
           julia julia/dev/build.jl
@@ -1137,7 +1136,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$RUNNER_TEMP/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         if: matrix.language == 'rust'
       - name: Both crates as crates.io would get them (cargo publish --workspace verifies bartmachine against the packaged bartmachine-sys)

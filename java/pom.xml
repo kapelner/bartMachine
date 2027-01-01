@@ -20,22 +20,10 @@
       <comments>bartMachine. The licenses below are of the code of others in the native libraries, whose texts are in META-INF/LICENSES: all of them apply, each to its part</comments>
     </license>
     <license>
-      <name>Mozilla Public License 2.0</name>
-      <url>https://www.mozilla.org/MPL/2.0/</url>
-      <distribution>repo</distribution>
-      <comments>Eigen, in the native libraries</comments>
-    </license>
-    <license>
       <name>BSD 3-Clause License</name>
       <url>https://opensource.org/license/bsd-3-clause</url>
       <distribution>repo</distribution>
-      <comments>Parts of Eigen, and winpthreads in the library for Windows</comments>
-    </license>
-    <license>
-      <name>Apache License 2.0</name>
-      <url>https://www.apache.org/licenses/LICENSE-2.0</url>
-      <distribution>repo</distribution>
-      <comments>A part of Eigen</comments>
+      <comments>A part of winpthreads, in the library for Windows</comments>
     </license>
     <license>
       <name>Boost Software License 1.0</name>

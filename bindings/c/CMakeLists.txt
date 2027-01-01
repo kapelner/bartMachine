@@ -26,11 +26,6 @@ if(NOT BART_CORE_TARGET)
   set_target_properties(core PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden)
   target_include_directories(core PUBLIC ${BART_SRC})
   target_include_directories(core SYSTEM PUBLIC ${BART_INCLUDE_DIRS})
-  include(CheckCXXCompilerFlag)
-  check_cxx_compiler_flag(-Wno-ignored-attributes HAS_IGNORED_ATTRIBUTES)
-  if(HAS_IGNORED_ATTRIBUTES)
-    target_compile_options(core PRIVATE -Wno-ignored-attributes)
-  endif()
   if(OpenMP_CXX_FOUND)
     target_link_libraries(core PUBLIC OpenMP::OpenMP_CXX)
   endif()
@@ -41,7 +36,7 @@ endif()
 add_library(bart_cpp STATIC ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_plot.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_wrapper_models.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_model_checks.cpp)
 set_target_properties(bart_cpp PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden)
-# the header needs bart_types.h but neither Eigen nor Boost
+# the header needs bart_types.h but not Boost
 target_include_directories(bart_cpp PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../cpp>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../R/src>)
 target_link_libraries(bart_cpp PRIVATE ${BART_CORE_TARGET})

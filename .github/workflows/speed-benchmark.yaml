@@ -131,6 +131,7 @@ jobs:
         with:
           working-directory: R
           dependencies: '"hard"'
+          extra-packages: any::RcppEigen  # for a base commit before 2.4.0's engine without Eigen
 
       - name: Install the base and head versions side by side
         if: env.SKIP != 'true'
