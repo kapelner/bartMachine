@@ -33,18 +33,24 @@ ensure_datasets <- function(names = base::names(DOWNLOADED_MD5), folder = "datas
   invisible(NULL)
 }
 
+# a server that is overloaded or refuses a client can answer with a web page instead of the file, and call that a success
+is_web_page <- function(file) {
+  start <- readBin(file, "raw", 200)
+  length(start) == 0 || grepl("^\\s*<(!doctype|html|head|\\?xml)", rawToChar(start[start != 0 & start < 0x80]), ignore.case = TRUE)
+}
+
 download_dataset <- function(name, folder) {
   dir <- tempfile("data"); dir.create(dir); on.exit(unlink(dir, recursive = TRUE))
   old <- options(timeout = max(120, getOption("timeout"))); on.exit(options(old), add = TRUE)
   message("Downloading ", name, " (its terms are in ", file.path(folder, "download_data.R"), ")")
 
-  # the first of the addresses that answers, tried three times
+  # the first of the addresses that answers with a file, tried three times
   get <- function(urls, ext) {
     to <- tempfile(tmpdir = dir, fileext = ext)
     for (attempt in 1:3) {
       for (url in urls) {
         ok <- tryCatch(utils::download.file(url, to, mode = "wb", quiet = TRUE) == 0, error = function(e) FALSE, warning = function(w) FALSE)
-        if (ok) return(to)
+        if (ok && !is_web_page(to)) return(to)
       }
       Sys.sleep(5 * attempt)
     }
