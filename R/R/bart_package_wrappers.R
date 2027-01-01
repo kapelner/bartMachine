@@ -142,6 +142,7 @@ constraint_columns = function(interaction_constraints, names, num_covariates){
 ##values only if allowed (use_missing_data)
 wrapper_columns = function(X, what = "X", allow_missing = FALSE){
 	assert_data_frame(X, min.rows = 1, min.cols = 1, .var.name = what)
+	check_names_of_columns(X, what)
 	if (!allow_missing && anyNA(X)){
 		stop(what, " must not have missing values (unless the model is fitted with use_missing_data = TRUE).", call. = FALSE)
 	}

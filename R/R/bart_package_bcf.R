@@ -22,7 +22,7 @@
 #' @param num_effect_trees,effect_alpha,effect_beta,effect_k The same for the treatment effect \eqn{b(x)}.
 #' @param num_burn_in,num_samples,q,nu,num_chains,seed,verbose,keep_leaf_y_avg As in \code{\link{build_bart_machine}}.
 #' @param impute If \code{TRUE} (the default), missing values of a covariate are imputed: each covariate that has some is predicted from the other covariates by a
-#'   \code{\link{bartMachine}} model of the rows that have it, a number by its posterior mean and a factor by its most probable level. Never from the treatment or the
+#'   \code{\link{bartMachine}} model of the rows that have it, a number by its posterior mean and a factor by its most probable level (among its 10 most frequent levels). Never from the treatment or the
 #'   response, which would bias the effects. These models also impute new data. The uncertainty of the imputed values is not part of that of the effects.
 #'   If \code{FALSE}, missing values are an error. The models are in the object, not in the file of \code{\link{bart_machine_save}}: a model read from it needs new data
 #'   without missing values. (\code{\link{bart_machine_causal}} with its default method can also let the trees use the missing values: \code{use_missing_data = TRUE}.)
@@ -73,6 +73,7 @@ bart_machine_bcf = function(X, treatment, y, propensity = NULL, num_trees = 200,
 	assert_flag(keep_leaf_y_avg)
 	assert_flag(wait)
 	assert_flag(impute)
+	check_names_of_columns(X, "X")
 	X = without_matrix_columns(X)
 	covariate_names = names(X)
 	imputation = NULL
@@ -150,6 +151,8 @@ bart_machine_bcf = function(X, treatment, y, propensity = NULL, num_trees = 200,
 ##private: which values of a column are missing, NA as a level of a factor too
 is_missing = function(column) if (is.factor(column)) is.na(as.character(column)) else is.na(column)
 
+MOST_LEVELS_TO_IMPUTE = 10 #as in the engine (Imputer::MOST_LEVELS)
+
 ##private: a model for each covariate that has missing values, of the rows that have it, on the other covariates, whose missing values the trees handle (C++: Imputer)
 imputation_models = function(X, seed, num_chains){
 	lapply(which(vapply(X, function(column) any(is_missing(column)), NA)), function(j){
@@ -158,8 +161,13 @@ imputation_models = function(X, seed, num_chains){
 		if (all(missing)){
 			stop("The covariate \"", name, "\" has only missing values: leave it out.", call. = FALSE)
 		}
-		y = X[[j]][!missing]
 		out = list(name = name, position = j, num_missing = length(which(missing)))
+		if (is.character(X[[j]]) || is.factor(X[[j]])){ #a model has a forest per level: of many levels, only the most frequent ones are imputed
+			counts = table(factor(as.character(X[[j]]), levels = intersect(levels(as.factor(X[[j]])), as.character(X[[j]]))))
+			frequent = names(counts)[order(-counts)][seq_len(min(MOST_LEVELS_TO_IMPUTE, length(counts)))]
+			missing = missing | !(as.character(X[[j]]) %in% frequent)
+		}
+		y = X[[j]][!missing]
 		if (is.character(y) || is.factor(y)){
 			y = factor(as.character(y), levels = intersect(levels(as.factor(X[[j]])), as.character(y)))
 			out$levels = levels(y)

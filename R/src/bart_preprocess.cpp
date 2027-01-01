@@ -77,13 +77,22 @@ ModelMatrix model_matrix(const std::vector<DataColumn>& columns, int n, bool mis
       asked_for[name]++;
     }
   }
+  std::unordered_map<std::string, int> numbers;  // how often each name is that of a column of numbers
+  for (const Source& s : sources) {
+    numbers[s.name]++;
+  }
   for (const DataColumn& c : columns) {
     if (c.is_factor) {
       const int num_levels = static_cast<int>(c.levels.size());
       int orders = num_levels > 2 ? factor_orders : 0;
       if (features != nullptr) {  // as in the training data
+        const auto has_order = [&](int order) {  // a column of numbers can have the name of an order
+          const std::string name = name_of_order(c, order);
+          const auto asked = asked_for.find(name), number = numbers.find(name);
+          return asked != asked_for.end() && asked->second > (number == numbers.end() ? 0 : number->second);
+        };
         orders = 0;
-        while (asked_for.count(name_of_order(c, orders + 1)) > 0) {
+        while (has_order(orders + 1)) {
           orders++;
         }
       }

@@ -195,7 +195,7 @@ check_extrapolation = function(bart_machine, new_data, plot = TRUE){
 	design = training_design_rows(bart_machine)
 	forests = if (identical(bart_machine$pred_type, "multiclass")) bart_machine$fit$forests else list(bart_machine$fit$forest)
 	weights = engine_row_means(matrix(unlist(lapply(forests, bart_inclusion_shares_cpp, count_trees = FALSE)), bart_machine$p, length(forests)))
-	if (all(weights == 0)){ #a model without any split
+	if (!any(weights > 0, na.rm = TRUE)){ #a model without any split
 		weights = rep(1, bart_machine$p)
 	}
 	d = bart_dissimilarity_cpp(matrix(as.numeric(design), nrow(design), ncol(design)), matrix(as.numeric(prepared), nrow(prepared), ncol(prepared)), weights,

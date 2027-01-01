@@ -7,3 +7,13 @@
 ## NEWS: Other
 * A numeric covariate with the name of a column that the model adds (`time`, `num_previous`, `time_since`, `treatment`, `propensity_score`, and `propensity` of `bart_machine_bcf()`) is no longer an error:
   it is called `x_<name>` in the trees and variable importances, with a warning. The data, also new data, keep the name. In all languages.
+
+## NEWS: Corrections
+* Predictions for new data were wrong, without a warning, for a text (character) column with missing values: a missing value was missing only in the dummies of the levels that the other new rows had, so a
+  row's prediction depended on which rows came with it, and that of a saved model differed. Factors were right.
+* Predictions for new data were wrong if a numeric column was named like an order of a factor (`g_order_1` beside a factor `g`). In all languages.
+* `soft_splits = TRUE`: if predictors explain the response exactly, the error variance exploded and the predictions were wrong or `NaN`.
+* A response whose range is above 1e150 or below 1e-150 is refused, as its variance cannot be a number: the draws of sigma^2 were infinite or 0. In all languages.
+* Columns of `X` without a name are refused: such models could not be saved or analysed.
+* `plot_convergence_diagnostics()` works without burn-in, `check_extrapolation()` for a model without splits, `check_posterior_predictive()` for a model of one draw, and models with a factor of which every
+  value is missing can be exported. `cov_importance_test()` and `check_assumption_error_normality()` say that they need `run_in_sample = TRUE`.

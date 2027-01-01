@@ -206,6 +206,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	if (nrow(X) == 0){
 		stop("X has no rows.", call. = FALSE)
 	}
+	if (!is.null(colnames(X))){
+		check_names_of_columns(X, "X")
+	}
 	if (length(y) != nrow(X)){
 		stop("y has ", length(y), " values but X has ", nrow(X), " rows: give one response per row.", call. = FALSE)
 	}

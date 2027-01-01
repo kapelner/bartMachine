@@ -75,15 +75,70 @@ test_that("a model with a matrix as a column can be saved, exported and read", {
 test_that("summary() works when its tests of the residuals cannot be done", {
 	s = summary(fit_cc(X_cc[1:2, ], c(0, 1)), verbose = FALSE)
 	expect_identical(s$normality_p_val, NA_real_)
-	s = summary(fit_cc(X_cc, y_cc * 1e-300), verbose = FALSE)
-	expect_identical(s$zero_mean_p_val, NA_real_)
 	expect_output(print(fit_cc(X_cc[1:2, ], c(0, 1))), "training data size")
+})
+
+test_that("a response whose variance is no number is refused", {
+	expect_error(fit_cc(X_cc, y_cc * 1e-200), "too close to each other")
+	expect_error(fit_cc(X_cc, y_cc * 1e200), "too large")
+	expect_true(all(is.finite(get_sigsqs(fit_cc(X_cc, y_cc * 1e140), verbose = FALSE))))
+})
+
+test_that("a missing text is predicted the same whichever rows come with it, also by a saved model", {
+	X = data.frame(x1 = X_cc$x1, t = replace(as.character(X_cc$g), 1:15, NA))
+	m = fit_cc(X, y_cc, use_missing_data = TRUE)
+	expect_equal(predict(m, X[3, ], verbose = FALSE), m$y_hat_train[3], tolerance = 1e-12)
+	expect_equal(predict(m, X[c(2, 20), ], verbose = FALSE), m$y_hat_train[c(2, 20)], tolerance = 1e-12)
+	expect_identical(predict(saved_cc(m), X[c(2, 20), ], verbose = FALSE), predict(m, X[c(2, 20), ], verbose = FALSE))
+})
+
+test_that("a number named like the order of a factor is no order", {
+	X = cbind(X_cc, g_order_1 = runif(n_cc))
+	for (orders in c(0, 5)){
+		m = fit_cc(X, y_cc, factor_orders = orders)
+		expect_equal(predict(m, X[1:5, ], verbose = FALSE), m$y_hat_train[1:5], tolerance = 1e-12)
+	}
+})
+
+test_that("columns without a name are refused", {
+	expect_error(fit_cc(setNames(X_cc, c("", "g")), y_cc), "column 1 has none")
+	expect_error(fit_cc(setNames(X_cc, c("x1", NA)), y_cc), "column 2 has none")
+	expect_error(bart_machine_count(setNames(X_cc, c("", "g")), rpois(n_cc, 2)), "column 1 has none")
+})
+
+test_that("analyses of models without in-sample predictions, without splits, and of a single draw", {
+	m = fit_cc(X_cc, y_cc, run_in_sample = FALSE)
+	expect_error(check_assumption_error_normality(m), "run_in_sample = TRUE")
+	expect_error(cov_importance_test(m, num_permutations = 2, plot = FALSE, verbose = FALSE), "run_in_sample = TRUE")
+	stumps = fit_cc(X_cc, y_cc, alpha = 1e-9)
+	expect_s3_class(check_extrapolation(stumps, X_cc[1:5, ], plot = FALSE), "bartMachine_check")
+	one = do.call(bartMachine, c(list(X = X_cc, y = y_cc, verbose = FALSE), replace(args_cc, "num_samples", 1)))
+	expect_s3_class(check_posterior_predictive(one, plot = FALSE, seed = 1), "bartMachine_check")
+})
+
+test_that("soft splits stay stable if a predictor explains the response exactly", {
+	X = data.frame(v = rep(0:1, 30))
+	m = fit_cc(X, 3 * X$v, soft_splits = TRUE)
+	expect_lt(max(get_sigsqs(m, verbose = FALSE)), 1e-3)
+	expect_equal(predict(m, X, verbose = FALSE), 3 * X$v, tolerance = 0.05)
+	few = data.frame(v = c(1, 1, 0, 1))
+	expect_true(all(is.finite(predict(fit_cc(few, c(3, 3, 2, 3), soft_splits = TRUE), few, verbose = FALSE))))
+})
+
+test_that("convergence plots without burn-in, and the export of a factor of which every value is missing", {
+	m = do.call(bartMachine, c(list(X = X_cc, y = y_cc, verbose = FALSE), replace(args_cc, "num_burn_in", 0)))
+	grDevices::pdf(NULL)
+	on.exit(grDevices::dev.off())
+	expect_no_error(plot_convergence_diagnostics(m, verbose = FALSE))
+	X = cbind(X_cc, o = factor(rep(NA, n_cc), levels = character(0)))
+	m = fit_cc(X, y_cc, use_missing_data = TRUE, factor_orders = 5)
+	expect_identical(predict(saved_cc(m, bart_machine_export, bart_machine_import), X[1:5, ], verbose = FALSE), predict(m, X[1:5, ], verbose = FALSE))
 })
 
 test_that("prediction intervals with nonparametric errors scale with the response, however small", {
 	intervals = function(scale) calc_prediction_intervals(fit_cc(X_cc, y_cc * scale, nonparametric_errors = TRUE), X_cc[1:3, ]) / scale
 	ordinary = intervals(1)
-	for (power in c(-1000, -400)) expect_equal(intervals(2^power), ordinary, tolerance = 1e-6)
+	for (power in c(-480, -400, 400)) expect_equal(intervals(2^power), ordinary, tolerance = 1e-6)
 })
 
 test_that("new data that lack a column are an error, not predictions with zeros in its place", {

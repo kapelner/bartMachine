@@ -38,6 +38,7 @@ check_assumption_error_normality = function(bart_machine, plot = TRUE){
 	assert_flag(plot)
 	check_model(bart_machine)
 	need_training_data(bart_machine, "check_assumption_error_normality()")
+	need_in_sample_fit(bart_machine, "check_assumption_error_normality()")
 	if (bart_machine$pred_type != "regression"){
 		stop("check_assumption_error_normality() is for regression models: a classification model has no residuals to check.", call. = FALSE)
 	}
@@ -274,7 +275,7 @@ plot_mh_acceptance_reject = function(bart_machine){
 	num_gibbs_per_core = bart_machine$num_burn_in + num_after_burn_in_per_core
 
 	burn_in_df = data.frame(
-		iter = 1 : bart_machine$num_burn_in,
+		iter = seq_len(bart_machine$num_burn_in), #there may be none
 		acceptance = a_r_before_burn_in_avg_over_trees
 	)
 	after_iter = (bart_machine$num_burn_in + 1) : num_gibbs_per_core

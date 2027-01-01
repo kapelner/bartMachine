@@ -3864,8 +3864,9 @@ class Imputer {
         continue;
       }
       require(!given.empty(), "the covariate \"" + c.name + "\" has only missing values: leave it out");
-      models_.push_back(model_of(data, j, given, causal));
-      models_.back().num_missing = data.num_rows - static_cast<int>(given.size());
+      const int num_missing = data.num_rows - static_cast<int>(given.size());
+      models_.push_back(model_of(data, j, std::move(given), causal));
+      models_.back().num_missing = num_missing;
     }
   }
 
@@ -3951,7 +3952,9 @@ class Imputer {
 
   static bool missing(const Column& c, int i) { return c.numbers != nullptr ? std::isnan(c.numbers[i]) : c.codes[i] < 0; }
 
-  OfColumn model_of(const Table& data, std::size_t j, const std::vector<int>& given, const FitOptions& causal) const {
+  static constexpr std::size_t MOST_LEVELS = 10;
+
+  OfColumn model_of(const Table& data, std::size_t j, std::vector<int> given, const FitOptions& causal) const {
     const Column& c = data.columns[j];
     OfColumn out;
     out.name = c.name;
@@ -3966,6 +3969,14 @@ class Imputer {
       for (int i : given) {
         count[c.codes[i]]++;
       }
+      // a model has a forest per level: of many levels, only the most frequent ones are imputed
+      std::vector<int> by_count(count.size());
+      std::iota(by_count.begin(), by_count.end(), 0);
+      std::stable_sort(by_count.begin(), by_count.end(), [&](int a, int b) { return count[a] > count[b]; });
+      for (std::size_t l = MOST_LEVELS; l < by_count.size(); l++) {
+        count[by_count[l]] = 0;
+      }
+      given.erase(std::remove_if(given.begin(), given.end(), [&](int i) { return count[c.codes[i]] == 0; }), given.end());
       for (std::size_t l = 0; l < count.size(); l++) {
         if (count[l] > 0) {
           number[l] = static_cast<int>(out.levels.size());

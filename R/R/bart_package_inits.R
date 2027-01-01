@@ -285,6 +285,13 @@ engine_col_sums = function(x, na_rm = FALSE) engine_reduce(x, FALSE, FALSE, na_r
 engine_mean = function(x, na_rm = FALSE) engine_reduce(x, FALSE, TRUE, na_rm)
 engine_sum = function(x, na_rm = FALSE) engine_reduce(x, FALSE, FALSE, na_rm)
 
+##private: stops for a model without in-sample predictions
+need_in_sample_fit = function(bart_machine, what){
+	if (!isTRUE(bart_machine$run_in_sample)){
+		stop(what, " needs the in-sample predictions: build the model with run_in_sample = TRUE.", call. = FALSE)
+	}
+}
+
 ##private function called in summary() 
 sigsq_est = function(bart_machine){
 	check_model(bart_machine, soft_ok = TRUE)

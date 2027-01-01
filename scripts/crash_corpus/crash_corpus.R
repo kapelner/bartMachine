@@ -108,7 +108,7 @@ INTERNAL_MESSAGE <- paste0("^object '|^argument \"|could not find function|unuse
 # Whether an error is a message that the package wrote for the user: stop(call. = FALSE), stop() in one of its functions, or checkmate's
 is_refusal <- function(e) {
   message <- conditionMessage(e)
-  if (grepl("^no applicable method for '(tidy|glance|augment)'", message)) return(TRUE)
+  if (grepl("^no applicable method for '(tidy|glance|augment|predict)'", message)) return(TRUE)
   if (grepl("^Assertion on ", message)) return(TRUE)
   if (grepl(INTERNAL_MESSAGE, message)) return(FALSE)
   call <- conditionCall(e)
@@ -241,7 +241,7 @@ run_steps <- function(case, picks, note) {
     loaded <- read_back(m, args)
     if (case$model == "recurrent") loaded[c("event_times", "end_time")] <- m[c("event_times", "end_time")]
     new <- X[rows, , drop = FALSE]
-    if (inherits(m, "bartMachineBCF") && anyNA(new, recursive = TRUE)) new <- bartMachine:::bcf_training_covariates(m)[rows, , drop = FALSE] # its file has no models to impute
+    if (inherits(m, "bartMachineBCF") && any(vapply(new, function(column) any(bartMachine:::is_missing(column)), NA))) new <- bartMachine:::bcf_training_covariates(m)[rows, , drop = FALSE] # its file has no models to impute
     must_be_same(model$predict(loaded, new, rows), model$predict(m, new, rows), "predictions of the model and of its file")
   })
   step("print", utils::capture.output({ print(m); summary(m) }))

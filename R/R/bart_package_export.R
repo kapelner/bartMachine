@@ -352,8 +352,8 @@ export_feature_map = function(bart_machine){
 			level_places[[column]] = matrix(data_to_model_matrix(one_of_each, FALSE, orders)$data, length(levs), dimnames = list(levs, orders))
 			next
 		}
-		map = rbind(map, data.frame(name = paste(column, levs, sep = "_"), kind = "dummy", source = column, level = levs,
-			stringsAsFactors = FALSE))
+		map = rbind(map, data.frame(name = paste(rep(column, length(levs)), levs, sep = "_"), kind = rep("dummy", length(levs)), source = rep(column, length(levs)), level = levs,
+			stringsAsFactors = FALSE)) #no levels if every value of the factor is missing
 	}
 	for (feature in features[-seq_len(nrow(map))]){
 		if (startsWith(feature, "M_") && substring(feature, 3) %in% map$name){
