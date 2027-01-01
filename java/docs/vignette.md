@@ -894,6 +894,154 @@ The rows are $\sigma^2$ and the number of leaves. The $\hat{R}$ of the number of
 thinning does not replace a longer burn-in. With `numWarmStart(5)`, the first 5 burn-in iterations instead draw every tree from the root down, scoring
 the split values of all predictors (He and Hahn 2023), which can be a much faster way to a good start.
 
+## Building in the background
+
+Long chains on a large data set can take minutes or hours. The engine can run them on threads of its own, so Java need not wait for the model: you can
+see how far it is, end it early once there are enough draws, or do something else in the meantime. These are the functions for it, in the order in
+which you may need them:
+
+- `Bart.bartMachineNoWait` starts the chains and returns at once.
+- `bartMachineProgress` tells how many draws there are, how long the rest will take and how well the chains agree so far.
+- `bartMachineWatch` plots the draws and renews the plot until the build has ended.
+- `bartMachineStop` ends the chains early and keeps their draws.
+- `bartMachineWait` waits for the end and returns the model.
+
+We build the same model of the automobile data twice: once we let it end by itself, and once we stop it by hand. With `thin(100)` each chain runs for
+100,250 iterations, which gives us some seconds to watch.
+
+### A natural end
+
+The call returns after a moment, long before the draws are made:
+
+```java
+BartOptions longChains = BartOptions.builder().numSamples(4000).thin(100).numChains(4).seed(1).build();
+BartMachineBuild<BartModel> naturalBuild = Bart.bartMachineNoWait(x, Response.numeric(y), longChains, run);
+```
+
+`bartMachineProgress` can be called at any time. Here we look every two seconds until the chains are done:
+
+```java
+while (true) {
+    Thread.sleep(2000);   // ... do something else ...
+    BuildProgress now = naturalBuild.bartMachineProgress();   // now.progress(), now.numSamplesCompleted(), ...; println(naturalBuild) prints R's message
+    if (now.done()) {
+        break;
+    }
+}
+```
+
+The build also has a text for each look, the one that R prints. These were R's first and last:
+
+```
+833 / 4000 draws after the burn-in, 21.1% of the iterations in 2 seconds.
+Estimated time until completion: 8 seconds.
+Split R-hat (ESS): f(x) 1.036 (177), sigma^2 1.025 (269); 4 chains of 201 draws.
+Sampling error of the mean prediction: 0.000047 of the variance of y (4 chains).
+...
+4000 / 4000 draws after the burn-in, 100% of the iterations in 10 seconds (done).
+Split R-hat (ESS): f(x) 1.009 (867), sigma^2 1.005 (1188); 4 chains of 1000 draws.
+Sampling error of the mean prediction: 0.0000076 of the variance of y (4 chains).
+```
+
+What a start in the background returns is not yet a model: the fitted values and errors are calculated from all the draws, so there is nothing to
+predict with before `bartMachineWait` has given the model. Instead of looking again and again, we could have called it at once. If you interrupt it,
+only the waiting ends: the model is still being built.
+
+```java
+BartModel natural = naturalBuild.bartMachineWait();
+```
+
+### Convergence in the meantime
+
+The last two lines of each message are about the draws made after the burn-in so far. The first gives the split $\hat{R}$ and the effective sample
+size (ESS) of *Multiple chains*, with the same number of draws from every chain: for $f(\mathbf{x})$ at 50 training rows, of which it shows the
+largest $\hat{R}$ and the smallest ESS, and for $\sigma^2$. The second is the sampling error of the mean prediction. When the build is done, as in the
+last message above, the $\hat{R}$ of $f(\mathbf{x})$ and the sampling error are those of the summary of the model. (While a long build runs, $\hat{R}$
+is of at most 20,000 of its draws.)
+
+<!-- R: 1553 -->
+```java
+Results naturalValues = natural.summaryValues().values();
+System.out.printf("rhat %.6e, sampling_error %.6e%n", naturalValues.scalar("rhat"), naturalValues.scalar("sampling_error"));
+```
+
+`bartMachineProgress` also returns these numbers. `bartMachineWatch` plots the draws of $\sigma^2$ so far and renews the plot every five seconds until
+the build has ended; your function gets each plot, here to save it:
+
+```java
+BartOptions unthinned = BartOptions.builder().numSamples(4000).numChains(4).seed(1).build();
+try (BartMachineBuild<BartModel> build = Bart.bartMachineNoWait(x, Response.numeric(y), unthinned, run)) {
+    build.bartMachineWatch(5.0, now -> {
+        now.figure().ifPresent(figure -> figure.savePng(figures.resolve("background_watch.png"), 1000, 570));
+        return true;
+    });
+}
+```
+
+![Draws of a build in the background](vignette-figures/background_watch.png)
+
+The figure is its last plot: $\sigma^2$ by iteration, one line per chain. The gray line marks the end of the burn-in, and the subtitle gives the
+$\hat{R}$ and the effective sample size of the draws after it. While the chains run, the lines grow to the right. These chains are not thinned, so
+their 1,000 draws each agree less well ($\hat{R}$ of $f(\mathbf{x})$ 1.31) than those of the model above, which are 100 iterations apart. Interrupting
+the watching does not end the build.
+
+These numbers only inform; nothing stops by itself. The sampling error does not see what is left of the burn-in. A small $\hat{R}$ does not prove
+convergence, and a large one, which is common for BART, does not mean that the model predicts badly. In our study, rules that ended the burn-in by the
+convergence of the chains hardly ever ended it except where the chains were already good after 250 iterations, and where they did not, the longer
+burn-in made the predictions worse for one function and better for another (the [vignette on the
+burn-in](https://kapelner.github.io/bartMachine/articles/burn-in.html), whose studies were run in R on the same engine, has the details). If you stop
+when $\hat{R}$ looks good, that is optional stopping: the $\hat{R}$ of the stopped model is then too optimistic.
+
+### A manual stop
+
+The same model again, but now we do not have the patience:
+
+```java
+BartMachineBuild<BartModel> manualBuild = Bart.bartMachineNoWait(x, Response.numeric(y), longChains, run);
+Thread.sleep(2000);
+BartModel manual = manualBuild.bartMachineStop().bartMachineWait();
+if (manual.numDraws() < 1 || manual.numDraws() >= 4000) {
+    throw new IllegalStateException("the model is not shorter");
+}
+```
+
+The draws made after the burn-in stay, the same number from every chain: those that are a little behind first catch up with the furthest one. Chains
+that are less than half as far, such as those still waiting for a free core, are left out. A model that is stopped during the burn-in has no draws, so
+`bartMachineWait` then gives an error.
+
+### The two models
+
+The model that ended by itself has all 4,000 draws. Here are their number, the $\hat{R}$ and the effective sample size of $\sigma^2$, and the error in
+the training data:
+
+<!-- R: 1622 -->
+```java
+Convergence sigsq = natural.convergence();
+System.out.println("draws rhat ess_bulk rmse_train");
+System.out.printf("%5d %.2f %8.2f %10.3f%n", natural.numDraws(), sigsq.rhat(), sigsq.essBulk(), naturalValues.scalar("rmse_train"));
+```
+
+When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an $\hat{R}$ of 1.02 and an effective sample size of 314, and the
+same error in the training data. So its intervals are a little less precise. How many draws there are at a manual stop depends on how fast the
+computer is and on when you stop, so this page does not print them. But a stopped model is not lost to reproducibility: it is exactly the one that a
+run with that many draws gives.
+
+<!-- R: 1646 -->
+```java
+BartModel again = Bart.bartMachine(x, Response.numeric(y), longChains.toBuilder().numSamples(manual.numDraws()).numChains(manual.numChains()).build(), run);
+System.out.println(Arrays.equals(again.predict(x), manual.predict(x)));
+```
+
+Four more things are good to know:
+
+- A model can be saved when `bartMachineWait` has returned it, not while it is built. The chains end with the program.
+- The threads of the chains are those of the call that started them. Leave one or two cores free if you want to go on working in the meantime.
+- Building in the background works for the other kinds of models too: responses with more than two classes, the cross-validation of hyperparameters
+  and the models of *Models built on the fits*. If a model has several forests, a stop leaves all of them with the same draws. Where one step needs
+  the result of another, a stop before the last step is an error, because there is nothing to use yet: the folds of a cross-validation come before the
+  final model, and the propensity scores before the effects.
+- Only `Bart.kFoldCv` cannot run in the background: it returns errors, not a model, and some of the folds alone would give none.
+
 ## Credible intervals and prediction intervals
 
 If we believe the priors and the model, the posterior draws give the approximate posterior distribution of $f(\mathbf{x})$, and their quantiles are
@@ -1681,10 +1829,370 @@ Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is do
 
 # Extensions of the model
 
-Version 2.3.0 of R's package extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses and
-noise whose variance depends on the predictors (the subsections "A Linear Part and Random Intercepts", "Censored Responses" and "Heteroskedastic BART"
-of R's vignette). The package has them too: `Bart.bartMachineExtended` gives models with these additions, with R's numbers. Their examples are in R's
-vignette; here several models are averaged, as in R's last subsection.
+This section extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses, noise whose variance
+depends on the predictors, a transformed response, quantiles, errors of any shape and counts; and several models can be averaged.
+
+## A linear part and random intercepts
+
+The model can have a linear part and random intercepts beside the sum of trees, as stan4bart (Dorie et al. 2022) does with Stan:
+$Y = X_{\text{lin}}\beta + b_g + f(\mathbf{x}) + \varepsilon$, with $\beta \sim N(0, \mathbf{I})$ on standardized covariates, $b_g \sim N(0, \tau^2)$
+and a half-Cauchy prior on $\tau$. This prior is new in version 2.4.0. The inverse gamma prior of $\tau^2$ that version 2.3.0 had kept $\tau^2$ too
+large: in simulations with 20 groups its 95% interval held the true value in about 78% of the data sets, now in 92 to 97%. With many small groups that
+differ little $\tau^2$ mixes slowly, so look at its effective sample size (`bartMachineConvergenceDiagnostics()` reports it) before you use its
+interval.
+
+Each iteration adds conjugate Gibbs steps after the trees, so no Stan is needed. The columns named in `linearCovariates` and `randomIntercepts` are
+then not predictors of the trees, which keeps $\beta$ identified. Predictions, credible and prediction intervals include both parts; a group that is
+not in the training data gets the intercept 0, and its prediction interval the extra variance $\tau^2$. Here `x1` is linear and `g` has eight groups
+(300 rows drawn by R with `set.seed(1)`; `getLinearPart` gives the draws of both parts):
+
+<!-- helper -->
+```java
+/** Numbers printed as R prints round(data.frame(...), digits), after the names of the rows, if there are any */
+class Rounded {
+    static void print(int digits, List<String> names, List<String> rowNames, double[]... columns) {
+        String indent = rowNames.isEmpty() ? "" : " ".repeat(16);
+        System.out.println(indent + names.stream().map(n -> String.format("%11s", n)).collect(Collectors.joining()));
+        for (int i = 0; i < columns[0].length; i++) {
+            StringBuilder line = new StringBuilder(rowNames.isEmpty() ? "" : String.format("%-16s", rowNames.get(i)));
+            for (double[] column : columns) {
+                line.append(String.format("%11s", Report.round(column[i], digits)));
+            }
+            System.out.println(line);
+        }
+    }
+    static String vector(int digits, double... values) {
+        return Arrays.stream(values).mapToObj(v -> Report.round(v, digits)).collect(Collectors.joining(" "));
+    }
+    /** The share of the rows for which a condition holds */
+    static double share(int[] rows, IntPredicate holds) {
+        return (double) Arrays.stream(rows).filter(holds).count() / rows.length;
+    }
+    static double correlation(double[] a, double[] b) {
+        double meanA = Arrays.stream(a).average().orElseThrow(), meanB = Arrays.stream(b).average().orElseThrow(), ab = 0, aa = 0, bb = 0;
+        for (int i = 0; i < a.length; i++) {
+            ab += (a[i] - meanA) * (b[i] - meanB);
+            aa += (a[i] - meanA) * (a[i] - meanA);
+            bb += (b[i] - meanB) * (b[i] - meanB);
+        }
+        return ab / Math.sqrt(aa * bb);
+    }
+}
+IntFunction<BartOptions> oneChain = seed -> BartOptions.builder().numChains(1).seed(seed).build();
+```
+
+<!-- R: 2919 -->
+```java
+Frame clinics = Frame.read(data.resolve("random_intercepts.csv"));
+ExtendedOptions linearAndIntercepts = ExtendedOptions.builder().linearCovariates("x1").randomIntercepts("g").build();
+ExtendedModel mixed = Bart.bartMachineExtended(clinics.without("y").table(), Response.numeric(clinics.numbers("y")), oneChain.apply(1), linearAndIntercepts, run);
+Results linearPart = mixed.getLinearPart();
+System.out.println(Rounded.vector(6, Quantiles.of(linearPart.get("beta"), new double[] {0.025, 0.5, 0.975})));
+```
+
+<!-- R: 2936 -->
+```java
+double[] trueIntercepts = Frame.read(data.resolve("random_intercepts_groups.csv")).numbers("intercept");
+System.out.println(Rounded.vector(3, Rounded.correlation(trueIntercepts, linearPart.matrix("random_intercepts").columnMeans())));
+```
+
+The true slope is 3, and the second number is the correlation of the estimated with the true intercepts. The same works for classification, where the
+linear part is on the probit scale and the latent variables of the probit model carry it.
+
+## Censored responses
+
+For an accelerated failure time model, give the logarithms of the survival or censoring times as the response and the right-censored rows in
+`censored`; `yUpper` instead gives interval censoring. In every iteration the sampler draws each censored response from its normal distribution
+truncated to the interval in which it is known to lie, before the trees are updated, as classification draws its latent variables. Predictions are of
+the uncensored response. Ignoring the censoring biases the fit downward (35% of the 400 rows here are censored; the true values are 1.2, 2.0 and 2.8):
+
+<!-- R: 2959 -->
+```java
+Frame timesData = Frame.read(data.resolve("censored.csv"));
+DataTable xTimes = timesData.without("y", "censored").table();
+Response logTimes = Response.numeric(timesData.numbers("y"));
+double[] isCensored = timesData.numbers("censored");
+boolean[] censored = new boolean[isCensored.length];
+for (int i = 0; i < censored.length; i++) {
+    censored[i] = isCensored[i] == 1;
+}
+ExtendedModel aft = Bart.bartMachineExtended(xTimes, logTimes, oneChain.apply(2), ExtendedOptions.builder().censored(censored).build(), run);
+BartModel naive = Bart.bartMachine(xTimes, logTimes, oneChain.apply(2), run);
+DataTable threeRows = DataTable.builder().numbers("x1", new double[] {0.1, 0.5, 0.9}).numbers("x2", new double[] {0.5, 0.5, 0.5}).build();
+System.out.println("aft   " + Rounded.vector(2, aft.predict(threeRows, 0.95, false, run).get("mean")));
+System.out.println("naive " + Rounded.vector(2, naive.predict(threeRows)));
+```
+
+`bartMachineAftSurvival` gives the survival curves of such a model with the summaries of *Survival times*. In every posterior draw the log-time is
+normal with the draw's mean $f(\mathbf{x})$ and standard deviation $\sigma$, so $S(t \mid \mathbf{x})$ is the mean over the draws of
+$1 - \Phi((\log t - f(\mathbf{x}))/\sigma)$, the median survival time of a draw is $\exp(f(\mathbf{x}))$, and the restricted mean survival time is the
+area under $S$ (computed by the trapezoid rule on the given times). The probabilities of surviving 5, 10, 20 and 40 units of time, a row per new row:
+
+<!-- R: 2991 -->
+```java
+Results aftCurves = aft.bartMachineAftSurvival(threeRows, new double[] {5, 10, 20, 40}, true, Double.NaN, 0.95, false, run);
+Matrix survivalAt = aftCurves.matrix("survival_mean");   // a row per time, a column per new row
+for (int i = 0; i < 3; i++) {
+    System.out.println(Rounded.vector(3, survivalAt.column(i)));
+}
+```
+
+and the median survival times with their intervals:
+
+<!-- R: 3001 -->
+```java
+Rounded.print(6, List.of("estimate", "lower", "upper"), List.of(), aftCurves.get("median_estimate"), aftCurves.get("median_lower"), aftCurves.get("median_upper"));
+```
+
+The true median survival times are $\exp(1.2) = 3.3$, $\exp(2) = 7.4$ and $\exp(2.8) = 16.4$.
+
+For survival times, *Survival times* below models the hazard in discrete time instead.
+
+## Heteroskedastic BART
+
+With `heteroskedastic(true)` the noise variance depends on $\mathbf{x}$: $s^2(\mathbf{x})$ is the prior estimate of $\sigma^2$ times the product of
+the leaf values of a second forest of `numVarianceTrees` trees (50) with inverse gamma leaves (Pratola et al. 2020), whose prior is that of the
+variance forest of stochtree. The mean forest's leaf updates and Metropolis-Hastings ratios then weight each row by $1/s^2(\mathbf{x})$, and the
+variance forest is updated in the same iteration from the squared residuals, on the logarithmic scale. `variancePriorSd` sets how much the noise may
+vary a priori. Prediction intervals use the $s^2(\mathbf{x})$ of each row, and `bartMachineGetSdPosterior` gives the posterior of $s(\mathbf{x})$. The
+mean of its draws at three new rows:
+
+<!-- R: 3031 -->
+```java
+Frame noisy = Frame.read(data.resolve("heteroskedastic.csv"));
+ExtendedOptions growingNoise = ExtendedOptions.builder().heteroskedastic(true).build();
+ExtendedModel noisyModel = Bart.bartMachineExtended(noisy.without("y").table(), Response.numeric(noisy.numbers("y")), oneChain.apply(4), growingNoise, run);
+DataTable noisyRows = DataTable.builder().numbers("x1", new double[] {0.5, 0.5, 0.5}).numbers("x2", new double[] {0.1, 0.5, 0.9}).build();
+System.out.println(Rounded.vector(2, noisyModel.bartMachineGetSdPosterior(noisyRows, run).rowMeans()));
+```
+
+and the prediction intervals there:
+
+<!-- R: 3044 -->
+```java
+Results ofNoisy = noisyModel.predict(noisyRows, 0.95, false, run);
+Rounded.print(2, List.of("pi_lower", "pi_upper"), List.of(), ofNoisy.get("prediction_lower"), ofNoisy.get("prediction_upper"));
+```
+
+The true standard deviations are 0.2, 0.6 and 1.0.
+
+When the noise grows with a predictor, a model with one $\sigma^2$ is wrong in two ways. Its prediction intervals have one width everywhere, too wide
+where the noise is small and too narrow where it is large; and the noisiest rows pull its estimate of the mean as hard as the quietest ones. Here the
+mean is linear, $5x_1 + 3x_2$, and the standard deviation is $0.05 + 2.5x_1^2$, growing with $x_1$; $x_3$ is noise:
+
+```java
+Frame growing = Frame.read(data.resolve("growing_noise_train.csv")), growingTest = Frame.read(data.resolve("growing_noise_test.csv"));
+DataTable xGrowing = growing.without("y", "y_flat", "y_mult").table(), xGrowingTest = growingTest.without("y").table();
+BartModel plain = Bart.bartMachine(xGrowing, Response.numeric(growing.numbers("y")), oneChain.apply(6), run);
+ExtendedModel het = Bart.bartMachineExtended(xGrowing, Response.numeric(growing.numbers("y")), oneChain.apply(6), growingNoise, run);
+```
+
+The residual plot of the model with one $\sigma^2$ shows the problem at once: the residuals fan out as the fitted values grow, which they would not if
+the noise had one variance.
+
+```java
+plain.checkAssumptionHomoskedasticity(xGrowing, HomoskedasticityOptions.defaults().withTests("white"), run).figure()
+        .savePng(figures.resolve("heteroskedastic_residuals.png"), 600, 450);
+```
+
+![Residuals against fitted values of the model with one variance](vignette-figures/heteroskedastic_residuals.png)
+
+The spread of the residuals grows with the fitted values, the sign that `heteroskedastic(true)` is needed. On new data, the heteroskedastic model
+estimates the mean better, since it weights each row by $1/s^2(\mathbf{x})$ (the error is that of the posterior mean against the true mean, which a
+simulation knows):
+
+<!-- R: 3106 -->
+```java
+double[] x1Test = growingTest.numbers("x1"), x2Test = growingTest.numbers("x2"), yGrowingTest = growingTest.numbers("y");
+double[] trueMean = IntStream.range(0, x1Test.length).mapToDouble(i -> 5 * x1Test[i] + 3 * x2Test[i]).toArray();
+Results hetTest = het.predict(xGrowingTest, 0.95, false, run);
+System.out.println("plain " + Report.round(Bart.regressionErrors(trueMean, plain.predict(xGrowingTest)).rmse(), 3)
+        + ", heteroskedastic " + Report.round(Bart.regressionErrors(trueMean, hetTest.get("mean")).rmse(), 3));
+```
+
+and its 95% prediction intervals hold near 95% of new responses wherever they are, while those of the model with one $\sigma^2$ hold all of them where
+the noise is low and 0.711 where it is high (the three groups of new rows have the lowest, the middle and the highest third of the standard
+deviations):
+
+<!-- R: 3121 -->
+```java
+double[] noise = Arrays.stream(x1Test).map(v -> 0.05 + 2.5 * v * v).toArray();
+double[] cuts = Quantiles.of(noise, new double[] {1 / 3.0, 2 / 3.0});
+int[][] thirds = IntStream.range(0, 3).mapToObj(t -> IntStream.range(0, noise.length)   // the rows with low, middle and high noise
+        .filter(i -> Arrays.stream(cuts).filter(cut -> noise[i] > cut).count() == t).toArray()).toArray(int[][]::new);
+Intervals plainEnds = plain.calcPredictionIntervals(xGrowingTest, 0.95);
+Intervals hetEnds = new Intervals(hetTest.get("prediction_lower"), hetTest.get("prediction_upper"));
+for (Intervals ends : List.of(plainEnds, hetEnds)) {
+    double[] coverage = Arrays.stream(thirds).mapToDouble(third ->
+            Rounded.share(third, i -> ends.lower()[i] <= yGrowingTest[i] && yGrowingTest[i] <= ends.upper()[i])).toArray();
+    System.out.println((ends == plainEnds ? "plain:           low, middle, high " : "heteroskedastic: low, middle, high ") + Rounded.vector(3, coverage));
+}
+```
+
+**The tests on these data.** The three tests of `checkAssumptionHomoskedasticity` are described, with their error rates, in *Constant variance*. On
+the data of the example, all three reject constant variance, the BART test with the smallest $p$-value that 50 permutations allow:
+
+<!-- R: 3144 -->
+```java
+Tests.print(plain.checkAssumptionHomoskedasticity(xGrowing, HomoskedasticityOptions.defaults().withSeed(6), run));
+```
+
+and with the same predictors and constant noise none does:
+
+<!-- R: 3158 -->
+```java
+BartModel plainFlat = Bart.bartMachine(xGrowing, Response.numeric(growing.numbers("y_flat")), oneChain.apply(6), run);
+Tests.print(plainFlat.checkAssumptionHomoskedasticity(xGrowing, HomoskedasticityOptions.defaults().withSeed(6), run));
+```
+
+## Transforming the response
+
+For a positive, right-skewed response whose spread grows with its mean there is a second remedy besides the variance forest: a model of $\log y$. If
+the effects and the noise are multiplicative, $y = \exp(f(\mathbf{x}) + \varepsilon)$ with $\varepsilon \sim N(0, \sigma^2)$, the logarithm makes the
+noise constant and often the mean simpler, which the variance forest cannot do. With `responseTransform(ResponseTransform.LOG)` the model is fitted to
+$\log y$ and predicts on the scale of $y$:
+
+```java
+BartOptions ofLog = oneChain.apply(8).toBuilder().responseTransform(BartOptions.ResponseTransform.LOG).build();
+ExtendedModel logFit = Bart.bartMachineExtended(xGrowing, Response.numeric(growing.numbers("y_mult")), ofLog, ExtendedOptions.defaults(), run);
+Results ofLogFit = logFit.predict(xGrowingTest, 0.95, false, run);   // mean, and the ends prediction_lower and prediction_upper
+```
+
+`predict` gives the conditional mean of $y$, which is $\exp(f(\mathbf{x}) + \sigma^2 / 2)$, averaged over the posterior draws; the exponential of a
+prediction of $\log y$ would only estimate the conditional median. `Bart.kFoldCv` takes the same option, and its errors are on the scale of $y$ too.
+
+The table compares the three models on two simulations in which the spread of $y$ grows with its mean. Where the effects are multiplicative, the model
+of $\log y$ had the smallest error in all 20 data sets. Where the mean is additive on the scale of $y$, it had a larger error than the heteroskedastic
+model in all 20.
+
+| Data | Model | RMSE of the mean | Coverage of y | Width |
+|---|---|---|---|---|
+| multiplicative, `y = exp(0.7 * u(x) + e)` | one variance | 0.561 (0.020) | 89.2% | 2.81 |
+| | heteroskedastic | 0.538 (0.010) | 89.4% | 2.59 |
+| | model of log(y) | 0.308 (0.009) | 89.3% | 2.45 |
+| additive, `y = g(x) + e` | one variance | 1.248 (0.023) | 89.6% | 12.89 |
+| | heteroskedastic | 1.156 (0.016) | 89.3% | 12.54 |
+| | model of log(y) | 1.582 (0.025) | 90.2% | 13.84 |
+
+The RMSE is that of the estimated mean of $y$ against the true one (standard error in parentheses); the coverage and the mean width are those of the
+90% prediction intervals, on the scale of $y$. The noise `e` has the standard deviation 0.5 in the first simulation and $0.25g(\mathbf{x})$ in the
+second; $g$ is the Friedman function of 10 uniform predictors and $u = (g - 14.4) / 4.9$. These are means over 20 data sets with 1,000 rows and 1,000
+test rows, default settings and one chain, run in R on the same engine.
+
+The tests of constant variance cannot tell the two cases apart: Breusch-Pagan and White rejected for the model with one $\sigma^2$ in all 40 data
+sets. Therefore try `heteroskedastic(true)` first, since it keeps the scale of $y$; for a positive, right-skewed response fit the model of $\log y$
+too, and keep the one that predicts better out of sample, with both errors on the scale of $y$. For a response with zeros, *Responses with many zeros*
+has a model of its own. With a model of $\log y$, variable importance, interactions and covariate tests are about $\log y$.
+
+## Quantiles, errors of any shape and counts
+
+The models so far describe the mean of a continuous response with normal noise. Three options, in Java since version 2.4.0, replace this part of the
+model and keep the trees.
+
+### Quantiles
+
+With `quantile(p)` the trees model the $p$ quantile of the response instead of its mean (Kindo et al. 2016). The errors then have an asymmetric
+Laplace distribution whose $p$ quantile is 0, which makes the fit minimize the check loss of quantile regression, and which is a mixture of normals
+(Kozumi and Kobayashi 2011), so that the trees are updated as usual. Here the noise is skewed and its spread grows with `x1`:
+$y = 4x_1 + (0.5 + x_1)E$ with $E$ exponential (500 rows drawn by R with `set.seed(11)`). The 0.05 and the 0.95 quantile at three new rows, each
+beside the true one:
+
+<!-- R: 3236 -->
+```java
+Frame skewed = Frame.read(data.resolve("skewed_train.csv")), fresh = Frame.read(data.resolve("skewed_test.csv"));
+DataTable xSkew = skewed.without("y_skew", "y_exp").table(), xFresh = fresh.without("y_skew", "y_exp").table();
+DoubleFunction<ExtendedModel> quantileFit = p -> Bart.bartMachineExtended(xSkew, Response.numeric(skewed.numbers("y_skew")),
+        oneChain.apply(11).toBuilder().quantile(p).build(), ExtendedOptions.defaults(), run);
+ExtendedModel q05 = quantileFit.apply(0.05), q95 = quantileFit.apply(0.95);
+DoubleFunction<double[]> truth = p -> DoubleStream.of(0.1, 0.5, 0.9).map(v -> 4 * v - (0.5 + v) * Math.log(1 - p)).toArray();
+Rounded.print(2, List.of("q05", "true_q05", "q95", "true_q95"), List.of(), q05.predict(threeRows, 0.95, false, run).get("mean"), truth.apply(0.05),
+        q95.predict(threeRows, 0.95, false, run).get("mean"), truth.apply(0.95));
+```
+
+The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the lower
+and above the upper one:
+
+<!-- R: 3260 -->
+```java
+double[] ySkewFresh = fresh.numbers("y_skew");
+double[] lowEnd = q05.predict(xFresh, 0.95, false, run).get("mean"), highEnd = q95.predict(xFresh, 0.95, false, run).get("mean");
+int[] freshRows = IntStream.range(0, ySkewFresh.length).toArray();
+System.out.println("below " + Report.round(Rounded.share(freshRows, i -> ySkewFresh[i] < lowEnd[i]), 3)
+        + ", above " + Report.round(Rounded.share(freshRows, i -> ySkewFresh[i] > highEnd[i]), 3));
+```
+
+About 7.5% of the responses are beyond each end instead of 5%, so the interval contains 85% of them, not 90%. With 500 rows, two quantiles this far
+out leave the trees only about 25 responses each beyond them. The estimate of a quantile with few responses beyond it, here the upper one, is
+uncertain. Its credible intervals are not automatically calibrated either, because the asymmetric Laplace distribution is a device and not a model of
+the noise (Yang, Wang and He 2016): in our simulation with right-skewed noise (`calibration/quantile_bart/` in the repository) the 95% intervals of
+the 0.95 quantile covered it only 72 to 76% of the time. Models of different quantiles are fitted separately, so their predictions can cross.
+`Bart.kFoldCv` reports the check loss, by which settings can be compared; the default of $k$ is 5 for these models.
+
+### Errors of any shape
+
+If the shape of the noise is unknown but the same for all rows, `nonparametricErrors(true)` estimates it along with the trees, as a Dirichlet-process
+mixture of normals (George et al. 2019). The noise may then be skewed, heavy-tailed or have several modes. `getErrorDensity` gives the estimated
+density, for errors whose mean is 0. In this example the errors are exponential; the table has the true density at five errors, its estimate and a 95%
+credible interval:
+
+<!-- R: 3286 -->
+```java
+Response yExp = Response.numeric(skewed.numbers("y_exp"));
+ExtendedModel anyShape = Bart.bartMachineExtended(xSkew, yExp, oneChain.apply(12).toBuilder().nonparametricErrors(true).build(), ExtendedOptions.defaults(), run);
+double[] errorsAt = {-1.5, -0.75, 0, 1, 3};
+Results density = anyShape.getErrorDensity(errorsAt, 0.95, run);
+double[] trueDensity = Arrays.stream(errorsAt).map(e -> e >= -1 ? Math.exp(-(e + 1)) : 0).toArray();
+Rounded.print(3, List.of("error", "truth", "estimate", "ci_lower", "ci_upper"), List.of(), errorsAt, trueDensity, density.get("density"),
+        density.matrix("intervals").column(0), density.matrix("intervals").column(1));
+```
+
+We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
+intervals:
+
+<!-- R: 3304 -->
+```java
+BartModel normalErrors = Bart.bartMachine(xSkew, yExp, oneChain.apply(12), run);
+Results ofShape = anyShape.predict(xFresh, 0.95, false, run);
+Intervals shapeEnds = new Intervals(ofShape.get("prediction_lower"), ofShape.get("prediction_upper")), normalEnds = normalErrors.calcPredictionIntervals(xFresh, 0.95);
+double[] yExpFresh = fresh.numbers("y_exp");
+for (Intervals ends : List.of(shapeEnds, normalEnds)) {
+    System.out.println((ends == shapeEnds ? "any shape: " : "normal:    ") + "below " + Report.round(Rounded.share(freshRows, i -> yExpFresh[i] < ends.lower()[i]), 3)
+            + ", above " + Report.round(Rounded.share(freshRows, i -> yExpFresh[i] > ends.upper()[i]), 3));
+}
+```
+
+The estimate follows the skewed density, smoothed where the true one jumps from 0 to its peak at $-1$. The 95% prediction intervals of both models
+contain about 95 to 97% of new responses, but those of the model with normal errors miss on one side only: they reach down to values that never occur
+and are too short above. Prediction intervals are the quantiles of the mixture. If the noise also changes with the predictors, use `quantile(p)` or
+`heteroskedastic(true)` instead: the options cannot be combined.
+
+### Counts
+
+`Bart.bartMachineCount` fits counts with log-linear trees (Murray 2021): the logarithm of the rate is a sum of trees. The counts are Poisson, or with
+`family(CountFamily.NEGATIVE_BINOMIAL)` vary more, with variance $\mu + \mu^2 / \kappa$ for the mean $\mu$ and a $\kappa$ drawn with the trees. If the
+counts were made over different times or populations, give these as `exposure`. Here 500 counts of visits over 1 to 5 hours have the rate
+$\exp(1 + x_1)$ per hour and $\kappa = 2$; the predictions are for 1, 1 and 4 hours:
+
+<!-- R: 3333 -->
+```java
+Frame visits = Frame.read(data.resolve("visits.csv"));
+WrapperOptions perHour = WrapperOptions.builder().family(WrapperOptions.CountFamily.NEGATIVE_BINOMIAL).exposure(visits.numbers("hours")).build();
+WrapperModel visitModel = Bart.bartMachineCount(visits.without("hours", "visits").table(), visits.numbers("visits"), oneChain.apply(13), perHour, run);
+Results expected = visitModel.predictCount(threeRows, new double[] {1, 1, 4}, 0.95, false, run);
+double[] trueCounts = {Math.exp(1.1), Math.exp(1.5), 4 * Math.exp(1.9)};
+Rounded.print(2, List.of("truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"), List.of(), trueCounts, expected.get("mean"),
+        expected.get("lower"), expected.get("upper"), expected.get("pi_lower"), expected.get("pi_upper"), expected.get("prob_zero"));
+```
+
+<!-- R: 3349 -->
+```java
+System.out.println(Rounded.vector(2, Quantiles.of(visitModel.summaryValues().get("dispersion"), new double[] {0.025, 0.5, 0.975})));
+```
+
+`y_hat` is the expected count at the given exposure, with its credible interval; `pi_lower` and `pi_upper` are the ends of the prediction interval of
+a new count, and `prob_zero` is the probability of a zero. The last line has the 0.025, 0.5 and 0.975 quantiles of the draws of $\kappa$.
+*Calibration* above shows how to find out whether a Poisson model is enough. The same log-linear trees are a method for more than two classes too
+(`logit`, in *More than two classes*).
 
 ## Averaging several models
 
@@ -2050,16 +2558,134 @@ follows the dashed line.
 
 ## More than two classes
 
-R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette; the package has multiclass
-classification (`MulticlassModel`), but this example is left out.
+A response with $K > 2$ classes gives a multiclass model, chosen by `multiclassMethod`. `sequential` fits $K-1$ probit models: in the order of
+`classOrder` (by default that of the classes), model $k$ is fit to the records of classes $k, \ldots, K$ and gives
+$q_k(\mathbf{x}) = P(Y = k \mid Y \ge k, \mathbf{x})$, so that $P(Y = k \mid \mathbf{x}) = q_k(\mathbf{x}) \prod_{j<k} (1 - q_j(\mathbf{x}))$. The
+models have independent posteriors, so every combination of their draws is a posterior draw of the class probabilities. `probit_independent` (the
+default) is the multinomial probit of Kindo, Wang and Peña (2016) with independent latent utilities $W_k \sim N(G_k(\mathbf{x}), 1)$, one sum of trees
+per class and no reference class, and `probit` the multinomial probit with $K-1$ correlated utilities relative to `referenceClass` and their
+covariance matrix (whose first diagonal element is 1), drawn from its full conditional in the parameterisation of McCulloch, Polson and Rossi (2000),
+which keeps every step an exact Gibbs step. In every method each forest is updated by an ordinary BART step, so the Gibbs sampler draws from the exact
+posterior. Predictions are a probability per row and class, the posterior draws also have one per draw, and credible intervals two ends per row and
+class.
 
-A response with three or more classes makes a `MulticlassModel`, with R's three methods (`probit_independent` by default, `sequential` and `probit`)
-and, for the same data, R's numbers; the guide shows it.
+The example is the `iris` data (Fisher 1936), split by R into 100 training and 50 test rows. The probabilities of the classes setosa, versicolor and
+virginica at three test rows:
+
+<!-- R: 3915 -->
+```java
+Frame irisTrain = Frame.read(data.resolve("iris_train.csv")), irisTest = Frame.read(data.resolve("iris_test.csv"));
+DataTable xIris = irisTrain.without("Species").table(), xIrisTest = irisTest.without("Species").table();
+Response species = Response.classes(irisTrain.texts("Species"));
+MulticlassOptions sequential = MulticlassOptions.builder().multiclassMethod(MulticlassOptions.Method.SEQUENTIAL).build();
+MulticlassModel mcSequential = Bart.bartMachineMulticlass(xIris, species, oneChain.apply(1), sequential, run);
+Matrix ofThree = mcSequential.predict(irisTest.rows(0, 19, 39).without("Species").table(), run);
+Rounded.print(3, mcSequential.classLabels(), List.of(), ofThree.column(0), ofThree.column(1), ofThree.column(2));
+```
+
+and the share of misclassified test rows, the multiclass Brier score and the log loss:
+
+<!-- R: 3929 -->
+```java
+Consumer<MulticlassModel> printTestErrors = model -> {
+    Results e = model.bartPredictForTestData(xIrisTest, irisTest.texts("Species"), run).errors();
+    Rounded.print(3, List.of("error", "brier", "log_loss"), List.of(), e.get("misclassified"), e.get("brier"), e.get("log_loss"));
+};
+printTestErrors.accept(mcSequential);
+```
+
+With `probit_independent` the same split gives misclassification 0.040, Brier score 0.068 and log loss 0.166, and with `probit` 0.040, 0.058 and
+0.131. The calibration study compares the methods in five simulations and on seven real data sets with 3 to 26 classes. In the simulations they are
+practically equally accurate. On most of the real data one of the two probit methods is the best of the three; `sequential` is on `iris` and
+`wine_red`, by little. The fit of `sequential` also depends on the order of the classes: in the study, reversing the order changed the probabilities
+on average about as much as moving the reference class of `probit` did, by 0.05 at most. `sequential` is the fastest and `probit_independent` the
+slowest, as it has to integrate for the class probabilities; the difference matters most with many classes. The default is nevertheless
+`probit_independent`, which treats all classes alike; `sequential` suits classes with a natural order (such as ordered categories) and large problems
+where time matters, and `probit` a few classes whose alternatives may be correlated.
+
+A fourth method, `logit`, is multinomial logistic regression with log-linear trees (Murray 2021):
+$P(Y = k \mid \mathbf{x}) = f_k(\mathbf{x}) / \sum_l f_l(\mathbf{x})$, with a sum of trees for the logarithm of each $f_k$. It treats all classes
+alike and needs no integration. On the same split:
+
+<!-- R: 3964 -->
+```java
+MulticlassOptions logLinear = MulticlassOptions.builder().multiclassMethod(MulticlassOptions.Method.LOGIT).build();
+printTestErrors.accept(Bart.bartMachineMulticlass(xIris, species, oneChain.apply(1), logLinear, run));
+```
+
+In the calibration study it had a lower log loss than the default on five of the seven real data sets, but was slightly worse in six of seven
+simulations, took longer, and with 26 classes its 95% credible intervals held the true probability only 90% of the time. So consider it when good
+class probabilities matter most, and compare it with the default on your own data.
+
+The functions that tune, test and explain a model work for multiclass models too, all computed in the engine. The cross-validation of hyperparameters
+tries a grid of numbers of trees, $k$ and $\alpha$ by the out-of-fold class probabilities (by default their multiclass Brier score); the covariate
+test compares the in-sample multiclass Brier score of the model with those of models fit with the covariates permuted (one test for all classes); the
+partial dependence is that of every class probability, one panel per class; and the convergence diagnostics report $\hat{R}$ and the effective sample
+size of the number of leaves of every forest and of every class probability at the rows they check.
+
+The grid, with $k$, the number of trees, the Brier score and the log loss, the best setting first:
+
+<!-- R: 3995 -->
+```java
+CvOptions irisGrid = CvOptions.builder().numTreesCvs(20, 50).kCvs(1, 2).kFolds(3).build();
+Results irisStats = Bart.bartMachineMulticlassCV(xIris, species, oneChain.apply(1), MulticlassOptions.defaults(), irisGrid, run).cvStats();
+Rounded.print(3, List.of("k", "num_trees", "brier", "log_loss"), List.of(), irisStats.get("k"), irisStats.get("num_trees"), irisStats.get("brier_score"),
+        irisStats.get("log_loss"));
+```
+
+The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
+
+<!-- R: 4008 -->
+```java
+MulticlassModel mcDefault = Bart.bartMachineMulticlass(xIris, species, oneChain.apply(1), MulticlassOptions.defaults(), run);
+double[] petalLengths = Quantiles.of(irisTrain.numbers("Petal.Length"), new double[] {0.1, 0.5, 0.9});
+Map<String, Matrix> averageByClass = mcDefault.pdPlot(xIris, "Petal.Length", petalLengths, 0.95, false, run.numThreads()).averages();   // by class: values x draws
+Rounded.print(3, mcDefault.classLabels(), List.of(), mcDefault.classLabels().stream().map(c -> averageByClass.get(c).rowMeans()).toArray(double[][]::new));
+```
+
+And the $p$-value of the test of the petal width:
+
+<!-- R: 4021 -->
+```java
+PermutationTest width = MulticlassModel.covImportanceTest(xIris, species, oneChain.apply(1), MulticlassOptions.defaults(), List.of("Petal.Width"), 20, run);
+System.out.println(Report.round(width.pValue(), 8));
+```
+
+All 20 models with the petal width permuted fit the training data worse than the model (the smallest possible p-value with 20 permutations, 1/21).
 
 ## Ordinal responses
 
-R's vignette then models an ordered response of three or more levels, by a cumulative probit model (or a complementary log-log one) whose cutpoints
-are drawn with the trees. The package fits it by `Bart.bartMachineOrdinal`; for the example see R's vignette.
+An ordered response with three or more levels gives a cumulative probit model: level $k$ is observed when
+$c_{k-1} < f(\mathbf{x}) + \varepsilon \le c_k$, $\varepsilon \sim N(0, 1)$, with $c_1 = 0$ (the trees carry the location). The latent variables are
+drawn between their cutpoints, and the cutpoints by a random-walk Metropolis step on the logarithms of their gaps with the latent variables integrated
+out (Cowles 1996). The probit link is the default. `ordinalLink(OrdinalLink.CLOGLOG)` gives instead the cumulative complementary log-log model,
+$P(y \le k) = 1 - \exp(-\exp(c_k - f(\mathbf{x})))$, as in Alam and Linero (2025): the sampler draws for each row a latent exponential time with rate
+$\lambda(\mathbf{x}) = e^{-f(\mathbf{x})}$ between $e^{c_{k-1}}$ and $e^{c_k}$, and the trees' leaves are the logarithms of gamma-distributed factors
+of $\lambda$, so every step is a conjugate Gibbs or Metropolis step. The link matters mostly for the intervals: on data simulated with one link, the
+95% intervals of the class probabilities of the model with the other link cover too little, most of all in the outermost levels, and the more so the
+more data there are, while they are conservative with the right link. The log loss barely differs, so it is a poor guide to the link; the error of the
+probabilities differs more, and increasingly with $n$.
+
+`Bart.bartMachineOrdinal` fits these models. Here a grade from poor to excellent rises with `x1` (500 rows drawn by R with `set.seed(3)`). The
+probabilities of the four levels at a low and a high `x1`:
+
+<!-- R: 4060 -->
+```java
+Frame grades = Frame.read(data.resolve("ordinal.csv"));
+List<String> gradeLevels = List.of("poor", "fair", "good", "excellent");
+ExtendedModel ordinal = Bart.bartMachineOrdinal(grades.without("y").table(), grades.texts("y"), gradeLevels, oneChain.apply(3), ExtendedOptions.defaults(), run);
+DataTable lowAndHigh = DataTable.builder().numbers("x1", new double[] {0.1, 0.9}).numbers("x2", new double[] {0.5, 0.5}).build();
+Matrix levelProbs = ordinal.predict(lowAndHigh, 0.95, false, run).matrix("class_probs");
+Rounded.print(3, gradeLevels, List.of(), levelProbs.column(0), levelProbs.column(1), levelProbs.column(2), levelProbs.column(3));
+```
+
+The posterior means of the cutpoints, which `getCutpoints` gives:
+
+<!-- R: 4075 -->
+```java
+System.out.println(Rounded.vector(2, ordinal.getCutpoints().columnMeans()));
+```
+
 
 # Models built on the fits
 
@@ -2234,9 +2860,43 @@ points are the observed covariates.
 
 ## Bayesian causal forests
 
-R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the prognostic
-part and another for the effect of the treatment, in one Gibbs sampler (R's `bart_machine_bcf`, and `bart_machine_causal(method = "bcf")`). The
-package fits it by `Bart.bartMachineBcf`, with R's draws; for the example see R's vignette.
+`Bart.bartMachineBcf` fits the Bayesian causal forest of Hahn, Murray and Carvalho (2020),
+$Y = \mu(\mathbf{x}, \hat\pi) + b(\mathbf{x})Z + \varepsilon$ for a binary treatment $Z$, in one Gibbs sampler with two forests. The forest of the
+effect $b(\mathbf{x})$ has 50 shallow trees ($\alpha = 0.25$, $\beta = 3$), and its leaf updates weight each row by $Z^2$, so only treated rows inform
+it. The propensity score $\hat\pi$, estimated by a probit bartMachine unless it is given, is a predictor of $\mu$. In R the function for causal
+effects offers it too, as `method = "bcf"`; here it is this function that gives the same results.
+
+On the data of *Causal effects*, $f(\mathbf{x}, 0) = \mu(\mathbf{x})$ and $f(\mathbf{x}, 1) = \mu(\mathbf{x}) + b(\mathbf{x})$, whose second forest
+shrinks the effect toward homogeneity. The averages and the overlap flags are as there:
+
+<!-- R: 4252 -->
+```java
+Frame causalAgain = Frame.read(data.resolve("causal.csv"));
+BcfModel bcf = Bart.bartMachineBcf(causalAgain.without("z", "y").table(), causalAgain.numbers("z"), causalAgain.numbers("y"),
+        BcfModel.defaultOptions().toBuilder().numChains(4).seed(1).build(), BcfOptions.defaults(), run);
+System.out.println(bcf.summary());
+```
+
+The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the
+average effect:
+
+<!-- R: 4284 -->
+```java
+Frame bcfData = Frame.read(data.resolve("bcf.csv"));
+BcfModel forest = Bart.bartMachineBcf(bcfData.without("propensity", "z", "y").table(), bcfData.numbers("z"), bcfData.numbers("y"),
+        BcfModel.defaultOptions().toBuilder().numChains(1).seed(5).build(), BcfOptions.builder().propensityScores(bcfData.numbers("propensity")).build(), run);
+System.out.println(Rounded.vector(2, Quantiles.of(forest.summaryValues().get("ate_draws"), new double[] {0.025, 0.5, 0.975})));
+```
+
+`bcfEffects` gives the effects at new rows:
+
+<!-- R: 4299 -->
+```java
+DataTable twoRows = DataTable.builder().numbers("x1", new double[] {0.5, 0.5}).numbers("x2", new double[] {0.1, 0.9}).build();
+System.out.println(Rounded.vector(2, forest.bcfEffects(twoRows, new double[] {0.5, 0.5}, 0.95, run).get("cate_mean")));
+```
+
+The true average effect over the rows is about 2, and the true effects at the two new rows are 1.2 and 2.8.
 
 ## Survival times
 

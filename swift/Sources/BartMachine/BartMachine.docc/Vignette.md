@@ -793,6 +793,153 @@ thinning), and the effective sample sizes rose (from 16 and 11), with the same 1
 replace a longer burn-in. With `numWarmStart = 5`, the first 5 burn-in iterations instead draw every tree from the root down, scoring the split values
 of all predictors (He and Hahn 2023), which can be a much faster way to a good start.
 
+### Building in the background
+
+Long chains on a large data set can take minutes or hours. The engine can run them on threads of its own, so Swift need not wait for the model: you
+can see how far it is, end it early once there are enough draws, or do something else in the meantime. These are the functions for it, in the order in
+which you may need them:
+
+- `Bart.bartMachineNoWait` starts the chains and returns at once.
+- `bartMachineProgress` tells how many draws there are, how long the rest will take and how well the chains agree so far.
+- `bartMachineWatch` plots the draws and renews the plot until the build has ended.
+- `bartMachineStop` ends the chains early and keeps their draws.
+- `bartMachineWait` waits for the end and returns the model.
+
+We build the same model of the automobile data twice: once we let it end by itself, and once we stop it by hand. With `thin = 100` each chain runs for
+100,250 iterations, which gives us some seconds to watch.
+
+#### A natural end
+
+The call returns after a moment, long before the draws are made:
+
+```swift
+var longChains = options   // four chains, seed 1
+(longChains.numSamples, longChains.thin) = (4000, 100)
+let naturalBuild = try Bart.bartMachineNoWait(x, .numeric(y), options: longChains, run: run)
+```
+
+`bartMachineProgress` can be called at any time. Here we look every two seconds until the chains are done:
+
+```swift
+while true {
+    Thread.sleep(forTimeInterval: 2)   // ... do something else ...
+    let now = try naturalBuild.bartMachineProgress()   // now.progress, now.numSamplesCompleted, now.convergence, ...; verbose: true prints R's message
+    if now.done { break }
+}
+```
+
+The build also has a text for each look, the one that R prints. These were R's first and last:
+
+```
+833 / 4000 draws after the burn-in, 21.1% of the iterations in 2 seconds.
+Estimated time until completion: 8 seconds.
+Split R-hat (ESS): f(x) 1.036 (177), sigma^2 1.025 (269); 4 chains of 201 draws.
+Sampling error of the mean prediction: 0.000047 of the variance of y (4 chains).
+...
+4000 / 4000 draws after the burn-in, 100% of the iterations in 10 seconds (done).
+Split R-hat (ESS): f(x) 1.009 (867), sigma^2 1.005 (1188); 4 chains of 1000 draws.
+Sampling error of the mean prediction: 0.0000076 of the variance of y (4 chains).
+```
+
+What a start in the background returns is not yet a model: the fitted values and errors are calculated from all the draws, so there is nothing to
+predict with before `bartMachineWait` has given the model. Instead of looking again and again, we could have called it at once. If you interrupt it,
+only the waiting ends: the model is still being built.
+
+```swift
+let natural = try naturalBuild.bartMachineWait()
+```
+
+#### Convergence in the meantime
+
+The last two lines of each message are about the draws made after the burn-in so far. The first gives the split R̂ and the effective sample size (ESS)
+of *Multiple chains*, with the same number of draws from every chain: for f(x) at 50 training rows, of which it shows the largest R̂ and the smallest
+ESS, and for σ². The second is the sampling error of the mean prediction. When the build is done, as in the last message above, the R̂ of f(x) and the
+sampling error are those of the summary of the model. (While a long build runs, R̂ is of at most 20,000 of its draws.)
+
+<!-- R: 1553 -->
+```swift
+let naturalValues = try natural.summaryValues().values
+print(String(format: "rhat %.6e, sampling_error %.6e", try naturalValues.scalar("rhat"), try naturalValues.scalar("sampling_error")))
+```
+
+`bartMachineProgress` also returns these numbers. `bartMachineWatch` plots the draws of σ² so far and renews the plot every five seconds until the
+build has ended; your function gets each plot, here to save it:
+
+```swift
+var unthinned = options
+unthinned.numSamples = 4000
+let build = try Bart.bartMachineNoWait(x, .numeric(y), options: unthinned, run: run)
+_ = try build.bartMachineWatch(timeDelayInSeconds: 5) { now in
+    if let figure = now.figure { try Report.save(figure, "background_watch.png", 1000, 570) }
+    return true
+}
+```
+
+![Draws of a build in the background](background_watch.png)
+
+The figure is its last plot: σ² by iteration, one line per chain. The gray line marks the end of the burn-in, and the subtitle gives the R̂ and the
+effective sample size of the draws after it. While the chains run, the lines grow to the right. These chains are not thinned, so their 1,000 draws
+each agree less well (R̂ of f(x) 1.31) than those of the model above, which are 100 iterations apart. Interrupting the watching does not end the
+build.
+
+These numbers only inform; nothing stops by itself. The sampling error does not see what is left of the burn-in. A small R̂ does not prove
+convergence, and a large one, which is common for BART, does not mean that the model predicts badly. In our study, rules that ended the burn-in by the
+convergence of the chains hardly ever ended it except where the chains were already good after 250 iterations, and where they did not, the longer
+burn-in made the predictions worse for one function and better for another (the [vignette on the
+burn-in](https://kapelner.github.io/bartMachine/articles/burn-in.html), whose studies were run in R on the same engine, has the details). If you stop
+when R̂ looks good, that is optional stopping: the R̂ of the stopped model is then too optimistic.
+
+#### A manual stop
+
+The same model again, but now we do not have the patience:
+
+```swift
+let manualBuild = try Bart.bartMachineNoWait(x, .numeric(y), options: longChains, run: run)
+Thread.sleep(forTimeInterval: 2)
+_ = try manualBuild.bartMachineStop()
+let manual = try manualBuild.bartMachineWait()
+precondition((1..<4000).contains(manual.numDraws))
+```
+
+The draws made after the burn-in stay, the same number from every chain: those that are a little behind first catch up with the furthest one. Chains
+that are less than half as far, such as those still waiting for a free core, are left out. A model that is stopped during the burn-in has no draws, so
+`bartMachineWait` then gives an error.
+
+#### The two models
+
+The model that ended by itself has all 4,000 draws. Here are their number, the R̂ and the effective sample size of σ², and the error in the training
+data:
+
+<!-- R: 1622 -->
+```swift
+let sigsq = try natural.convergence()
+print("draws rhat ess_bulk rmse_train")
+print(String(format: " %d %.2f  %.2f      %.3f", natural.numDraws, sigsq.rhat, sigsq.essBulk, try naturalValues.scalar("rmse_train")))
+```
+
+When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an R̂ of 1.02 and an effective sample size of 314, and the same
+error in the training data. So its intervals are a little less precise. How many draws there are at a manual stop depends on how fast the computer is
+and on when you stop, so this page does not print them. But a stopped model is not lost to reproducibility: it is exactly the one that a run with that
+many draws gives.
+
+<!-- R: 1646 -->
+```swift
+var shorter = longChains
+(shorter.numSamples, shorter.numChains) = (manual.numDraws, manual.numChains)
+let again = try Bart.bartMachine(x, .numeric(y), options: shorter, run: run)
+print(try again.predict(x) == manual.predict(x))
+```
+
+Four more things are good to know:
+
+- A model can be saved when `bartMachineWait` has returned it, not while it is built. The chains end with the program.
+- The threads of the chains are those of the call that started them. Leave one or two cores free if you want to go on working in the meantime.
+- Building in the background works for the other kinds of models too: responses with more than two classes, the cross-validation of hyperparameters
+  and the models of *Models built on the fits*. If a model has several forests, a stop leaves all of them with the same draws. Where one step needs
+  the result of another, a stop before the last step is an error, because there is nothing to use yet: the folds of a cross-validation come before the
+  final model, and the propensity scores before the effects.
+- Only `Bart.kFoldCv` cannot run in the background: it returns errors, not a model, and some of the folds alone would give none.
+
 
 ### Credible intervals and prediction intervals
 
@@ -1571,10 +1718,359 @@ Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is do
 
 ## Extensions of the model
 
-Version 2.3.0 of R's package extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses and
-noise whose variance depends on the predictors (the subsections "A Linear Part and Random Intercepts", "Censored Responses" and "Heteroskedastic BART"
-of R's vignette). The package has them too: `Bart.bartMachineExtended` gives models with these additions, with R's numbers. Their examples are in R's
-vignette; here several models are averaged, as in R's last subsection.
+This section extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses, noise whose variance
+depends on the predictors, a transformed response, quantiles, errors of any shape and counts; and several models can be averaged.
+
+### A linear part and random intercepts
+
+The model can have a linear part and random intercepts beside the sum of trees, as stan4bart (Dorie et al. 2022) does with Stan: Y = Xₗᵢₙβ + b_g +
+f(x) + ε, with β ~ N(0, I) on standardized covariates, b_g ~ N(0, τ²) and a half-Cauchy prior on τ. This prior is new in version 2.4.0. The inverse
+gamma prior of τ² that version 2.3.0 had kept τ² too large: in simulations with 20 groups its 95% interval held the true value in about 78% of the
+data sets, now in 92 to 97%. With many small groups that differ little τ² mixes slowly, so look at its effective sample size
+(`bartMachineConvergenceDiagnostics(training:)` reports it) before you use its interval.
+
+Each iteration adds conjugate Gibbs steps after the trees, so no Stan is needed. The columns named in `linearCovariates` and `randomIntercepts` are
+then not predictors of the trees, which keeps β identified. Predictions, credible and prediction intervals include both parts; a group that is not in
+the training data gets the intercept 0, and its prediction interval the extra variance τ². Here `x1` is linear and `g` has eight groups (300 rows
+drawn by R with `set.seed(1)`; `getLinearPart` gives the draws of both parts):
+
+<!-- helper -->
+```swift
+/// Numbers printed as R prints round(data.frame(...), digits)
+func printRounded(_ digits: Int, _ names: [String], _ columns: [[Double]]) {
+    func right(_ text: String) -> String { String(repeating: " ", count: max(0, 10 - text.count)) + text }
+    print(names.map(right).joined(separator: " "))
+    for i in columns[0].indices {
+        print(columns.map { right(Report.round($0[i], digits)) }.joined(separator: " "))
+    }
+}
+func rounded(_ digits: Int, _ values: [Double]) -> String { values.map { Report.round($0, digits) }.joined(separator: " ") }
+func mean(_ values: [Double]) -> Double { values.reduce(0, +) / Double(values.count) }
+func correlation(_ a: [Double], _ b: [Double]) -> Double {
+    let (da, db) = (a.map { $0 - mean(a) }, b.map { $0 - mean(b) })
+    func sum(_ u: [Double], _ v: [Double]) -> Double { zip(u, v).map { $0 * $1 }.reduce(0, +) }
+    return sum(da, db) / (sum(da, da) * sum(db, db)).squareRoot()
+}
+/// The share of the rows for which a condition holds
+func share(_ rows: [Int], _ holds: (Int) -> Bool) -> Double { Double(rows.filter(holds).count) / Double(rows.count) }
+```
+
+<!-- R: 2919 -->
+```swift
+func chainOf(_ seed: Int32) -> BartOptions {   // the options of a model of one chain
+    var of = BartOptions()
+    (of.numChains, of.seed) = (1, seed)
+    return of
+}
+let clinics = try Frame.read(data.appendingPathComponent("random_intercepts.csv"))
+var linearAndIntercepts = ExtendedOptions()
+(linearAndIntercepts.linearCovariates, linearAndIntercepts.randomIntercepts) = (["x1"], "g")
+let mixed = try Bart.bartMachineExtended(try clinics.without("y").table(), .numeric(clinics.numbers("y")), options: chainOf(1),
+                                         extendedOptions: linearAndIntercepts, run: run)
+let linearPart = try mixed.getLinearPart()
+print(rounded(6, Report.quantiles(try linearPart.vector("beta"), [0.025, 0.5, 0.975])))
+```
+
+<!-- R: 2936 -->
+```swift
+let trueIntercepts = try Frame.read(data.appendingPathComponent("random_intercepts_groups.csv")).numbers("intercept")
+print(Report.round(correlation(trueIntercepts, try linearPart.matrix("random_intercepts").columnMeans()), 3))
+```
+
+The true slope is 3, and the second number is the correlation of the estimated with the true intercepts. The same works for classification, where the
+linear part is on the probit scale and the latent variables of the probit model carry it.
+
+### Censored responses
+
+For an accelerated failure time model, give the logarithms of the survival or censoring times as the response and the right-censored rows in
+`censored`; `yUpper` instead gives interval censoring. In every iteration the sampler draws each censored response from its normal distribution
+truncated to the interval in which it is known to lie, before the trees are updated, as classification draws its latent variables. Predictions are of
+the uncensored response. Ignoring the censoring biases the fit downward (35% of the 400 rows here are censored; the true values are 1.2, 2.0 and 2.8):
+
+<!-- R: 2959 -->
+```swift
+let timesData = try Frame.read(data.appendingPathComponent("censored.csv"))
+let xTimes = try timesData.without("y", "censored").table()
+let logTimes = Response.numeric(timesData.numbers("y"))
+var lost = ExtendedOptions()
+lost.censored = timesData.numbers("censored").map { $0 == 1 }
+let aft = try Bart.bartMachineExtended(xTimes, logTimes, options: chainOf(2), extendedOptions: lost, run: run)
+let naive = try Bart.bartMachine(xTimes, logTimes, options: chainOf(2), run: run)
+let threeRows = try DataTable(rows: [[0.1, 0.5], [0.5, 0.5], [0.9, 0.5]], names: ["x1", "x2"])
+print("aft  ", rounded(2, try aft.predict(threeRows).vector("mean")))
+print("naive", rounded(2, try naive.predict(threeRows)))
+```
+
+`bartMachineAftSurvival` gives the survival curves of such a model with the summaries of *Survival times*. In every posterior draw the log-time is
+normal with the draw's mean f(x) and standard deviation σ, so S(t | x) is the mean over the draws of 1 - Φ((log t - f(x))/σ), the median survival time
+of a draw is exp(f(x)), and the restricted mean survival time is the area under S (computed by the trapezoid rule on the given times). The
+probabilities of surviving 5, 10, 20 and 40 units of time, a row per new row:
+
+<!-- R: 2991 -->
+```swift
+let aftCurves = try aft.bartMachineAftSurvival(threeRows, times: [5, 10, 20, 40])
+let survivalAt = try aftCurves.matrix("survival_mean")   // a row per time, a column per new row
+for i in 0..<3 {
+    print(rounded(3, survivalAt.column(i)))
+}
+```
+
+and the median survival times with their intervals:
+
+<!-- R: 3001 -->
+```swift
+printRounded(6, ["estimate", "lower", "upper"], try ["median_estimate", "median_lower", "median_upper"].map { try aftCurves.vector($0) })
+```
+
+The true median survival times are exp(1.2) = 3.3, exp(2) = 7.4 and exp(2.8) = 16.4.
+
+For survival times, *Survival times* below models the hazard in discrete time instead.
+
+### Heteroskedastic BART
+
+With `heteroskedastic = true` the noise variance depends on x: s²(x) is the prior estimate of σ² times the product of the leaf values of a second
+forest of `numVarianceTrees` trees (50) with inverse gamma leaves (Pratola et al. 2020), whose prior is that of the variance forest of stochtree. The
+mean forest's leaf updates and Metropolis-Hastings ratios then weight each row by 1/s²(x), and the variance forest is updated in the same iteration
+from the squared residuals, on the logarithmic scale. `variancePriorSd` sets how much the noise may vary a priori. Prediction intervals use the s²(x)
+of each row, and `bartMachineGetSdPosterior` gives the posterior of s(x). The mean of its draws at three new rows:
+
+<!-- R: 3031 -->
+```swift
+let noisy = try Frame.read(data.appendingPathComponent("heteroskedastic.csv"))
+var growingNoise = ExtendedOptions()
+growingNoise.heteroskedastic = true
+let noisyModel = try Bart.bartMachineExtended(try noisy.without("y").table(), .numeric(noisy.numbers("y")), options: chainOf(4),
+                                              extendedOptions: growingNoise, run: run)
+let noisyRows = try DataTable(rows: [[0.5, 0.1], [0.5, 0.5], [0.5, 0.9]], names: ["x1", "x2"])
+print(rounded(2, try noisyModel.bartMachineGetSdPosterior(noisyRows).rowMeans))
+```
+
+and the prediction intervals there:
+
+<!-- R: 3044 -->
+```swift
+let ofNoisy = try noisyModel.predict(noisyRows)
+printRounded(2, ["pi_lower", "pi_upper"], [try ofNoisy.vector("prediction_lower"), try ofNoisy.vector("prediction_upper")])
+```
+
+The true standard deviations are 0.2, 0.6 and 1.0.
+
+When the noise grows with a predictor, a model with one σ² is wrong in two ways. Its prediction intervals have one width everywhere, too wide where
+the noise is small and too narrow where it is large; and the noisiest rows pull its estimate of the mean as hard as the quietest ones. Here the mean
+is linear, 5x₁ + 3x₂, and the standard deviation is 0.05 + 2.5x₁², growing with x₁; x₃ is noise:
+
+```swift
+let growing = try Frame.read(data.appendingPathComponent("growing_noise_train.csv"))
+let growingTest = try Frame.read(data.appendingPathComponent("growing_noise_test.csv"))
+let xGrowing = try growing.without("y", "y_flat", "y_mult").table(), xGrowingTest = try growingTest.without("y").table()
+let plain = try Bart.bartMachine(xGrowing, .numeric(growing.numbers("y")), options: chainOf(6), run: run)
+let het = try Bart.bartMachineExtended(xGrowing, .numeric(growing.numbers("y")), options: chainOf(6), extendedOptions: growingNoise, run: run)
+```
+
+The residual plot of the model with one σ² shows the problem at once: the residuals fan out as the fitted values grow, which they would not if the
+noise had one variance.
+
+```swift
+try Report.save(try plain.checkAssumptionHomoskedasticity(training: xGrowing, tests: ["white"], run: run).figure!, "heteroskedastic_residuals.png", 600, 450)
+```
+
+![Residuals against fitted values of the model with one variance](heteroskedastic_residuals.png)
+
+The spread of the residuals grows with the fitted values, the sign that `heteroskedastic = true` is needed. On new data, the heteroskedastic model
+estimates the mean better, since it weights each row by 1/s²(x) (the error is that of the posterior mean against the true mean, which a simulation
+knows):
+
+<!-- R: 3106 -->
+```swift
+let trueMean = zip(growingTest.numbers("x1"), growingTest.numbers("x2")).map { 5 * $0 + 3 * $1 }
+let hetTest = try het.predict(xGrowingTest)
+let plainError = try Bart.regressionErrors(trueMean, try plain.predict(xGrowingTest)).rmse
+let hetError = try Bart.regressionErrors(trueMean, try hetTest.vector("mean")).rmse
+print("plain \(Report.round(plainError, 3)), heteroskedastic \(Report.round(hetError, 3))")
+```
+
+and its 95% prediction intervals hold near 95% of new responses wherever they are, while those of the model with one σ² hold all of them where the
+noise is low and 0.711 where it is high (the three groups of new rows have the lowest, the middle and the highest third of the standard deviations):
+
+<!-- R: 3121 -->
+```swift
+let noise = growingTest.numbers("x1").map { 0.05 + 2.5 * $0 * $0 }, yGrowingTest = growingTest.numbers("y")
+let cuts = Report.quantiles(noise, [1.0 / 3, 2.0 / 3])
+let thirds = (0..<3).map { third in noise.indices.filter { i in cuts.filter { noise[i] > $0 }.count == third } }   // low, middle and high noise
+func coverage(_ ends: Intervals) -> String {
+    rounded(3, thirds.map { third in share(third) { ends.lower[$0] <= yGrowingTest[$0] && yGrowingTest[$0] <= ends.upper[$0] } })
+}
+print("                low   middle high")
+print("plain          ", coverage(try plain.calcPredictionIntervals(xGrowingTest)))
+print("heteroskedastic", coverage(Intervals(lower: try hetTest.vector("prediction_lower"), upper: try hetTest.vector("prediction_upper"))))
+```
+
+**The tests on these data.** The three tests of `checkAssumptionHomoskedasticity` are described, with their error rates, in *Constant variance*. On
+the data of the example, all three reject constant variance, the BART test with the smallest p-value that 50 permutations allow:
+
+<!-- R: 3144 -->
+```swift
+printTests(try plain.checkAssumptionHomoskedasticity(training: xGrowing, seed: 6, run: run))
+```
+
+and with the same predictors and constant noise none does:
+
+<!-- R: 3158 -->
+```swift
+let plainFlat = try Bart.bartMachine(xGrowing, .numeric(growing.numbers("y_flat")), options: chainOf(6), run: run)
+printTests(try plainFlat.checkAssumptionHomoskedasticity(training: xGrowing, seed: 6, run: run))
+```
+
+### Transforming the response
+
+For a positive, right-skewed response whose spread grows with its mean there is a second remedy besides the variance forest: a model of log y. If the
+effects and the noise are multiplicative, y = exp(f(x) + ε) with ε ~ N(0, σ²), the logarithm makes the noise constant and often the mean simpler,
+which the variance forest cannot do. With `responseTransform = .log` the model is fitted to log y and predicts on the scale of y:
+
+```swift
+var ofLog = chainOf(8)
+ofLog.responseTransform = .log
+let logFit = try Bart.bartMachineExtended(xGrowing, .numeric(growing.numbers("y_mult")), options: ofLog, run: run)
+let ofLogFit = try logFit.predict(xGrowingTest)   // mean, and the ends prediction_lower and prediction_upper
+```
+
+`predict` gives the conditional mean of y, which is exp(f(x) + σ² / 2), averaged over the posterior draws; the exponential of a prediction of log y
+would only estimate the conditional median. `Bart.kFoldCv` takes the same option, and its errors are on the scale of y too.
+
+The table compares the three models on two simulations in which the spread of y grows with its mean. Where the effects are multiplicative, the model
+of log y had the smallest error in all 20 data sets. Where the mean is additive on the scale of y, it had a larger error than the heteroskedastic
+model in all 20.
+
+| Data | Model | RMSE of the mean | Coverage of y | Width |
+|---|---|---|---|---|
+| multiplicative, `y = exp(0.7 * u(x) + e)` | one variance | 0.561 (0.020) | 89.2% | 2.81 |
+| | heteroskedastic | 0.538 (0.010) | 89.4% | 2.59 |
+| | model of log(y) | 0.308 (0.009) | 89.3% | 2.45 |
+| additive, `y = g(x) + e` | one variance | 1.248 (0.023) | 89.6% | 12.89 |
+| | heteroskedastic | 1.156 (0.016) | 89.3% | 12.54 |
+| | model of log(y) | 1.582 (0.025) | 90.2% | 13.84 |
+
+The RMSE is that of the estimated mean of y against the true one (standard error in parentheses); the coverage and the mean width are those of the 90%
+prediction intervals, on the scale of y. The noise `e` has the standard deviation 0.5 in the first simulation and 0.25g(x) in the second; g is the
+Friedman function of 10 uniform predictors and u = (g - 14.4) / 4.9. These are means over 20 data sets with 1,000 rows and 1,000 test rows, default
+settings and one chain, run in R on the same engine.
+
+The tests of constant variance cannot tell the two cases apart: Breusch-Pagan and White rejected for the model with one σ² in all 40 data sets.
+Therefore try `heteroskedastic = true` first, since it keeps the scale of y; for a positive, right-skewed response fit the model of log y too, and
+keep the one that predicts better out of sample, with both errors on the scale of y. For a response with zeros, *Responses with many zeros* has a
+model of its own. With a model of log y, variable importance, interactions and covariate tests are about log y.
+
+### Quantiles, errors of any shape and counts
+
+The models so far describe the mean of a continuous response with normal noise. Three options, in Swift since version 2.4.0, replace this part of the
+model and keep the trees.
+
+#### Quantiles
+
+With `quantile = p` the trees model the p quantile of the response instead of its mean (Kindo et al. 2016). The errors then have an asymmetric Laplace
+distribution whose p quantile is 0, which makes the fit minimize the check loss of quantile regression, and which is a mixture of normals (Kozumi and
+Kobayashi 2011), so that the trees are updated as usual. Here the noise is skewed and its spread grows with `x1`: y = 4x₁ + (0.5 + x₁)E with E
+exponential (500 rows drawn by R with `set.seed(11)`). The 0.05 and the 0.95 quantile at three new rows, each beside the true one:
+
+<!-- R: 3236 -->
+```swift
+let skewed = try Frame.read(data.appendingPathComponent("skewed_train.csv")), fresh = try Frame.read(data.appendingPathComponent("skewed_test.csv"))
+let xSkew = try skewed.without("y_skew", "y_exp").table(), xFresh = try fresh.without("y_skew", "y_exp").table()
+func quantileFit(_ p: Double) throws -> ExtendedModel {
+    var ofP = chainOf(11)
+    ofP.quantile = p
+    return try Bart.bartMachineExtended(xSkew, .numeric(skewed.numbers("y_skew")), options: ofP, run: run)
+}
+let q05 = try quantileFit(0.05), q95 = try quantileFit(0.95)
+func truth(_ p: Double) -> [Double] { [0.1, 0.5, 0.9].map { 4 * $0 - (0.5 + $0) * log(1 - p) } }
+printRounded(2, ["q05", "true_q05", "q95", "true_q95"], [try q05.predict(threeRows).vector("mean"), truth(0.05), try q95.predict(threeRows).vector("mean"), truth(0.95)])
+```
+
+The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the lower
+and above the upper one:
+
+<!-- R: 3260 -->
+```swift
+let ySkewFresh = fresh.numbers("y_skew"), freshRows = Array(0..<fresh.rowCount)
+let lowEnd = try q05.predict(xFresh).vector("mean"), highEnd = try q95.predict(xFresh).vector("mean")
+print("below", Report.round(share(freshRows) { ySkewFresh[$0] < lowEnd[$0] }, 3), "above", Report.round(share(freshRows) { ySkewFresh[$0] > highEnd[$0] }, 3))
+```
+
+About 7.5% of the responses are beyond each end instead of 5%, so the interval contains 85% of them, not 90%. With 500 rows, two quantiles this far
+out leave the trees only about 25 responses each beyond them. The estimate of a quantile with few responses beyond it, here the upper one, is
+uncertain. Its credible intervals are not automatically calibrated either, because the asymmetric Laplace distribution is a device and not a model of
+the noise (Yang, Wang and He 2016): in our simulation with right-skewed noise (`calibration/quantile_bart/` in the repository) the 95% intervals of
+the 0.95 quantile covered it only 72 to 76% of the time. Models of different quantiles are fitted separately, so their predictions can cross.
+`Bart.kFoldCv` reports the check loss, by which settings can be compared; the default of k is 5 for these models.
+
+#### Errors of any shape
+
+If the shape of the noise is unknown but the same for all rows, `nonparametricErrors = true` estimates it along with the trees, as a Dirichlet-process
+mixture of normals (George et al. 2019). The noise may then be skewed, heavy-tailed or have several modes. `getErrorDensity` gives the estimated
+density, for errors whose mean is 0. In this example the errors are exponential; the table has the true density at five errors, its estimate and a 95%
+credible interval:
+
+<!-- R: 3286 -->
+```swift
+let yExp = Response.numeric(skewed.numbers("y_exp"))
+var anyErrors = chainOf(12)
+anyErrors.nonparametricErrors = true
+let anyShape = try Bart.bartMachineExtended(xSkew, yExp, options: anyErrors, run: run)
+let errorsAt = [-1.5, -0.75, 0, 1, 3]
+let density = try anyShape.getErrorDensity(grid: errorsAt)
+let trueDensity = errorsAt.map { $0 >= -1 ? exp(-($0 + 1)) : 0 }
+let band = try density.matrix("intervals")
+printRounded(3, ["error", "truth", "estimate", "ci_lower", "ci_upper"], [errorsAt, trueDensity, try density.vector("density"), band.column(0), band.column(1)])
+```
+
+We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
+intervals:
+
+<!-- R: 3304 -->
+```swift
+let normalErrors = try Bart.bartMachine(xSkew, yExp, options: chainOf(12), run: run)
+let ofShape = try anyShape.predict(xFresh), yExpFresh = fresh.numbers("y_exp")
+func misses(_ ends: Intervals) -> String {
+    rounded(3, [share(freshRows) { yExpFresh[$0] < ends.lower[$0] }, share(freshRows) { yExpFresh[$0] > ends.upper[$0] }])
+}
+print("          below above")
+print("any shape", misses(Intervals(lower: try ofShape.vector("prediction_lower"), upper: try ofShape.vector("prediction_upper"))))
+print("normal   ", misses(try normalErrors.calcPredictionIntervals(xFresh)))
+```
+
+The estimate follows the skewed density, smoothed where the true one jumps from 0 to its peak at -1. The 95% prediction intervals of both models
+contain about 95 to 97% of new responses, but those of the model with normal errors miss on one side only: they reach down to values that never occur
+and are too short above. Prediction intervals are the quantiles of the mixture. If the noise also changes with the predictors, use `quantile = p` or
+`heteroskedastic = true` instead: the options cannot be combined.
+
+#### Counts
+
+`Bart.bartMachineCount` fits counts with log-linear trees (Murray 2021): the logarithm of the rate is a sum of trees. The counts are Poisson, or with
+`family = .negativeBinomial` vary more, with variance μ + μ² / κ for the mean μ and a κ drawn with the trees. If the counts were made over different
+times or populations, give these as `exposure`. Here 500 counts of visits over 1 to 5 hours have the rate exp(1 + x₁) per hour and κ = 2; the
+predictions are for 1, 1 and 4 hours:
+
+<!-- R: 3333 -->
+```swift
+let visits = try Frame.read(data.appendingPathComponent("visits.csv"))
+var perHour = WrapperOptions()
+(perHour.family, perHour.exposure) = (.negativeBinomial, visits.numbers("hours"))
+let visitModel = try Bart.bartMachineCount(try visits.without("hours", "visits").table(), y: visits.numbers("visits"), options: chainOf(13),
+                                           wrapperOptions: perHour, run: run)
+let expected = try visitModel.predictCount(threeRows, exposure: [1, 1, 4])
+let expectedColumns = try ["mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero"].map { try expected.vector($0) }
+printRounded(2, ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"], [[exp(1.1), exp(1.5), 4 * exp(1.9)]] + expectedColumns)
+```
+
+<!-- R: 3349 -->
+```swift
+print(rounded(2, Report.quantiles(try visitModel.summaryValues().vector("dispersion"), [0.025, 0.5, 0.975])))
+```
+
+`y_hat` is the expected count at the given exposure, with its credible interval; `pi_lower` and `pi_upper` are the ends of the prediction interval of
+a new count, and `prob_zero` is the probability of a zero. The last line has the 0.025, 0.5 and 0.975 quantiles of the draws of κ. *Calibration* above
+shows how to find out whether a Poisson model is enough. The same log-linear trees are a method for more than two classes too (`logit`, in *More than
+two classes*).
 
 ### Averaging several models
 
@@ -1940,13 +2436,132 @@ follows the dashed line.
 
 ### More than two classes
 
-R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette; the package has multiclass
-classification (`MulticlassModel`, with R's three methods: `probit_independent` by default, `sequential` and `probit`), but this example is left out.
+A response with K > 2 classes gives a multiclass model, chosen by `multiclassMethod`. `sequential` fits K-1 probit models: in the order of
+`classOrder` (by default that of the classes), model k is fit to the records of classes k, …, K and gives qₖ(x) = P(Y = k | Y ≥ k, x), so that P(Y =
+k | x) = qₖ(x) ∏_(j<k) (1 - qⱼ(x)). The models have independent posteriors, so every combination of their draws is a posterior draw of the class
+probabilities. `probit_independent` (the default) is the multinomial probit of Kindo, Wang and Peña (2016) with independent latent utilities Wₖ ~
+N(Gₖ(x), 1), one sum of trees per class and no reference class, and `probit` the multinomial probit with K-1 correlated utilities relative to
+`referenceClass` and their covariance matrix (whose first diagonal element is 1), drawn from its full conditional in the parameterisation of
+McCulloch, Polson and Rossi (2000), which keeps every step an exact Gibbs step. In every method each forest is updated by an ordinary BART step, so
+the Gibbs sampler draws from the exact posterior. Predictions are a probability per row and class, the posterior draws also have one per draw, and
+credible intervals two ends per row and class.
+
+The example is the `iris` data (Fisher 1936), split by R into 100 training and 50 test rows. The probabilities of the classes setosa, versicolor and
+virginica at three test rows:
+
+<!-- R: 3915 -->
+```swift
+let irisTrain = try Frame.read(data.appendingPathComponent("iris_train.csv")), irisTest = try Frame.read(data.appendingPathComponent("iris_test.csv"))
+let xIris = try irisTrain.without("Species").table(), xIrisTest = try irisTest.without("Species").table()
+let species = Response.classes(irisTrain.texts("Species").map { $0! })
+var sequential = MulticlassOptions()
+sequential.multiclassMethod = .sequential
+let mcSequential = try Bart.bartMachineMulticlass(xIris, species, options: chainOf(1), multiclassOptions: sequential, run: run)
+let ofThree = try mcSequential.predict(try irisTest.rows([0, 19, 39]).without("Species").table())
+printRounded(3, mcSequential.classLabels, (0..<3).map { ofThree.column($0) })
+```
+
+and the share of misclassified test rows, the multiclass Brier score and the log loss:
+
+<!-- R: 3929 -->
+```swift
+func printTestErrors(_ model: MulticlassModel) throws {
+    let e = try model.bartPredictForTestData(xIrisTest, irisTest.texts("Species").map { $0! }).errors
+    printRounded(3, ["error", "brier", "log_loss"], [try e.vector("misclassified"), try e.vector("brier"), try e.vector("log_loss")])
+}
+try printTestErrors(mcSequential)
+```
+
+With `probit_independent` the same split gives misclassification 0.040, Brier score 0.068 and log loss 0.166, and with `probit` 0.040, 0.058 and
+0.131. The calibration study compares the methods in five simulations and on seven real data sets with 3 to 26 classes. In the simulations they are
+practically equally accurate. On most of the real data one of the two probit methods is the best of the three; `sequential` is on `iris` and
+`wine_red`, by little. The fit of `sequential` also depends on the order of the classes: in the study, reversing the order changed the probabilities
+on average about as much as moving the reference class of `probit` did, by 0.05 at most. `sequential` is the fastest and `probit_independent` the
+slowest, as it has to integrate for the class probabilities; the difference matters most with many classes. The default is nevertheless
+`probit_independent`, which treats all classes alike; `sequential` suits classes with a natural order (such as ordered categories) and large problems
+where time matters, and `probit` a few classes whose alternatives may be correlated.
+
+A fourth method, `logit`, is multinomial logistic regression with log-linear trees (Murray 2021): P(Y = k | x) = fₖ(x) / ∑ₗ fₗ(x), with a sum of trees
+for the logarithm of each fₖ. It treats all classes alike and needs no integration. On the same split:
+
+<!-- R: 3964 -->
+```swift
+var logLinear = MulticlassOptions()
+logLinear.multiclassMethod = .logit
+try printTestErrors(try Bart.bartMachineMulticlass(xIris, species, options: chainOf(1), multiclassOptions: logLinear, run: run))
+```
+
+In the calibration study it had a lower log loss than the default on five of the seven real data sets, but was slightly worse in six of seven
+simulations, took longer, and with 26 classes its 95% credible intervals held the true probability only 90% of the time. So consider it when good
+class probabilities matter most, and compare it with the default on your own data.
+
+The functions that tune, test and explain a model work for multiclass models too, all computed in the engine. The cross-validation of hyperparameters
+tries a grid of numbers of trees, k and α by the out-of-fold class probabilities (by default their multiclass Brier score); the covariate test
+compares the in-sample multiclass Brier score of the model with those of models fit with the covariates permuted (one test for all classes); the
+partial dependence is that of every class probability, one panel per class; and the convergence diagnostics report R̂ and the effective sample size of
+the number of leaves of every forest and of every class probability at the rows they check.
+
+The grid, with k, the number of trees, the Brier score and the log loss, the best setting first:
+
+<!-- R: 3995 -->
+```swift
+var irisGrid = CvOptions()
+(irisGrid.numTreesCvs, irisGrid.kCvs, irisGrid.kFolds) = ([20, 50], [1, 2], 3)
+let irisStats = try Bart.bartMachineMulticlassCV(xIris, species, options: chainOf(1), cvOptions: irisGrid, run: run).cvStats
+printRounded(3, ["k", "num_trees", "brier", "log_loss"], try ["k", "num_trees", "brier_score", "log_loss"].map { try irisStats.vector($0) })
+```
+
+The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
+
+<!-- R: 4008 -->
+```swift
+let mcDefault = try Bart.bartMachineMulticlass(xIris, species, options: chainOf(1), run: run)
+let petalLengths = Report.quantiles(irisTrain.numbers("Petal.Length"), [0.1, 0.5, 0.9])
+let averages = try mcDefault.pdPlot(xIris, j: "Petal.Length", values: petalLengths, plot: false).averages   // by class: values x draws
+printRounded(3, mcDefault.classLabels, mcDefault.classLabels.map { averages[$0]!.rowMeans })
+```
+
+And the p-value of the test of the petal width:
+
+<!-- R: 4021 -->
+```swift
+let widthTest = try MulticlassModel.covImportanceTest(xIris, species, options: chainOf(1), covariates: ["Petal.Width"], numPermutations: 20, run: run)
+print(Report.round(widthTest.pValue, 8))
+```
+
+All 20 models with the petal width permuted fit the training data worse than the model (the smallest possible p-value with 20 permutations, 1/21).
 
 ### Ordinal responses
 
-R's vignette then models an ordered response of three or more levels, by a cumulative probit model (or a complementary log-log one) whose cutpoints
-are drawn with the trees. The package fits it by `Bart.bartMachineOrdinal`; for the example see R's vignette.
+An ordered response with three or more levels gives a cumulative probit model: level k is observed when cₖ₋₁ < f(x) + ε ≤ cₖ, ε ~ N(0, 1), with c₁ = 0
+(the trees carry the location). The latent variables are drawn between their cutpoints, and the cutpoints by a random-walk Metropolis step on the
+logarithms of their gaps with the latent variables integrated out (Cowles 1996). The probit link is the default. `ordinalLink = .cloglog` gives
+instead the cumulative complementary log-log model, P(y ≤ k) = 1 - exp(-exp(cₖ - f(x))), as in Alam and Linero (2025): the sampler draws for each row
+a latent exponential time with rate λ(x) = e^(-f(x)) between e^(cₖ₋₁) and e^(cₖ), and the trees' leaves are the logarithms of gamma-distributed
+factors of λ, so every step is a conjugate Gibbs or Metropolis step. The link matters mostly for the intervals: on data simulated with one link, the
+95% intervals of the class probabilities of the model with the other link cover too little, most of all in the outermost levels, and the more so the
+more data there are, while they are conservative with the right link. The log loss barely differs, so it is a poor guide to the link; the error of the
+probabilities differs more, and increasingly with n.
+
+`Bart.bartMachineOrdinal` fits these models. Here a grade from poor to excellent rises with `x1` (500 rows drawn by R with `set.seed(3)`). The
+probabilities of the four levels at a low and a high `x1`:
+
+<!-- R: 4060 -->
+```swift
+let grades = try Frame.read(data.appendingPathComponent("ordinal.csv"))
+let gradeLevels = ["poor", "fair", "good", "excellent"]
+let ordinal = try Bart.bartMachineOrdinal(try grades.without("y").table(), grades.texts("y").map { $0! }, labels: gradeLevels, options: chainOf(3), run: run)
+let levelProbs = try ordinal.predict(try DataTable(rows: [[0.1, 0.5], [0.9, 0.5]], names: ["x1", "x2"])).matrix("class_probs")
+printRounded(3, gradeLevels, (0..<4).map { levelProbs.column($0) })
+```
+
+The posterior means of the cutpoints, which `getCutpoints` gives:
+
+<!-- R: 4075 -->
+```swift
+print(rounded(2, try ordinal.getCutpoints().columnMeans()))
+```
+
 
 ## Models built on the fits
 bartMachine 2.3.0 builds several models from the same forests: causal effects of a binary treatment, survival times, competing risks, recurrent events
@@ -2109,9 +2724,47 @@ points are the observed covariates.
 
 ### Bayesian causal forests
 
-R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the prognostic
-part and another for the effect of the treatment, in one Gibbs sampler (R's `bart_machine_bcf`, and `bart_machine_causal(method = "bcf")`). The
-package fits it by `Bart.bartMachineBcf`, with R's draws; for the example see R's vignette.
+`Bart.bartMachineBcf` fits the Bayesian causal forest of Hahn, Murray and Carvalho (2020), Y = μ(x, π̂) + b(x)Z + ε for a binary treatment Z, in one
+Gibbs sampler with two forests. The forest of the effect b(x) has 50 shallow trees (α = 0.25, β = 3), and its leaf updates weight each row by Z², so
+only treated rows inform it. The propensity score π̂, estimated by a probit bartMachine unless it is given, is a predictor of μ. In R the function for
+causal effects offers it too, as `method = "bcf"`; here it is this function that gives the same results.
+
+On the data of *Causal effects*, f(x, 0) = μ(x) and f(x, 1) = μ(x) + b(x), whose second forest shrinks the effect toward homogeneity. The averages and
+the overlap flags are as there:
+
+<!-- R: 4252 -->
+```swift
+let causalAgain = try Frame.read(data.appendingPathComponent("causal.csv"))
+var forestOptions = BcfModel.defaultOptions   // R's: more trees and a longer burn-in
+(forestOptions.numChains, forestOptions.seed) = (4, 1)
+let bcf = try Bart.bartMachineBcf(try causalAgain.without("z", "y").table(), treatment: causalAgain.numbers("z"), y: causalAgain.numbers("y"),
+                                  options: forestOptions, run: run)
+print(try bcf.summary())
+```
+
+The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the
+average effect:
+
+<!-- R: 4284 -->
+```swift
+let bcfData = try Frame.read(data.appendingPathComponent("bcf.csv"))
+var known = BcfOptions()
+known.propensity = bcfData.numbers("propensity")
+(forestOptions.numChains, forestOptions.seed) = (1, 5)
+let forest = try Bart.bartMachineBcf(try bcfData.without("propensity", "z", "y").table(), treatment: bcfData.numbers("z"), y: bcfData.numbers("y"),
+                                     options: forestOptions, bcfOptions: known, run: run)
+print(rounded(2, Report.quantiles(try forest.summaryValues().vector("ate_draws"), [0.025, 0.5, 0.975])))
+```
+
+`bcfEffects` gives the effects at new rows:
+
+<!-- R: 4299 -->
+```swift
+let twoRows = try DataTable(rows: [[0.5, 0.1], [0.5, 0.9]], names: ["x1", "x2"])
+print(rounded(2, try forest.bcfEffects(twoRows, propensity: [0.5, 0.5]).vector("cate_mean")))
+```
+
+The true average effect over the rows is about 2, and the true effects at the two new rows are 1.2 and 2.8.
 
 ### Survival times
 Survival times are fit in discrete time (Sparapani et al. 2016). The distinct times, or a given number of quantiles of them, form a grid t₁ < … < t_K.

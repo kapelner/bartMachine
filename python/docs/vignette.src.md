@@ -619,6 +619,152 @@ The rows are $\sigma^2$ and the number of leaves. The $\hat{R}$ of the number of
 thinning does not replace a longer burn-in. With `num_warm_start=5`, the first 5 burn-in iterations instead draw every tree from the root down,
 scoring the split values of all predictors (He and Hahn 2023), which can be a much faster way to a good start.
 
+## Building in the background
+
+Long chains on a large data set can take minutes or hours. The engine can run them on threads of its own, so Python need not wait for the model: you
+can see how far it is, end it early once there are enough draws, or do something else in the meantime. These are the functions for it, in the order in
+which you may need them:
+
+- `bm.bart_machine` with `wait=False` starts the chains and returns at once.
+- `bart_machine_progress` tells how many draws there are, how long the rest will take and how well the chains agree so far.
+- `bart_machine_watch` plots the draws and renews the plot until the build has ended.
+- `bart_machine_stop` ends the chains early and keeps their draws.
+- `bart_machine_wait` waits for the end and returns the model.
+
+We build the same model of the automobile data twice: once we let it end by itself, and once we stop it by hand. With `thin=100` each chain runs for
+100,250 iterations, which gives us some seconds to watch.
+
+### A natural end
+
+The call returns after a moment, long before the draws are made:
+
+```python
+import time
+
+def start():
+    return bm.bart_machine(X, y, num_samples=4000, thin=100, num_chains=4, seed=1, wait=False)
+
+natural = start()
+```
+
+`bart_machine_progress` can be called at any time. Here we look every two seconds until the chains are done:
+
+```python
+while True:
+    time.sleep(2)   # ... do something else ...
+    now = natural.bart_machine_progress()   # now.progress, now.num_samples_completed, now.convergence, ...; verbose=True prints R's message
+    if now.done:
+        break
+```
+
+The build also has a text for each look, the one that R prints. These were R's first and last:
+
+```
+833 / 4000 draws after the burn-in, 21.1% of the iterations in 2 seconds.
+Estimated time until completion: 8 seconds.
+Split R-hat (ESS): f(x) 1.036 (177), sigma^2 1.025 (269); 4 chains of 201 draws.
+Sampling error of the mean prediction: 0.000047 of the variance of y (4 chains).
+...
+4000 / 4000 draws after the burn-in, 100% of the iterations in 10 seconds (done).
+Split R-hat (ESS): f(x) 1.009 (867), sigma^2 1.005 (1188); 4 chains of 1000 draws.
+Sampling error of the mean prediction: 0.0000076 of the variance of y (4 chains).
+```
+
+What a start in the background returns is not yet a model: the fitted values and errors are calculated from all the draws, so there is nothing to
+predict with before `bart_machine_wait` has given the model. Instead of looking again and again, we could have called it at once. If you interrupt it,
+only the waiting ends: the model is still being built.
+
+```python
+natural = natural.bart_machine_wait()
+```
+
+### Convergence in the meantime
+
+The last two lines of each message are about the draws made after the burn-in so far. The first gives the split $\hat{R}$ and the effective sample
+size (ESS) of *Multiple chains*, with the same number of draws from every chain: for $f(\mathbf{x})$ at 50 training rows, of which it shows the
+largest $\hat{R}$ and the smallest ESS, and for $\sigma^2$. The second is the sampling error of the mean prediction. When the build is done, as in the
+last message above, the $\hat{R}$ of $f(\mathbf{x})$ and the sampling error are those of the summary of the model. (While a long build runs, $\hat{R}$
+is of at most 20,000 of its draws.)
+
+```python
+values = natural.summary_values()
+check(1553, rhat=values["rhat"], sampling_error=values["sampling_error"])
+{name: float(f"{values[name]:.7g}") for name in ("rhat", "sampling_error")}
+```
+<!-- R: 1553 -->
+
+`bart_machine_progress` also returns these numbers. `bart_machine_watch` plots the draws of $\sigma^2$ so far and renews the plot every five seconds
+until the build has ended:
+
+```python
+build = bm.bart_machine(X, y, num_samples=4000, num_chains=4, seed=1, wait=False)
+build.bart_machine_watch();
+```
+
+The figure is its last plot: $\sigma^2$ by iteration, one line per chain. The gray line marks the end of the burn-in, and the subtitle gives the
+$\hat{R}$ and the effective sample size of the draws after it. While the chains run, the lines grow to the right. These chains are not thinned, so
+their 1,000 draws each agree less well ($\hat{R}$ of $f(\mathbf{x})$ 1.31) than those of the model above, which are 100 iterations apart. Interrupting
+the watching does not end the build.
+
+These numbers only inform; nothing stops by itself. The sampling error does not see what is left of the burn-in. A small $\hat{R}$ does not prove
+convergence, and a large one, which is common for BART, does not mean that the model predicts badly. In our study, rules that ended the burn-in by the
+convergence of the chains hardly ever ended it except where the chains were already good after 250 iterations, and where they did not, the longer
+burn-in made the predictions worse for one function and better for another (the [vignette on the
+burn-in](https://kapelner.github.io/bartMachine/articles/burn-in.html), whose studies were run in R on the same engine, has the details). If you stop
+when $\hat{R}$ looks good, that is optional stopping: the $\hat{R}$ of the stopped model is then too optimistic.
+
+### A manual stop
+
+The same model again, but now we do not have the patience:
+
+```python
+manual = start()
+time.sleep(2)
+manual.bart_machine_stop()
+manual = manual.bart_machine_wait()
+assert 0 < manual.num_samples < 4000
+```
+
+The draws made after the burn-in stay, the same number from every chain: those that are a little behind first catch up with the furthest one. Chains
+that are less than half as far, such as those still waiting for a free core, are left out. A model that is stopped during the burn-in has no draws, so
+`bart_machine_wait` then gives an error.
+
+### The two models
+
+The model that ended by itself has all 4,000 draws. Here are their number, the $\hat{R}$ and the effective sample size of $\sigma^2$, and the error in
+the training data:
+
+```python
+sigsq = natural.convergence()
+rmse_train = natural.summary_values()["rmse_train"]
+check(1622, natural=[natural.num_samples, sigsq.rhat, sigsq.ess_bulk, rmse_train])
+natural.num_samples, round(sigsq.rhat, 2), round(sigsq.ess_bulk, 2), round(rmse_train, 3)
+```
+<!-- R: 1622 -->
+
+When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an $\hat{R}$ of 1.02 and an effective sample size of 314, and the
+same error in the training data. So its intervals are a little less precise. How many draws there are at a manual stop depends on how fast the
+computer is and on when you stop, so this page does not print them. But a stopped model is not lost to reproducibility: it is exactly the one that a
+run with that many draws gives.
+
+```python
+again = bm.bart_machine(X, y, num_samples=manual.num_samples, thin=100, num_chains=manual.num_chains, seed=1)
+same = np.array_equal(again.predict(X), manual.predict(X))
+check(1646, same=same)
+same
+```
+<!-- R: 1646 -->
+
+Four more things are good to know:
+
+- A model can be saved when `bart_machine_wait` has returned it, not while it is built. The chains end with the program.
+- The threads of the chains are those of the call that started them. Leave one or two cores free if you want to go on working in the meantime.
+- Building in the background works for the other kinds of models too: responses with more than two classes, the cross-validation of hyperparameters
+  and the models of *Models built on the fits*. If a model has several forests, a stop leaves all of them with the same draws. Where one step needs
+  the result of another, a stop before the last step is an error, because there is nothing to use yet: the folds of a cross-validation come before the
+  final model, and the propensity scores before the effects.
+- Only `bm.k_fold_cv` cannot run in the background: it returns errors, not a model, and some of the folds alone would give none.
+
 ## Credible intervals and prediction intervals
 
 If we believe the priors and the model, the posterior draws give the approximate posterior distribution of $f(\mathbf{x})$, and their quantiles are
@@ -1179,10 +1325,340 @@ Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is do
 
 # Extensions of the model
 
-Version 2.3.0 of R's package extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses and
-noise whose variance depends on the predictors (the subsections "A Linear Part and Random Intercepts", "Censored Responses" and "Heteroskedastic BART"
-of R's vignette). The package has them too: `bm.bart_machine_extended` gives models with these additions, with R's numbers. Their examples are in R's
-vignette; here several models are averaged, as in R's last subsection.
+This section extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses, noise whose variance
+depends on the predictors, a transformed response, quantiles, errors of any shape and counts; and several models can be averaged.
+
+## A linear part and random intercepts
+
+The model can have a linear part and random intercepts beside the sum of trees, as stan4bart (Dorie et al. 2022) does with Stan:
+$Y = X_{\text{lin}}\beta + b_g + f(\mathbf{x}) + \varepsilon$, with $\beta \sim N(0, \mathbf{I})$ on standardized covariates, $b_g \sim N(0, \tau^2)$
+and a half-Cauchy prior on $\tau$. This prior is new in version 2.4.0. The inverse gamma prior of $\tau^2$ that version 2.3.0 had kept $\tau^2$ too
+large: in simulations with 20 groups its 95% interval held the true value in about 78% of the data sets, now in 92 to 97%. With many small groups that
+differ little $\tau^2$ mixes slowly, so look at its effective sample size (`bart_machine_convergence_diagnostics()` reports it) before you use its
+interval.
+
+Each iteration adds conjugate Gibbs steps after the trees, so no Stan is needed. The columns named in `linear_covariates` and `random_intercepts` are
+then not predictors of the trees, which keeps $\beta$ identified. Predictions, credible and prediction intervals include both parts; a group that is
+not in the training data gets the intercept 0, and its prediction interval the extra variance $\tau^2$. Here `x1` is linear and `g` has eight groups
+(300 rows drawn by R with `set.seed(1)`; `get_linear_part` gives the draws of both parts):
+
+```python
+clinics = read("random_intercepts.csv")
+mixed = bm.bart_machine(clinics[["x1", "x2", "g"]], clinics["y"], linear_covariates="x1", random_intercepts="g", seed=1, num_chains=1)
+linear_part = mixed.get_linear_part()
+beta = np.quantile(linear_part["beta"], [0.025, 0.5, 0.975])
+check(2919, beta=beta)
+beta.round(6)
+```
+<!-- R: 2919 -->
+
+```python
+true_intercepts = pd.read_csv(DATA / "random_intercepts_groups.csv")["intercept"]
+correlation = np.corrcoef(true_intercepts, linear_part["random_intercepts"].mean(axis=0))[0, 1]
+check(2936, correlation=correlation)
+round(correlation, 3)
+```
+<!-- R: 2936 -->
+
+The true slope is 3, and the second number is the correlation of the estimated with the true intercepts. The same works for classification, where the
+linear part is on the probit scale and the latent variables of the probit model carry it.
+
+## Censored responses
+
+For an accelerated failure time model, give the logarithms of the survival or censoring times as the response and the right-censored rows in
+`censored`; `y_upper` instead gives interval censoring. In every iteration the sampler draws each censored response from its normal distribution
+truncated to the interval in which it is known to lie, before the trees are updated, as classification draws its latent variables. Predictions are of
+the uncensored response. Ignoring the censoring biases the fit downward (35% of the 400 rows here are censored; the true values are 1.2, 2.0 and 2.8):
+
+```python
+times = pd.read_csv(DATA / "censored.csv")
+covariates = times[["x1", "x2"]]
+aft = bm.bart_machine(covariates, times["y"], censored=times["censored"] == 1, seed=2, num_chains=1)
+naive = bm.bart_machine(covariates, times["y"], seed=2, num_chains=1)
+grid = pd.DataFrame({"x1": [0.1, 0.5, 0.9], "x2": 0.5})
+table = np.array([aft.predict(grid)["mean"], naive.predict(grid)])
+check(2959, table=table)
+pd.DataFrame(table.round(2), index=["aft", "naive"])
+```
+<!-- R: 2959 -->
+
+`bart_machine_aft_survival` gives the survival curves of such a model with the summaries of *Survival times*. In every posterior draw the log-time is
+normal with the draw's mean $f(\mathbf{x})$ and standard deviation $\sigma$, so $S(t \mid \mathbf{x})$ is the mean over the draws of
+$1 - \Phi((\log t - f(\mathbf{x}))/\sigma)$, the median survival time of a draw is $\exp(f(\mathbf{x}))$, and the restricted mean survival time is the
+area under $S$ (computed by the trapezoid rule on the given times). The probabilities of surviving 5, 10, 20 and 40 units of time, a row per new row:
+
+```python
+curves = aft.bart_machine_aft_survival(grid, times=[5, 10, 20, 40])
+check(2991, survival=curves["survival_mean"].T)
+curves["survival_mean"].T.round(3)
+```
+<!-- R: 2991 -->
+
+and the median survival times with their intervals:
+
+```python
+median = np.column_stack([curves[f"median_{name}"] for name in ("estimate", "lower", "upper")])
+check(3001, median=median)
+pd.DataFrame(median.round(6), columns=["estimate", "lower", "upper"])
+```
+<!-- R: 3001 -->
+
+The true median survival times are $\exp(1.2) = 3.3$, $\exp(2) = 7.4$ and $\exp(2.8) = 16.4$.
+
+For survival times, *Survival times* below models the hazard in discrete time instead.
+
+## Heteroskedastic BART
+
+With `heteroskedastic=True` the noise variance depends on $\mathbf{x}$: $s^2(\mathbf{x})$ is the prior estimate of $\sigma^2$ times the product of the
+leaf values of a second forest of `num_variance_trees` trees (50) with inverse gamma leaves (Pratola et al. 2020), whose prior is that of the variance
+forest of stochtree. The mean forest's leaf updates and Metropolis-Hastings ratios then weight each row by $1/s^2(\mathbf{x})$, and the variance
+forest is updated in the same iteration from the squared residuals, on the logarithmic scale. `variance_prior_sd` sets how much the noise may vary a
+priori. Prediction intervals use the $s^2(\mathbf{x})$ of each row, and `bart_machine_get_sd_posterior` gives the posterior of $s(\mathbf{x})$. The
+mean of its draws at three new rows:
+
+```python
+noisy = pd.read_csv(DATA / "heteroskedastic.csv")
+het = bm.bart_machine(noisy[["x1", "x2"]], noisy["y"], heteroskedastic=True, seed=4, num_chains=1)
+new = pd.DataFrame({"x1": 0.5, "x2": [0.1, 0.5, 0.9]})
+sd_hat = het.bart_machine_get_sd_posterior(new).mean(axis=1)
+check(3031, sd=sd_hat)
+sd_hat.round(2)
+```
+<!-- R: 3031 -->
+
+and the prediction intervals there:
+
+```python
+predicted = het.predict(new)
+intervals = np.column_stack([predicted["prediction_lower"], predicted["prediction_upper"]])
+check(3044, pi=intervals)
+intervals.round(2)
+```
+<!-- R: 3044 -->
+
+The true standard deviations are 0.2, 0.6 and 1.0.
+
+When the noise grows with a predictor, a model with one $\sigma^2$ is wrong in two ways. Its prediction intervals have one width everywhere, too wide
+where the noise is small and too narrow where it is large; and the noisiest rows pull its estimate of the mean as hard as the quietest ones. Here the
+mean is linear, $5x_1 + 3x_2$, and the standard deviation is $0.05 + 2.5x_1^2$, growing with $x_1$; $x_3$ is noise:
+
+```python
+train, test = pd.read_csv(DATA / "growing_noise_train.csv"), pd.read_csv(DATA / "growing_noise_test.csv")
+predictors = ["x1", "x2", "x3"]
+plain = bm.bart_machine(train[predictors], train["y"], seed=6, num_chains=1)
+het = bm.bart_machine(train[predictors], train["y"], heteroskedastic=True, seed=6, num_chains=1)
+```
+
+The residual plot of the model with one $\sigma^2$ shows the problem at once: the residuals fan out as the fitted values grow, which they would not if
+the noise had one variance.
+
+```python
+plain.check_assumption_homoskedasticity(train[predictors], tests="white");
+```
+
+The spread of the residuals grows with the fitted values, the sign that `heteroskedastic=True` is needed. On new data, the heteroskedastic model
+estimates the mean better, since it weights each row by $1/s^2(\mathbf{x})$ (the error is that of the posterior mean against the true mean, which a
+simulation knows):
+
+```python
+def rmse_of_mean(y_hat):
+    return np.sqrt(np.mean((5 * test["x1"] + 3 * test["x2"] - y_hat) ** 2))
+
+predicted = het.predict(test[predictors])
+errors = [rmse_of_mean(plain.predict(test[predictors])), rmse_of_mean(predicted["mean"])]
+check(3106, errors=errors)
+dict(zip(["plain", "heteroskedastic"], np.round(errors, 3)))
+```
+<!-- R: 3106 -->
+
+and its 95% prediction intervals hold near 95% of new responses wherever they are, while those of the model with one $\sigma^2$ hold all of them where
+the noise is low and 0.711 where it is high (the three groups of new rows have the lowest, the middle and the highest third of the standard
+deviations):
+
+```python
+noise = 0.05 + 2.5 * test["x1"] ** 2
+third = pd.qcut(noise, 3, labels=["low", "middle", "high"])
+
+def coverage(lower, upper):
+    return ((test["y"] >= lower) & (test["y"] <= upper)).groupby(third, observed=True).mean()
+
+coverages = pd.DataFrame({"plain": coverage(*plain.calc_prediction_intervals(test[predictors]).T),
+                          "heteroskedastic": coverage(predicted["prediction_lower"], predicted["prediction_upper"])}).T
+check(3121, coverage=coverages)
+coverages.round(3)
+```
+<!-- R: 3121 -->
+
+**The tests on these data.** The three tests of `check_assumption_homoskedasticity` are described, with their error rates, in *Constant variance*. On
+the data of the example, all three reject constant variance, the BART test with the smallest $p$-value that 50 permutations allow:
+
+```python
+variance = plain.check_assumption_homoskedasticity(train[predictors], seed=6, plot=False)
+check(3144, table=table_rows(variance))
+print(variance)
+```
+<!-- R: 3144 -->
+
+and with the same predictors and constant noise none does:
+
+```python
+plain_flat = bm.bart_machine(train[predictors], train["y_flat"], seed=6, num_chains=1)
+variance_flat = plain_flat.check_assumption_homoskedasticity(train[predictors], seed=6, plot=False)
+check(3158, table=table_rows(variance_flat))
+print(variance_flat)
+```
+<!-- R: 3158 -->
+
+## Transforming the response
+
+For a positive, right-skewed response whose spread grows with its mean there is a second remedy besides the variance forest: a model of $\log y$. If
+the effects and the noise are multiplicative, $y = \exp(f(\mathbf{x}) + \varepsilon)$ with $\varepsilon \sim N(0, \sigma^2)$, the logarithm makes the
+noise constant and often the mean simpler, which the variance forest cannot do. With `response_transform="log"` the model is fitted to $\log y$ and
+predicts on the scale of $y$:
+
+```python
+log_fit = bm.bart_machine(train[predictors], train["y_mult"], response_transform="log", seed=8, num_chains=1)
+predicted = log_fit.predict(test[predictors])   # mean, and the ends prediction_lower and prediction_upper
+```
+
+`predict` gives the conditional mean of $y$, which is $\exp(f(\mathbf{x}) + \sigma^2 / 2)$, averaged over the posterior draws; the exponential of a
+prediction of $\log y$ would only estimate the conditional median. `bm.k_fold_cv` takes the same option, and its errors are on the scale of $y$ too.
+
+The table compares the three models on two simulations in which the spread of $y$ grows with its mean. Where the effects are multiplicative, the model
+of $\log y$ had the smallest error in all 20 data sets. Where the mean is additive on the scale of $y$, it had a larger error than the heteroskedastic
+model in all 20.
+
+| Data | Model | RMSE of the mean | Coverage of y | Width |
+|---|---|---|---|---|
+| multiplicative, `y = exp(0.7 * u(x) + e)` | one variance | 0.561 (0.020) | 89.2% | 2.81 |
+| | heteroskedastic | 0.538 (0.010) | 89.4% | 2.59 |
+| | model of log(y) | 0.308 (0.009) | 89.3% | 2.45 |
+| additive, `y = g(x) + e` | one variance | 1.248 (0.023) | 89.6% | 12.89 |
+| | heteroskedastic | 1.156 (0.016) | 89.3% | 12.54 |
+| | model of log(y) | 1.582 (0.025) | 90.2% | 13.84 |
+
+The RMSE is that of the estimated mean of $y$ against the true one (standard error in parentheses); the coverage and the mean width are those of the
+90% prediction intervals, on the scale of $y$. The noise `e` has the standard deviation 0.5 in the first simulation and $0.25g(\mathbf{x})$ in the
+second; $g$ is the Friedman function of 10 uniform predictors and $u = (g - 14.4) / 4.9$. These are means over 20 data sets with 1,000 rows and 1,000
+test rows, default settings and one chain, run in R on the same engine.
+
+The tests of constant variance cannot tell the two cases apart: Breusch-Pagan and White rejected for the model with one $\sigma^2$ in all 40 data
+sets. Therefore try `heteroskedastic=True` first, since it keeps the scale of $y$; for a positive, right-skewed response fit the model of $\log y$
+too, and keep the one that predicts better out of sample, with both errors on the scale of $y$. For a response with zeros, *Responses with many zeros*
+has a model of its own. With a model of $\log y$, variable importance, interactions and covariate tests are about $\log y$.
+
+## Quantiles, errors of any shape and counts
+
+The models so far describe the mean of a continuous response with normal noise. Three options, in Python since version 2.4.0, replace this part of the
+model and keep the trees.
+
+### Quantiles
+
+With `quantile=p` the trees model the $p$ quantile of the response instead of its mean (Kindo et al. 2016). The errors then have an asymmetric Laplace
+distribution whose $p$ quantile is 0, which makes the fit minimize the check loss of quantile regression, and which is a mixture of normals (Kozumi
+and Kobayashi 2011), so that the trees are updated as usual. Here the noise is skewed and its spread grows with `x1`: $y = 4x_1 + (0.5 + x_1)E$ with
+$E$ exponential (500 rows drawn by R with `set.seed(11)`). The 0.05 and the 0.95 quantile at three new rows, each beside the true one:
+
+```python
+skewed, fresh = pd.read_csv(DATA / "skewed_train.csv"), pd.read_csv(DATA / "skewed_test.csv")
+X_skew, X_fresh = skewed[["x1", "x2"]], fresh[["x1", "x2"]]
+q05, q95 = (bm.bart_machine(X_skew, skewed["y_skew"], quantile=p, seed=11, num_chains=1) for p in (0.05, 0.95))
+three_rows = pd.DataFrame({"x1": [0.1, 0.5, 0.9], "x2": 0.5})
+
+def truth(p):
+    return 4 * three_rows["x1"] + (0.5 + three_rows["x1"]) * -np.log(1 - p)
+
+table = pd.DataFrame({"q05": q05.predict(three_rows)["mean"], "true_q05": truth(0.05), "q95": q95.predict(three_rows)["mean"], "true_q95": truth(0.95)})
+check(3236, table=table)
+table.round(2)
+```
+<!-- R: 3236 -->
+
+The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the lower
+and above the upper one:
+
+```python
+beyond = [np.mean(fresh["y_skew"] < q05.predict(X_fresh)["mean"]), np.mean(fresh["y_skew"] > q95.predict(X_fresh)["mean"])]
+check(3260, beyond=beyond)
+np.round(beyond, 3)
+```
+<!-- R: 3260 -->
+
+About 7.5% of the responses are beyond each end instead of 5%, so the interval contains 85% of them, not 90%. With 500 rows, two quantiles this far
+out leave the trees only about 25 responses each beyond them. The estimate of a quantile with few responses beyond it, here the upper one, is
+uncertain. Its credible intervals are not automatically calibrated either, because the asymmetric Laplace distribution is a device and not a model of
+the noise (Yang, Wang and He 2016): in our simulation with right-skewed noise (`calibration/quantile_bart/` in the repository) the 95% intervals of
+the 0.95 quantile covered it only 72 to 76% of the time. Models of different quantiles are fitted separately, so their predictions can cross.
+`bm.k_fold_cv` reports the check loss, by which settings can be compared; the default of $k$ is 5 for these models.
+
+### Errors of any shape
+
+If the shape of the noise is unknown but the same for all rows, `nonparametric_errors=True` estimates it along with the trees, as a Dirichlet-process
+mixture of normals (George et al. 2019). The noise may then be skewed, heavy-tailed or have several modes. `get_error_density` gives the estimated
+density, for errors whose mean is 0. In this example the errors are exponential; the table has the true density at five errors, its estimate and a 95%
+credible interval:
+
+```python
+any_shape = bm.bart_machine(X_skew, skewed["y_exp"], nonparametric_errors=True, seed=12, num_chains=1)
+errors_at = np.array([-1.5, -0.75, 0, 1, 3])
+density = any_shape.get_error_density(errors_at)
+table = pd.DataFrame({"error": errors_at, "truth": np.where(errors_at >= -1, np.exp(-(errors_at + 1)), 0), "estimate": density["density"],
+                      "ci_lower": density["intervals"][:, 0], "ci_upper": density["intervals"][:, 1]})
+check(3286, table=table)
+table.round(3)
+```
+<!-- R: 3286 -->
+
+We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
+intervals:
+
+```python
+normal = bm.bart_machine(X_skew, skewed["y_exp"], seed=12, num_chains=1)
+predicted = any_shape.predict(X_fresh)
+
+def misses(lower, upper):
+    return [np.mean(fresh["y_exp"] < lower), np.mean(fresh["y_exp"] > upper)]
+
+table = np.array([misses(predicted["prediction_lower"], predicted["prediction_upper"]), misses(*normal.calc_prediction_intervals(X_fresh).T)])
+check(3304, misses=table)
+pd.DataFrame(table.round(3), index=["any_shape", "normal"], columns=["below", "above"])
+```
+<!-- R: 3304 -->
+
+The estimate follows the skewed density, smoothed where the true one jumps from 0 to its peak at $-1$. The 95% prediction intervals of both models
+contain about 95 to 97% of new responses, but those of the model with normal errors miss on one side only: they reach down to values that never occur
+and are too short above. Prediction intervals are the quantiles of the mixture. If the noise also changes with the predictors, use `quantile=p` or
+`heteroskedastic=True` instead: the options cannot be combined.
+
+### Counts
+
+`bm.bart_machine_count` fits counts with log-linear trees (Murray 2021): the logarithm of the rate is a sum of trees. The counts are Poisson, or with
+`family="negative_binomial"` vary more, with variance $\mu + \mu^2 / \kappa$ for the mean $\mu$ and a $\kappa$ drawn with the trees. If the counts
+were made over different times or populations, give these as `exposure`. Here 500 counts of visits over 1 to 5 hours have the rate $\exp(1 + x_1)$ per
+hour and $\kappa = 2$; the predictions are for 1, 1 and 4 hours:
+
+```python
+visits = pd.read_csv(DATA / "visits.csv")
+visit_model = bm.bart_machine_count(visits[["x1", "x2"]], visits["visits"], family="negative_binomial", exposure=visits["hours"], seed=13, num_chains=1)
+expected = visit_model.predict(three_rows, exposure=[1, 1, 4])
+table = pd.DataFrame({"truth": np.array([1, 1, 4]) * np.exp(1 + three_rows["x1"]), "y_hat": expected["mean"], "ci_lower": expected["lower"],
+                      "ci_upper": expected["upper"], **{name: expected[name] for name in ("pi_lower", "pi_upper", "prob_zero")}})
+check(3333, table=table)
+table.round(2)
+```
+<!-- R: 3333 -->
+
+```python
+kappa = np.quantile(visit_model.summary_values()["dispersion"], [0.025, 0.5, 0.975])
+check(3349, kappa=kappa)
+kappa.round(2)
+```
+<!-- R: 3349 -->
+
+`y_hat` is the expected count at the given exposure, with its credible interval; `pi_lower` and `pi_upper` are the ends of the prediction interval of
+a new count, and `prob_zero` is the probability of a zero. The last line has the 0.025, 0.5 and 0.975 quantiles of the draws of $\kappa$.
+*Calibration* above shows how to find out whether a Poisson model is enough. The same log-linear trees are a method for more than two classes too
+(`logit`, in *More than two classes*).
 
 ## Averaging several models
 
@@ -1420,15 +1896,141 @@ follows the dashed line.
 
 ## More than two classes
 
-R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette (R draws its training sample
-with its random numbers, `sample(150, 100)` after `set.seed(1)`); the package has multiclass classification (`bm.bart_machine` with a response of
-three or more classes, or `bm.bart_machine_multiclass`, with R's methods `"sequential"`, `"probit_independent"`, the default, and `"probit"`), but
-this example is left out. The package's guide (`docs/guide.ipynb`) shows such a model.
+A response with $K > 2$ classes gives a multiclass model, chosen by `multiclass_method`. `sequential` fits $K-1$ probit models: in the order of
+`class_order` (by default that of the classes), model $k$ is fit to the records of classes $k, \ldots, K$ and gives
+$q_k(\mathbf{x}) = P(Y = k \mid Y \ge k, \mathbf{x})$, so that $P(Y = k \mid \mathbf{x}) = q_k(\mathbf{x}) \prod_{j<k} (1 - q_j(\mathbf{x}))$. The
+models have independent posteriors, so every combination of their draws is a posterior draw of the class probabilities. `probit_independent` (the
+default) is the multinomial probit of Kindo, Wang and Peña (2016) with independent latent utilities $W_k \sim N(G_k(\mathbf{x}), 1)$, one sum of trees
+per class and no reference class, and `probit` the multinomial probit with $K-1$ correlated utilities relative to `reference_class` and their
+covariance matrix (whose first diagonal element is 1), drawn from its full conditional in the parameterisation of McCulloch, Polson and Rossi (2000),
+which keeps every step an exact Gibbs step. In every method each forest is updated by an ordinary BART step, so the Gibbs sampler draws from the exact
+posterior. Predictions are a probability per row and class, the posterior draws also have one per draw, and credible intervals two ends per row and
+class.
+
+The example is the `iris` data (Fisher 1936), split by R into 100 training and 50 test rows. The probabilities of the classes setosa, versicolor and
+virginica at three test rows:
+
+```python
+iris_train, iris_test = pd.read_csv(DATA / "iris_train.csv"), pd.read_csv(DATA / "iris_test.csv")
+measures = list(iris_train.columns[:4])
+mc = bm.bart_machine(iris_train[measures], iris_train["Species"], multiclass_method="sequential", seed=1, num_chains=1)
+probabilities = mc.predict(iris_test[measures].iloc[[0, 19, 39]])
+check(3915, probabilities=probabilities)
+pd.DataFrame(probabilities.round(3), columns=mc.classes)
+```
+<!-- R: 3915 -->
+
+and the share of misclassified test rows, the multiclass Brier score and the log loss:
+
+```python
+def test_errors(model):
+    r = model.bart_predict_for_test_data(iris_test[measures], iris_test["Species"])
+    return [float(np.ravel(r[name])[0]) for name in ("misclassified", "brier", "log_loss")]
+
+errors = test_errors(mc)
+check(3929, errors=errors)
+np.round(errors, 3)
+```
+<!-- R: 3929 -->
+
+With `probit_independent` the same split gives misclassification 0.040, Brier score 0.068 and log loss 0.166, and with `probit` 0.040, 0.058 and
+0.131. The calibration study compares the methods in five simulations and on seven real data sets with 3 to 26 classes. In the simulations they are
+practically equally accurate. On most of the real data one of the two probit methods is the best of the three; `sequential` is on `iris` and
+`wine_red`, by little. The fit of `sequential` also depends on the order of the classes: in the study, reversing the order changed the probabilities
+on average about as much as moving the reference class of `probit` did, by 0.05 at most. `sequential` is the fastest and `probit_independent` the
+slowest, as it has to integrate for the class probabilities; the difference matters most with many classes. The default is nevertheless
+`probit_independent`, which treats all classes alike; `sequential` suits classes with a natural order (such as ordered categories) and large problems
+where time matters, and `probit` a few classes whose alternatives may be correlated.
+
+A fourth method, `logit`, is multinomial logistic regression with log-linear trees (Murray 2021):
+$P(Y = k \mid \mathbf{x}) = f_k(\mathbf{x}) / \sum_l f_l(\mathbf{x})$, with a sum of trees for the logarithm of each $f_k$. It treats all classes
+alike and needs no integration. On the same split:
+
+```python
+logit = bm.bart_machine(iris_train[measures], iris_train["Species"], multiclass_method="logit", seed=1, num_chains=1)
+errors = test_errors(logit)
+check(3964, errors=errors)
+np.round(errors, 3)
+```
+<!-- R: 3964 -->
+
+In the calibration study it had a lower log loss than the default on five of the seven real data sets, but was slightly worse in six of seven
+simulations, took longer, and with 26 classes its 95% credible intervals held the true probability only 90% of the time. So consider it when good
+class probabilities matter most, and compare it with the default on your own data.
+
+The functions that tune, test and explain a model work for multiclass models too, all computed in the engine. The cross-validation of hyperparameters
+tries a grid of numbers of trees, $k$ and $\alpha$ by the out-of-fold class probabilities (by default their multiclass Brier score); the covariate
+test compares the in-sample multiclass Brier score of the model with those of models fit with the covariates permuted (one test for all classes); the
+partial dependence is that of every class probability, one panel per class; and the convergence diagnostics report $\hat{R}$ and the effective sample
+size of the number of leaves of every forest and of every class probability at the rows they check.
+
+The grid, with $k$, the number of trees, the Brier score and the log loss, the best setting first:
+
+```python
+cv = bm.bart_machine_cv(iris_train[measures], iris_train["Species"], num_trees_cvs=[20, 50], k_cvs=[1, 2], k_folds=3, seed=1, num_chains=1)
+cv_stats = pd.DataFrame(cv.cv_stats)[["k", "num_trees", "brier_score", "log_loss"]]
+check(3995, cv_stats=cv_stats)
+cv_stats.round(3)
+```
+<!-- R: 3995 -->
+
+The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
+
+```python
+mc = bm.bart_machine(iris_train[measures], iris_train["Species"], seed=1, num_chains=1)
+at = iris_train["Petal.Length"].quantile([0.1, 0.5, 0.9]).to_numpy()
+pd_length = mc.pd_plot(iris_train[measures], "Petal.Length", at).averages.mean(axis=1)
+check(4008, pd=pd_length)
+pd_length.round(3)
+```
+<!-- R: 4008 -->
+
+And the $p$-value of the test of the petal width:
+
+```python
+width_test = bm.cov_importance_test(iris_train[measures], iris_train["Species"], "Petal.Width", num_permutations=20, seed=1, num_chains=1)
+check(4021, p_value=width_test.p_value)
+width_test.p_value
+```
+<!-- R: 4021 -->
+
+All 20 models with the petal width permuted fit the training data worse than the model (the smallest possible p-value with 20 permutations, 1/21).
 
 ## Ordinal responses
 
-R's vignette then models an ordered response of three or more levels, by a cumulative probit model (or a complementary log-log one) whose cutpoints
-are drawn with the trees. The package fits it by `bm.bart_machine_ordinal`; for the example see R's vignette.
+An ordered response with three or more levels gives a cumulative probit model: level $k$ is observed when
+$c_{k-1} < f(\mathbf{x}) + \varepsilon \le c_k$, $\varepsilon \sim N(0, 1)$, with $c_1 = 0$ (the trees carry the location). The latent variables are
+drawn between their cutpoints, and the cutpoints by a random-walk Metropolis step on the logarithms of their gaps with the latent variables integrated
+out (Cowles 1996). The probit link is the default. `ordinal_link="cloglog"` gives instead the cumulative complementary log-log model,
+$P(y \le k) = 1 - \exp(-\exp(c_k - f(\mathbf{x})))$, as in Alam and Linero (2025): the sampler draws for each row a latent exponential time with rate
+$\lambda(\mathbf{x}) = e^{-f(\mathbf{x})}$ between $e^{c_{k-1}}$ and $e^{c_k}$, and the trees' leaves are the logarithms of gamma-distributed factors
+of $\lambda$, so every step is a conjugate Gibbs or Metropolis step. The link matters mostly for the intervals: on data simulated with one link, the
+95% intervals of the class probabilities of the model with the other link cover too little, most of all in the outermost levels, and the more so the
+more data there are, while they are conservative with the right link. The log loss barely differs, so it is a poor guide to the link; the error of the
+probabilities differs more, and increasingly with $n$.
+
+`bm.bart_machine_ordinal` fits these models. Here a grade from poor to excellent rises with `x1` (500 rows drawn by R with `set.seed(3)`). The
+probabilities of the four levels at a low and a high `x1`:
+
+```python
+grades = pd.read_csv(DATA / "ordinal.csv")
+levels = ["poor", "fair", "good", "excellent"]
+ordinal = bm.bart_machine_ordinal(grades[["x1", "x2"]], grades["y"], levels=levels, seed=3, num_chains=1)
+probabilities = ordinal.predict(pd.DataFrame({"x1": [0.1, 0.9], "x2": 0.5}))["class_probs"]
+check(4060, probabilities=probabilities)
+pd.DataFrame(probabilities.round(3), columns=levels)
+```
+<!-- R: 4060 -->
+
+The posterior means of the cutpoints, which `get_cutpoints` gives:
+
+```python
+cutpoints = ordinal.get_cutpoints().mean(axis=0)
+check(4075, cutpoints=cutpoints)
+cutpoints.round(2)
+```
+<!-- R: 4075 -->
+
 
 # Models built on the fits
 
@@ -1544,9 +2146,46 @@ points are the observed covariates.
 
 ## Bayesian causal forests
 
-R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the prognostic
-part and another for the effect of the treatment, in one Gibbs sampler (R's `bart_machine_bcf`, and `bart_machine_causal(method = "bcf")`). The
-package fits it by `bm.bart_machine_bcf`, with R's draws; for the example see R's vignette.
+`bm.bart_machine_bcf` fits the Bayesian causal forest of Hahn, Murray and Carvalho (2020),
+$Y = \mu(\mathbf{x}, \hat\pi) + b(\mathbf{x})Z + \varepsilon$ for a binary treatment $Z$, in one Gibbs sampler with two forests. The forest of the
+effect $b(\mathbf{x})$ has 50 shallow trees ($\alpha = 0.25$, $\beta = 3$), and its leaf updates weight each row by $Z^2$, so only treated rows inform
+it. The propensity score $\hat\pi$, estimated by a probit bartMachine unless it is given, is a predictor of $\mu$. In R the function for causal
+effects offers it too, as `method = "bcf"`; here it is this function that gives the same results.
+
+On the data of *Causal effects*, $f(\mathbf{x}, 0) = \mu(\mathbf{x})$ and $f(\mathbf{x}, 1) = \mu(\mathbf{x}) + b(\mathbf{x})$, whose second forest
+shrinks the effect toward homogeneity. The averages and the overlap flags are as there:
+
+```python
+causal_data = pd.read_csv(DATA / "causal.csv")
+bcf = bm.bart_machine_bcf(causal_data[["x1", "x2"]], causal_data["z"], causal_data["y"], seed=1, num_chains=4)
+e, values = bcf.estimates, bcf.summary_values()
+check(4252, estimates=np.column_stack([e[name] for name in ("estimate", "sd", "lower", "upper", "n")]), treated=values["num_treated"], flagged=values["num_flagged"])
+print(bcf)
+```
+<!-- R: 4252 -->
+
+The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the
+average effect:
+
+```python
+effects_data = pd.read_csv(DATA / "bcf.csv")
+forest = bm.bart_machine_bcf(effects_data[["x1", "x2"]], effects_data["z"], effects_data["y"], propensity=effects_data["propensity"], seed=5, num_chains=1)
+ate = np.quantile(forest.summary_values()["ate_draws"], [0.025, 0.5, 0.975])
+check(4284, ate=ate)
+ate.round(2)
+```
+<!-- R: 4284 -->
+
+`bcf_effects` gives the effects at new rows:
+
+```python
+effects = forest.bcf_effects(pd.DataFrame({"x1": 0.5, "x2": [0.1, 0.9]}), propensity=[0.5, 0.5])["cate_mean"]
+check(4299, effects=effects)
+effects.round(2)
+```
+<!-- R: 4299 -->
+
+The true average effect over the rows is about 2, and the true effects at the two new rows are 1.2 and 2.8.
 
 ## Survival times
 

@@ -758,6 +758,150 @@ The rows are $\sigma^2$ and the number of leaves. The $\hat{R}$ of the number of
 thinning does not replace a longer burn-in. With `num_warm_start => 5`, the first 5 burn-in iterations instead draw every tree from the root down,
 scoring the split values of all predictors (He and Hahn 2023), which can be a much faster way to a good start.
 
+## Building in the background
+
+Long chains on a large data set can take minutes or hours. The engine can run them on threads of its own, so Erlang need not wait for the model: you
+can see how far it is, end it early once there are enough draws, or do something else in the meantime. These are the functions for it, in the order in
+which you may need them:
+
+- `bartmachine:bart_machine/3` with `wait => false` starts the chains and returns at once.
+- `bartmachine:bart_machine_progress/1` tells how many draws there are, how long the rest will take and how well the chains agree so far.
+- `bartmachine:bart_machine_watch/2` plots the draws and renews the plot until the build has ended.
+- `bartmachine:bart_machine_stop/1` ends the chains early and keeps their draws.
+- `bartmachine:bart_machine_wait/1` waits for the end and returns the model.
+
+We build the same model of the automobile data twice: once we let it end by itself, and once we stop it by hand. With `thin => 100` each chain runs
+for 100,250 iterations, which gives us some seconds to watch.
+
+### A natural end
+
+The call returns after a moment, long before the draws are made:
+
+```erlang
+Start = fun() -> bartmachine:bart_machine(X, Y, Options(1, 4, #{num_samples => 4000, thin => 100, wait => false})) end,
+{ok, NaturalBuild} = Start().
+```
+
+`bartmachine:bart_machine_progress/1` can be called at any time. Here we look every two seconds until the chains are done:
+
+```erlang
+Look = fun Again() ->
+    timer:sleep(2000),   % ... do something else ...
+    {ok, #{done := Done}} = bartmachine:bart_machine_progress(NaturalBuild),   % also progress, convergence, ...; verbose => true prints R's message
+    Done orelse Again()
+end,
+true = Look().
+```
+
+The build also has a text for each look, the one that R prints. These were R's first and last:
+
+```
+833 / 4000 draws after the burn-in, 21.1% of the iterations in 2 seconds.
+Estimated time until completion: 8 seconds.
+Split R-hat (ESS): f(x) 1.036 (177), sigma^2 1.025 (269); 4 chains of 201 draws.
+Sampling error of the mean prediction: 0.000047 of the variance of y (4 chains).
+...
+4000 / 4000 draws after the burn-in, 100% of the iterations in 10 seconds (done).
+Split R-hat (ESS): f(x) 1.009 (867), sigma^2 1.005 (1188); 4 chains of 1000 draws.
+Sampling error of the mean prediction: 0.0000076 of the variance of y (4 chains).
+```
+
+What a start in the background returns is not yet a model: the fitted values and errors are calculated from all the draws, so there is nothing to
+predict with before `bartmachine:bart_machine_wait/1` has given the model. Instead of looking again and again, we could have called it at once. If you
+interrupt it, only the waiting ends: the model is still being built.
+
+```erlang
+{ok, Natural} = bartmachine:bart_machine_wait(NaturalBuild).
+```
+
+### Convergence in the meantime
+
+The last two lines of each message are about the draws made after the burn-in so far. The first gives the split $\hat{R}$ and the effective sample
+size (ESS) of *Multiple chains*, with the same number of draws from every chain: for $f(\mathbf{x})$ at 50 training rows, of which it shows the
+largest $\hat{R}$ and the smallest ESS, and for $\sigma^2$. The second is the sampling error of the mean prediction. When the build is done, as in the
+last message above, the $\hat{R}$ of $f(\mathbf{x})$ and the sampling error are those of the summary of the model. (While a long build runs, $\hat{R}$
+is of at most 20,000 of its draws.)
+
+```erlang
+{ok, #{rhat := NaturalRHat, sampling_error := NaturalError, rmse_train := NaturalRmse}} = bartmachine:summary_values(Natural),
+io:format("rhat ~s sampling_error ~s~n", [float_to_list(V, [{scientific, 6}]) || V <- [NaturalRHat, NaturalError]]).
+```
+<!-- R: 1553 -->
+
+`bartmachine:bart_machine_progress/1` also returns these numbers. `bartmachine:bart_machine_watch/2` plots the draws of $\sigma^2$ so far and renews
+the plot every five seconds until the build has ended; your function gets each plot, here to save it:
+
+```erlang
+{ok, WatchedBuild} = bartmachine:bart_machine(X, Y, Options(1, 4, #{num_samples => 4000, wait => false})),
+{ok, #{done := true}} = bartmachine:bart_machine_watch(WatchedBuild, #{time_delay_in_seconds => 5,
+    on_plot => fun(#{figure := Plot}) -> Save("background_watch.png", {ok, Plot}, 1000, 570) end}).
+```
+
+![Draws of a build in the background](vignette/background_watch.png)
+
+The figure is its last plot: $\sigma^2$ by iteration, one line per chain. The gray line marks the end of the burn-in, and the subtitle gives the
+$\hat{R}$ and the effective sample size of the draws after it. While the chains run, the lines grow to the right. These chains are not thinned, so
+their 1,000 draws each agree less well ($\hat{R}$ of $f(\mathbf{x})$ 1.31) than those of the model above, which are 100 iterations apart. Interrupting
+the watching does not end the build.
+
+These numbers only inform; nothing stops by itself. The sampling error does not see what is left of the burn-in. A small $\hat{R}$ does not prove
+convergence, and a large one, which is common for BART, does not mean that the model predicts badly. In our study, rules that ended the burn-in by the
+convergence of the chains hardly ever ended it except where the chains were already good after 250 iterations, and where they did not, the longer
+burn-in made the predictions worse for one function and better for another (the [vignette on the
+burn-in](https://kapelner.github.io/bartMachine/articles/burn-in.html), whose studies were run in R on the same engine, has the details). If you stop
+when $\hat{R}$ looks good, that is optional stopping: the $\hat{R}$ of the stopped model is then too optimistic.
+
+### A manual stop
+
+The same model again, but now we do not have the patience:
+
+```erlang
+{ok, ManualBuild} = Start(),
+timer:sleep(2000),
+ok = bartmachine:bart_machine_stop(ManualBuild),
+{ok, Manual} = bartmachine:bart_machine_wait(ManualBuild),
+{ok, #{num_samples := ManualSamples, num_chains := ManualChains}} = bartmachine:info(Manual),
+true = ManualSamples > 0 andalso ManualSamples < 4000.
+```
+
+The draws made after the burn-in stay, the same number from every chain: those that are a little behind first catch up with the furthest one. Chains
+that are less than half as far, such as those still waiting for a free core, are left out. A model that is stopped during the burn-in has no draws, so
+`bartmachine:bart_machine_wait/1` then gives an error.
+
+### The two models
+
+The model that ended by itself has all 4,000 draws. Here are their number, the $\hat{R}$ and the effective sample size of $\sigma^2$, and the error in
+the training data:
+
+```erlang
+{ok, #{num_samples := NaturalSamples}} = bartmachine:info(Natural),
+{ok, #{rhat := SigsqRHat, ess_bulk := SigsqBulk}} = bartmachine:convergence(Natural),
+io:format("draws  rhat ess_bulk rmse_train~n ~b  ~s  ~s      ~s~n", [NaturalSamples, Fixed(SigsqRHat, 2), Fixed(SigsqBulk, 2), Fixed(NaturalRmse, 3)]).
+```
+<!-- R: 1622 -->
+
+When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an $\hat{R}$ of 1.02 and an effective sample size of 314, and the
+same error in the training data. So its intervals are a little less precise. How many draws there are at a manual stop depends on how fast the
+computer is and on when you stop, so this page does not print them. But a stopped model is not lost to reproducibility: it is exactly the one that a
+run with that many draws gives.
+
+```erlang
+{ok, AgainModel} = bartmachine:bart_machine(X, Y, Options(1, ManualChains, #{num_samples => ManualSamples, thin => 100})),
+{{ok, OfAgain}, {ok, OfManual}} = {bartmachine:predict(AgainModel, X), bartmachine:predict(Manual, X)},
+io:format("~p~n", [OfAgain =:= OfManual]).
+```
+<!-- R: 1646 -->
+
+Four more things are good to know:
+
+- A model can be saved when `bartmachine:bart_machine_wait/1` has returned it, not while it is built. The chains end with the program.
+- The threads of the chains are those of the call that started them. Leave one or two cores free if you want to go on working in the meantime.
+- Building in the background works for the other kinds of models too: responses with more than two classes, the cross-validation of hyperparameters
+  and the models of *Models built on the fits*. If a model has several forests, a stop leaves all of them with the same draws. Where one step needs
+  the result of another, a stop before the last step is an error, because there is nothing to use yet: the folds of a cross-validation come before the
+  final model, and the propensity scores before the effects.
+- Only `bartmachine:k_fold_cv/3` cannot run in the background: it returns errors, not a model, and some of the folds alone would give none.
+
 ## Credible intervals and prediction intervals
 
 If we believe the priors and the model, the posterior draws give the approximate posterior distribution of $f(\mathbf{x})$, and their quantiles are
@@ -1460,10 +1604,349 @@ Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is do
 
 # Extensions of the model
 
-Version 2.3.0 of R's package extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses and
-noise whose variance depends on the predictors (the subsections "A Linear Part and Random Intercepts", "Censored Responses" and "Heteroskedastic BART"
-of R's vignette). The application has them too: `bartmachine:bart_machine_extended` gives models with these additions, with R's numbers. Their
-examples are in R's vignette; here several models are averaged, as in R's last subsection.
+This section extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses, noise whose variance
+depends on the predictors, a transformed response, quantiles, errors of any shape and counts; and several models can be averaged.
+
+## A linear part and random intercepts
+
+The model can have a linear part and random intercepts beside the sum of trees, as stan4bart (Dorie et al. 2022) does with Stan:
+$Y = X_{\text{lin}}\beta + b_g + f(\mathbf{x}) + \varepsilon$, with $\beta \sim N(0, \mathbf{I})$ on standardized covariates, $b_g \sim N(0, \tau^2)$
+and a half-Cauchy prior on $\tau$. This prior is new in version 2.4.0. The inverse gamma prior of $\tau^2$ that version 2.3.0 had kept $\tau^2$ too
+large: in simulations with 20 groups its 95% interval held the true value in about 78% of the data sets, now in 92 to 97%. With many small groups that
+differ little $\tau^2$ mixes slowly, so look at its effective sample size (`bartmachine:bart_machine_convergence_diagnostics/2` reports it) before you
+use its interval.
+
+Each iteration adds conjugate Gibbs steps after the trees, so no Stan is needed. The columns named in `linear_covariates` and `random_intercepts` are
+then not predictors of the trees, which keeps $\beta$ identified. Predictions, credible and prediction intervals include both parts; a group that is
+not in the training data gets the intercept 0, and its prediction interval the extra variance $\tau^2$. Here `x1` is linear and `g` has eight groups
+(300 rows drawn by R with `set.seed(1)`; `bartmachine:get_linear_part/1` gives the draws of both parts):
+
+<!-- helper -->
+```erlang
+Mean = fun(Values) -> Sum(Values) / length(Values) end,
+Means = fun(Lists) -> [Mean(L) || L <- Lists] end,
+Transposed = fun(Lists) -> [[lists:nth(J, L) || L <- Lists] || J <- lists:seq(1, length(hd(Lists)))] end,
+Correlation = fun(As, Bs) ->
+    {DA, DB} = {[A - Mean(As) || A <- As], [B - Mean(Bs) || B <- Bs]},
+    Products = fun(U, V) -> Sum([P * Q || {P, Q} <- lists:zip(U, V)]) end,
+    Products(DA, DB) / math:sqrt(Products(DA, DA) * Products(DB, DB))
+end,
+%% columns as R prints round(data.frame(...), Digits), after the names of the rows, if there are any
+PrintRounded = fun(Digits, Names, RowNames, Columns) ->
+    Cells = Transposed([RColumn(C, Digits, decimals) || C <- Columns]),
+    Line = fun(First, Rest) -> io:format("~s~s~n", [case RowNames of [] -> ""; _ -> string:pad(First, 15) end, [[" ", string:pad(R, 10, leading)] || R <- Rest]]) end,
+    Line("", Names),
+    [Line(First, Rest) || {First, Rest} <- lists:zip(case RowNames of [] -> ["" || _ <- Cells]; _ -> RowNames end, Cells)],
+    ok
+end,
+%% the share of the pairs for which a condition holds
+Share = fun(Holds, As, Bs) -> length([ok || {A, B} <- lists:zip(As, Bs), Holds(A, B)]) / length(As) end,
+ok.
+```
+
+```erlang
+Clinics = ReadCSV(filename:join(Data, "random_intercepts.csv")),
+{ok, Mixed} = bartmachine:bart_machine_extended(Without([<<"y">>], Clinics), Column(<<"y">>, Clinics),
+                                                Options(1, 1, #{linear_covariates => [<<"x1">>], random_intercepts => <<"g">>})),
+{ok, #{beta := Beta, random_intercepts := InterceptDraws}} = bartmachine:get_linear_part(Mixed),
+io:format("~s~n", [RVector([Quantile(lists:flatten(Beta), P) || P <- [0.025, 0.5, 0.975]])]).
+```
+<!-- R: 2919 -->
+
+```erlang
+TrueIntercepts = Column(<<"intercept">>, ReadCSV(filename:join(Data, "random_intercepts_groups.csv"))),
+io:format("~s~n", [Show(Round(Correlation(TrueIntercepts, Means(Transposed(InterceptDraws))), 3))]).
+```
+<!-- R: 2936 -->
+
+The true slope is 3, and the second number is the correlation of the estimated with the true intercepts. The same works for classification, where the
+linear part is on the probit scale and the latent variables of the probit model carry it.
+
+## Censored responses
+
+For an accelerated failure time model, give the logarithms of the survival or censoring times as the response and the right-censored rows in
+`censored`; `y_upper` instead gives interval censoring. In every iteration the sampler draws each censored response from its normal distribution
+truncated to the interval in which it is known to lie, before the trees are updated, as classification draws its latent variables. Predictions are of
+the uncensored response. Ignoring the censoring biases the fit downward (35% of the 400 rows here are censored; the true values are 1.2, 2.0 and 2.8):
+
+```erlang
+TimesData = ReadCSV(filename:join(Data, "censored.csv")),
+{XTimes, LogTimes} = {Without([<<"y">>, <<"censored">>], TimesData), Column(<<"y">>, TimesData)},
+Censored = [C == 1 || C <- Column(<<"censored">>, TimesData)],
+{ok, Aft} = bartmachine:bart_machine_extended(XTimes, LogTimes, Options(2, 1, #{censored => Censored})),
+{ok, Naive} = bartmachine:bart_machine(XTimes, LogTimes, Options(2, 1, #{})),
+ThreeRows = [{x1, [0.1, 0.5, 0.9]}, {x2, [0.5, 0.5, 0.5]}],
+{{ok, #{mean := OfAft}}, {ok, OfNaive}} = {bartmachine:predict(Aft, ThreeRows, #{}), bartmachine:predict(Naive, ThreeRows)},
+PrintRounded(2, ["low", "middle", "high"], ["aft", "naive"], Transposed([OfAft, OfNaive])).
+```
+<!-- R: 2959 -->
+
+`bartmachine:bart_machine_aft_survival/4` gives the survival curves of such a model with the summaries of *Survival times*. In every posterior draw
+the log-time is normal with the draw's mean $f(\mathbf{x})$ and standard deviation $\sigma$, so $S(t \mid \mathbf{x})$ is the mean over the draws of
+$1 - \Phi((\log t - f(\mathbf{x}))/\sigma)$, the median survival time of a draw is $\exp(f(\mathbf{x}))$, and the restricted mean survival time is the
+area under $S$ (computed by the trapezoid rule on the given times). The probabilities of surviving 5, 10, 20 and 40 units of time, a row per new row:
+
+```erlang
+{ok, #{survival_mean := SurvivalAt} = AftCurves} = bartmachine:bart_machine_aft_survival(Aft, ThreeRows, [5, 10, 20, 40], #{}),   % a row per time
+PrintRounded(3, ["S(5)", "S(10)", "S(20)", "S(40)"], [], SurvivalAt).
+```
+<!-- R: 2991 -->
+
+and the median survival times with their intervals:
+
+```erlang
+PrintRounded(6, ["estimate", "lower", "upper"], [], [maps:get(Key, AftCurves) || Key <- [median_estimate, median_lower, median_upper]]).
+```
+<!-- R: 3001 -->
+
+The true median survival times are $\exp(1.2) = 3.3$, $\exp(2) = 7.4$ and $\exp(2.8) = 16.4$.
+
+For survival times, *Survival times* below models the hazard in discrete time instead.
+
+## Heteroskedastic BART
+
+With `heteroskedastic => true` the noise variance depends on $\mathbf{x}$: $s^2(\mathbf{x})$ is the prior estimate of $\sigma^2$ times the product of
+the leaf values of a second forest of `num_variance_trees` trees (50) with inverse gamma leaves (Pratola et al. 2020), whose prior is that of the
+variance forest of stochtree. The mean forest's leaf updates and Metropolis-Hastings ratios then weight each row by $1/s^2(\mathbf{x})$, and the
+variance forest is updated in the same iteration from the squared residuals, on the logarithmic scale. `variance_prior_sd` sets how much the noise may
+vary a priori. Prediction intervals use the $s^2(\mathbf{x})$ of each row, and `bartmachine:bart_machine_get_sd_posterior/2` gives the posterior of
+$s(\mathbf{x})$. The mean of its draws at three new rows:
+
+```erlang
+Noisy = ReadCSV(filename:join(Data, "heteroskedastic.csv")),
+{ok, NoisyModel} = bartmachine:bart_machine_extended(Without([<<"y">>], Noisy), Column(<<"y">>, Noisy), Options(4, 1, #{heteroskedastic => true})),
+NoisyRows = [{x1, [0.5, 0.5, 0.5]}, {x2, [0.1, 0.5, 0.9]}],
+{ok, SdDraws} = bartmachine:bart_machine_get_sd_posterior(NoisyModel, NoisyRows),
+io:format("~s~n", [lists:join(" ", RColumn(Means(SdDraws), 2, decimals))]).
+```
+<!-- R: 3031 -->
+
+and the prediction intervals there:
+
+```erlang
+{ok, #{prediction_lower := NoisyLower, prediction_upper := NoisyUpper}} = bartmachine:predict(NoisyModel, NoisyRows, #{}),
+PrintRounded(2, ["pi_lower", "pi_upper"], [], [NoisyLower, NoisyUpper]).
+```
+<!-- R: 3044 -->
+
+The true standard deviations are 0.2, 0.6 and 1.0.
+
+When the noise grows with a predictor, a model with one $\sigma^2$ is wrong in two ways. Its prediction intervals have one width everywhere, too wide
+where the noise is small and too narrow where it is large; and the noisiest rows pull its estimate of the mean as hard as the quietest ones. Here the
+mean is linear, $5x_1 + 3x_2$, and the standard deviation is $0.05 + 2.5x_1^2$, growing with $x_1$; $x_3$ is noise:
+
+```erlang
+{Growing, GrowingTest} = {ReadCSV(filename:join(Data, "growing_noise_train.csv")), ReadCSV(filename:join(Data, "growing_noise_test.csv"))},
+{XGrowing, XGrowingTest} = {Without([<<"y">>, <<"y_flat">>, <<"y_mult">>], Growing), Without([<<"y">>], GrowingTest)},
+{ok, Plain} = bartmachine:bart_machine(XGrowing, Column(<<"y">>, Growing), Options(6, 1, #{})),
+{ok, Het} = bartmachine:bart_machine_extended(XGrowing, Column(<<"y">>, Growing), Options(6, 1, #{heteroskedastic => true})).
+```
+
+The residual plot of the model with one $\sigma^2$ shows the problem at once: the residuals fan out as the fitted values grow, which they would not if
+the noise had one variance.
+
+```erlang
+{ok, #{figure := FanPlot}} = bartmachine:check_assumption_homoskedasticity(Plain, XGrowing, #{tests => [white]}),
+Save("heteroskedastic_residuals.png", {ok, FanPlot}, 800, 600).
+```
+
+![Residuals against fitted values of the model with one variance](vignette/heteroskedastic_residuals.png)
+
+The spread of the residuals grows with the fitted values, the sign that `heteroskedastic => true` is needed. On new data, the heteroskedastic model
+estimates the mean better, since it weights each row by $1/s^2(\mathbf{x})$ (the error is that of the posterior mean against the true mean, which a
+simulation knows):
+
+```erlang
+TrueMean = [5 * X1 + 3 * X2 || {X1, X2} <- lists:zip(Column(<<"x1">>, GrowingTest), Column(<<"x2">>, GrowingTest))],
+ErrorOfMean = fun(YHat) -> {ok, #{rmse := Rmse}} = bartmachine:regression_errors(TrueMean, YHat), Show(Round(Rmse, 3)) end,
+{ok, OfPlain} = bartmachine:predict(Plain, XGrowingTest),
+{ok, #{mean := OfHet, prediction_lower := HetLower, prediction_upper := HetUpper}} = bartmachine:predict(Het, XGrowingTest, #{}),
+io:format("plain ~s, heteroskedastic ~s~n", [ErrorOfMean(OfPlain), ErrorOfMean(OfHet)]).
+```
+<!-- R: 3106 -->
+
+and its 95% prediction intervals hold near 95% of new responses wherever they are, while those of the model with one $\sigma^2$ hold all of them where
+the noise is low and 0.711 where it is high (the three groups of new rows have the lowest, the middle and the highest third of the standard
+deviations):
+
+```erlang
+Noise = [0.05 + 2.5 * X1 * X1 || X1 <- Column(<<"x1">>, GrowingTest)],
+{Cut1, Cut2} = {Quantile(Noise, 1 / 3), Quantile(Noise, 2 / 3)},
+Third = fun(S) when S =< Cut1 -> low; (S) when S =< Cut2 -> middle; (_) -> high end,
+{ok, PlainEnds} = bartmachine:calc_prediction_intervals(Plain, XGrowingTest),
+Coverage = fun(Ends0, Which) ->
+    Inside = [L =< V andalso V =< U || {{L, U}, V, S} <- lists:zip3(Ends0, Column(<<"y">>, GrowingTest), Noise), Third(S) =:= Which],
+    length([ok || true <- Inside]) / length(Inside)
+end,
+PrintRounded(3, ["low", "middle", "high"], ["plain", "heteroskedastic"],
+             [[Coverage(PlainEnds, Which), Coverage(lists:zip(HetLower, HetUpper), Which)] || Which <- [low, middle, high]]).
+```
+<!-- R: 3121 -->
+
+**The tests on these data.** The three tests of `bartmachine:check_assumption_homoskedasticity/3` are described, with their error rates, in *Constant
+variance*. On the data of the example, all three reject constant variance, the BART test with the smallest $p$-value that 50 permutations allow:
+
+```erlang
+PrintTests(bartmachine:check_assumption_homoskedasticity(Plain, XGrowing, #{seed => 6})).
+```
+<!-- R: 3144 -->
+
+and with the same predictors and constant noise none does:
+
+```erlang
+{ok, PlainFlat} = bartmachine:bart_machine(XGrowing, Column(<<"y_flat">>, Growing), Options(6, 1, #{})),
+PrintTests(bartmachine:check_assumption_homoskedasticity(PlainFlat, XGrowing, #{seed => 6})).
+```
+<!-- R: 3158 -->
+
+## Transforming the response
+
+For a positive, right-skewed response whose spread grows with its mean there is a second remedy besides the variance forest: a model of $\log y$. If
+the effects and the noise are multiplicative, $y = \exp(f(\mathbf{x}) + \varepsilon)$ with $\varepsilon \sim N(0, \sigma^2)$, the logarithm makes the
+noise constant and often the mean simpler, which the variance forest cannot do. With `response_transform => log` the model is fitted to $\log y$ and
+predicts on the scale of $y$:
+
+```erlang
+{ok, LogFit} = bartmachine:bart_machine_extended(XGrowing, Column(<<"y_mult">>, Growing), Options(8, 1, #{response_transform => log})),
+{ok, #{mean := _, prediction_lower := _, prediction_upper := _}} = bartmachine:predict(LogFit, XGrowingTest, #{}),
+ok.
+```
+
+`bartmachine:predict/2` gives the conditional mean of $y$, which is $\exp(f(\mathbf{x}) + \sigma^2 / 2)$, averaged over the posterior draws; the
+exponential of a prediction of $\log y$ would only estimate the conditional median. `bartmachine:k_fold_cv/3` takes the same option, and its errors
+are on the scale of $y$ too.
+
+The table compares the three models on two simulations in which the spread of $y$ grows with its mean. Where the effects are multiplicative, the model
+of $\log y$ had the smallest error in all 20 data sets. Where the mean is additive on the scale of $y$, it had a larger error than the heteroskedastic
+model in all 20.
+
+| Data | Model | RMSE of the mean | Coverage of y | Width |
+|---|---|---|---|---|
+| multiplicative, `y = exp(0.7 * u(x) + e)` | one variance | 0.561 (0.020) | 89.2% | 2.81 |
+| | heteroskedastic | 0.538 (0.010) | 89.4% | 2.59 |
+| | model of log(y) | 0.308 (0.009) | 89.3% | 2.45 |
+| additive, `y = g(x) + e` | one variance | 1.248 (0.023) | 89.6% | 12.89 |
+| | heteroskedastic | 1.156 (0.016) | 89.3% | 12.54 |
+| | model of log(y) | 1.582 (0.025) | 90.2% | 13.84 |
+
+The RMSE is that of the estimated mean of $y$ against the true one (standard error in parentheses); the coverage and the mean width are those of the
+90% prediction intervals, on the scale of $y$. The noise `e` has the standard deviation 0.5 in the first simulation and $0.25g(\mathbf{x})$ in the
+second; $g$ is the Friedman function of 10 uniform predictors and $u = (g - 14.4) / 4.9$. These are means over 20 data sets with 1,000 rows and 1,000
+test rows, default settings and one chain, run in R on the same engine.
+
+The tests of constant variance cannot tell the two cases apart: Breusch-Pagan and White rejected for the model with one $\sigma^2$ in all 40 data
+sets. Therefore try `heteroskedastic => true` first, since it keeps the scale of $y$; for a positive, right-skewed response fit the model of $\log y$
+too, and keep the one that predicts better out of sample, with both errors on the scale of $y$. For a response with zeros, *Responses with many zeros*
+has a model of its own. With a model of $\log y$, variable importance, interactions and covariate tests are about $\log y$.
+
+## Quantiles, errors of any shape and counts
+
+The models so far describe the mean of a continuous response with normal noise. Three options, in Erlang since version 2.4.0, replace this part of the
+model and keep the trees.
+
+### Quantiles
+
+With `quantile => P` the trees model the $p$ quantile of the response instead of its mean (Kindo et al. 2016). The errors then have an asymmetric
+Laplace distribution whose $p$ quantile is 0, which makes the fit minimize the check loss of quantile regression, and which is a mixture of normals
+(Kozumi and Kobayashi 2011), so that the trees are updated as usual. Here the noise is skewed and its spread grows with `x1`:
+$y = 4x_1 + (0.5 + x_1)E$ with $E$ exponential (500 rows drawn by R with `set.seed(11)`). The 0.05 and the 0.95 quantile at three new rows, each
+beside the true one:
+
+```erlang
+{Skewed, Fresh} = {ReadCSV(filename:join(Data, "skewed_train.csv")), ReadCSV(filename:join(Data, "skewed_test.csv"))},
+{XSkew, XFresh} = {Without([<<"y_skew">>, <<"y_exp">>], Skewed), Without([<<"y_skew">>, <<"y_exp">>], Fresh)},
+QuantileFit = fun(P) ->
+    {ok, Model} = bartmachine:bart_machine_extended(XSkew, Column(<<"y_skew">>, Skewed), Options(11, 1, #{quantile => P})),
+    fun(NewRows) -> {ok, #{mean := Predicted}} = bartmachine:predict(Model, NewRows, #{}), Predicted end
+end,
+{Q05, Q95} = {QuantileFit(0.05), QuantileFit(0.95)},
+Truth = fun(P) -> [4 * X1 - (0.5 + X1) * math:log(1 - P) || X1 <- [0.1, 0.5, 0.9]] end,
+PrintRounded(2, ["q05", "true_q05", "q95", "true_q95"], [], [Q05(ThreeRows), Truth(0.05), Q95(ThreeRows), Truth(0.95)]).
+```
+<!-- R: 3236 -->
+
+The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the lower
+and above the upper one:
+
+```erlang
+YSkewFresh = Column(<<"y_skew">>, Fresh),
+io:format("below ~s above ~s~n", [Show(Round(Share(fun(V, Q) -> V < Q end, YSkewFresh, Q05(XFresh)), 3)),
+                                  Show(Round(Share(fun(V, Q) -> V > Q end, YSkewFresh, Q95(XFresh)), 3))]).
+```
+<!-- R: 3260 -->
+
+About 7.5% of the responses are beyond each end instead of 5%, so the interval contains 85% of them, not 90%. With 500 rows, two quantiles this far
+out leave the trees only about 25 responses each beyond them. The estimate of a quantile with few responses beyond it, here the upper one, is
+uncertain. Its credible intervals are not automatically calibrated either, because the asymmetric Laplace distribution is a device and not a model of
+the noise (Yang, Wang and He 2016): in our simulation with right-skewed noise (`calibration/quantile_bart/` in the repository) the 95% intervals of
+the 0.95 quantile covered it only 72 to 76% of the time. Models of different quantiles are fitted separately, so their predictions can cross.
+`bartmachine:k_fold_cv/3` reports the check loss, by which settings can be compared; the default of $k$ is 5 for these models.
+
+### Errors of any shape
+
+If the shape of the noise is unknown but the same for all rows, `nonparametric_errors => true` estimates it along with the trees, as a
+Dirichlet-process mixture of normals (George et al. 2019). The noise may then be skewed, heavy-tailed or have several modes.
+`bartmachine:get_error_density/2` gives the estimated density, for errors whose mean is 0. In this example the errors are exponential; the table has
+the true density at five errors, its estimate and a 95% credible interval:
+
+```erlang
+YExp = Column(<<"y_exp">>, Skewed),
+{ok, AnyShape} = bartmachine:bart_machine_extended(XSkew, YExp, Options(12, 1, #{nonparametric_errors => true})),
+ErrorsAt = [-1.5, -0.75, 0.0, 1.0, 3.0],
+{ok, #{density := Density, intervals := Band}} = bartmachine:get_error_density(AnyShape, #{grid => ErrorsAt}),
+TrueDensity = [case E >= -1 of true -> math:exp(-(E + 1)); false -> 0.0 end || E <- ErrorsAt],
+PrintRounded(3, ["error", "truth", "estimate", "ci_lower", "ci_upper"], [], [ErrorsAt, TrueDensity, Density | Transposed(Band)]).
+```
+<!-- R: 3286 -->
+
+We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
+intervals:
+
+```erlang
+{ok, NormalErrors} = bartmachine:bart_machine(XSkew, YExp, Options(12, 1, #{})),
+{ok, #{prediction_lower := ShapeLower, prediction_upper := ShapeUpper}} = bartmachine:predict(AnyShape, XFresh, #{}),
+{ok, NormalEnds} = bartmachine:calc_prediction_intervals(NormalErrors, XFresh),
+{NormalLower, NormalUpper} = lists:unzip(NormalEnds),
+YExpFresh = Column(<<"y_exp">>, Fresh),
+PrintRounded(3, ["below", "above"], ["any shape", "normal"],
+             [[Share(fun(V, L) -> V < L end, YExpFresh, Lower) || Lower <- [ShapeLower, NormalLower]],
+              [Share(fun(V, U) -> V > U end, YExpFresh, Upper) || Upper <- [ShapeUpper, NormalUpper]]]).
+```
+<!-- R: 3304 -->
+
+The estimate follows the skewed density, smoothed where the true one jumps from 0 to its peak at $-1$. The 95% prediction intervals of both models
+contain about 95 to 97% of new responses, but those of the model with normal errors miss on one side only: they reach down to values that never occur
+and are too short above. Prediction intervals are the quantiles of the mixture. If the noise also changes with the predictors, use `quantile => P` or
+`heteroskedastic => true` instead: the options cannot be combined.
+
+### Counts
+
+`bartmachine:bart_machine_count/3` fits counts with log-linear trees (Murray 2021): the logarithm of the rate is a sum of trees. The counts are
+Poisson, or with `family => negative_binomial` vary more, with variance $\mu + \mu^2 / \kappa$ for the mean $\mu$ and a $\kappa$ drawn with the trees.
+If the counts were made over different times or populations, give these as `exposure`. Here 500 counts of visits over 1 to 5 hours have the rate
+$\exp(1 + x_1)$ per hour and $\kappa = 2$; the predictions are for 1, 1 and 4 hours:
+
+```erlang
+Visits = ReadCSV(filename:join(Data, "visits.csv")),
+{ok, VisitModel} = bartmachine:bart_machine_count(Without([<<"hours">>, <<"visits">>], Visits), Column(<<"visits">>, Visits),
+                                                  Options(13, 1, #{family => negative_binomial, exposure => Column(<<"hours">>, Visits)})),
+{ok, ExpectedVisits} = bartmachine:predict(VisitModel, ThreeRows, #{exposure => [1, 1, 4]}),
+TrueVisits = [math:exp(1.1), math:exp(1.5), 4 * math:exp(1.9)],
+PrintRounded(2, ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"], [],
+             [TrueVisits | [maps:get(Key, ExpectedVisits) || Key <- [mean, lower, upper, pi_lower, pi_upper, prob_zero]]]).
+```
+<!-- R: 3333 -->
+
+```erlang
+{ok, #{dispersion := Kappa}} = bartmachine:summary_values(VisitModel),
+io:format("~s~n", [lists:join(" ", RColumn([Quantile(Kappa, P) || P <- [0.025, 0.5, 0.975]], 2, decimals))]).
+```
+<!-- R: 3349 -->
+
+`y_hat` is the expected count at the given exposure, with its credible interval; `pi_lower` and `pi_upper` are the ends of the prediction interval of
+a new count, and `prob_zero` is the probability of a zero. The last line has the 0.025, 0.5 and 0.975 quantiles of the draws of $\kappa$.
+*Calibration* above shows how to find out whether a Poisson model is enough. The same log-linear trees are a method for more than two classes too
+(`logit`, in *More than two classes*).
 
 ## Averaging several models
 
@@ -1780,13 +2263,132 @@ follows the dashed line.
 
 ## More than two classes
 
-R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette; the application has multiclass
-classification (`bartmachine:bart_machine_multiclass/3`, and `bartmachine:bart_machine/3` with three or more classes), but this example is left out.
+A response with $K > 2$ classes gives a multiclass model, chosen by `multiclass_method`. `sequential` fits $K-1$ probit models: in the order of
+`class_order` (by default that of the classes), model $k$ is fit to the records of classes $k, \ldots, K$ and gives
+$q_k(\mathbf{x}) = P(Y = k \mid Y \ge k, \mathbf{x})$, so that $P(Y = k \mid \mathbf{x}) = q_k(\mathbf{x}) \prod_{j<k} (1 - q_j(\mathbf{x}))$. The
+models have independent posteriors, so every combination of their draws is a posterior draw of the class probabilities. `probit_independent` (the
+default) is the multinomial probit of Kindo, Wang and Peña (2016) with independent latent utilities $W_k \sim N(G_k(\mathbf{x}), 1)$, one sum of trees
+per class and no reference class, and `probit` the multinomial probit with $K-1$ correlated utilities relative to `reference_class` and their
+covariance matrix (whose first diagonal element is 1), drawn from its full conditional in the parameterisation of McCulloch, Polson and Rossi (2000),
+which keeps every step an exact Gibbs step. In every method each forest is updated by an ordinary BART step, so the Gibbs sampler draws from the exact
+posterior. Predictions are a probability per row and class, the posterior draws also have one per draw, and credible intervals two ends per row and
+class.
+
+The example is the `iris` data (Fisher 1936), split by R into 100 training and 50 test rows. The probabilities of the classes setosa, versicolor and
+virginica at three test rows:
+
+```erlang
+{IrisTrain, IrisTest} = {ReadCSV(filename:join(Data, "iris_train.csv")), ReadCSV(filename:join(Data, "iris_test.csv"))},
+{XIris, XIrisTest} = {Without([<<"Species">>], IrisTrain), Without([<<"Species">>], IrisTest)},
+{Species, SpeciesTest} = {Column(<<"Species">>, IrisTrain), Column(<<"Species">>, IrisTest)},
+{ok, McSequential} = bartmachine:bart_machine_multiclass(XIris, Species, Options(1, 1, #{multiclass_method => sequential})),
+{ok, #{classes := IrisClasses}} = bartmachine:multiclass_info(McSequential),
+{ok, OfThree} = bartmachine:predict(McSequential, Rows([1, 20, 40], XIrisTest)),
+PrintRounded(3, IrisClasses, [], Transposed(OfThree)).
+```
+<!-- R: 3915 -->
+
+and the share of misclassified test rows, the multiclass Brier score and the log loss:
+
+```erlang
+PrintTestErrors = fun(Model) ->
+    {ok, #{misclassified := Misclassified, brier := Brier, log_loss := LogLoss}} = bartmachine:bart_predict_for_test_data(Model, XIrisTest, SpeciesTest),
+    PrintRounded(3, ["error", "brier", "log_loss"], [], [[E] || E <- lists:flatten([Misclassified, Brier, LogLoss])])
+end,
+PrintTestErrors(McSequential).
+```
+<!-- R: 3929 -->
+
+With `probit_independent` the same split gives misclassification 0.040, Brier score 0.068 and log loss 0.166, and with `probit` 0.040, 0.058 and
+0.131. The calibration study compares the methods in five simulations and on seven real data sets with 3 to 26 classes. In the simulations they are
+practically equally accurate. On most of the real data one of the two probit methods is the best of the three; `sequential` is on `iris` and
+`wine_red`, by little. The fit of `sequential` also depends on the order of the classes: in the study, reversing the order changed the probabilities
+on average about as much as moving the reference class of `probit` did, by 0.05 at most. `sequential` is the fastest and `probit_independent` the
+slowest, as it has to integrate for the class probabilities; the difference matters most with many classes. The default is nevertheless
+`probit_independent`, which treats all classes alike; `sequential` suits classes with a natural order (such as ordered categories) and large problems
+where time matters, and `probit` a few classes whose alternatives may be correlated.
+
+A fourth method, `logit`, is multinomial logistic regression with log-linear trees (Murray 2021):
+$P(Y = k \mid \mathbf{x}) = f_k(\mathbf{x}) / \sum_l f_l(\mathbf{x})$, with a sum of trees for the logarithm of each $f_k$. It treats all classes
+alike and needs no integration. On the same split:
+
+```erlang
+{ok, McLogit} = bartmachine:bart_machine_multiclass(XIris, Species, Options(1, 1, #{multiclass_method => logit})),
+PrintTestErrors(McLogit).
+```
+<!-- R: 3964 -->
+
+In the calibration study it had a lower log loss than the default on five of the seven real data sets, but was slightly worse in six of seven
+simulations, took longer, and with 26 classes its 95% credible intervals held the true probability only 90% of the time. So consider it when good
+class probabilities matter most, and compare it with the default on your own data.
+
+The functions that tune, test and explain a model work for multiclass models too, all computed in the engine. The cross-validation of hyperparameters
+tries a grid of numbers of trees, $k$ and $\alpha$ by the out-of-fold class probabilities (by default their multiclass Brier score); the covariate
+test compares the in-sample multiclass Brier score of the model with those of models fit with the covariates permuted (one test for all classes); the
+partial dependence is that of every class probability, one panel per class; and the convergence diagnostics report $\hat{R}$ and the effective sample
+size of the number of leaves of every forest and of every class probability at the rows they check.
+
+The grid, with $k$, the number of trees, the Brier score and the log loss, the best setting first:
+
+```erlang
+{ok, #{cv_stats := IrisStats}} = bartmachine:bart_machine_cv(XIris, Species, Options(1, 1, #{num_trees_cvs => [20, 50], k_cvs => [1, 2], k_folds => 3})),
+PrintRounded(3, ["k", "num_trees", "brier", "log_loss"], [], [maps:get(Key, IrisStats) || Key <- [k, num_trees, brier_score, log_loss]]).
+```
+<!-- R: 3995 -->
+
+The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
+
+```erlang
+{ok, McDefault} = bartmachine:bart_machine_multiclass(XIris, Species, Options(1, 1, #{})),
+PetalLengths = [Quantile(Column(<<"Petal.Length">>, XIris), P) || P <- [0.1, 0.5, 0.9]],
+{ok, #{averages := IrisAverages}} = bartmachine:pd_plot(McDefault, XIris, <<"Petal.Length">>, PetalLengths, #{plot => false}),
+PrintRounded(3, IrisClasses, [], [Means(DrawsByValue) || {_, DrawsByValue} <- IrisAverages]).
+```
+<!-- R: 4008 -->
+
+And the $p$-value of the test of the petal width:
+
+```erlang
+{ok, #{p_value := WidthP}} = bartmachine:cov_importance_test(XIris, Species, Options(1, 1, #{covariates => [<<"Petal.Width">>], num_permutations => 20})),
+io:format("~s~n", [Show(R7(WidthP))]).
+```
+<!-- R: 4021 -->
+
+All 20 models with the petal width permuted fit the training data worse than the model (the smallest possible p-value with 20 permutations, 1/21).
 
 ## Ordinal responses
 
-R's vignette then models an ordered response of three or more levels, by a cumulative probit model (or a complementary log-log one) whose cutpoints
-are drawn with the trees. The application fits it by `bartmachine:bart_machine_ordinal`; for the example see R's vignette.
+An ordered response with three or more levels gives a cumulative probit model: level $k$ is observed when
+$c_{k-1} < f(\mathbf{x}) + \varepsilon \le c_k$, $\varepsilon \sim N(0, 1)$, with $c_1 = 0$ (the trees carry the location). The latent variables are
+drawn between their cutpoints, and the cutpoints by a random-walk Metropolis step on the logarithms of their gaps with the latent variables integrated
+out (Cowles 1996). The probit link is the default. `ordinal_link => cloglog` gives instead the cumulative complementary log-log model,
+$P(y \le k) = 1 - \exp(-\exp(c_k - f(\mathbf{x})))$, as in Alam and Linero (2025): the sampler draws for each row a latent exponential time with rate
+$\lambda(\mathbf{x}) = e^{-f(\mathbf{x})}$ between $e^{c_{k-1}}$ and $e^{c_k}$, and the trees' leaves are the logarithms of gamma-distributed factors
+of $\lambda$, so every step is a conjugate Gibbs or Metropolis step. The link matters mostly for the intervals: on data simulated with one link, the
+95% intervals of the class probabilities of the model with the other link cover too little, most of all in the outermost levels, and the more so the
+more data there are, while they are conservative with the right link. The log loss barely differs, so it is a poor guide to the link; the error of the
+probabilities differs more, and increasingly with $n$.
+
+`bartmachine:bart_machine_ordinal/4` fits these models. Here a grade from poor to excellent rises with `x1` (500 rows drawn by R with `set.seed(3)`).
+The probabilities of the four levels at a low and a high `x1`:
+
+```erlang
+Grades = ReadCSV(filename:join(Data, "ordinal.csv")),
+GradeLevels = [<<"poor">>, <<"fair">>, <<"good">>, <<"excellent">>],
+{ok, Ordinal} = bartmachine:bart_machine_ordinal(Without([<<"y">>], Grades), Column(<<"y">>, Grades), GradeLevels, Options(3, 1, #{})),
+{ok, #{class_probs := LevelProbs}} = bartmachine:predict(Ordinal, [{x1, [0.1, 0.9]}, {x2, [0.5, 0.5]}], #{}),
+PrintRounded(3, GradeLevels, [], Transposed(LevelProbs)).
+```
+<!-- R: 4060 -->
+
+The posterior means of the cutpoints, which `bartmachine:get_cutpoints/1` gives:
+
+```erlang
+{ok, Cutpoints} = bartmachine:get_cutpoints(Ordinal),
+io:format("~s~n", [lists:join(" ", RColumn(Means(Transposed(Cutpoints)), 2, decimals))]).
+```
+<!-- R: 4075 -->
+
 
 # Models built on the fits
 
@@ -1942,9 +2544,42 @@ points are the observed covariates.
 
 ## Bayesian causal forests
 
-R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the prognostic
-part and another for the effect of the treatment, in one Gibbs sampler (R's `bart_machine_bcf`, and `bart_machine_causal(method = "bcf")`). The
-application fits it by `bartmachine:bart_machine_bcf`, with R's draws; for the example see R's vignette.
+`bartmachine:bart_machine_bcf/4` fits the Bayesian causal forest of Hahn, Murray and Carvalho (2020),
+$Y = \mu(\mathbf{x}, \hat\pi) + b(\mathbf{x})Z + \varepsilon$ for a binary treatment $Z$, in one Gibbs sampler with two forests. The forest of the
+effect $b(\mathbf{x})$ has 50 shallow trees ($\alpha = 0.25$, $\beta = 3$), and its leaf updates weight each row by $Z^2$, so only treated rows inform
+it. The propensity score $\hat\pi$, estimated by a probit bartMachine unless it is given, is a predictor of $\mu$. In R the function for causal
+effects offers it too, as `method = "bcf"`; here it is this function that gives the same results.
+
+On the data of *Causal effects*, $f(\mathbf{x}, 0) = \mu(\mathbf{x})$ and $f(\mathbf{x}, 1) = \mu(\mathbf{x}) + b(\mathbf{x})$, whose second forest
+shrinks the effect toward homogeneity. The averages and the overlap flags are as there:
+
+```erlang
+{ok, Bcf} = bartmachine:bart_machine_bcf(Without([<<"z">>, <<"y">>], CausalData), Column(<<"z">>, CausalData), Column(<<"y">>, CausalData), Options(1, 4, #{})),
+ok = bartmachine:print(Bcf).
+```
+<!-- R: 4252 -->
+
+The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the
+average effect:
+
+```erlang
+BcfData = ReadCSV(filename:join(Data, "bcf.csv")),
+{ok, Forest} = bartmachine:bart_machine_bcf(Without([<<"propensity">>, <<"z">>, <<"y">>], BcfData), Column(<<"z">>, BcfData), Column(<<"y">>, BcfData),
+                                            Options(5, 1, #{propensity => Column(<<"propensity">>, BcfData)})),
+{ok, #{ate_draws := AteDraws}} = bartmachine:summary_values(Forest),
+io:format("~s~n", [lists:join(" ", RColumn([Quantile(AteDraws, P) || P <- [0.025, 0.5, 0.975]], 2, decimals))]).
+```
+<!-- R: 4284 -->
+
+`bartmachine:bcf_effects/3` gives the effects at new rows:
+
+```erlang
+{ok, #{cate_mean := Effects}} = bartmachine:bcf_effects(Forest, [{x1, [0.5, 0.5]}, {x2, [0.1, 0.9]}], #{propensity => [0.5, 0.5]}),
+io:format("~s~n", [lists:join(" ", RColumn(Effects, 2, decimals))]).
+```
+<!-- R: 4299 -->
+
+The true average effect over the rows is about 2, and the true effects at the two new rows are 1.2 and 2.8.
 
 ## Survival times
 

@@ -131,6 +131,57 @@ plot_convergence_diagnostics
 bart_machine y x1-x10, num_chains(4) dispersed_starts thin(20) seed(1) threads(`threads') name(thin) nolog
 display "R-hat " %4.2f e(rhat) "   ESS bulk " %6.2f e(ess_bulk) "   ESS tail " %6.2f e(ess_tail)
 
+* ==> background_start Building in the background: with nowait the command returns at once
+import delimited using "`data'/automobile.csv", clear
+egen nmiss = rowmiss(_all)
+drop if nmiss > 0
+drop nmiss
+local long num_samples(4000) thin(100) num_chains(4) seed(1)
+bart_machine log_price `predictors', `long' threads(`threads') name(natural) nolog nowait
+
+* ==> background_progress How far it is, every two seconds (sleep counts milliseconds)
+local done 0
+while !`done' {
+    sleep 2000
+    quietly bart_machine_progress, name(natural)
+    local done = r(done)
+}
+
+* ==> background_wait The finished model becomes the active one
+quietly bart_machine_wait, name(natural)
+estimates store natural
+
+* ==> 1553 The R-hat of f(x) and the sampling error of the finished model
+quietly bart_machine_progress, name(natural)
+matrix C = r(convergence)
+display "R-hat of f(x): " %10.6f C[1,1] "   sampling error: " %13.11f r(sampling_error)
+
+* ==> background_watch The draws of a build, plotted until it has ended
+quietly bart_machine log_price `predictors', num_samples(4000) num_chains(4) seed(1) threads(`threads') name(watched) nolog nowait
+quietly bart_machine_watch, name(watched)
+
+* ==> background_stop The same model, stopped by hand
+quietly bart_machine log_price `predictors', `long' threads(`threads') name(manual) nolog nowait
+sleep 2000
+quietly bart_machine_stop, name(manual)
+quietly bart_machine_wait, name(manual)
+assert e(num_samples) > 0 & e(num_samples) < 4000
+estimates store manual
+
+* ==> 1622 The model that ended by itself
+estimates restore natural
+predict yhat_natural
+bart_predict_for_test_data log_price yhat_natural
+display "draws " e(num_samples) "   R-hat " %4.2f e(rhat) "   ESS bulk " %7.2f e(ess_bulk) "   RMSE " %5.3f r(rmse)
+
+* ==> 1646 The stopped model is that of a run with so many draws: no observation with another prediction
+estimates restore manual
+predict yhat_manual
+local shorter num_samples(`e(num_samples)') thin(100) num_chains(`e(num_chains)') seed(1)
+quietly bart_machine log_price `predictors', `shorter' threads(`threads') name(again) nolog
+predict yhat_again
+count if yhat_again != yhat_manual
+
 * ==> 1690 Credible and prediction intervals for the 100th car of the training data
 import delimited using "`data'/automobile.csv", clear
 egen nmiss = rowmiss(_all)
@@ -341,6 +392,185 @@ predict yhat_g
 bart_predict_for_test_data y yhat_g
 display "RMSE, grid of 100 cuts: " %9.5f r(rmse)
 
+* ==> 2919 Extensions. A linear part and random intercepts: R's quantile() of the 1,000 draws of the slope, whose numbers lie between two draws
+import delimited using "`data'/random_intercepts.csv", clear
+quietly bart_machine y x1 x2 g, linear_covariates(x1) random_intercepts(g) seed(1) num_chains(1) threads(`threads') name(mixed) nolog
+get_linear_part using linear_part, replace
+import delimited using linear_part.csv, clear
+sort beta_x1
+display "0.025 quantile: " %8.6f beta_x1[25] + 0.975 * (beta_x1[26] - beta_x1[25])
+display "median:         " %8.6f (beta_x1[500] + beta_x1[501]) / 2
+display "0.975 quantile: " %8.6f beta_x1[975] + 0.025 * (beta_x1[976] - beta_x1[975])
+
+* ==> 2936 The correlation of the true intercepts with the means of the draws
+foreach g in a b c d e f g h {
+    summarize intercept_`g', meanonly
+    local mean_`g' = r(mean)
+}
+import delimited using "`data'/random_intercepts_groups.csv", clear
+generate estimate = .
+foreach g in a b c d e f g h {
+    replace estimate = `mean_`g'' if g == "`g'"
+}
+quietly correlate intercept estimate
+display "correlation: " %5.3f r(rho)
+
+* ==> 2959 Censored responses
+import delimited using "`data'/censored.csv", clear
+quietly bart_machine y x1 x2, censored(censored) seed(2) num_chains(1) threads(`threads') name(aft) nolog
+estimates store aft
+quietly bart_machine y x1 x2, seed(2) num_chains(1) threads(`threads') name(naive) nolog
+estimates store naive
+clear
+set obs 3
+generate x1 = cond(_n == 1, 0.1, cond(_n == 2, 0.5, 0.9))
+generate x2 = 0.5
+predict naive
+estimates restore aft
+predict aft
+list x1 aft naive
+
+* ==> 2991 The survival curves at the times 5, 10, 20 and 40
+quietly bart_machine_aft_survival in 1/3, times(5 10 20 40) generate(c)
+list c_s1 c_s2 c_s3 c_s4
+
+* ==> 3001 The median survival times
+list c_median_estimate c_median_lower c_median_upper
+
+* ==> 3031 Heteroskedastic BART: the standard deviation of the noise at three new observations
+import delimited using "`data'/heteroskedastic.csv", clear
+quietly bart_machine y x1 x2, heteroskedastic seed(4) num_chains(1) threads(`threads') name(noisy) nolog
+clear
+set obs 3
+generate x1 = 0.5
+generate x2 = cond(_n == 1, 0.1, cond(_n == 2, 0.5, 0.9))
+predict sd_hat, sd
+list x2 sd_hat
+
+* ==> 3044 Their prediction intervals
+predict pi_lower pi_upper, prediction
+list x2 pi_lower pi_upper
+
+* ==> 3065 Noise that grows with x1: a model with one variance and a heteroskedastic one
+import delimited using "`data'/growing_noise_train.csv", clear
+quietly bart_machine y x1 x2 x3, heteroskedastic seed(6) num_chains(1) threads(`threads') name(het) nolog
+estimates store het
+quietly bart_machine y x1 x2 x3, seed(6) num_chains(1) threads(`threads') name(plain) nolog
+estimates store plain
+
+* ==> heteroskedastic_plot The residuals of the model with one variance
+quietly check_assumption homoskedasticity, tests(white) name(heteroskedastic_residuals) threads(`threads') nolog
+
+* ==> 3106 The error of the mean in 2,000 new observations
+preserve
+import delimited using "`data'/growing_noise_test.csv", clear
+generate f = 5 * x1 + 3 * x2
+foreach model in plain het {
+    estimates restore `model'
+    predict yhat_`model'
+    predict lower_`model' upper_`model', prediction
+    quietly bart_predict_for_test_data f yhat_`model'
+    display "`model': error of the mean " %5.3f r(rmse)
+}
+
+* ==> 3121 The coverage of the prediction intervals by thirds of the noise, as R's cut() at its quantiles makes them
+generate s = 0.05 + 2.5 * x1^2
+sort s
+generate third = cond(_n <= 667, 1, cond(_n <= 1333, 2, 3))
+foreach model in plain het {
+    generate inside_`model' = lower_`model' <= y & y <= upper_`model'
+    foreach t in 1 2 3 {
+        quietly summarize inside_`model' if third == `t'
+        display "`model', third `t' of the noise: " %5.3f r(mean)
+    }
+}
+
+* ==> 3144 The three tests of constant variance
+restore
+estimates restore plain
+check_assumption homoskedasticity, seed(6) threads(`threads') noplot nolog
+
+* ==> 3158 and on data whose noise is constant
+quietly bart_machine y_flat x1 x2 x3, seed(6) num_chains(1) threads(`threads') name(plain_flat) nolog
+check_assumption homoskedasticity, seed(6) threads(`threads') noplot nolog
+
+* ==> log_response A model of log(y), which predicts y
+quietly bart_machine y_mult x1 x2 x3, response_transform(log) seed(8) num_chains(1) threads(`threads') name(of_log) nolog
+import delimited using "`data'/growing_noise_test.csv", clear
+predict yhat
+predict pi_lower pi_upper, prediction
+
+* ==> 3236 Quantiles: the 0.05 and the 0.95 quantile, and the true ones
+import delimited using "`data'/skewed_train.csv", clear
+quietly bart_machine y_skew x1 x2, quantile(0.05) seed(11) num_chains(1) threads(`threads') name(q05) nolog
+estimates store q05
+quietly bart_machine y_skew x1 x2, quantile(0.95) seed(11) num_chains(1) threads(`threads') name(q95) nolog
+estimates store q95
+clear
+set obs 3
+generate x1 = cond(_n == 1, 0.1, cond(_n == 2, 0.5, 0.9))
+generate x2 = 0.5
+predict q95
+generate true_q95 = 4 * x1 - (0.5 + x1) * ln(0.05)
+estimates restore q05
+predict q05
+generate true_q05 = 4 * x1 - (0.5 + x1) * ln(0.95)
+list q05 true_q05 q95 true_q95
+
+* ==> 3260 The shares of new responses beyond them
+import delimited using "`data'/skewed_test.csv", clear
+predict q05
+estimates restore q95
+predict q95
+generate below = y_skew < q05
+generate above = y_skew > q95
+summarize below above
+
+* ==> 3286 Errors of any shape: the density of the errors
+import delimited using "`data'/skewed_train.csv", clear
+quietly bart_machine y_exp x1 x2, nonparametric_errors seed(12) num_chains(1) threads(`threads') name(any_shape) nolog
+estimates store any_shape
+quietly bart_machine y_exp x1 x2, seed(12) num_chains(1) threads(`threads') name(normal) nolog
+estimates store normal
+estimates restore any_shape
+get_error_density using errors, grid(-1.5 -0.75 0 1 3) replace
+import delimited using errors.csv, clear
+generate truth = cond(grid >= -1, exp(-(grid + 1)), 0)
+list grid truth density ci_lower_bd ci_upper_bd
+
+* ==> 3304 The shares of new responses below and above the prediction intervals
+import delimited using "`data'/skewed_test.csv", clear
+foreach model in any_shape normal {
+    estimates restore `model'
+    predict lower_`model' upper_`model', prediction
+    generate below_`model' = y_exp < lower_`model'
+    generate above_`model' = y_exp > upper_`model'
+}
+summarize below_any_shape above_any_shape below_normal above_normal
+
+* ==> 3333 Counts, with an exposure
+import delimited using "`data'/visits.csv", clear
+bart_machine_count visits x1 x2, family(negative_binomial) exposure(hours) seed(13) num_chains(1) threads(`threads') name(visits) nolog
+clear
+set obs 3
+generate x1 = cond(_n == 1, 0.1, cond(_n == 2, 0.5, 0.9))
+generate x2 = 0.5
+generate hours = cond(_n == 3, 4, 1)
+generate truth = hours * exp(1 + x1)
+predict y_hat, exposure(hours)
+predict ci_lower ci_upper, credible exposure(hours)
+predict pi_lower pi_upper, prediction exposure(hours)
+predict prob_zero, probzero exposure(hours)
+list truth y_hat ci_lower ci_upper pi_lower pi_upper prob_zero
+
+* ==> 3349 The dispersion kappa, with R's quantile()
+bartmachine_draws using kappa, dispersion replace
+import delimited using kappa.csv, clear
+sort dispersion
+display "0.025 quantile: " %4.2f dispersion[25] + 0.975 * (dispersion[26] - dispersion[25])
+display "median:         " %4.2f (dispersion[500] + dispersion[501]) / 2
+display "0.975 quantile: " %4.2f dispersion[975] + 0.025 * (dispersion[976] - dispersion[975])
+
 * ==> 3376 Averaging several models: R's bartMachineArr(bart_machine, R = 10), the fit and 9 more models of the same data and options (bit for
 * bit as R's), and the average of their predictions at the 1,000 test observations, as R's predict_bartMachineArr
 import delimited using "`data'/friedman_interactions_train.csv", clear
@@ -438,6 +668,61 @@ list lo hi in 1/2
 * ==> 3866 Whether the probabilities of No are right
 check_calibration, seed(1) threads(`threads') name(calibration_pima) nolog
 
+* ==> 3915 More than two classes: iris, split as R splits it
+import delimited using "`data'/iris_test.csv", clear
+encode species, generate(class)
+quietly save iris_test, replace
+import delimited using "`data'/iris_train.csv", clear
+encode species, generate(class)
+local measures sepallength sepalwidth petallength petalwidth
+quietly bart_machine class `measures', classification multiclass_method(sequential) seed(1) num_chains(1) threads(`threads') name(sequential) nolog
+preserve
+use iris_test, clear
+predict setosa versicolor virginica, pr
+list setosa versicolor virginica if _n == 1 | _n == 20 | _n == 40
+
+* ==> 3929 The errors in the test data
+quietly bart_predict_for_test_data class
+display "misclassified " %5.3f r(misclassification_error) "   Brier score " %5.3f r(brier_score) "   log loss " %5.3f r(log_loss)
+restore
+
+* ==> 3964 Multinomial logistic regression with log-linear trees
+quietly bart_machine class `measures', classification multiclass_method(logit) seed(1) num_chains(1) threads(`threads') name(logit) nolog
+preserve
+use iris_test, clear
+quietly bart_predict_for_test_data class
+display "misclassified " %5.3f r(misclassification_error) "   Brier score " %5.3f r(brier_score) "   log loss " %5.3f r(log_loss)
+restore
+
+* ==> 3995 Cross-validation
+quietly bart_machine_cv class `measures', classification num_trees_cvs(20 50) k_cvs(1 2) k_folds(3) seed(1) num_chains(1) threads(`threads') name(cv_iris) nolog
+matrix S = e(cv_stats)
+matrix list S, format(%6.3f)
+
+* ==> 4008 Partial dependence of the three probabilities, at the 0.1, 0.5 and 0.9 quantile
+quietly bart_machine class `measures', classification seed(1) num_chains(1) threads(`threads') name(iris) nolog
+pd_plot petallength, values(1.4 4.4 5.81) noplot
+
+* ==> 4021 The test of the petal width
+cov_importance_test petalwidth, num_permutations(20) nolog
+display "p = " %10.8f r(p)
+
+* ==> 4060 An ordinal response
+import delimited using "`data'/ordinal.csv", clear
+generate grade = cond(y == "poor", 1, cond(y == "fair", 2, cond(y == "good", 3, 4)))
+quietly bart_machine grade x1 x2, ordinal seed(3) num_chains(1) threads(`threads') name(ordinal) nolog
+clear
+set obs 2
+generate x1 = cond(_n == 1, 0.1, 0.9)
+generate x2 = 0.5
+predict poor fair good excellent, pr
+list poor fair good excellent
+
+* ==> 4075 The means of the draws of its cutpoints
+get_cutpoints using cutpoints, replace
+import delimited using cutpoints.csv, clear
+summarize cutpoint1 cutpoint2 cutpoint3
+
 * ==> 4120 Models built on the fits. Causal effects of a binary treatment (R's data, drawn with set.seed(1))
 import delimited using "`data'/causal.csv", clear
 bart_machine_causal y z x1 x2, seed(1) num_chains(4) threads(`threads') name(causal) nolog
@@ -460,6 +745,30 @@ display "strength_estimate = " %9.7f S[1,6] "   strength_interval = " %8.6f S[1,
 
 * ==> 4216 The observed covariates as benchmarks
 matrix list r(benchmarks), format(%11.8f)
+
+* ==> 4252 A Bayesian causal forest of the causal data
+import delimited using "`data'/causal.csv", clear
+bart_machine_bcf y z x1 x2, seed(1) num_chains(4) threads(`threads') name(bcf) nolog
+
+* ==> 4284 and of data whose propensity scores are known
+import delimited using "`data'/bcf.csv", clear
+quietly bart_machine_bcf y z x1 x2, propensity(propensity) seed(5) num_chains(1) threads(`threads') name(forest) nolog
+preserve
+bartmachine_draws using effects, effects replace
+import delimited using effects.csv, clear
+sort ate
+display "0.025 quantile: " %4.2f ate[25] + 0.975 * (ate[26] - ate[25])
+display "median:         " %4.2f (ate[500] + ate[501]) / 2
+display "0.975 quantile: " %4.2f ate[975] + 0.025 * (ate[976] - ate[975])
+restore
+
+* ==> 4299 The effects at two new observations
+drop if _n > 2
+replace x1 = 0.5
+replace x2 = cond(_n == 1, 0.1, 0.9)
+replace propensity = 0.5
+predict effect, cate propensity(propensity)
+list x1 x2 effect
 
 * ==> 4325 Survival: lung of the R package survival (LGPL), downloaded once from Rdatasets and checked
 capture mkdir "`data'/downloaded"

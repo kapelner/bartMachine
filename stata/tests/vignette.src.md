@@ -475,6 +475,151 @@ the number of leaves fell from 1.29 to 1.05): the chains still do not agree, and
 the first 5 burn-in iterations instead draw every tree from the root down, scoring the split values of all predictors (He and Hahn 2023), which can be
 a much faster way to a good start.
 
+## Building in the background
+
+Long chains on a large data set can take minutes or hours. The engine can run them on threads of its own, so Stata need not wait for the model: you
+can see how far it is, end it early once there are enough draws, or do something else in the meantime. These are the commands for it, in the order in
+which you may need them:
+
+- `bart_machine` with the option `nowait` starts the chains and returns at once.
+- `bart_machine_progress` tells how many draws there are, how long the rest will take and how well the chains agree so far.
+- `bart_machine_watch` plots the draws and renews the plot until the build has ended.
+- `bart_machine_stop` ends the chains early and keeps their draws.
+- `bart_machine_wait` waits for the end and makes the model the active one.
+
+We build the same model of the automobile data twice: once we let it end by itself, and once we stop it by hand. With `thin(100)` each chain runs for
+100,250 iterations, which gives us some seconds to watch.
+
+### A natural end
+
+The call returns after a moment, long before the draws are made:
+
+```stata
+import delimited using "`data'/automobile.csv", clear
+egen nmiss = rowmiss(_all)
+drop if nmiss > 0
+drop nmiss
+local long num_samples(4000) thin(100) num_chains(4) seed(1)
+bart_machine log_price `predictors', `long' threads(`threads') name(natural) nolog nowait
+```
+<!-- R: background_start -->
+
+`bart_machine_progress` can be called at any time. Here we look every two seconds until the chains are done:
+
+```stata
+local done 0
+while !`done' {
+    sleep 2000
+    quietly bart_machine_progress, name(natural)
+    local done = r(done)
+}
+```
+<!-- R: background_progress -->
+
+`bart_machine_progress` prints a message for each look (here `quietly` hides it, as its times differ from run to run): the draws so far, the time that
+is left, the convergence and the sampling error.
+
+What a start in the background returns is not yet a model: the fitted values and errors are calculated from all the draws, so there is nothing to
+predict with before `bart_machine_wait` has given the model. Instead of looking again and again, we could have called it at once. If you interrupt it,
+only the waiting ends: the model is still being built.
+
+```stata
+quietly bart_machine_wait, name(natural)
+estimates store natural
+```
+<!-- R: background_wait -->
+
+### Convergence in the meantime
+
+The last two lines of each message are about the draws made after the burn-in so far. The first gives the split R̂ and the effective sample size (ESS)
+of *Multiple chains*, with the same number of draws from every chain: for f(x) at 50 training rows, of which it shows the largest R̂ and the smallest
+ESS, and for σ². The second is the sampling error of the mean prediction. When the build is done, as in the last message above, the R̂ of f(x) and the
+sampling error are those of the summary of the model. (While a long build runs, R̂ is of at most 20,000 of its draws.)
+
+```stata
+quietly bart_machine_progress, name(natural)
+matrix C = r(convergence)
+display "R-hat of f(x): " %10.6f C[1,1] "   sampling error: " %13.11f r(sampling_error)
+```
+<!-- R: 1553 -->
+
+`bart_machine_progress` also returns these numbers. `bart_machine_watch` plots the draws of σ² so far and renews the plot every five seconds until the
+build has ended:
+
+```stata
+quietly bart_machine log_price `predictors', num_samples(4000) num_chains(4) seed(1) threads(`threads') name(watched) nolog nowait
+quietly bart_machine_watch, name(watched)
+```
+<!-- R: background_watch -->
+
+The figure is its last plot: σ² by iteration, one line per chain. The gray line marks the end of the burn-in, and the subtitle gives the R̂ and the
+effective sample size of the draws after it. While the chains run, the lines grow to the right. These chains are not thinned, so their 1,000 draws
+each agree less well (R̂ of f(x) 1.31) than those of the model above, which are 100 iterations apart. Interrupting the watching does not end the
+build.
+
+These numbers only inform; nothing stops by itself. The sampling error does not see what is left of the burn-in. A small R̂ does not prove
+convergence, and a large one, which is common for BART, does not mean that the model predicts badly. In our study, rules that ended the burn-in by the
+convergence of the chains hardly ever ended it except where the chains were already good after 250 iterations, and where they did not, the longer
+burn-in made the predictions worse for one function and better for another (the [vignette on the
+burn-in](https://kapelner.github.io/bartMachine/articles/burn-in.html), whose studies were run in R on the same engine, has the details). If you stop
+when R̂ looks good, that is optional stopping: the R̂ of the stopped model is then too optimistic.
+
+### A manual stop
+
+The same model again, but now we do not have the patience:
+
+```stata
+quietly bart_machine log_price `predictors', `long' threads(`threads') name(manual) nolog nowait
+sleep 2000
+quietly bart_machine_stop, name(manual)
+quietly bart_machine_wait, name(manual)
+assert e(num_samples) > 0 & e(num_samples) < 4000
+estimates store manual
+```
+<!-- R: background_stop -->
+
+The draws made after the burn-in stay, the same number from every chain: those that are a little behind first catch up with the furthest one. Chains
+that are less than half as far, such as those still waiting for a free core, are left out. A model that is stopped during the burn-in has no draws, so
+`bart_machine_wait` then gives an error.
+
+### The two models
+
+The model that ended by itself has all 4,000 draws. Here are their number, the R̂ and the effective sample size of σ², and the error in the training
+data:
+
+```stata
+estimates restore natural
+predict yhat_natural
+bart_predict_for_test_data log_price yhat_natural
+display "draws " e(num_samples) "   R-hat " %4.2f e(rhat) "   ESS bulk " %7.2f e(ess_bulk) "   RMSE " %5.3f r(rmse)
+```
+<!-- R: 1622 -->
+
+When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an R̂ of 1.02 and an effective sample size of 314, and the same
+error in the training data. So its intervals are a little less precise. How many draws there are at a manual stop depends on how fast the computer is
+and on when you stop, so this page does not print them. But a stopped model is not lost to reproducibility: it is exactly the one that a run with that
+many draws gives.
+
+```stata
+estimates restore manual
+predict yhat_manual
+local shorter num_samples(`e(num_samples)') thin(100) num_chains(`e(num_chains)') seed(1)
+quietly bart_machine log_price `predictors', `shorter' threads(`threads') name(again) nolog
+predict yhat_again
+count if yhat_again != yhat_manual
+```
+<!-- R: 1646 -->
+
+Four more things are good to know:
+
+- A model can be saved when `bart_machine_wait` has returned it, not while it is built. The chains end with the program.
+- The threads of the chains are those of the call that started them. Leave one or two cores free if you want to go on working in the meantime.
+- Building in the background works for the other kinds of models too: responses with more than two classes, the cross-validation of hyperparameters
+  and the models of *Models built on the fits*. If a model has several forests, a stop leaves all of them with the same draws. Where one step needs
+  the result of another, a stop before the last step is an error, because there is nothing to use yet: the folds of a cross-validation come before the
+  final model, and the propensity scores before the effects.
+- Only `k_fold_cv` cannot run in the background: it returns errors, not a model, and some of the folds alone would give none.
+
 ## Credible intervals and prediction intervals
 
 If we believe the priors and the model, the posterior draws give the approximate posterior distribution of f(x), and their quantiles are *credible
@@ -1014,10 +1159,360 @@ Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is do
 
 # Extensions of the model
 
-Version 2.3.0 of R's package extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses and
-noise whose variance depends on the predictors (the subsections "A Linear Part and Random Intercepts", "Censored Responses" and "Heteroskedastic BART"
-of R's vignette). The package has them too: options of [`bart_machine`](help:bart_machine) give models with these additions, with R's numbers. Their
-examples are in R's vignette; here several models are averaged, as in R's last subsection.
+This section extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses, noise whose variance
+depends on the predictors, a transformed response, quantiles, errors of any shape and counts; and several models can be averaged.
+
+## A linear part and random intercepts
+
+The model can have a linear part and random intercepts beside the sum of trees, as stan4bart (Dorie et al. 2022) does with Stan: Y = Xₗᵢₙβ + b_g +
+f(x) + ε, with β ~ N(0, I) on standardized covariates, b_g ~ N(0, τ²) and a half-Cauchy prior on τ. This prior is new in version 2.4.0. The inverse
+gamma prior of τ² that version 2.3.0 had kept τ² too large: in simulations with 20 groups its 95% interval held the true value in about 78% of the
+data sets, now in 92 to 97%. With many small groups that differ little τ² mixes slowly, so look at its effective sample size
+([`bart_machine_convergence`](help:bart_machine_convergence) reports it) before you use its interval.
+
+Each iteration adds conjugate Gibbs steps after the trees, so no Stan is needed. The columns named in `linear_covariates()` and `random_intercepts()`
+are then not predictors of the trees, which keeps β identified. Predictions, credible and prediction intervals include both parts; a group that is not
+in the training data gets the intercept 0, and its prediction interval the extra variance τ². Here `x1` is linear and `g` has eight groups (300 rows
+drawn by R with `set.seed(1)`; `get_linear_part` gives the draws of both parts):
+
+```stata
+import delimited using "`data'/random_intercepts.csv", clear
+quietly bart_machine y x1 x2 g, linear_covariates(x1) random_intercepts(g) seed(1) num_chains(1) threads(`threads') name(mixed) nolog
+get_linear_part using linear_part, replace
+import delimited using linear_part.csv, clear
+sort beta_x1
+display "0.025 quantile: " %8.6f beta_x1[25] + 0.975 * (beta_x1[26] - beta_x1[25])
+display "median:         " %8.6f (beta_x1[500] + beta_x1[501]) / 2
+display "0.975 quantile: " %8.6f beta_x1[975] + 0.025 * (beta_x1[976] - beta_x1[975])
+```
+<!-- R: 2919 -->
+
+```stata
+foreach g in a b c d e f g h {
+    summarize intercept_`g', meanonly
+    local mean_`g' = r(mean)
+}
+import delimited using "`data'/random_intercepts_groups.csv", clear
+generate estimate = .
+foreach g in a b c d e f g h {
+    replace estimate = `mean_`g'' if g == "`g'"
+}
+quietly correlate intercept estimate
+display "correlation: " %5.3f r(rho)
+```
+<!-- R: 2936 -->
+
+The true slope is 3, and the second number is the correlation of the estimated with the true intercepts. The same works for classification, where the
+linear part is on the probit scale and the latent variables of the probit model carry it.
+
+## Censored responses
+
+For an accelerated failure time model, give the logarithms of the survival or censoring times as the response and the right-censored rows in
+`censored()`; `y_upper()` instead gives interval censoring. In every iteration the sampler draws each censored response from its normal distribution
+truncated to the interval in which it is known to lie, before the trees are updated, as classification draws its latent variables. Predictions are of
+the uncensored response. Ignoring the censoring biases the fit downward (35% of the 400 rows here are censored; the true values are 1.2, 2.0 and 2.8):
+
+```stata
+import delimited using "`data'/censored.csv", clear
+quietly bart_machine y x1 x2, censored(censored) seed(2) num_chains(1) threads(`threads') name(aft) nolog
+estimates store aft
+quietly bart_machine y x1 x2, seed(2) num_chains(1) threads(`threads') name(naive) nolog
+estimates store naive
+clear
+set obs 3
+generate x1 = cond(_n == 1, 0.1, cond(_n == 2, 0.5, 0.9))
+generate x2 = 0.5
+predict naive
+estimates restore aft
+predict aft
+list x1 aft naive
+```
+<!-- R: 2959 -->
+
+`bart_machine_aft_survival` gives the survival curves of such a model with the summaries of *Survival times*. In every posterior draw the log-time is
+normal with the draw's mean f(x) and standard deviation σ, so S(t | x) is the mean over the draws of 1 - Φ((log t - f(x))/σ), the median survival time
+of a draw is exp(f(x)), and the restricted mean survival time is the area under S (computed by the trapezoid rule on the given times). The
+probabilities of surviving 5, 10, 20 and 40 units of time, a row per new row:
+
+```stata
+quietly bart_machine_aft_survival in 1/3, times(5 10 20 40) generate(c)
+list c_s1 c_s2 c_s3 c_s4
+```
+<!-- R: 2991 -->
+
+and the median survival times with their intervals:
+
+```stata
+list c_median_estimate c_median_lower c_median_upper
+```
+<!-- R: 3001 -->
+
+The true median survival times are exp(1.2) = 3.3, exp(2) = 7.4 and exp(2.8) = 16.4.
+
+For survival times, *Survival times* below models the hazard in discrete time instead.
+
+## Heteroskedastic BART
+
+With `heteroskedastic` the noise variance depends on x: s²(x) is the prior estimate of σ² times the product of the leaf values of a second forest of
+`num_variance_trees()` trees (50) with inverse gamma leaves (Pratola et al. 2020), whose prior is that of the variance forest of stochtree. The mean
+forest's leaf updates and Metropolis-Hastings ratios then weight each row by 1/s²(x), and the variance forest is updated in the same iteration from
+the squared residuals, on the logarithmic scale. `variance_prior_sd()` sets how much the noise may vary a priori. Prediction intervals use the s²(x)
+of each row, and `predict, sddraws` gives the posterior of s(x). The mean of its draws at three new rows:
+
+```stata
+import delimited using "`data'/heteroskedastic.csv", clear
+quietly bart_machine y x1 x2, heteroskedastic seed(4) num_chains(1) threads(`threads') name(noisy) nolog
+clear
+set obs 3
+generate x1 = 0.5
+generate x2 = cond(_n == 1, 0.1, cond(_n == 2, 0.5, 0.9))
+predict sd_hat, sd
+list x2 sd_hat
+```
+<!-- R: 3031 -->
+
+and the prediction intervals there:
+
+```stata
+predict pi_lower pi_upper, prediction
+list x2 pi_lower pi_upper
+```
+<!-- R: 3044 -->
+
+The true standard deviations are 0.2, 0.6 and 1.0.
+
+When the noise grows with a predictor, a model with one σ² is wrong in two ways. Its prediction intervals have one width everywhere, too wide where
+the noise is small and too narrow where it is large; and the noisiest rows pull its estimate of the mean as hard as the quietest ones. Here the mean
+is linear, 5x₁ + 3x₂, and the standard deviation is 0.05 + 2.5x₁², growing with x₁; x₃ is noise:
+
+```stata
+import delimited using "`data'/growing_noise_train.csv", clear
+quietly bart_machine y x1 x2 x3, heteroskedastic seed(6) num_chains(1) threads(`threads') name(het) nolog
+estimates store het
+quietly bart_machine y x1 x2 x3, seed(6) num_chains(1) threads(`threads') name(plain) nolog
+estimates store plain
+```
+<!-- R: 3065 -->
+
+The residual plot of the model with one σ² shows the problem at once: the residuals fan out as the fitted values grow, which they would not if the
+noise had one variance.
+
+```stata
+quietly check_assumption homoskedasticity, tests(white) name(heteroskedastic_residuals) threads(`threads') nolog
+```
+<!-- R: heteroskedastic_plot -->
+
+The spread of the residuals grows with the fitted values, the sign that `heteroskedastic` is needed. On new data, the heteroskedastic model estimates
+the mean better, since it weights each row by 1/s²(x) (the error is that of the posterior mean against the true mean, which a simulation knows):
+
+```stata
+preserve
+import delimited using "`data'/growing_noise_test.csv", clear
+generate f = 5 * x1 + 3 * x2
+foreach model in plain het {
+    estimates restore `model'
+    predict yhat_`model'
+    predict lower_`model' upper_`model', prediction
+    quietly bart_predict_for_test_data f yhat_`model'
+    display "`model': error of the mean " %5.3f r(rmse)
+}
+```
+<!-- R: 3106 -->
+
+and its 95% prediction intervals hold near 95% of new responses wherever they are, while those of the model with one σ² hold all of them where the
+noise is low and 0.711 where it is high (the three groups of new rows have the lowest, the middle and the highest third of the standard deviations):
+
+```stata
+generate s = 0.05 + 2.5 * x1^2
+sort s
+generate third = cond(_n <= 667, 1, cond(_n <= 1333, 2, 3))
+foreach model in plain het {
+    generate inside_`model' = lower_`model' <= y & y <= upper_`model'
+    foreach t in 1 2 3 {
+        quietly summarize inside_`model' if third == `t'
+        display "`model', third `t' of the noise: " %5.3f r(mean)
+    }
+}
+```
+<!-- R: 3121 -->
+
+**The tests on these data.** The three tests of `check_assumption homoskedasticity` are described, with their error rates, in *Constant variance*. On
+the data of the example, all three reject constant variance, the BART test with the smallest p-value that 50 permutations allow:
+
+```stata
+restore
+estimates restore plain
+check_assumption homoskedasticity, seed(6) threads(`threads') noplot nolog
+```
+<!-- R: 3144 -->
+
+and with the same predictors and constant noise none does:
+
+```stata
+quietly bart_machine y_flat x1 x2 x3, seed(6) num_chains(1) threads(`threads') name(plain_flat) nolog
+check_assumption homoskedasticity, seed(6) threads(`threads') noplot nolog
+```
+<!-- R: 3158 -->
+
+## Transforming the response
+
+For a positive, right-skewed response whose spread grows with its mean there is a second remedy besides the variance forest: a model of log y. If the
+effects and the noise are multiplicative, y = exp(f(x) + ε) with ε ~ N(0, σ²), the logarithm makes the noise constant and often the mean simpler,
+which the variance forest cannot do. With `response_transform(log)` the model is fitted to log y and predicts on the scale of y:
+
+```stata
+quietly bart_machine y_mult x1 x2 x3, response_transform(log) seed(8) num_chains(1) threads(`threads') name(of_log) nolog
+import delimited using "`data'/growing_noise_test.csv", clear
+predict yhat
+predict pi_lower pi_upper, prediction
+```
+<!-- R: log_response -->
+
+`predict` gives the conditional mean of y, which is exp(f(x) + σ² / 2), averaged over the posterior draws; the exponential of a prediction of log y
+would only estimate the conditional median. `k_fold_cv` takes the same option, and its errors are on the scale of y too.
+
+Two simulations compare the three models. Where the effects are multiplicative (y = exp(0.7u(x) + ε)), the model of log y had the smallest error in
+all 20 data sets: an RMSE of the mean of 0.308, against 0.538 of the heteroskedastic model and 0.561 of that with one σ². Where the mean is additive
+on the scale of y, it had a larger error than the heteroskedastic model in all 20: 1.582, against 1.156, and 1.248 with one σ². The 90% prediction
+intervals of all three covered 89 to 90% of new responses. These are means over 20 data sets with 1,000 rows and 1,000 test rows, default settings and
+one chain, run in R on the same engine.
+
+The tests of constant variance cannot tell the two cases apart: Breusch-Pagan and White rejected for the model with one σ² in all 40 data sets.
+Therefore try `heteroskedastic` first, since it keeps the scale of y; for a positive, right-skewed response fit the model of log y too, and keep the
+one that predicts better out of sample, with both errors on the scale of y. For a response with zeros, *Responses with many zeros* has a model of its
+own. With a model of log y, variable importance, interactions and covariate tests are about log y.
+
+## Quantiles, errors of any shape and counts
+
+The models so far describe the mean of a continuous response with normal noise. Three options, in Stata since version 2.4.0, replace this part of the
+model and keep the trees.
+
+### Quantiles
+
+With `quantile(p)` the trees model the p quantile of the response instead of its mean (Kindo et al. 2016). The errors then have an asymmetric Laplace
+distribution whose p quantile is 0, which makes the fit minimize the check loss of quantile regression, and which is a mixture of normals (Kozumi and
+Kobayashi 2011), so that the trees are updated as usual. Here the noise is skewed and its spread grows with `x1`: y = 4x₁ + (0.5 + x₁)E with E
+exponential (500 rows drawn by R with `set.seed(11)`). The 0.05 and the 0.95 quantile at three new rows, each beside the true one:
+
+```stata
+import delimited using "`data'/skewed_train.csv", clear
+quietly bart_machine y_skew x1 x2, quantile(0.05) seed(11) num_chains(1) threads(`threads') name(q05) nolog
+estimates store q05
+quietly bart_machine y_skew x1 x2, quantile(0.95) seed(11) num_chains(1) threads(`threads') name(q95) nolog
+estimates store q95
+clear
+set obs 3
+generate x1 = cond(_n == 1, 0.1, cond(_n == 2, 0.5, 0.9))
+generate x2 = 0.5
+predict q95
+generate true_q95 = 4 * x1 - (0.5 + x1) * ln(0.05)
+estimates restore q05
+predict q05
+generate true_q05 = 4 * x1 - (0.5 + x1) * ln(0.95)
+list q05 true_q05 q95 true_q95
+```
+<!-- R: 3236 -->
+
+The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the lower
+and above the upper one:
+
+```stata
+import delimited using "`data'/skewed_test.csv", clear
+predict q05
+estimates restore q95
+predict q95
+generate below = y_skew < q05
+generate above = y_skew > q95
+summarize below above
+```
+<!-- R: 3260 -->
+
+About 7.5% of the responses are beyond each end instead of 5%, so the interval contains 85% of them, not 90%. With 500 rows, two quantiles this far
+out leave the trees only about 25 responses each beyond them. The estimate of a quantile with few responses beyond it, here the upper one, is
+uncertain. Its credible intervals are not automatically calibrated either, because the asymmetric Laplace distribution is a device and not a model of
+the noise (Yang, Wang and He 2016): in our simulation with right-skewed noise (`calibration/quantile_bart/` in the repository) the 95% intervals of
+the 0.95 quantile covered it only 72 to 76% of the time. Models of different quantiles are fitted separately, so their predictions can cross.
+`k_fold_cv` reports the check loss, by which settings can be compared; the default of k is 5 for these models.
+
+### Errors of any shape
+
+If the shape of the noise is unknown but the same for all rows, `nonparametric_errors` estimates it along with the trees, as a Dirichlet-process
+mixture of normals (George et al. 2019). The noise may then be skewed, heavy-tailed or have several modes. `get_error_density` gives the estimated
+density, for errors whose mean is 0. In this example the errors are exponential; the table has the true density at five errors, its estimate and a 95%
+credible interval:
+
+```stata
+import delimited using "`data'/skewed_train.csv", clear
+quietly bart_machine y_exp x1 x2, nonparametric_errors seed(12) num_chains(1) threads(`threads') name(any_shape) nolog
+estimates store any_shape
+quietly bart_machine y_exp x1 x2, seed(12) num_chains(1) threads(`threads') name(normal) nolog
+estimates store normal
+estimates restore any_shape
+get_error_density using errors, grid(-1.5 -0.75 0 1 3) replace
+import delimited using errors.csv, clear
+generate truth = cond(grid >= -1, exp(-(grid + 1)), 0)
+list grid truth density ci_lower_bd ci_upper_bd
+```
+<!-- R: 3286 -->
+
+We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
+intervals:
+
+```stata
+import delimited using "`data'/skewed_test.csv", clear
+foreach model in any_shape normal {
+    estimates restore `model'
+    predict lower_`model' upper_`model', prediction
+    generate below_`model' = y_exp < lower_`model'
+    generate above_`model' = y_exp > upper_`model'
+}
+summarize below_any_shape above_any_shape below_normal above_normal
+```
+<!-- R: 3304 -->
+
+The estimate follows the skewed density, smoothed where the true one jumps from 0 to its peak at -1. The 95% prediction intervals of both models
+contain about 95 to 97% of new responses, but those of the model with normal errors miss on one side only: they reach down to values that never occur
+and are too short above. Prediction intervals are the quantiles of the mixture. If the noise also changes with the predictors, use `quantile(p)` or
+`heteroskedastic` instead: the options cannot be combined.
+
+### Counts
+
+`bart_machine_count` fits counts with log-linear trees (Murray 2021): the logarithm of the rate is a sum of trees. The counts are Poisson, or with
+`family(negative_binomial)` vary more, with variance μ + μ² / κ for the mean μ and a κ drawn with the trees. If the counts were made over different
+times or populations, give these as `exposure()`. Here 500 counts of visits over 1 to 5 hours have the rate exp(1 + x₁) per hour and κ = 2; the
+predictions are for 1, 1 and 4 hours:
+
+```stata
+import delimited using "`data'/visits.csv", clear
+bart_machine_count visits x1 x2, family(negative_binomial) exposure(hours) seed(13) num_chains(1) threads(`threads') name(visits) nolog
+clear
+set obs 3
+generate x1 = cond(_n == 1, 0.1, cond(_n == 2, 0.5, 0.9))
+generate x2 = 0.5
+generate hours = cond(_n == 3, 4, 1)
+generate truth = hours * exp(1 + x1)
+predict y_hat, exposure(hours)
+predict ci_lower ci_upper, credible exposure(hours)
+predict pi_lower pi_upper, prediction exposure(hours)
+predict prob_zero, probzero exposure(hours)
+list truth y_hat ci_lower ci_upper pi_lower pi_upper prob_zero
+```
+<!-- R: 3333 -->
+
+```stata
+bartmachine_draws using kappa, dispersion replace
+import delimited using kappa.csv, clear
+sort dispersion
+display "0.025 quantile: " %4.2f dispersion[25] + 0.975 * (dispersion[26] - dispersion[25])
+display "median:         " %4.2f (dispersion[500] + dispersion[501]) / 2
+display "0.975 quantile: " %4.2f dispersion[975] + 0.025 * (dispersion[976] - dispersion[975])
+```
+<!-- R: 3349 -->
+
+`y_hat` is the expected count at the given exposure, with its credible interval; `pi_lower` and `pi_upper` are the ends of the prediction interval of
+a new count, and `prob_zero` is the probability of a zero. The last line has the 0.025, 0.5 and 0.975 quantiles of the draws of κ. *Calibration* above
+shows how to find out whether a Poisson model is enough. The same log-linear trees are a method for more than two classes too (`logit`, in *More than
+two classes*).
 
 ## Averaging several models
 
@@ -1221,14 +1716,139 @@ follows the dashed line.
 
 ## More than two classes
 
-R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette; the package has multiclass
-classification (`classification` with a response of three or more values, and `multiclass_method()` as R's `multiclass_method`), but this example is
-left out.
+A response with K > 2 classes gives a multiclass model, chosen by `multiclass_method()`. `sequential` fits K-1 probit models: in the order of
+`class_order()` (by default that of the classes), model k is fit to the records of classes k, …, K and gives qₖ(x) = P(Y = k | Y ≥ k, x), so that P(Y
+= k | x) = qₖ(x) ∏_(j<k) (1 - qⱼ(x)). The models have independent posteriors, so every combination of their draws is a posterior draw of the class
+probabilities. `probit_independent` (the default) is the multinomial probit of Kindo, Wang and Peña (2016) with independent latent utilities Wₖ ~
+N(Gₖ(x), 1), one sum of trees per class and no reference class, and `probit` the multinomial probit with K-1 correlated utilities relative to
+`reference_class()` and their covariance matrix (whose first diagonal element is 1), drawn from its full conditional in the parameterisation of
+McCulloch, Polson and Rossi (2000), which keeps every step an exact Gibbs step. In every method each forest is updated by an ordinary BART step, so
+the Gibbs sampler draws from the exact posterior. Predictions are a probability per row and class, the posterior draws also have one per draw, and
+credible intervals two ends per row and class.
+
+The example is the `iris` data (Fisher 1936), split by R into 100 training and 50 test rows. The probabilities of the classes setosa, versicolor and
+virginica at three test rows:
+
+```stata
+import delimited using "`data'/iris_test.csv", clear
+encode species, generate(class)
+quietly save iris_test, replace
+import delimited using "`data'/iris_train.csv", clear
+encode species, generate(class)
+local measures sepallength sepalwidth petallength petalwidth
+quietly bart_machine class `measures', classification multiclass_method(sequential) seed(1) num_chains(1) threads(`threads') name(sequential) nolog
+preserve
+use iris_test, clear
+predict setosa versicolor virginica, pr
+list setosa versicolor virginica if _n == 1 | _n == 20 | _n == 40
+```
+<!-- R: 3915 -->
+
+and the share of misclassified test rows, the multiclass Brier score and the log loss:
+
+```stata
+quietly bart_predict_for_test_data class
+display "misclassified " %5.3f r(misclassification_error) "   Brier score " %5.3f r(brier_score) "   log loss " %5.3f r(log_loss)
+restore
+```
+<!-- R: 3929 -->
+
+With `probit_independent` the same split gives misclassification 0.040, Brier score 0.068 and log loss 0.166, and with `probit` 0.040, 0.058 and
+0.131. The calibration study compares the methods in five simulations and on seven real data sets with 3 to 26 classes. In the simulations they are
+practically equally accurate. On most of the real data one of the two probit methods is the best of the three; `sequential` is on `iris` and
+`wine_red`, by little. The fit of `sequential` also depends on the order of the classes: in the study, reversing the order changed the probabilities
+on average about as much as moving the reference class of `probit` did, by 0.05 at most. `sequential` is the fastest and `probit_independent` the
+slowest, as it has to integrate for the class probabilities; the difference matters most with many classes. The default is nevertheless
+`probit_independent`, which treats all classes alike; `sequential` suits classes with a natural order (such as ordered categories) and large problems
+where time matters, and `probit` a few classes whose alternatives may be correlated.
+
+A fourth method, `logit`, is multinomial logistic regression with log-linear trees (Murray 2021): P(Y = k | x) = fₖ(x) / ∑ₗ fₗ(x), with a sum of trees
+for the logarithm of each fₖ. It treats all classes alike and needs no integration. On the same split:
+
+```stata
+quietly bart_machine class `measures', classification multiclass_method(logit) seed(1) num_chains(1) threads(`threads') name(logit) nolog
+preserve
+use iris_test, clear
+quietly bart_predict_for_test_data class
+display "misclassified " %5.3f r(misclassification_error) "   Brier score " %5.3f r(brier_score) "   log loss " %5.3f r(log_loss)
+restore
+```
+<!-- R: 3964 -->
+
+In the calibration study it had a lower log loss than the default on five of the seven real data sets, but was slightly worse in six of seven
+simulations, took longer, and with 26 classes its 95% credible intervals held the true probability only 90% of the time. So consider it when good
+class probabilities matter most, and compare it with the default on your own data.
+
+The functions that tune, test and explain a model work for multiclass models too, all computed in the engine. The cross-validation of hyperparameters
+tries a grid of numbers of trees, k and α by the out-of-fold class probabilities (by default their multiclass Brier score); the covariate test
+compares the in-sample multiclass Brier score of the model with those of models fit with the covariates permuted (one test for all classes); the
+partial dependence is that of every class probability, one panel per class; and the convergence diagnostics report R̂ and the effective sample size of
+the number of leaves of every forest and of every class probability at the rows they check.
+
+The grid, with k, the number of trees, the Brier score and the log loss, the best setting first:
+
+```stata
+quietly bart_machine_cv class `measures', classification num_trees_cvs(20 50) k_cvs(1 2) k_folds(3) seed(1) num_chains(1) threads(`threads') name(cv_iris) nolog
+matrix S = e(cv_stats)
+matrix list S, format(%6.3f)
+```
+<!-- R: 3995 -->
+
+The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
+
+```stata
+quietly bart_machine class `measures', classification seed(1) num_chains(1) threads(`threads') name(iris) nolog
+pd_plot petallength, values(1.4 4.4 5.81) noplot
+```
+<!-- R: 4008 -->
+
+And the p-value of the test of the petal width:
+
+```stata
+cov_importance_test petalwidth, num_permutations(20) nolog
+display "p = " %10.8f r(p)
+```
+<!-- R: 4021 -->
+
+All 20 models with the petal width permuted fit the training data worse than the model (the smallest possible p-value with 20 permutations, 1/21).
 
 ## Ordinal responses
 
-R's vignette then models an ordered response of three or more levels, by a cumulative probit model (or a complementary log-log one) whose cutpoints
-are drawn with the trees. The package fits it by an option of [`bart_machine`](help:bart_machine); for the example see R's vignette.
+An ordered response with three or more levels gives a cumulative probit model: level k is observed when cₖ₋₁ < f(x) + ε ≤ cₖ, ε ~ N(0, 1), with c₁ = 0
+(the trees carry the location). The latent variables are drawn between their cutpoints, and the cutpoints by a random-walk Metropolis step on the
+logarithms of their gaps with the latent variables integrated out (Cowles 1996). The probit link is the default. `ordinal_link(cloglog)` gives instead
+the cumulative complementary log-log model, P(y ≤ k) = 1 - exp(-exp(cₖ - f(x))), as in Alam and Linero (2025): the sampler draws for each row a latent
+exponential time with rate λ(x) = e^(-f(x)) between e^(cₖ₋₁) and e^(cₖ), and the trees' leaves are the logarithms of gamma-distributed factors of λ,
+so every step is a conjugate Gibbs or Metropolis step. The link matters mostly for the intervals: on data simulated with one link, the 95% intervals
+of the class probabilities of the model with the other link cover too little, most of all in the outermost levels, and the more so the more data there
+are, while they are conservative with the right link. The log loss barely differs, so it is a poor guide to the link; the error of the probabilities
+differs more, and increasingly with n.
+
+The option `ordinal` of `bart_machine` fits these models. Here a grade from poor to excellent rises with `x1` (500 rows drawn by R with
+`set.seed(3)`). The probabilities of the four levels at a low and a high `x1`:
+
+```stata
+import delimited using "`data'/ordinal.csv", clear
+generate grade = cond(y == "poor", 1, cond(y == "fair", 2, cond(y == "good", 3, 4)))
+quietly bart_machine grade x1 x2, ordinal seed(3) num_chains(1) threads(`threads') name(ordinal) nolog
+clear
+set obs 2
+generate x1 = cond(_n == 1, 0.1, 0.9)
+generate x2 = 0.5
+predict poor fair good excellent, pr
+list poor fair good excellent
+```
+<!-- R: 4060 -->
+
+The posterior means of the cutpoints, which `get_cutpoints` gives:
+
+```stata
+get_cutpoints using cutpoints, replace
+import delimited using cutpoints.csv, clear
+summarize cutpoint1 cutpoint2 cutpoint3
+```
+<!-- R: 4075 -->
+
 
 <!-- smcl: {marker wrappers}{...} -->
 # Models built on the fits
@@ -1334,9 +1954,50 @@ points are the observed covariates.
 
 ## Bayesian causal forests
 
-R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the prognostic
-part and another for the effect of the treatment, in one Gibbs sampler (R's `bart_machine_bcf`, and `bart_machine_causal(method = "bcf")`). The
-package fits it by [`bart_machine_bcf`](help:bart_machine_bcf), with R's draws; for the example see R's vignette.
+[`bart_machine_bcf`](help:bart_machine_bcf) fits the Bayesian causal forest of Hahn, Murray and Carvalho (2020), Y = μ(x, π̂) + b(x)Z + ε for a binary
+treatment Z, in one Gibbs sampler with two forests. The forest of the effect b(x) has 50 shallow trees (α = 0.25, β = 3), and its leaf updates weight
+each row by Z², so only treated rows inform it. The propensity score π̂, estimated by a probit bartMachine unless it is given, is a predictor of μ. In
+R the function for causal effects offers it too, as `method = "bcf"`; here it is this function that gives the same results.
+
+On the data of *Causal effects*, f(x, 0) = μ(x) and f(x, 1) = μ(x) + b(x), whose second forest shrinks the effect toward homogeneity. The averages and
+the overlap flags are as there:
+
+```stata
+import delimited using "`data'/causal.csv", clear
+bart_machine_bcf y z x1 x2, seed(1) num_chains(4) threads(`threads') name(bcf) nolog
+```
+<!-- R: 4252 -->
+
+The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the
+average effect:
+
+```stata
+import delimited using "`data'/bcf.csv", clear
+quietly bart_machine_bcf y z x1 x2, propensity(propensity) seed(5) num_chains(1) threads(`threads') name(forest) nolog
+preserve
+bartmachine_draws using effects, effects replace
+import delimited using effects.csv, clear
+sort ate
+display "0.025 quantile: " %4.2f ate[25] + 0.975 * (ate[26] - ate[25])
+display "median:         " %4.2f (ate[500] + ate[501]) / 2
+display "0.975 quantile: " %4.2f ate[975] + 0.025 * (ate[976] - ate[975])
+restore
+```
+<!-- R: 4284 -->
+
+`predict, cate` gives the effects at new rows:
+
+```stata
+drop if _n > 2
+replace x1 = 0.5
+replace x2 = cond(_n == 1, 0.1, 0.9)
+replace propensity = 0.5
+predict effect, cate propensity(propensity)
+list x1 x2 effect
+```
+<!-- R: 4299 -->
+
+The true average effect over the rows is about 2, and the true effects at the two new rows are 1.2 and 2.8.
 
 ## Survival times
 

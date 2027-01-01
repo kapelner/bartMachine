@@ -120,4 +120,74 @@ z <- rbinom(n, 1, pnorm(0.5 * X$x1))
 y <- X$x1 + 2 * X$x2 + 1.5 * z + rnorm(n)
 X$x2[sample(n, n / 4)] <- NA
 write(cbind(X, z = z, y = y), "wrapper_options.csv")
+# Section "Extensions of the Model": a linear part and random intercepts (y, and the true intercept of each group)
+set.seed(1)
+n <- 300
+X_sim <- data.frame(x1 = runif(n), x2 = runif(n), g = factor(sample(letters[1:8], n, TRUE)))
+b <- setNames(rnorm(8), letters[1:8])
+y_sim <- 3 * X_sim$x1 + sin(2 * pi * X_sim$x2) + b[as.character(X_sim$g)] + rnorm(n, 0, 0.3)
+write(cbind(X_sim, y = y_sim), "random_intercepts.csv")
+write(data.frame(g = names(b), intercept = b), "random_intercepts_groups.csv")
+# censored responses: the smaller of the log survival time and the log censoring time, and 1 where it is the latter
+set.seed(2)
+n <- 400
+X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
+log_t <- 1 + 2 * X_sim$x1 + rnorm(n, 0, 0.3)
+log_c <- runif(n, 1, 4)
+write(cbind(X_sim, y = pmin(log_t, log_c), censored = as.integer(log_t > log_c)), "censored.csv")
+# heteroskedastic BART: the first example; then training and test data whose noise grows with x1, with a response of constant noise (y_flat) and, of
+# Section "Transforming the Response", one with multiplicative effects (y_mult) at the same training rows. The vignette fits and checks models in
+# between, whose seeds leave R's random numbers alone.
+set.seed(4)
+n <- 500
+X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
+write(cbind(X_sim, y = 4 * X_sim$x1 + rnorm(n, 0, 0.1 + X_sim$x2)), "heteroskedastic.csv")
+set.seed(6)
+f <- function(X) 5 * X$x1 + 3 * X$x2
+s <- function(X) 0.05 + 2.5 * X$x1^2
+X_train <- data.frame(x1 = runif(500), x2 = runif(500), x3 = runif(500))
+X_test <- data.frame(x1 = runif(2000), x2 = runif(2000), x3 = runif(2000))
+y_train <- f(X_train) + rnorm(500, 0, s(X_train))
+y_test <- f(X_test) + rnorm(2000, 0, s(X_test))
+y_flat <- f(X_train) + rnorm(500, 0, 1)
+set.seed(8)
+y_mult <- exp(1 + 2 * X_train$x1 + X_train$x2 + rnorm(500, 0, 0.5))
+write(cbind(X_train, y = y_train, y_flat = y_flat, y_mult = y_mult), "growing_noise_train.csv")
+write(cbind(X_test, y = y_test), "growing_noise_test.csv")
+# Section "Quantiles, Errors of Any Shape and Counts": a response with skewed noise whose spread grows (y_skew) and one with exponential noise (y_exp),
+# 500 rows to fit and 5,000 new ones; then visits over different hours. The vignette fits models in between, which leave R's random numbers alone.
+set.seed(11)
+X_skew <- data.frame(x1 = runif(500), x2 = runif(500))
+y_skew <- 4 * X_skew$x1 + (0.5 + X_skew$x1) * rexp(500)
+X_fresh <- data.frame(x1 = runif(5000), x2 = runif(5000))
+y_fresh <- 4 * X_fresh$x1 + (0.5 + X_fresh$x1) * rexp(5000)
+set.seed(12)
+y_exp <- 4 * X_skew$x1 + rexp(500)
+y_exp_fresh <- 4 * X_fresh$x1 + rexp(5000)
+write(cbind(X_skew, y_skew = y_skew, y_exp = y_exp), "skewed_train.csv")
+write(cbind(X_fresh, y_skew = y_fresh, y_exp = y_exp_fresh), "skewed_test.csv")
+set.seed(13)
+X_visits <- data.frame(x1 = runif(500), x2 = runif(500))
+hours <- runif(500, 1, 5)
+visits <- rnbinom(500, mu = hours * exp(1 + X_visits$x1), size = 2)
+write(cbind(X_visits, hours = hours, visits = visits), "visits.csv")
+# Section "More than Two Classes": iris (Fisher 1936; Anderson 1935), split as the vignette splits it, in its order of the rows
+set.seed(1)
+train <- sample(150, 100)
+write(datasets::iris[train, ], "iris_train.csv")
+write(datasets::iris[-train, ], "iris_test.csv")
+# Section "Ordinal Responses"
+set.seed(3)
+n <- 500
+X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
+z <- 3 * X_sim$x1 + rnorm(n)
+y_sim <- cut(z, c(-Inf, 0.5, 1.5, 2.5, Inf), ordered_result = TRUE, labels = c("poor", "fair", "good", "excellent"))
+write(cbind(X_sim, y = as.character(y_sim)), "ordinal.csv")
+# Section "Bayesian Causal Forests", with the true propensity scores
+set.seed(5)
+n <- 500
+X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
+pi_x <- pnorm(X_sim$x1 - 0.5)
+z <- rbinom(n, 1, pi_x)
+write(cbind(X_sim, propensity = pi_x, z = z, y = 3 * X_sim$x1 + (1 + 2 * X_sim$x2) * z + rnorm(n, 0, 0.5)), "bcf.csv")
 cat("written to", out, "\n")
