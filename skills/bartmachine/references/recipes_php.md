@@ -307,7 +307,8 @@ $check($early->numDraws > 0 && $early->numDraws < 1000000 && count($early->predi
 
 ## 17. Missing predictor values: no imputation needed
 
-Don't impute and don't drop rows: a split sends missing values to one side, or splits on whether a value is missing. Without `useMissingData` a missing value is an error.
+Don't impute and don't drop rows: a split sends missing values to one side, or splits on whether a value is missing. Without `useMissingData` a missing value is an error, but in
+`bartMachineBcf`, which has no such option and predicts missing covariates from the others by default.
 `missingIndicators` adds a column per predictor with missing values, for when being missing may itself say something about the response.
 
 ```php

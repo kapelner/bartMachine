@@ -314,7 +314,8 @@ using (var inBackground = Bart.BartMachineNoWait(train, yTrain, options with { N
 
 ## 17. Missing predictor values: no imputation needed
 
-Don't impute and don't drop rows: a split sends missing values to one side, or splits on whether a value is missing. Without `UseMissingData` a missing value is an error.
+Don't impute and don't drop rows: a split sends missing values to one side, or splits on whether a value is missing. Without `UseMissingData` a missing value is an error, but in
+`BartMachineBcf`, which has no such option and predicts missing covariates from the others by default.
 `MissingIndicators` adds a column per predictor with missing values, for when being missing may itself say something about the response.
 
 ```csharp

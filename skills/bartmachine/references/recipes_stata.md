@@ -290,7 +290,8 @@ predict double yearly if !train
 
 ## 17. Missing predictor values: no imputation needed
 
-Don't impute and don't drop rows: a split sends missing values to one side, or splits on whether a value is missing. Without `use_missing_data` a missing value is an error.
+Don't impute and don't drop rows: a split sends missing values to one side, or splits on whether a value is missing. Without `use_missing_data` a missing value is an error, but in
+`bart_machine_bcf`, which has no such option and predicts missing covariates from the others by default.
 `missing_indicators` adds a column per predictor with missing values, for when being missing may itself say something about the response.
 
 ```stata

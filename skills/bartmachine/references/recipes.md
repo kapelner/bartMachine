@@ -87,6 +87,8 @@ oos$rmse
 
 ## 5. Missing predictor values: no imputation needed
 
+`bart_machine_bcf()` alone has no such option and predicts missing covariates from the others by default (`impute = TRUE`, 2.4.0).
+
 ```r
 X_missing <- X
 X_missing$x1[sample(n, 40)] <- NA
