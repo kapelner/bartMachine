@@ -164,8 +164,8 @@ def compare_with_r(text):
                 failures.append(f"line {line}: {number} is not among R's numbers (in order) {' '.join(theirs)}")
                 break
             at += 1
-        if not ours:
-            failures.append(f"line {line}: the block prints no number")
+        if not ours and not (printed.strip().lower() == "true" and "TRUE" in outputs[line]):  # R's identical(...)
+            failures.append(f"line {line}: the block prints neither a number nor R's TRUE: {printed.strip()}")
         compared += 1
     return compared, missing, failures
 
