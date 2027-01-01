@@ -204,10 +204,11 @@ stop_if_sampler_additions = function(bart_machine, what, ordinal_ok = FALSE){
 	}
 	stop_if_quantile(bart_machine, what)
 	if (!is.null(bart_machine$additions)){
+		way_out = if (isTRUE(bart_machine$additions$heteroskedastic)) " Use a model of the same data without heteroskedastic = TRUE for it."
 		if (ordinal_ok){
-			stop(what, " does not support models with linear_covariates, random_intercepts, censoring, heteroskedastic = TRUE or nonparametric_errors = TRUE, unless the response is ordinal.", call. = FALSE)
+			stop(what, " does not support models with linear_covariates, random_intercepts, censoring, heteroskedastic = TRUE or nonparametric_errors = TRUE, unless the response is ordinal.", way_out, call. = FALSE)
 		}
-		stop(what, " does not support models with linear_covariates, random_intercepts, censoring, ordinal responses, heteroskedastic = TRUE or nonparametric_errors = TRUE.", call. = FALSE)
+		stop(what, " does not support models with linear_covariates, random_intercepts, censoring, ordinal responses, heteroskedastic = TRUE or nonparametric_errors = TRUE.", way_out, call. = FALSE)
 	}
 }
 
@@ -263,6 +264,9 @@ get_linear_part = function(bart_machine){
 #' @description
 #' For a model built with \code{heteroskedastic = TRUE}, the posterior draws of \eqn{s(x)}, the standard deviation of the noise at each row of
 #' \code{new_data}, on the scale of the response.
+#'
+#' These are the estimates of the noise of such a model; the \eqn{\sigma^2} of \code{\link{get_sigsqs}} and of its summary is a constant without a
+#' meaning of its own.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param new_data A data frame of rows with the columns of the training data.
 #'

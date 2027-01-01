@@ -92,9 +92,23 @@ more records the weakest useful variable fell below the global cutoff more often
 the package dbarts found the same): the global procedures guard against any false selection, which costs power for weak effects, so the
 Local procedure is the one to use when weak effects matter.
 
+\bold{Not selected does not mean unimportant.} The inclusion proportions of a model sum to 1, and a variable is compared with its own proportion under
+permuted responses, where all variables share the splits about equally. If a few strong predictors take most of the splits of the data, the
+proportions of the others fall below that share, however much they matter, and the more the stronger the strong ones are. A factor is judged level by
+level, and its share is divided among its dummies. Example (\code{calibration/inference/var_selection_strong_predictors.R}): 600 simulated house
+prices with 8 predictors, of which the area and the distance to the centre are by far the strongest. The neighborhood, a factor whose levels differ by
+up to 100 (noise standard deviation about 34), was selected in none of 15 data sets, by the Local procedure too and also when it was given as one
+number or its dummies were added up; without the effects of the two strong predictors it was selected in 13 of 15. Selecting answers the question
+which variables the trees prefer when they have to compete; it suits many predictors of which few matter.
+
 Models built with \code{sparse = TRUE} (see \code{\link{bartMachine}}) offer another way: the share of the posterior samples in which some tree splits on a variable,
 \code{colMeans(get_var_counts_over_chain(bart_machine) > 0)}, averaged over about 10 models. In the package's simulations with a signal, the variables with a share above 0.5 were as good a selection or better, but without a
 signal that rule nearly always selected something, while the rules of this function keep to \code{alpha}.
+
+Three functions, three questions: \code{\link{investigate_var_importance}} describes how often the trees split on each predictor and tests nothing;
+\code{\link{var_selection_by_permute}} selects the variables that are split on more often than if nothing mattered; \code{\link{cov_importance_test}}
+tests whether the response depends on a column, or a whole factor, given the others. To ask whether a column matters, use the last, and for how much,
+the error of \code{\link{k_fold_cv}} with and without the column.
 }
 \note{
 Although the reference only explores regression settings, this procedure is applicable to regression, classification and ordinal problems.
@@ -131,7 +145,7 @@ Permutations Are Randomly Drawn. Statistical Applications in Genetics and Molecu
 \doi{10.2202/1544-6115.1585}
 }
 \seealso{
-\code{\link{var_selection_by_permute}}, \code{\link{investigate_var_importance}}
+\code{\link{var_selection_by_permute_cv}}, \code{\link{investigate_var_importance}}, \code{\link{cov_importance_test}}
 }
 \author{
 Adam Kapelner

@@ -257,6 +257,12 @@ with_levels = function(probabilities, bart_machine){
 #' \code{\link{check_systematic_error_regions}} for errors of the mean. A model can also be calibrated and useless: one that predicts the overall share for every record is. Compare models by the errors of
 #' \code{\link{k_fold_cv}} or by \code{\link{log_predictive_density}}.
 #'
+#' To see whether the intervals hold for small and for large predictions, compute the coverage by the size of the prediction, on rows that the model was
+#' not fitted to (\code{held_out} and \code{y_held_out}):\cr \code{pi = calc_prediction_intervals(bart_machine, held_out, 0.9); y_hat =
+#' predict(bart_machine, held_out)}\cr \code{tapply(y_held_out >= pi[, 1] & y_held_out <= pi[, 2], cut(rank(y_hat), 4), mean)}\cr If the quarters differ
+#' clearly from 0.9 in opposite directions, fit \code{heteroskedastic = TRUE}, which is also a good rule whenever prediction intervals matter and the
+#' noise may vary. A quarter with few rows is uncertain: with 50 rows its standard error is 0.04.
+#'
 #' @param bart_machine A model of \code{\link{bartMachine}} (regression or classification), \code{\link{bart_machine_count}} or \code{\link{bart_machine_hurdle}}.
 #' @param new_data,new_y Data that the model was not fitted to: a data frame with the predictors, and the responses. \code{NULL} (the default):
 #'   out-of-fold predictions of the training data.

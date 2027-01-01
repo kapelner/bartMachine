@@ -599,6 +599,11 @@ plot_y_vs_yhat = function(bart_machine, new_data = NULL, new_y = NULL, credible_
 #' \code{\link{bart_machine_get_posterior}}'s \code{y_hat_posterior_samples}. These are the draws averaged in the
 #' ``avg sigsq'' of \code{\link{summary.bartMachine}} and used by \code{\link{calc_prediction_intervals}}.
 #'
+#' For a model with \code{heteroskedastic = TRUE} all draws are one constant, the squared range of the training responses (of their logarithms with
+#' \code{response_transform = "log"}), and not a variance of the noise: the trees are fitted to responses scaled to a range of 1, where \eqn{\sigma^2} is
+#' fixed at 1 and the second forest has all of the variance. The noise of each row, which the prediction intervals use, is given by
+#' \code{\link{bart_machine_get_sd_posterior}}.
+#'
 #' With \code{after_burn_in = FALSE}, the vector is the whole record: the first chain's starting value, its \code{num_burn_in}
 #' burn-in draws, its \eqn{m} kept draws and one final draw (whose trees are not kept), followed by the \eqn{m} post burn-in
 #' draws of each other chain (their burn-in draws are not included). Its length is
@@ -756,6 +761,15 @@ plot_sigsqs_convergence_diagnostics = function(bart_machine){
 #'
 #' Ordinal models (an ordered factor with three or more levels) have one forest, so their proportions mean what they do for regression and binary classification.
 #' They are about the trees: \code{linear_covariates} and the column of \code{random_intercepts} are not predictors of the trees and have no proportion.
+#'
+#' A factor has a proportion per level: add them up for that of the column. A small proportion does not say that a predictor is unimportant, as strong
+#' predictors take splits from the others, nor a larger one that it matters: a predictor that goes along with a strong one is split on too. Three
+#' functions, three questions: \code{\link{investigate_var_importance}} describes how often the trees split on each predictor and tests nothing;
+#' \code{\link{var_selection_by_permute}} selects the variables that are split on more often than if nothing mattered; \code{\link{cov_importance_test}}
+#' tests whether the response depends on a column, or a whole factor, given the others. To ask whether a column matters, use the last, and for how much,
+#' the error of \code{\link{k_fold_cv}} with and without the column. Heteroskedastic models (\code{heteroskedastic = TRUE}) are not supported: build a
+#' model of the same data with a constant variance for this function, \code{\link{var_selection_by_permute}} and \code{\link{cov_importance_test}}, and
+#' compare errors out of sample with the heteroskedastic one.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param type If ``splits'', then the proportion of times each variable is chosen for a splitting rule is computed. If ``trees'', then the proportion of times each variable appears in a tree is computed.
 #' @param plot If TRUE, a plot of the variable inclusion proportions is generated.
