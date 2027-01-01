@@ -1262,6 +1262,10 @@ NamedArrays naturalValues = natural.SummaryValues().Values;
 Console.WriteLine($"rhat {naturalValues.Scalar("rhat"):0.000000e+00}, sampling_error {naturalValues.Scalar("sampling_error"):0.000000e+00}");
 ```
 
+```text
+rhat 1.009105e+00, sampling_error 7.623546e-06
+```
+
 `BartMachineProgress` also returns these numbers. `BartMachineWatch` plots the draws of $\sigma^2$ so far and renews the plot every five seconds until
 the build has ended; your function gets each plot, here to save it:
 
@@ -1320,6 +1324,11 @@ Console.WriteLine("draws rhat ess_bulk rmse_train");
 Console.WriteLine($"{natural.NumDraws,5} {sigsq.Rhat:F2} {sigsq.EssBulk,8:F2} {naturalValues.Scalar("rmse"),10:F3}");
 ```
 
+```text
+draws rhat ess_bulk rmse_train
+ 4000 1.00  1187.91      0.059
+```
+
 When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an $\hat{R}$ of 1.02 and an effective sample size of 314, and the
 same error in the training data. So its intervals are a little less precise. How many draws there are at a manual stop depends on how fast the
 computer is and on when you stop, so this page does not print them. But a stopped model is not lost to reproducibility: it is exactly the one that a
@@ -1329,6 +1338,10 @@ run with that many draws gives.
 ```csharp
 BartModel again = Bart.BartMachine(x, y, longChains with { NumSamples = manual.NumDraws, NumChains = manual.NumChains }, threads);
 Console.WriteLine(again.Predict(x).SequenceEqual(manual.Predict(x)));
+```
+
+```text
+True
 ```
 
 Four more things are good to know:
@@ -2175,11 +2188,19 @@ NamedArrays linearPart = mixed.GetLinearPart();
 Console.WriteLine(Rounded.Vector(6, Report.Quantiles(linearPart.Vector("beta"), [0.025, 0.5, 0.975])));
 ```
 
+```text
+2.82231 2.975146 3.119302
+```
+
 <!-- R: 2936 -->
 ```csharp
 double[] trueIntercepts = Frame.Read(Path.Combine(data, "random_intercepts_groups.csv")).Numbers("intercept");
 double[] intercepts = Enumerable.Range(0, 8).Select(g => Report.Column(linearPart.Matrix("random_intercepts"), g).Average()).ToArray();
 Console.WriteLine(Report.Round(Rounded.Correlation(trueIntercepts, intercepts), 3));
+```
+
+```text
+1
 ```
 
 The true slope is 3, and the second number is the correlation of the estimated with the true intercepts. The same works for classification, where the
@@ -2205,6 +2226,11 @@ Console.WriteLine("aft   " + Rounded.Vector(2, aft.Predict(threeRows).Vector("me
 Console.WriteLine("naive " + Rounded.Vector(2, naive.Predict(threeRows)));
 ```
 
+```text
+aft   1.11 2.03 2.8
+naive 1.12 1.85 2.29
+```
+
 `BartMachineAftSurvival` gives the survival curves of such a model with the summaries of *Survival times*. In every posterior draw the log-time is
 normal with the draw's mean $f(\mathbf{x})$ and standard deviation $\sigma$, so $S(t \mid \mathbf{x})$ is the mean over the draws of
 $1 - \Phi((\log t - f(\mathbf{x}))/\sigma)$, the median survival time of a draw is $\exp(f(\mathbf{x}))$, and the restricted mean survival time is the
@@ -2220,11 +2246,24 @@ for (int i = 0; i < 3; i++)
 }
 ```
 
+```text
+0.058 0 0 0
+0.907 0.192 0.001 0
+1 0.94 0.273 0.003
+```
+
 and the median survival times with their intervals:
 
 <!-- R: 3001 -->
 ```csharp
 Rounded.Print(6, ["estimate", "lower", "upper"], aftCurves.Vector("median_estimate"), aftCurves.Vector("median_lower"), aftCurves.Vector("median_upper"));
+```
+
+```text
+   estimate      lower      upper
+   3.049146   2.490416   3.664041
+   7.581713   6.354699   9.220342
+  16.441463  13.348138  20.547744
 ```
 
 The true median survival times are $\exp(1.2) = 3.3$, $\exp(2) = 7.4$ and $\exp(2.8) = 16.4$.
@@ -2250,12 +2289,23 @@ double[,] sdDraws = noisyModel.BartMachineGetSdPosterior(noisyRows);   // a row 
 Console.WriteLine(Rounded.Vector(2, Enumerable.Range(0, 3).Select(i => Enumerable.Range(0, sdDraws.GetLength(1)).Average(d => sdDraws[i, d]))));
 ```
 
+```text
+0.16 0.6 0.96
+```
+
 and the prediction intervals there:
 
 <!-- R: 3044 -->
 ```csharp
 NamedArrays ofNoisy = noisyModel.Predict(noisyRows);
 Rounded.Print(2, ["pi_lower", "pi_upper"], ofNoisy.Vector("prediction_lower"), ofNoisy.Vector("prediction_upper"));
+```
+
+```text
+   pi_lower   pi_upper
+        1.5       2.73
+       0.83       3.45
+       0.16       4.13
 ```
 
 The true standard deviations are 0.2, 0.6 and 1.0.
@@ -2294,6 +2344,10 @@ Console.WriteLine($"plain {Report.Round(Bart.RegressionErrors(trueMean, plain.Pr
     $"heteroskedastic {Report.Round(Bart.RegressionErrors(trueMean, hetTest.Vector("mean")).Rmse, 3)}");
 ```
 
+```text
+plain 0.504, heteroskedastic 0.302
+```
+
 and its 95% prediction intervals hold near 95% of new responses wherever they are, while those of the model with one $\sigma^2$ hold all of them where
 the noise is low and 0.711 where it is high (the three groups of new rows have the lowest, the middle and the highest third of the standard
 deviations):
@@ -2311,6 +2365,12 @@ Console.WriteLine("plain            " + Coverage(plain.CalcPredictionIntervals(x
 Console.WriteLine("heteroskedastic  " + Coverage(new Intervals(hetTest.Vector("prediction_lower"), hetTest.Vector("prediction_upper"))));
 ```
 
+```text
+                 low   middle high
+plain            1 0.992 0.711
+heteroskedastic  0.946 0.973 0.906
+```
+
 **The tests on these data.** The three tests of `CheckAssumptionHomoskedasticity` are described, with their error rates, in *Constant variance*. On
 the data of the example, all three reject constant variance, the BART test with the smallest $p$-value that 50 permutations allow:
 
@@ -2319,12 +2379,26 @@ the data of the example, all three reject constant variance, the BART test with 
 Tests.Print(plain.CheckAssumptionHomoskedasticity(xGrowing, new HomoskedasticityOptions { Seed = 6 }, threads));
 ```
 
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan    98.6986820   3 2.959951e-21  500
+           white    74.8543705   2 5.566471e-17  500
+            bart     0.5242429  NA 1.960784e-02  500
+```
+
 and with the same predictors and constant noise none does:
 
 <!-- R: 3158 -->
 ```csharp
 BartModel plainFlat = Bart.BartMachine(xGrowing, growing.Numbers("y_flat"), OneChain(6), threads);
 Tests.Print(plainFlat.CheckAssumptionHomoskedasticity(xGrowing, new HomoskedasticityOptions { Seed = 6 }, threads));
+```
+
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan     1.1065051   3    0.7755040  500
+           white     2.0114700   2    0.3657757  500
+            bart     0.1661536  NA    0.5098039  500
 ```
 
 ## Transforming the response
@@ -2389,6 +2463,13 @@ double[] Truth(double p) => new[] { 0.1, 0.5, 0.9 }.Select(v => 4 * v - (0.5 + v
 Rounded.Print(2, ["q05", "true_q05", "q95", "true_q95"], q05.Predict(threeRows).Vector("mean"), Truth(0.05), q95.Predict(threeRows).Vector("mean"), Truth(0.95));
 ```
 
+```text
+        q05   true_q05        q95   true_q95
+        0.5       0.43       2.25        2.2
+       2.18       2.05       4.38          5
+       3.92       3.67       6.77       7.79
+```
+
 The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the lower
 and above the upper one:
 
@@ -2398,6 +2479,10 @@ double[] ySkewFresh = fresh.Numbers("y_skew"), lowEnd = q05.Predict(xFresh).Vect
 int[] freshRows = Enumerable.Range(0, fresh.Rows).ToArray();
 Console.WriteLine($"below {Report.Round(Rounded.Share(freshRows, i => ySkewFresh[i] < lowEnd[i]), 3)}, " +
     $"above {Report.Round(Rounded.Share(freshRows, i => ySkewFresh[i] > highEnd[i]), 3)}");
+```
+
+```text
+below 0.087, above 0.079
 ```
 
 About 8.7% of the responses are below the lower end and 7.9% above the upper one instead of 5%, so the interval contains 83% of them, not 90%. With
@@ -2425,6 +2510,15 @@ Rounded.Print(3, ["error", "truth", "estimate", "ci_lower", "ci_upper"], errorsA
     Report.Column(density.Matrix("intervals"), 0), Report.Column(density.Matrix("intervals"), 1));
 ```
 
+```text
+      error      truth   estimate   ci_lower   ci_upper
+       -1.5          0      0.016      0.005       0.03
+      -0.75      0.779      0.594      0.506      0.691
+          0      0.368      0.404      0.308      0.512
+          1      0.135      0.126      0.092      0.159
+          3      0.018      0.019      0.011      0.027
+```
+
 We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
 intervals:
 
@@ -2437,6 +2531,11 @@ string Misses(Intervals ends) => $"below {Report.Round(Rounded.Share(freshRows, 
     $"above {Report.Round(Rounded.Share(freshRows, i => yExpFresh[i] > ends.Upper[i]), 3)}";
 Console.WriteLine("any shape: " + Misses(new Intervals(ofShape.Vector("prediction_lower"), ofShape.Vector("prediction_upper"))));
 Console.WriteLine("normal:    " + Misses(normalErrors.CalcPredictionIntervals(xFresh, 0.95)));
+```
+
+```text
+any shape: below 0.008, above 0.02
+normal:    below 0, above 0.046
 ```
 
 The estimate follows the skewed density, smoothed where the true one jumps from 0 to its peak at $-1$. The 95% prediction intervals of both models
@@ -2462,9 +2561,20 @@ Rounded.Print(2, ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_uppe
     [trueCounts, .. new[] { "mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero" }.Select(expectedVisits.Vector)]);
 ```
 
+```text
+      truth      y_hat   ci_lower   ci_upper   pi_lower   pi_upper  prob_zero
+          3        3.1       2.17       4.15          0         10       0.15
+       4.48       4.77       3.46       6.13          0         15       0.08
+      26.74      37.74      24.28      54.91          4        109          0
+```
+
 <!-- R: 3349 -->
 ```csharp
 Console.WriteLine(Rounded.Vector(2, Report.Quantiles(visitModel.SummaryValues().Vector("dispersion"), [0.025, 0.5, 0.975])));
+```
+
+```text
+1.85 2.18 2.55
 ```
 
 `y_hat` is the expected count at the given exposure, with its credible interval; `pi_lower` and `pi_upper` are the ends of the prediction interval of
@@ -2888,6 +2998,13 @@ double[,] ofThree = mcSequential.Predict(irisTest.SelectRows(0, 19, 39).Without(
 Rounded.Print(3, mcSequential.ClassLabels, Report.Column(ofThree, 0), Report.Column(ofThree, 1), Report.Column(ofThree, 2));
 ```
 
+```text
+     setosa versicolor  virginica
+      0.965      0.033      0.002
+      0.026      0.907      0.066
+      0.007      0.113       0.88
+```
+
 and the share of misclassified test rows, the multiclass Brier score and the log loss:
 
 <!-- R: 3929 -->
@@ -2898,6 +3015,11 @@ void PrintTestErrors(MulticlassModel model)
     Rounded.Print(3, ["error", "brier", "log_loss"], e.Vector("misclassified"), e.Vector("brier"), e.Vector("log_loss"));
 }
 PrintTestErrors(mcSequential);
+```
+
+```text
+      error      brier   log_loss
+       0.04      0.065      0.158
 ```
 
 With `probit_independent` the same split gives misclassification 0.040, Brier score 0.068 and log loss 0.166, and with `probit` 0.040, 0.058 and
@@ -2917,6 +3039,11 @@ alike and needs no integration. On the same split:
 ```csharp
 var logLinear = new MulticlassOptions { MulticlassMethod = MulticlassMethod.Logit };
 PrintTestErrors(Bart.BartMachineMulticlass(xIris, species, OneChain(1), logLinear, threads));
+```
+
+```text
+      error      brier   log_loss
+       0.04      0.059      0.135
 ```
 
 In the calibration study it had a lower log loss than the default on five of the seven real data sets, but was slightly worse in six of seven
@@ -2939,6 +3066,14 @@ Rounded.Print(3, ["k", "num_trees", "brier", "log_loss"], irisStats.Vector("k"),
     irisStats.Vector("log_loss"));
 ```
 
+```text
+          k  num_trees      brier   log_loss
+          1         20      0.091      0.173
+          1         50      0.093      0.178
+          2         20      0.103      0.221
+          2         50      0.115      0.242
+```
+
 The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
 
 <!-- R: 4008 -->
@@ -2950,12 +3085,23 @@ double[] AverageOf(int k) => Enumerable.Range(0, 3).Select(v => Enumerable.Range
 Rounded.Print(3, mcDefault.ClassLabels, AverageOf(0), AverageOf(1), AverageOf(2));
 ```
 
+```text
+     setosa versicolor  virginica
+      0.501      0.355      0.143
+      0.259      0.495      0.245
+      0.168      0.168      0.664
+```
+
 And the $p$-value of the test of the petal width:
 
 <!-- R: 4021 -->
 ```csharp
 PermutationTestResult width = MulticlassModel.CovImportanceTest(xIris, species, OneChain(1), null, ["Petal.Width"], 20, threads);
 Console.WriteLine(Report.Round(width.PValue, 8));
+```
+
+```text
+0.04761905
 ```
 
 All 20 models with the petal width permuted fit the training data worse than the model (the smallest possible p-value with 20 permutations, 1/21).
@@ -2986,12 +3132,22 @@ double[,] levelProbs = ordinal.Predict(lowAndHigh).Matrix("class_probs");
 Rounded.Print(3, gradeLevels, Enumerable.Range(0, 4).Select(k => Report.Column(levelProbs, k)).ToArray());
 ```
 
+```text
+       poor       fair       good  excellent
+       0.44      0.364      0.166       0.03
+       0.01      0.082       0.29      0.618
+```
+
 The posterior means of the cutpoints, which `GetCutpoints` gives:
 
 <!-- R: 4075 -->
 ```csharp
 double[,] cutpoints = ordinal.GetCutpoints();   // a row per draw
 Console.WriteLine(Rounded.Vector(2, Enumerable.Range(0, 3).Select(j => Report.Column(cutpoints, j).Average())));
+```
+
+```text
+0 1.05 2.12
 ```
 
 
@@ -3199,6 +3355,15 @@ for (int i = 0; i < 3; i++)
 }
 ```
 
+```text
+n = 500 (263 treated), overlap rule "sd" flags 33 units
+
+ estimand estimate      sd lower_95 upper_95   n
+      ATE    1.283 0.09757    1.094    1.473 500
+      ATT    1.302 0.10416    1.094    1.506 263
+      ATC    1.261 0.11016    1.054     1.48 237
+```
+
 The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the
 average effect:
 
@@ -3210,12 +3375,20 @@ BcfModel forest = Bart.BartMachineBcf(bcfData.Without("propensity", "z", "y").Ta
 Console.WriteLine(Rounded.Vector(2, Report.Quantiles(forest.SummaryValues().Vector("ate_draws"), [0.025, 0.5, 0.975])));
 ```
 
+```text
+1.87 1.96 2.05
+```
+
 `BcfEffects` gives the effects at new rows:
 
 <!-- R: 4299 -->
 ```csharp
 BartData bcfRows = new() { { "x1", [0.5, 0.5] }, { "x2", [0.1, 0.9] } };
 Console.WriteLine(Rounded.Vector(2, forest.BcfEffects(bcfRows, [0.5, 0.5]).Vector("cate_mean")));
+```
+
+```text
+1 2.75
 ```
 
 The true average effect over the rows is about 2, and the true effects at the two new rows are 1.2 and 2.8.
@@ -4213,6 +4386,10 @@ using (BartModel received = (BartModel)Bart.BartMachineLoad(shared))   // the fi
 }
 File.Delete(shared);
 File.Delete(xNew);
+```
+
+```text
+11.786411 22.810381 17.655042 4.929971
 ```
 
 
