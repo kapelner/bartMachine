@@ -36,7 +36,8 @@ case $lang in
   rust) dir=rust/bartmachine/examples ext=rs cmd=(sh -c 'cargo run -q --all-features --example "$(basename "$0" .rs)"') ;;
   go) dir=go/recipes ext=go cmd=(go run) ;;
   php) dir=php ext=php cmd=(php -d ffi.enable=1) ;;
-  swift) dir=build/recipes-swift/Sources/Recipes ext=swift cmd=(sh -c "swift run --package-path '$root/build/recipes-swift' Recipes") ;;
+  # -c release: with the engine compiled for debugging the recipes took 11 minutes on GitHub
+  swift) dir=build/recipes-swift/Sources/Recipes ext=swift cmd=(sh -c "swift run -c release --package-path '$root/build/recipes-swift' Recipes") ;;
   erlang) dir=erlang ext=exprs
     cmd=(erl -noshell -pa _build/default/lib/bartmachine/ebin -eval
          'case file:eval(hd(init:get_plain_arguments())) of ok -> halt(0); Error -> io:format("~p~n", [Error]), halt(1) end.' -extra) ;;
