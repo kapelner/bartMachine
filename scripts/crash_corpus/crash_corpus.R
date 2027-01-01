@@ -2,7 +2,8 @@
 # (models.R). It finds crashes, hangs, silent missing values and results that change when they must not. It says nothing about accuracy or
 # calibration: that is calibration/run_study.R.
 #
-#   Rscript scripts/crash_corpus/crash_corpus.R [options]      (with the bartMachine under test in R_LIBS)
+#   Rscript scripts/crash_corpus/crash_corpus.R [options]      (with the bartMachine under test in R_LIBS; needs jsonlite and processx)
+#     --suite S       data (the default, described below), or one of the other files of suites/: arguments, together, stopping, tuning, old_files
 #     --seed N        the case set (default 1): the same seed gives the same cases, data and fits
 #     --datasets A,B  only these data sets; "generated" and "real" are all of a group (default: both)
 #     --models A,B    only these models
@@ -11,10 +12,13 @@
 #     --cores N       cases at a time (default 2; each uses up to 2 threads)
 #     --timeout S     limit of a case in seconds (default 120)
 #     --out FILE      the results, one row per step of a case (default crash_corpus.csv)
-#     --from A,B      no run: read these results files, write the report of all of them
+#     --from A,B      no run: read these results files, write the report of all of them, and compare the numbers of the systems that they come from
 #     --report FILE   the report in Markdown (default: $GITHUB_STEP_SUMMARY, else the console)
 #
-# A case is a data set, a model and its options. It runs in a process of its own, so a crash of R is one failed case. Its steps:
+# The cases run in worker processes of R, BATCH cases in each. If one crashes or takes too long, the case that it was at has failed, and another process goes on with the rest. What a
+# sanitizer said during a case (the workflow's job "memory") is a failure of that case. A case that failed is run again in a process of its own: if it passes there, the report says so.
+#
+# A case of the suite "data" is a data set, a model and its options. Its steps:
 #   fit        the model is fitted, on two threads
 #   predict    predictions of the training rows are finite; those of one row are the same alone and among others (class bartMachine)
 #   new_data   rows with their columns in another order, a level that training did not have, numbers far outside and missing values
@@ -30,8 +34,10 @@
 #   fn:<name>  three of the functions that analyse a model (functions.R), chosen at random for every case, so that over the cases all meet all kinds of data and models
 #   threads    fitted again on one thread, the predictions are exactly the same
 #
-# Failures: crash, timeout, error (one that R raised, not a message of the package), internal_warning (such as "NaNs produced"), not_finite,
-# mismatch, bad_interval, refused_later (the package fitted the model but refuses a later step). A refusal of the data by the fit, an error message that the package wrote for the user, is no failure, except on the data set "plain" with
+# The checksum of the numbers of a step is in the results file, so that those of several operating systems can be compared (--from): they must be the same.
+#
+# Failures: memory_error, crash, timeout, error (one that R raised, not a message of the package), internal_warning (such as "NaNs produced"), not_finite,
+# mismatch, bad_interval, refused_later (the package fitted the model but refuses a later step), accepted (a wrong argument, without a word), systems_differ. A refusal of the data by the fit, an error message that the package wrote for the user, is no failure, except on the data set "plain" with
 # default options; the report lists the refusals, whose clarity only a person can judge. If a model refuses its options, not the data (it refuses
 # them on "plain" too), the case is repeated with the default options and the refusal is recorded as a conflict.
 # Exit status 1 if anything failed.
@@ -42,13 +48,22 @@ option <- function(name, default = NULL) {
   if (is.na(at)) default else arguments[at + 1L]
 }
 listed <- function(text) if (is.null(text)) NULL else strsplit(text, ",", fixed = TRUE)[[1]]
-FAILURES <- c("crash", "timeout", "error", "internal_warning", "not_finite", "mismatch", "bad_interval", "refused_plain", "refused_later")
+FAILURES <- c("memory_error", "crash", "timeout", "error", "internal_warning", "not_finite", "mismatch", "bad_interval", "refused_plain", "refused_later", "accepted", "systems_differ")
 SEED <- as.integer(option("seed", "1"))
+SUITE <- option("suite", "data")
+BATCH <- 20L
+SYSTEM <- option("system", paste(Sys.info()[["sysname"]], Sys.info()[["machine"]]))
+invisible(Sys.setlocale("LC_COLLATE", "C")) # the order of the levels of a factor made from texts is that of the locale
 FRESH_SESSION_EVERY <- 10L
 here <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])))
 source(file.path(here, "data.R"), encoding = "UTF-8")
 source(file.path(here, "models.R"), encoding = "UTF-8")
 source(file.path(here, "functions.R"), encoding = "UTF-8")
+# a suite: cases(seed), a data frame with id, dataset, model and options (text), and run(case, note)
+SUITES <- list(data = list(
+  cases = function(seed) { cases <- make_cases(seed); cases$options <- vapply(cases$picks, function(p) text_of(options_of(p)), ""); cases },
+  run = function(case, note) run_steps(case, case$picks[[1]], note)))
+if (SUITE != "data") source(file.path(here, "suites", paste0(SUITE, ".R")), encoding = "UTF-8")
 
 # ---- the cases ---------------------------------------------------------------------------------------------------------------------------------
 
@@ -102,11 +117,12 @@ arguments_of <- function(args, X, model, seed) {
   c(out, list(seed = seed), if (!isFALSE(model$verbose)) list(verbose = FALSE))
 }
 
-# ---- one case, in its own process --------------------------------------------------------------------------------------------------------------
+# ---- one case --------------------------------------------------------------------------------------------------------------
 
 INTERNAL_WARNING <- "NaNs produced|NAs introduced|longer object length|number of items to replace|not a multiple|out-of-range|no non-missing arguments|partial match|the condition has length"
 INTERNAL_MESSAGE <- paste0("^object '|^argument \"|could not find function|unused argument|subscript|non-conformable|undefined columns|std::|vector::|basic_string|bad_alloc|bad allocation|",
-  "Eigen|index out of|Index out of|not compatible with requested type|Not compatible|expecting a|internal error|invalid '|missing value where")
+  "Eigen|index out of|Index out of|not compatible with requested type|Not compatible|[Ee]xpecting a|Not a matrix|[Ii]nternal error|invalid '|missing value where|argument is of length zero|",
+  "non-numeric argument|non-character argument|cannot allocate|cannot coerce|is not subsettable|must be atomic|cannot open")
 
 # Whether an error is a message that the package wrote for the user: stop(call. = FALSE), stop() in one of its functions, or checkmate's
 is_refusal <- function(e) {
@@ -163,53 +179,43 @@ formats_of <- function(m, args) Filter(Negate(is.null), list(
   file = if (is.null(args$factor_orders)) list(write = bart_machine_save, read = bart_machine_load),
   export = if (inherits(m, c("bartMachine", "bartMachineBCF"))) list(write = bart_machine_export, read = bart_machine_import)))
 
-run_steps <- function(case, picks, note) {
-  model <- MODELS[[case$model]]
-  seed <- SEED * 10000L + case$id
-  set.seed(seed)
-  data <- DATASETS[[case$dataset]]()
-  X <- data$X
-  args <- arguments_of(options_of(picks), X, model, seed)
-  fit <- function() { set.seed(seed); model$fit(X, data$y, args) }
-  rows <- unique(round(seq(1, nrow(X), length.out = min(5, nrow(X)))))
+# The function that runs a step of a case and notes what came of it. refused(name): what the refusal of a step is called
+stepper <- function(note, refused = function(name) "refused") function(name, code) {
+  note(name, "started")
+  warnings <- character()
+  TOLD$checksum <- ""
+  start <- proc.time()[[3]]
+  status <- tryCatch({
+    withCallingHandlers(force(code), warning = function(w) { warnings <<- c(warnings, conditionMessage(w)); invokeRestart("muffleWarning") })
+    internal <- grep(INTERNAL_WARNING, warnings, value = TRUE)
+    if (length(internal)) list("internal_warning", internal[1]) else if (length(warnings)) list("warning", warnings[1]) else list("ok", "")
+  }, case_failure = function(e) list(e$status, conditionMessage(e)),
+  interrupt = function(e) list("error", "an interrupt that nobody asked for"),
+  error = function(e) {
+    call <- conditionCall(e)
+    if (is_refusal(e)) list("refused", conditionMessage(e)) else
+      list("error", paste0(conditionMessage(e), if (!is.null(call)) paste0("  [in ", substr(paste(deparse(call), collapse = " "), 1, 150), "]")))
+  })
+  if (status[[1]] == "refused") status[[1]] <- refused(name)
+  note(name, status[[1]], status[[2]], proc.time()[[3]] - start, TOLD$checksum)
+  status[[1]]
+}
+
+# The numbers of a step, to be compared with those of other systems: a checksum, and the first numbers, so that a difference can be judged
+TOLD <- new.env()
+tell <- function(x) {
+  v <- numbers_in(x) + 0 # no negative zeros
+  TOLD$checksum <- paste(unname(tools::md5sum(bytes = writeBin(v, raw(), endian = "little"))), paste(sprintf("%.17g", utils::head(v, 3)), collapse = " "))
+}
+
+# What every fitted model must be able to do: the steps from predict to print. Returns the predictions of the training data, NULL if there are none
+check_model <- function(step, case, model, m, X, args, rows) {
   is_bart <- identical(model$kind, "bart")
-  chosen_functions <- sample(names(FUNCTIONS), 3)
-  m <- all <- NULL
-  refit <- function() { # refused options are refused on plain data too
-    set.seed(seed)
-    plain <- DATASETS$plain()
-    e <- tryCatch({ model$fit(plain$X, plain$y, arguments_of(options_of(picks), plain$X, model, seed)); NULL }, error = identity)
-    !is.null(e) && is_refusal(e)
-  }
-  step <- function(name, code) {
-    note(name, "started")
-    warnings <- character()
-    start <- proc.time()[[3]]
-    status <- tryCatch({
-      withCallingHandlers(force(code), warning = function(w) { warnings <<- c(warnings, conditionMessage(w)); invokeRestart("muffleWarning") })
-      internal <- grep(INTERNAL_WARNING, warnings, value = TRUE)
-      if (length(internal)) list("internal_warning", internal[1]) else if (length(warnings)) list("warning", warnings[1]) else list("ok", "")
-    }, case_failure = function(e) list(e$status, conditionMessage(e)),
-    error = function(e) {
-      call <- conditionCall(e)
-      if (is_refusal(e)) list("refused", conditionMessage(e)) else
-        list("error", paste0(conditionMessage(e), if (!is.null(call)) paste0("  [in ", substr(paste(deparse(call), collapse = " "), 1, 150), "]")))
-    })
-    if (status[[1]] == "refused" && name == "fit") {
-      default <- all(picks == 1L)
-      if (default && case$dataset == "plain") status[[1]] <- "refused_plain" else if (!default && refit()) status[[1]] <- "conflict"
-    }
-    if (status[[1]] == "refused" && name != "fit" && !startsWith(name, "fn:")) status[[1]] <- "refused_later"
-    note(name, status[[1]], status[[2]], proc.time()[[3]] - start)
-    status[[1]]
-  }
-  set_bart_machine_num_cores(2, verbose = FALSE)
-  status <- step("fit", m <- fit())
-  if (status == "conflict") return(run_steps(case, rep(1L, length(picks)), note))
-  if (is.null(m)) return(invisible())
+  all <- NULL
   step("predict", {
     all <- model$predict(m, X, seq_len(nrow(X)))
     must_be_finite(all, "predictions")
+    tell(all)
     if (is_bart && length(numbers_in(all)) %% nrow(X) == 0) {
       one <- model$predict(m, X[rows[2 - (length(rows) < 2)], , drop = FALSE], NULL)
       row <- matrix(numbers_in(all), nrow(X))[rows[2 - (length(rows) < 2)], ]
@@ -265,13 +271,57 @@ run_steps <- function(case, picks, note) {
         saveRDS(list(X = training, bcf = inherits(m, "bartMachineBCF"), exposure = case$model == "negative_binomial"), data_file)
         code <- sprintf("suppressMessages(library(bartMachine)); d <- readRDS('%s'); m <- %s('%s'); p <- if (d$bcf) bcf_effects(m, d$X) else if (d$exposure) predict(m, d$X, exposure = rep(1, nrow(d$X))) else if (inherits(m, 'bartMachine')) predict(m, d$X, verbose = FALSE) else predict(m, d$X); saveRDS(p, '%s')",
           data_file, if (name == "file") "bart_machine_load" else "bart_machine_import", file, result)
-        said <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"), c("-e", shQuote(code)), stdout = TRUE, stderr = TRUE))
+        script <- tempfile()
+        writeLines(gsub("\\", "/", code, fixed = TRUE), script)
+        said <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"), shQuote(script), stdout = TRUE, stderr = TRUE))
         if (!file.exists(result)) failure("mismatch", "a fresh session of R cannot use the file: ", paste(utils::tail(said, 2), collapse = " "))
         must_be_same(readRDS(result), model$predict(m, training, rows), "predictions of the model here and in a fresh session of R")
       }
     })
   }
   step("print", utils::capture.output({ print(m); summary(m) }))
+  all
+}
+
+# Some of the functions that analyse a model
+analyse <- function(step, model, m, X, y, rows, names) {
+  if (nrow(X) <= 1000 && ncol(X) <= 100) for (name in names) step(paste0("fn:", name), {
+    response <- attr(model$fit, "response")
+    grDevices::pdf(NULL)
+    on.exit(grDevices::dev.off(), add = TRUE)
+    utils::capture.output(r <- FUNCTIONS[[name]](m, X, if (is.null(response)) y else response(y), rows))
+  })
+}
+
+run_steps <- function(case, picks, note) {
+  model <- MODELS[[case$model]]
+  seed <- SEED * 10000L + case$id
+  set.seed(seed)
+  data <- DATASETS[[case$dataset]]()
+  X <- data$X
+  args <- arguments_of(options_of(picks), X, model, seed)
+  fit <- function() { set.seed(seed); model$fit(X, data$y, args) }
+  rows <- unique(round(seq(1, nrow(X), length.out = min(5, nrow(X)))))
+  is_bart <- identical(model$kind, "bart")
+  chosen_functions <- sample(names(FUNCTIONS), 3)
+  m <- all <- NULL
+  refit <- function() { # refused options are refused on plain data too
+    set.seed(seed)
+    plain <- DATASETS$plain()
+    e <- tryCatch({ model$fit(plain$X, plain$y, arguments_of(options_of(picks), plain$X, model, seed)); NULL }, error = identity)
+    !is.null(e) && is_refusal(e)
+  }
+  step <- stepper(note, function(name) {
+    if (name != "fit") return(if (startsWith(name, "fn:")) "refused" else "refused_later")
+    default <- all(picks == 1L)
+    if (default && case$dataset == "plain") "refused_plain" else if (!default && refit()) "conflict" else "refused"
+  })
+  set_bart_machine_num_cores(2, verbose = FALSE)
+  step("data", tell(c(lapply(X, function(column) tryCatch(as.numeric(column), error = function(e) 0, warning = function(w) 0)), list(data$y))))
+  status <- step("fit", m <- fit())
+  if (status == "conflict") return(run_steps(case, rep(1L, length(picks)), note))
+  if (is.null(m)) return(invisible())
+  all <- check_model(step, case, model, m, X, args, rows)
   sizes <- abs(as.numeric(unlist(lapply(X, function(column) if (is.numeric(column)) as.numeric(column)), use.names = FALSE)))
   ordinary <- all(sizes[is.finite(sizes)] < 1e100) && all(sizes[is.finite(sizes) & sizes > 0] > 1e-100) && max(abs(data$y)) < 1e100 && max(abs(data$y)) > 1e-100
   scales <- isTRUE(model$scales)
@@ -286,13 +336,7 @@ run_steps <- function(case, picks, note) {
     build <- { set.seed(seed); model$fit(X, data$y, c(args, list(wait = FALSE))) }
     must_be_same(model$predict(bart_machine_wait(build), X, seq_len(nrow(X))), all, "built in the background")
   })
-  if (nrow(X) <= 1000 && ncol(X) <= 100) for (name in chosen_functions) step(paste0("fn:", name), {
-    response <- attr(model$fit, "response")
-    y <- if (is.null(response)) data$y else response(data$y)
-    grDevices::pdf(NULL)
-    on.exit(grDevices::dev.off(), add = TRUE)
-    utils::capture.output(r <- FUNCTIONS[[name]](m, X, y, rows))
-  })
+  analyse(step, model, m, X, data$y, rows, chosen_functions)
   if (!is.null(all)) step("threads", {
     set_bart_machine_num_cores(1, verbose = FALSE)
     must_be_same(model$predict(fit(), X, seq_len(nrow(X))), all, "one thread and two")
@@ -302,64 +346,119 @@ run_steps <- function(case, picks, note) {
 
 # Runs the case in this process, writing every step down before and after it, so that what a crash interrupted is known
 run_case <- function(case, file) {
-  row <- function(...) cat(jsonlite::toJSON(list(...), auto_unbox = TRUE, digits = NA), "\n", file = file, append = TRUE, sep = "")
-  note <- function(step, status, message = "", seconds = NA) {
-    row(step = step, status = status, message = substr(gsub("[[:space:]]+", " ", enc2utf8(message)), 1, 400), seconds = seconds)
+  row <- function(...) {
+    con <- file(file, "ab")
+    on.exit(close(con))
+    writeLines(enc2utf8(as.character(jsonlite::toJSON(list(...), auto_unbox = TRUE, digits = NA))), con, sep = "\n", useBytes = TRUE)
   }
-  tryCatch(run_steps(case, case$picks[[1]], note), error = function(e) note("corpus", "error", paste("the corpus itself failed:", conditionMessage(e)), 0))
+  note <- function(step, status, message = "", seconds = NA, checksum = "") {
+    row(step = step, status = status, message = substr(gsub("[[:space:]]+", " ", enc2utf8(message)), 1, 400), seconds = seconds, checksum = checksum)
+  }
+  tryCatch(SUITES[[SUITE]]$run(case, note), error = function(e) note("corpus", "error", paste("the corpus itself failed:", conditionMessage(e)), 0))
   row(step = "done", status = "done")
 }
 
 # ---- all cases ---------------------------------------------------------------------------------------------------------------------------------
 
-results_of <- function(case, file, ended) {
-  lines <- if (file.exists(file)) readLines(file, encoding = "UTF-8", warn = FALSE) else character()
-  steps <- lapply(lines, jsonlite::fromJSON)
-  pick <- function(name) vapply(steps, function(s) if (is.null(s[[name]]) || is.na(s[[name]])) "" else as.character(s[[name]]), "")
-  d <- data.frame(step = pick("step"), status = pick("status"), message = pick("message"), seconds = suppressWarnings(as.numeric(pick("seconds"))))
-  finished <- "done" %in% d$step
-  interrupted <- if (!finished) (if (nrow(d)) d$step[nrow(d)] else "start")
-  d <- d[!d$status %in% c("started", "done"), ]
-  if (!finished) d <- rbind(d, data.frame(step = interrupted, status = ended, message = if (ended == "crash") "the process of R ended" else "over the time limit", seconds = NA))
-  cbind(version = as.character(utils::packageVersion("bartMachine")), case = case$id, dataset = case$dataset, model = case$model, options = text_of(options_of(case$picks[[1]])), d)
+# What a sanitizer, or R on its way down, wrote: the first line and the places in the engine
+SANITIZER <- "ERROR: AddressSanitizer|runtime error:|ERROR: LeakSanitizer"
+report_in <- function(said) {
+  first <- grep(SANITIZER, said)[1]
+  if (is.na(first)) first <- grep("caught segfault|caught illegal|terminate called|Assertion|stack smashing|corrupt|free\\(\\)|cannot allocate", said)[1]
+  if (is.na(first)) return(paste(utils::tail(said[nzchar(said)], 3), collapse = " / "))
+  after <- utils::head(said[-seq_len(first)], 60)
+  paste(c(sub("^=+[0-9]+=+", "", said[first]), utils::head(sub("^ *#[0-9]+ 0x[0-9a-f]+ ", "", grep("^ *#[0-9]+ .*(bart|\\.cpp|\\.h:)", after, value = TRUE)), 4), utils::head(after[grepl("^(address|cause|what)", trimws(after))], 2)),
+    collapse = " / ")
 }
 
-run_all <- function(cases, cores, limit) {
-  results <- vector("list", nrow(cases))
-  running <- list()
-  nxt <- 1L
+# said: what the worker wrote on stderr during the case; ended: NULL, or why the worker ended in it
+results_of <- function(case, file, ended, said) {
+  steps <- lapply(if (file.exists(file)) readLines(file, encoding = "UTF-8", warn = FALSE), jsonlite::fromJSON)
+  pick <- function(name) vapply(steps, function(s) if (is.null(s[[name]]) || is.na(s[[name]])) "" else as.character(s[[name]]), "")
+  d <- data.frame(step = pick("step"), status = pick("status"), message = pick("message"), seconds = suppressWarnings(as.numeric(pick("seconds"))), checksum = pick("checksum"))
+  interrupted <- if (!"done" %in% d$step) (if (nrow(d)) d$step[nrow(d)] else "start")
+  d <- d[!d$status %in% c("started", "done"), ]
+  more <- function(step, status, message) data.frame(step = step, status = status, message = substr(message, 1, 1200), seconds = NA, checksum = "")
+  if (any(grepl(SANITIZER, said))) d <- rbind(d, more(if (is.null(interrupted)) "" else interrupted, "memory_error", report_in(said)))
+  else if (!is.null(interrupted)) d <- rbind(d, more(interrupted, ended, if (ended == "crash") paste("the process of R ended:", report_in(said)) else "over the time limit"))
+  cbind(suite = SUITE, system = SYSTEM, version = as.character(utils::packageVersion("bartMachine")), case = case$id, dataset = case$dataset, model = case$model, options = case$options, d)
+}
+
+# Runs the cases, batch of them in a process, and returns their results, one data frame for each
+run_all <- function(cases, cores, limit, batch = BATCH) {
   folder <- tempfile("cases")
   dir.create(folder)
-  while (nxt <= nrow(cases) || length(running)) {
-    while (length(running) < cores && nxt <= nrow(cases)) {
-      case <- cases[nxt, ]
-      file <- file.path(folder, case$id)
-      job <- parallel::mcparallel({ run_case(case, file); TRUE }, silent = TRUE, mc.set.seed = FALSE)
-      running[[length(running) + 1L]] <- list(at = nxt, job = job, file = file, start = proc.time()[[3]])
-      nxt <- nxt + 1L
+  saveRDS(cases, file.path(folder, "cases.rds"))
+  file_of <- function(id) file.path(folder, id)
+  waiting <- unname(split(cases$id, (seq_len(nrow(cases)) - 1L) %/% batch))
+  results <- stats::setNames(vector("list", nrow(cases)), cases$id)
+  running <- list()
+  workers <- 0L
+  failed_starts <- 0L
+  start <- function(ids) {
+    workers <<- workers + 1L
+    said <- file_of(paste0("stderr_", workers))
+    list(ids = ids, now = ids[1], since = proc.time()[[3]], said = said, process = processx::process$new(file.path(R.home("bin"), "Rscript"),
+      c(file.path(here, "crash_corpus.R"), arguments, "--worker", folder, "--ids", paste(ids, collapse = ",")), stderr = said, cleanup_tree = TRUE))
+  }
+  while (length(waiting) || length(running)) {
+    while (length(running) < cores && length(waiting)) {
+      running[[length(running) + 1L]] <- start(waiting[[1]])
+      waiting <- waiting[-1]
     }
-    Sys.sleep(0.02)
+    Sys.sleep(0.05)
     for (r in rev(seq_along(running))) {
-      now <- running[[r]]
-      ended <- if (!is.null(suppressWarnings(parallel::mccollect(now$job, wait = FALSE)))) "crash" else if (proc.time()[[3]] - now$start > limit) "timeout"
-      if (is.null(ended)) next
-      if (ended == "timeout") {
-        tools::pskill(now$job$pid, tools::SIGKILL)
-        suppressWarnings(parallel::mccollect(now$job))
+      w <- running[[r]]
+      alive <- w$process$is_alive()
+      left <- w$ids[!file.exists(file_of(paste0(w$ids, ".done")))]
+      ended <- "crash"
+      if (alive && length(left) && left[1] != w$now) running[[r]][c("now", "since")] <- list(left[1], proc.time()[[3]])
+      else if (alive && proc.time()[[3]] - w$since > limit) {
+        w$process$kill_tree()
+        ended <- "timeout"
+        alive <- FALSE
       }
-      results[[now$at]] <- results_of(cases[now$at, ], now$file, ended)
+      if (alive) next
       running[[r]] <- NULL
-      bad <- results[[now$at]][results[[now$at]]$status %in% FAILURES, ]
-      if (nrow(bad)) message(sprintf("case %d  %s, %s: %s in %s: %s", bad$case[1], bad$dataset[1], bad$model[1], bad$status[1], bad$step[1], bad$message[1]))
+      said <- if (file.exists(w$said)) readLines(w$said, warn = FALSE) else character()
+      said <- iconv(said, "UTF-8", "UTF-8", sub = "?")
+      at <- cumsum(startsWith(said, "== case "))
+      for (id in c(setdiff(w$ids, left), utils::head(left, 1))) {
+        of_case <- said[at == match(paste("== case", id), said[startsWith(said, "== case ")], nomatch = -1L)]
+        results[[as.character(id)]] <- d <- results_of(cases[cases$id == id, ], file_of(id), ended, if (length(of_case)) of_case[-1] else said)
+        bad <- d[d$status %in% FAILURES, ]
+        if (nrow(bad)) message(sprintf("case %d  %s, %s: %s in %s: %s", bad$case[1], bad$dataset[1], bad$model[1], bad$status[1], bad$step[1], bad$message[1]))
+      }
+      failed_starts <- if (length(left) && !file.exists(file_of(left[1]))) failed_starts + 1L else 0L
+      if (failed_starts == 3L) stop("the workers do not start: ", paste(utils::tail(said, 5), collapse = "\n"))
+      if (length(left) > 1) waiting <- c(list(left[-1]), waiting)
     }
   }
-  do.call(rbind, results)
+  results
+}
+
+has_failed <- function(results) vapply(results, function(d) any(d$status %in% FAILURES), NA)
+
+# ... and those that failed again, alone
+run_twice <- function(cases, cores, limit) {
+  results <- run_all(cases, cores, limit)
+  failed <- which(has_failed(results))
+  if (length(failed) && BATCH > 1L) {
+    message(length(failed), " cases failed; each again in a process of its own")
+    alone <- run_all(cases[failed, ], cores, limit, 1L)
+    for (i in failed[!has_failed(alone)]) {
+      before <- cases$id[seq_len(nrow(cases)) < i & (seq_len(nrow(cases)) - 1L) %/% BATCH == (i - 1L) %/% BATCH]
+      bad <- results[[i]]$status %in% FAILURES
+      results[[i]]$message[bad] <- paste0(results[[i]]$message[bad], " [the case passes alone; here after the cases ", paste(before, collapse = ","), "]")
+    }
+  }
+  do.call(rbind, unname(results))
 }
 
 # ---- the report --------------------------------------------------------------------------------------------------------------------------------
 
 # The same failure of many cases is one line: messages are compared without their numbers
-report <- function(results, seed) {
+report_of_suite <- function(results, seed) {
   key <- function(d) paste(d$status, d$step, gsub("[-+]?[0-9.]+(e[-+]?[0-9]+)?|\"[^\"]*\"", "#", d$message))
   grouped <- function(d) {
     if (nrow(d) == 0) return("None.")
@@ -372,38 +471,61 @@ report <- function(results, seed) {
         some(g$dataset), some(g$model), some(g$case)), ""))
   }
   failed <- results[results$status %in% FAILURES, ]
-  c("# Crash corpus", "",
-    sprintf("bartMachine %s, seed %s: %d cases (%d data sets, %d kinds of model), %d steps. **%d cases failed.**", results$version[1], seed,
+  c(sprintf("# Crash corpus: %s", results$suite[1]), "",
+    sprintf("bartMachine %s, seed %s, %s: %d cases (%d data sets, %d kinds of model), %d steps. **%d cases failed.**", results$version[1], seed, paste(unique(results$system), collapse = " and "),
       length(unique(results$case)), length(unique(results$dataset)), length(unique(results$model)), nrow(results), length(unique(failed$case))), "",
-    sprintf("To repeat a case: `Rscript scripts/crash_corpus/crash_corpus.R --seed %s --case NUMBER`", seed), "",
+    sprintf("To repeat a case: `Rscript scripts/crash_corpus/crash_corpus.R --suite %s --seed %s --case NUMBER`", results$suite[1], seed), "",
     "## Failures", "", grouped(failed), "", "## Refusals of the data", "", "No failures: are the messages clear, and is each refusal necessary?", "",
     grouped(results[results$status == "refused", ]), "", "## Options that a model does not take", "", grouped(results[results$status == "conflict", ]))
 }
 
+# The same case must give the same numbers on every system. If the data differ already, as the random numbers of R may in their last bits, there is nothing to compare
+compare_systems <- function(results) {
+  told <- results[nzchar(results$checksum), ]
+  key <- paste(told$suite, told$case)
+  data_differ <- unique(key[told$step == "data" & stats::ave(told$checksum, key, told$step, FUN = function(v) length(unique(v))) != "1"])
+  message(length(data_differ), " cases have other data on other systems and are not compared")
+  told <- told[told$step != "data" & !key %in% data_differ, ]
+  differ <- lapply(split(told, paste(told$suite, told$case, told$step)), function(d) if (length(unique(d$checksum)) > 1)
+    transform(d[1, ], system = paste(d$system, collapse = ", "), status = "systems_differ", message = paste(d$system, sub("^[^ ]* ", "", d$checksum), sep = ": ", collapse = "; ")))
+  rbind(results, do.call(rbind, unname(differ)))
+}
+
 if (!is.null(option("from"))) {
-  results <- do.call(rbind, lapply(listed(option("from")), utils::read.csv, encoding = "UTF-8"))
+  results <- compare_systems(do.call(rbind, lapply(listed(option("from")), utils::read.csv, encoding = "UTF-8", na.strings = character(), colClasses = c(checksum = "character"))))
+} else if (!is.null(option("worker"))) { # run_all() starts these
+  suppressMessages(library(bartMachine))
+  folder <- option("worker")
+  cases <- readRDS(file.path(folder, "cases.rds"))
+  for (id in as.integer(listed(option("ids")))) {
+    message("== case ", id)
+    run_case(cases[cases$id == id, ], file.path(folder, id))
+    file.create(file.path(folder, paste0(id, ".done")))
+  }
+  quit(status = 0L)
 } else {
   suppressMessages(library(bartMachine))
   message("bartMachine ", utils::packageVersion("bartMachine"), " in ", dirname(find.package("bartMachine")))
-  cases <- make_cases(SEED)
+  cases <- SUITES[[SUITE]]$cases(SEED)
   wanted <- listed(option("datasets"))
   wanted <- c(setdiff(wanted, c("generated", "real")), if ("generated" %in% wanted) names(GENERATED), if ("real" %in% wanted) names(REAL))
   only <- function(name, among, chosen) {
     if (length(unknown <- setdiff(chosen, among))) stop("unknown ", name, ": ", paste(unknown, collapse = ", "))
     if (length(chosen)) chosen else among
   }
-  cases <- cases[cases$dataset %in% only("data sets", names(DATASETS), wanted) & cases$model %in% only("models", names(MODELS), listed(option("models"))), ]
+  cases <- cases[cases$dataset %in% only("data sets", unique(cases$dataset), wanted) & cases$model %in% only("models", unique(cases$model), listed(option("models"))), ]
   if (!is.null(option("case"))) cases <- cases[cases$id %in% as.integer(listed(option("case"))), ]
   shard <- as.integer(strsplit(option("shard", "1/1"), "/", fixed = TRUE)[[1]])
   cases <- cases[seq_len(nrow(cases)) %% shard[2] == shard[1] %% shard[2], ]
   if (nrow(cases) == 0) stop("no cases")
-  message(nrow(cases), " cases, seed ", SEED)
-  results <- run_all(cases, as.integer(option("cores", "2")), as.numeric(option("timeout", "120")))
+  message(nrow(cases), " cases of the suite ", SUITE, ", seed ", SEED, ", on ", SYSTEM)
+  results <- run_twice(cases, as.integer(option("cores", "2")), as.numeric(option("timeout", "120")))
   utils::write.csv(results, option("out", "crash_corpus.csv"), row.names = FALSE, fileEncoding = "UTF-8")
 }
 target <- option("report", Sys.getenv("GITHUB_STEP_SUMMARY"))
-text <- enc2utf8(report(results, SEED))
+text <- enc2utf8(unlist(lapply(split(results, factor(results$suite, unique(results$suite))), report_of_suite, seed = SEED)))
 if (nzchar(target)) cat(text, file = target, sep = "\n", append = TRUE) else writeLines(text)
-failures <- length(unique(results$case[results$status %in% FAILURES]))
-message(failures, " of ", length(unique(results$case)), " cases failed")
+number_of <- function(d) length(unique(paste(d$suite, d$case)))
+failures <- number_of(results[results$status %in% FAILURES, ])
+message(failures, " of ", number_of(results), " cases failed")
 quit(status = if (failures > 0) 1L else 0L)

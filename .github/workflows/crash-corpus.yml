@@ -2,6 +2,9 @@
 # crashes, hangs, silent missing values and results that change when they must not (scripts/crash_corpus/crash_corpus.R says what counts as a
 # failure and how to repeat one). Accuracy and calibration are calibration-study.yml's.
 #
+# Jobs: cases (every data set and model, Linux), suites (wrong arguments, several models at once, stopping and interrupting, tuning: suites/), systems (the cases on Windows and macOS, whose numbers must
+# be those of Linux), memory (a part of the cases and suites on a build that finds invalid memory access), old_files (models that released versions wrote).
+#
 # Never a required check: it runs weekly, with a new seed every time, and by hand. The report is on the run's summary page.
 name: crash-corpus
 
@@ -54,7 +57,7 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           working-directory: R
-          extra-packages: local::., any::jsonlite
+          extra-packages: local::., any::jsonlite, any::processx
           dependencies: '"hard"'
       - name: Run the cases
         run: |
@@ -66,8 +69,158 @@ jobs:
           name: crash-corpus-${{ matrix.shard }}
           path: crash-corpus-*.csv
 
+  suites:
+    runs-on: ubuntu-latest
+    name: suite ${{ matrix.suite }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [arguments, together, stopping, tuning]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          extra-packages: local::., any::jsonlite, any::processx, any::data.table, any::generics
+          dependencies: '"hard"'
+      - name: Run the cases
+        run: Rscript scripts/crash_corpus/crash_corpus.R --suite "${{ matrix.suite }}" --seed "$SEED" --cores "$(nproc)" --out "crash-corpus-${{ matrix.suite }}.csv"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: crash-corpus-${{ matrix.suite }}
+          path: crash-corpus-*.csv
+
+  systems:
+    runs-on: ${{ matrix.os }}
+    name: cases on ${{ matrix.os }} (${{ matrix.shard }} of 4)
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          extra-packages: local::., any::jsonlite, any::processx
+          dependencies: '"hard"'
+      - name: Run the cases
+        run: |
+          Rscript scripts/crash_corpus/crash_corpus.R --seed "$SEED" --datasets "$DATASETS" --shard "${{ matrix.shard }}/4" --cores 3 --timeout 240 \
+            --out "crash-corpus-${{ matrix.os }}-${{ matrix.shard }}.csv"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: crash-corpus-${{ matrix.os }}-${{ matrix.shard }}
+          path: crash-corpus-*.csv
+
+  # R itself is not instrumented, so the sanitizers' runtime is loaded before it (as in scripts/sanitizer_valgrind_check.sh)
+  memory:
+    runs-on: ubuntu-latest
+    name: memory (${{ matrix.part }})
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [data 1/32, data 2/32, data 3/32, data 4/32, arguments 1/1, together 1/4, stopping 1/4, tuning 1/4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          extra-packages: any::jsonlite, any::processx, any::data.table, any::generics
+          dependencies: '"hard"'
+      - name: Build the package with AddressSanitizer and UndefinedBehaviorSanitizer
+        run: |
+          scripts/copy_package.sh build
+          mkdir -p build/lib
+          flags="-fsanitize=address,undefined"
+          printf 'CXXFLAGS=-g -O1 -fno-omit-frame-pointer -Wno-ignored-attributes %s\nCXX17FLAGS=$(CXXFLAGS)\nCXX20FLAGS=$(CXXFLAGS)\nLDFLAGS=%s\nMAKEFLAGS=-j4\n' "$flags" "$flags" > build/Makevars
+          runtime="$(gcc -print-file-name=libasan.so) $(gcc -print-file-name=libubsan.so)"
+          export ASAN_OPTIONS=detect_leaks=0
+          LD_PRELOAD="$runtime" R_MAKEVARS_USER="$PWD/build/Makevars" R CMD INSTALL --no-docs --no-test-load -l build/lib build/bartMachine > install.log 2>&1 || { tail -40 install.log; exit 1; }
+          echo "RUNTIME=$runtime" >> "$GITHUB_ENV"
+      - name: Run the cases
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: |
+          read -r suite shard <<< "${{ matrix.part }}"
+          export R_LIBS="$PWD/build/lib"
+          LD_PRELOAD="$RUNTIME" Rscript scripts/crash_corpus/crash_corpus.R --suite "$suite" --shard "$shard" --system "Linux with sanitizers" --seed "$SEED" --cores "$(nproc)" --timeout 900 \
+            --out "crash-corpus-memory-$suite-${shard%/*}.csv"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: crash-corpus-memory-${{ strategy.job-index }}
+          path: crash-corpus-*.csv
+
+  old_files:
+    runs-on: ubuntu-latest
+    name: files of ${{ matrix.version }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {version: 2.3.0, commit: refs/tags/v2.3.0}
+          - {version: 2.2.0, commit: 80fe789a}
+          # the last release with the Java engine
+          - {version: 1.4.5, commit: refs/tags/v1.4.5, packages: ', any::rJava, any::randomForest, any::missForest'}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - if: matrix.version == '1.4.5'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          extra-packages: local::., any::jsonlite, any::processx${{ matrix.packages }}
+          dependencies: '"hard"'
+      - name: The old version writes its models
+        run: |
+          mkdir old_lib
+          scripts/export_package.sh "${{ matrix.commit }}" old
+          if git cat-file -e "${{ matrix.commit }}:bartMachineJARs" 2>/dev/null; then
+            sudo R CMD javareconf > /dev/null
+            git archive "${{ matrix.commit }}" bartMachineJARs | tar -x -C old
+            R CMD INSTALL --no-docs -l old_lib old/bartMachineJARs
+          fi
+          R_LIBS="$PWD/old_lib" R CMD INSTALL --no-docs --no-test-load -l old_lib old/bartMachine > install.log 2>&1 || { tail -40 install.log; exit 1; }
+          R_LIBS="$PWD/old_lib" Rscript scripts/crash_corpus/suites/old_files.R old_files "$SEED"
+      - name: This version reads them
+        run: Rscript scripts/crash_corpus/crash_corpus.R --suite old_files --old old_files --seed "$SEED" --cores "$(nproc)" --out "crash-corpus-old-files-${{ matrix.version }}.csv"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: crash-corpus-old-files-${{ matrix.version }}
+          path: crash-corpus-*.csv
+
   report:
-    needs: cases
+    needs: [cases, suites, systems, memory, old_files]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
