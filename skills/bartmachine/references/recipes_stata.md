@@ -337,7 +337,7 @@ bart_machine y x1 x2 x3 g if train, cov_prior_vec(3 3 1 1) nosparse num_trees(50
 bart_predict_for_test_data y if !train
 linearity_test, num_permutations(20) nolog                                  // of the data of the model in memory
 display "p-value " r(p)                                                     // small: y depends on x in a way that a linear model misses. Large: a linear model may do
-assert r(p) > 1
+assert r(p) > 0 & r(p) <= 1
 ```
 
 ## 20. Posterior draws, averages of several models, and the training rows behind a prediction
