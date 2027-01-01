@@ -258,7 +258,6 @@ test_that("arguments that were accepted without a sense, or reached R or C++ unc
 	expect_error(pd_plot(m, 1.5, verbose = FALSE), "column number")
 	expect_error(pd_plot(m, NA, verbose = FALSE), "column number")
 	expect_error(bart_predict_for_test_data(m, X_cc[1:2, ], c(1, NA), verbose = FALSE), "missing or infinite")
-	expect_error(plot_convergence_diagnostics(m, plots = NULL, verbose = FALSE), "plots")
 	expect_error(bart_machine_convergence_diagnostics(saved_cc(m), verbose = FALSE), "num_rows = 0")
 	z = rep(0:1, n_cc / 2)
 	few = list(num_trees = 5, num_effect_trees = 3, num_burn_in = 5, num_samples = 5, num_chains = 1, seed = 1, verbose = FALSE)

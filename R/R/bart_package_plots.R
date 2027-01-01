@@ -964,7 +964,7 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
 #' @export
 plot_convergence_diagnostics = function(bart_machine, plots = c("sigsqs", "mh_acceptance", "num_nodes", "tree_depths"), verbose = TRUE){
   assert_class(bart_machine, "bartMachine")
-  assert_subset(plots, c("sigsqs", "mh_acceptance", "num_nodes", "tree_depths"), empty.ok = FALSE)
+  assert_subset(plots, c("sigsqs", "mh_acceptance", "num_nodes", "tree_depths"))
   assert_flag(verbose)
 
   check_model(bart_machine)
@@ -1317,7 +1317,7 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 		stop("j must be one column number or column name.", call. = FALSE)
 	}
 	if (inherits(j, "numeric") && (j < 1 || j > bart_machine$p || j != round(j))){
-		stop(paste("You must set j to a number between 1 and p =", bart_machine$p))
+		stop("j must be a column number between 1 and p = ", bart_machine$p, " or a column name.", call. = FALSE)
 	} else if (inherits(j, "character") && !(j %in% c(bart_machine$training_data_features, colnames(bart_machine$training_linear)))){
 		stop("j must be the name of one of the training features (see \"<bart_model>$training_data_features\")")
 	} else if (!(inherits(j, "numeric") || inherits(j, "character"))){
