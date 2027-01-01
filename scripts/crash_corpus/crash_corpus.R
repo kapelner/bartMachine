@@ -277,8 +277,8 @@ run_steps <- function(case, picks, note) {
         data_file <- tempfile()
         result <- tempfile()
         on.exit(unlink(c(data_file, result)), add = TRUE)
-        saveRDS(list(X = training, bcf = inherits(m, "bartMachineBCF"), exposure = case$model == "negative_binomial"), data_file)
-        code <- sprintf("suppressMessages(library(bartMachine)); d <- readRDS('%s'); m <- %s('%s'); p <- if (d$bcf) bcf_effects(m, d$X) else if (d$exposure) predict(m, d$X, exposure = rep(1, nrow(d$X))) else if (inherits(m, 'bartMachine')) predict(m, d$X, verbose = FALSE) else predict(m, d$X); saveRDS(p, '%s')",
+        saveRDS(list(X = training, bcf = inherits(m, "bartMachineBCF"), exposure = case$model == "negative_binomial", scores = given_scores(m, training)), data_file)
+        code <- sprintf("suppressMessages(library(bartMachine)); d <- readRDS('%s'); m <- %s('%s'); p <- if (d$bcf) bcf_effects(m, d$X, propensity = d$scores) else if (!is.null(d$scores)) predict(m, d$X, new_propensity = d$scores) else if (d$exposure) predict(m, d$X, exposure = rep(1, nrow(d$X))) else if (inherits(m, 'bartMachine')) predict(m, d$X, verbose = FALSE) else predict(m, d$X); saveRDS(p, '%s')",
           data_file, if (name == "file") "bart_machine_load" else "bart_machine_import", file, result)
         said <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"), c("-e", shQuote(code)), stdout = TRUE, stderr = TRUE))
         if (!file.exists(result)) failure("mismatch", "a fresh session of R cannot use the file: ", paste(utils::tail(said, 2), collapse = " "))
@@ -300,8 +300,8 @@ run_steps <- function(case, picks, note) {
   again <- function(change = list()) { now <- args; now[names(change)] <- change; set.seed(seed); model$fit(X, data$y, now) }
   if (!is.null(all) && is_bart && case$id %% CHECKED_EVERY == 0L) step("xy", {
     GIVEN_AS_XY <<- TRUE
-    on.exit(GIVEN_AS_XY <<- FALSE, add = TRUE)
-    must_be_same(model$predict(again(), X, seq_len(nrow(X))), all, "fitted to Xy and to X and y")
+    of_Xy <- tryCatch(again(), finally = GIVEN_AS_XY <<- FALSE)
+    must_be_same(model$predict(of_Xy, X, seq_len(nrow(X))), all, "fitted to Xy and to X and y")
   })
   if (!is.null(all) && is_bart && case$id %% CHECKED_EVERY == 1L) step("printing", {
     flags <- if (startsWith(case$model, "cv")) list(verbose = TRUE) else list(verbose = TRUE, debug_log = TRUE, serialize = TRUE)
@@ -309,15 +309,15 @@ run_steps <- function(case, picks, note) {
     folder <- tempfile("pictures")
     dir.create(folder)
     before <- setwd(folder)
-    on.exit({ setwd(before); unlink(folder, recursive = TRUE) }, add = TRUE)
-    utils::capture.output(loud <- again(flags))
+    tryCatch(utils::capture.output(loud <- again(flags)), finally = setwd(before))
     must_be_same(model$predict(loud, X, seq_len(nrow(X))), all, "printing and silent")
     if (isTRUE(flags$print_tree_illustrations) && length(list.files(folder, "^BART_sample_")) == 0) failure("mismatch", "no pictures of the trees")
+    unlink(folder, recursive = TRUE)
   })
   if (!is.null(all) && startsWith(case$model, "bcf")) step("impute", {
     refusal <- NULL
     plain_fit <- tryCatch(again(list(impute = FALSE)), error = function(e) { if (!is_refusal(e)) stop(e); refusal <<- conditionMessage(e); NULL })
-    if (anyNA(X, recursive = TRUE)) { if (is.null(refusal)) failure("mismatch", "missing values were accepted with impute = FALSE") }
+    if (any(vapply(X, function(v) any(bartMachine:::is_missing(v)), NA))) { if (is.null(refusal)) failure("mismatch", "missing values were accepted with impute = FALSE") }
     else if (!is.null(refusal)) failure("mismatch", "impute = FALSE was refused without missing values: ", refusal)
     else must_be_same(model$predict(plain_fit, X, seq_len(nrow(X))), all, "with impute and without, nothing missing")
   })

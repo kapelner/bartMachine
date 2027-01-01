@@ -79,7 +79,7 @@ folds_in_order <- function(X, y) rep_len(1:3, length(y))
 scores_between <- function(X, y) seq(0.02, 0.98, length.out = length(y))
 scores_at_the_ends <- function(X, y) rep_len(c(0, 1, 0.5), length(y))
 # The effects at new rows: a model that was given propensity scores needs theirs too
-given_scores <- function(m, X) if (is.null(m$propensity_model) && !is.null(m$propensity)) rep_len(c(0.3, 0.9), nrow(X))
+given_scores <- function(m, X) if (is.null(m$propensity_model) && (inherits(m, "bartMachineBCF") || !is.null(m$propensity))) rep_len(c(0.3, 0.9), nrow(X))
 predict_causal <- function(m, X, rows) predict(m, X, new_propensity = given_scores(m, X))
 predict_bcf <- function(m, X, rows) bcf_effects(m, X, propensity = given_scores(m, X))
 predict_plain <- function(m, X, rows) predict(m, X)
@@ -92,7 +92,7 @@ NO_FOREST_EXTRAS <- c("sample_k", "num_warm_start", "dispersed_starts")
 NO_WRAPPER <- c("factor_orders", "use_xoshiro", "flush_indices_to_save_RAM", "run_in_sample") # what bart_machine_survival() and the like do not take, nor verbose
 MODELS <- list(
   regression = list(kind = "bart", fit = fit_bart(as_is), scales = TRUE),
-  log_response = list(kind = "bart", fit = fit_bart(function(y) (y - min(y)) / max(diff(range(y)), 1e-300) + 0.01, response_transform = "log"), no = "sig_sq_est"), # an enormous variance of the logarithm has an infinite mean
+  log_response = list(kind = "bart", fit = fit_bart(function(y) (y - min(y)) / max(diff(range(y)), 1e-300) + 0.01, response_transform = "log"), no = c("sig_sq_est", "nu", "q", "k")), # an enormous variance of the logarithm has an infinite mean, and so has a wild prior
   quantile = list(kind = "bart", fit = fit_bart(as_is, quantile = 0.9), scales = TRUE, no = "num_warm_start"),
   heteroskedastic = list(kind = "bart", fit = fit_bart(as_is, heteroskedastic = TRUE), scales = TRUE, no = "num_warm_start",
     own = list(num_variance_trees = list(1L, 100L), variance_prior_sd = list(0.1, 5))),
