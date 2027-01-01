@@ -19103,7 +19103,7 @@ console.log(round(bcfAtNew.cate_mean, 2));
 <!-- only swift -->
 <!-- R: 4299 -->
 ```swift
-let twoRows = try DataTable(rows: [[0.5, 0.1], [0.5, 0.9]], names: ["x1", "x2"])
+let bcfRows = try DataTable(rows: [[0.5, 0.1], [0.5, 0.9]], names: ["x1", "x2"])
 print(rounded(2, try forest.bcfEffects(bcfRows, propensity: [0.5, 0.5]).vector("cate_mean")))
 ```
 <!-- output -->
