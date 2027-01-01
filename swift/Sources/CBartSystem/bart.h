@@ -1241,6 +1241,14 @@ BART_API bart_status bart_build_progress(const bart_build* build, bart_results**
  * the numbers are not known, "" if they are). Not for ordinal models: sampling_error, that of the mean prediction as a share of the variance of y (NaN: not known) and
  * sampling_error_reason (a text, likewise). */
 BART_API bart_status bart_build_progress_convergence(const bart_build* build, bart_results** out);
+/* bart_build_progress_convergence() with the draws of every iteration of every chain so far, burn-in included, R's bart_machine_progress(draws = TRUE) (added in 2.4.0). For
+ * the builds that have the convergence, also these names, arrays of one length with chain after chain: draws_chain (from 1), draws_iteration (from 0, the start of the chain),
+ * draws_sigsq (only if the model has a single sigma^2) and draws_num_leaves (of all trees); and draws_num_burn_in, one number. Looking changes nothing of the model. */
+BART_API bart_status bart_build_progress_draws(const bart_build* build, bart_results** out);
+/* R's plot of bart_machine_watch(), of the results of bart_build_progress_draws() (added in 2.4.0): sigma^2 by iteration, or the number of leaves if there is no single
+ * sigma^2, a line per chain. *out is NULL with BART_OK if no chain has begun yet: there is nothing to draw. BART_INVALID, with R's message, for a kind of model that does not
+ * show its draws while it is built. To watch a build: these two calls, then bart_build_wait() with the delay, until a look had done = 1. */
+BART_API bart_status bart_plot_build(const bart_results* progress, bart_figure** out);
 /* What R prints of it: one or two lines, those of the convergence if progress has it and, with whole 1 (R's print()), one before them that says what this is. progress:
  * of bart_build_progress() or bart_build_progress_convergence(). buffer,
  * size: as bart_figure_json() */

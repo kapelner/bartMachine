@@ -20,4 +20,4 @@ functions of `bart.h`: `bart_save_version`, `bart_serialize_version`, `bart_fit_
 - Names as in `bart.h`, which follows R's 2.1.0 scheme: `bart_wrapper_options::conf_level` (was `coverage`), and the parameters
   `conf_level`, `num_draws_per_row`, `num_replicates`, `tree_counts`, `num_tree_counts` and `holdout_share`.
 - The functions for models that are built in the background: `bart_fit_start` and the other 14 that end in `_start`, `bart_build_kind`, `bart_build_model` and its relatives for the other kinds of
-  models, `bart_build_stats`, `bart_build_progress`, `bart_build_progress_convergence` and the rest of `bart_build_*`.
+  models, `bart_build_stats`, `bart_build_progress`, `bart_build_progress_convergence`, `bart_build_progress_draws` with the plot `bart_plot_build`, and the rest of `bart_build_*`.

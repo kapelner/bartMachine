@@ -28,7 +28,10 @@ Please report what fails, and what works, at {browse "https://github.com/kapelne
 {cmd:bart_machine} [{cmd:,} {opt prob_rule_class(#)}]    (replay: the results of the last model again)
 
 {p 8 20 2}
-{cmd:bart_machine_progress} [{cmd:,} {opt name(name)} {opt noconvergence}]    (after {opt nowait}, as the next two)
+{cmd:bart_machine_progress} [{cmd:,} {opt name(name)} {opt noconvergence}]    (after {opt nowait}, as the next three)
+
+{p 8 20 2}
+{cmd:bart_machine_watch} [{cmd:,} {opt name(name)} {opt time_delay_in_seconds(#)} {opt once}]
 
 {p 8 20 2}
 {cmd:bart_machine_stop} [{cmd:,} {opt name(name)}]
@@ -253,6 +256,13 @@ For the models of {cmd:bart_machine} but those of three or more unordered classe
 observations (the largest and the smallest) and of sigma^2, and the sampling error of the mean prediction (with two chains or more, not for ordinal models). They only inform: a small R-hat does not prove
 convergence, and stopping when it looks good makes it too optimistic. With many draws they take a second or two: {opt noconvergence} leaves them out, for a loop that waits.
 
+{marker bart_machine_watch}{...}
+{phang}
+{cmd:bart_machine_watch} plots the draws so far, as R's {cmd:bart_machine_watch()}: sigma^2, or the number of leaves of a model without a single one, of every chain by iteration, with a gray line at the end of the
+burn-in and the convergence so far below the title. It shows the progress too, and renews both every {opt time_delay_in_seconds(#)} seconds (default 5, at least 0.1) until the build has ended; {opt once} plots
+once. The graph is {cmd:bartmachine}, always the same window. The Break key ends the watching, not the build, and watching does not change the model or the data. It is for the models whose convergence
+{cmd:bart_machine_progress} shows, and an error for the others.
+
 {marker bart_machine_stop}{...}
 {phang}
 {cmd:bart_machine_stop} ends the build early, and returns at once. The model then has the draws that were made after the burn-in, the same number from every chain: the chains that are behind the
@@ -293,6 +303,7 @@ observations.
 {pstd}In the background{p_end}
 {phang2}{cmd:. bart_machine price mpg weight length, num_samples(100000) seed(1) num_chains(4) nowait}{p_end}
 {phang2}{cmd:. bart_machine_progress}{p_end}
+{phang2}{cmd:. bart_machine_watch, time_delay_in_seconds(1)}{p_end}
 {phang2}{cmd:. bart_machine_stop}{p_end}
 {phang2}{cmd:. bart_machine_wait}{p_end}
 {phang2}{cmd:. bart_machine_cv price mpg weight, seed(1) num_chains(4) name(chosen) nowait}{p_end}
@@ -348,7 +359,8 @@ Stata does not allow in such names replaced by _){p_end}
 {synopt:{cmd:e(sample)}}marks the estimation sample{p_end}
 
 {pstd}
-{cmd:bart_machine_wait} stores what the command that began the build stores, but {cmd:e(sample)}. {cmd:bart_machine_progress} stores the following in {cmd:r()}:
+{cmd:bart_machine_wait} stores what the command that began the build stores, but {cmd:e(sample)}. {cmd:bart_machine_progress} stores the following in {cmd:r()}, and
+{cmd:bart_machine_watch} the same:
 
 {synoptset 24 tabbed}{...}
 {p2col 5 24 28 2: Scalars}{p_end}

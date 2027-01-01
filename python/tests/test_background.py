@@ -1,5 +1,6 @@
 """Models that are built in the background: wait=False and BartMachineBuild"""
 import gc
+import math
 import os
 import pickle
 import signal
@@ -165,3 +166,65 @@ def test_an_ordinal_model_by_its_levels():
     options = dict(num_trees=10, num_burn_in=20, num_samples=40, num_chains=2, seed=3)
     build = bart_machine_ordinal(X, labels, ["low", "mid", "high"], wait=False, **options)
     assert build.bart_machine_wait().to_bytes() == bart_machine_ordinal(X, labels, ["low", "mid", "high"], **options).to_bytes()
+
+
+@pytest.fixture
+def plt():
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    plt.close("all")
+    yield plt
+    plt.close("all")
+
+
+@pytest.mark.parametrize("response, options, quantity", [
+    (y, {}, "sigsq"), (binary, {}, "num_leaves"), (ordered, {}, "num_leaves"), (y, dict(heteroskedastic=True), "num_leaves"), (y, dict(linear_covariates=["b"]), "sigsq"),
+])
+def test_a_build_that_is_watched_is_that_of_a_fit(plt, response, options, quantity):
+    build = fit(response, num_samples=300, wait=False, **options)
+    last = build.bart_machine_watch(0.1)  # may have ended before the first look
+    assert last.done and not last.failed and last.num_samples_completed == 300
+    assert list(last.draws) == ["chain", "iteration", *(["sigsq"] if quantity == "sigsq" else []), "num_leaves"]
+    assert len(last.draws["chain"]) == 2 * (last.num_iterations + 1) and set(last.draws["chain"]) == {1, 2}
+    assert len(plt.get_fignums()) == 1  # one window
+    axes = plt.gcf().axes[0]
+    assert "\n".join([axes.get_title(loc="left"), axes.get_title()]).find("Sigsq by MCMC" if quantity == "sigsq" else "Number of Leaves") >= 0
+    lines = [line for line in axes.get_lines() if len(line.get_xdata()) > 2]
+    assert len(lines) == 2
+    np.testing.assert_array_equal(lines[0].get_ydata(), last.draws[quantity][last.draws["chain"] == 1])
+    assert build.bart_machine_wait().to_bytes() == fit(response, num_samples=300, **options).to_bytes()
+    assert build.bart_machine_watch().done  # after the end: one look, whatever the delay
+
+
+def test_one_look_at_a_running_build(plt, capsys):
+    build = fit(num_samples=LONG, wait=False)
+    until_samples(build)
+    now = build.bart_machine_watch(None, verbose=True)
+    assert not now.done and now.draws["iteration"].max() >= 20 and len(plt.get_fignums()) == 1
+    assert "draws after the burn-in" in capsys.readouterr().out
+    assert build.bart_machine_progress().draws is None
+    build = fit(wait=False)  # not the long one: after a stop the convergence is that of all its draws, which takes long
+    model = build.bart_machine_wait()
+    last = build.bart_machine_watch(None)
+    np.testing.assert_array_equal(last.draws["sigsq"], model.sigsq_record().T.ravel())
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="signals")
+def test_ctrl_c_ends_the_watching_and_not_the_build(plt):
+    build = fit(num_samples=LONG, wait=False)
+    threading.Timer(0.5, lambda: os.kill(os.getpid(), signal.SIGINT)).start()
+    with pytest.raises(KeyboardInterrupt):
+        build.bart_machine_watch(60)
+    now = build.bart_machine_progress(convergence=False)
+    assert not now.done and not now.stopped
+
+
+def test_what_cannot_be_watched(plt):
+    build = fit(np.where(y > 5, "a", np.where(y > 3, "b", "c")), num_samples=10, wait=False)  # three classes: several forests
+    with pytest.raises(ValueError, match="There is nothing to plot: this kind of model does not show its draws while it is built."):
+        build.bart_machine_watch(None)
+    for wrong in (0, 0.05, -1, math.inf, math.nan, "5"):
+        with pytest.raises(ValueError, match="time_delay_in_seconds"):
+            build.bart_machine_watch(wrong)

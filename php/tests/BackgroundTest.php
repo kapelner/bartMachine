@@ -111,6 +111,79 @@ final class BackgroundTest extends TestCase
         $build->bartMachineWait();
     }
 
+    public function testABuildThatIsWatchedIsThatOfAFit(): void
+    {
+        $classes = Response::classes(array_map(static fn (float $v): string => $v > 4 ? 'high' : 'low', self::$y));
+        $o = self::$options->with(numSamples: 300);
+        $noise = new ExtendedOptions(heteroskedastic: true);
+        $cases = [
+            'regression' => [true, static fn (bool $wait) => Bart::bartMachine(self::$x, self::$y, $o, 2, wait: $wait)],
+            'classes' => [false, static fn (bool $wait) => Bart::bartMachine(self::$x, $classes, $o, 2, wait: $wait)],
+            'heteroskedastic' => [false, static fn (bool $wait) => Bart::bartMachineExtended(self::$x, self::$y, $o, $noise, 2, wait: $wait)],
+            'ordinal' => [false, static fn (bool $wait) => Bart::bartMachineOrdinal(self::$x, self::ordinal(), self::LEVELS, $o, numThreads: 2, wait: $wait)],
+        ];
+        foreach ($cases as $name => [$ofSigsq, $fit]) {
+            $build = $fit(false);
+            $seen = [];
+            $last = $build->bartMachineWatch(0.1, static function (BuildProgress $now) use (&$seen): void { // the build may have ended before the first look
+                $seen[] = $now;
+            });
+            self::assertSame([true, false, 300], [$last->done, $last->failed, $last->numSamplesCompleted], $name);
+            self::assertSame($last, end($seen), $name);
+            self::assertSame($ofSigsq ? ['chain', 'iteration', 'sigsq', 'num_leaves'] : ['chain', 'iteration', 'num_leaves'], array_keys($last->draws), $name);
+            self::assertCount(2 * ($last->numIterations + 1), $last->draws['chain'], $name);
+            self::assertSame([1, 0, 2, $last->numIterations], [$last->draws['chain'][0], $last->draws['iteration'][0], end($seen)->draws['chain'][$last->numIterations + 1],
+                $last->draws['iteration'][$last->numIterations]], $name);
+            $title = $ofSigsq ? 'Sigsq by MCMC Iteration' : 'Number of Leaves by MCMC Iteration';
+            foreach ($seen as $now) {
+                self::assertStringContainsString($title, $now->figure->json(), $name);
+            }
+            self::assertSame('PNG', substr($last->figure->png(400, 300), 1, 3), $name);
+            self::assertTrue($fit(true)->toBytes() === $build->bartMachineWait()->toBytes(), $name);
+            self::assertTrue($build->bartMachineWatch()->done, $name); // after the end: one look, whatever the delay
+        }
+    }
+
+    public function testWatchingABuildThatRuns(): void
+    {
+        $build = Bart::bartMachine(self::$x, self::$y, self::$options->with(numSamples: self::LONG), wait: false);
+        self::untilSamples($build);
+        $calls = 0;
+        $now = $build->bartMachineWatch(null, static function () use (&$calls): void {
+            $calls++;
+        });
+        self::assertTrue($calls === 1 && !$now->done && $now->convergence !== null && count($now->draws['chain']) > 20);
+        $now = $build->bartMachineProgress();
+        self::assertTrue($now->draws === null && $now->figure === null);
+        self::assertStringContainsString('draws after the burn-in', self::printed(static fn () => $build->bartMachineWatch(null, verbose: true)));
+        $build->bartMachineWatch(0.1, static function () use (&$calls): bool { // false ends the watching
+            return ++$calls < 4;
+        });
+        self::assertSame(4, $calls);
+        $refused = [
+            [\DomainException::class, 'enough', static fn () => $build->bartMachineWatch(onPlot: static fn () => throw new \DomainException('enough'))],
+            [InterruptedException::class, '0.2 seconds', static fn () => $build->bartMachineWatch(60.0, timeLimit: 0.2)],
+            [\InvalidArgumentException::class, 'timeDelayInSeconds', static fn () => $build->bartMachineWatch(0.05)],
+            [\InvalidArgumentException::class, 'timeDelayInSeconds', static fn () => $build->bartMachineWatch(NAN)],
+            [\InvalidArgumentException::class, 'There is nothing to plot: this kind of model does not show its draws while it is built.', // of several forests
+                static fn () => Bart::bartMachine(self::$x, Response::classes(self::ordinal()), self::$options, 2, wait: false)->bartMachineWatch(null)],
+        ];
+        foreach ($refused as [$class, $part, $what]) {
+            try {
+                $what();
+                self::fail("$part: no exception");
+            } catch (\DomainException | \InvalidArgumentException | InterruptedException $e) {
+                self::assertInstanceOf($class, $e);
+                self::assertStringContainsString($part, $e->getMessage());
+            }
+        }
+        $now = $build->bartMachineProgress();
+        self::assertTrue(!$now->done && !$now->stopped); // the build goes on
+        $small = Bart::bartMachine(self::$x, self::$y, self::$options, wait: false); // not the long one: after a stop the convergence is that of all its draws, which takes long
+        $model = $small->bartMachineWait();
+        self::assertTrue($model->sigsqRecord()->bytes() === pack('d*', ...$small->bartMachineWatch(null)->draws['sigsq']));
+    }
+
     public function testWaitingClosingAndRefusals(): void
     {
         $many = self::$options->with(numSamples: self::LONG);

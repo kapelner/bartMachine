@@ -155,6 +155,14 @@ clear
 sleep 500
 bart_machine_progress, name(early)
 assert r(done) == 0 & r(progress) > 0 & r(progress) < 1 & r(num_samples) == 2000000 & rowsof(r(iterations)) == 2
+* the graph of the draws so far, in the empty dataset, which stays as it is
+bart_machine_watch, name(early) once
+assert r(done) == 0 & r(num_samples) == 2000000 & rowsof(r(convergence)) == 2 & c(k) == 0
+graph describe bartmachine
+capture noisily bart_machine_watch, name(early) time_delay_in_seconds(0.01)
+assert _rc == 198
+bart_machine_watch, name(built) time_delay_in_seconds(0.5)
+assert r(done) == 1 & r(stopped) == 0
 bart_machine_stop, name(early)
 bart_machine_wait, name(early)
 assert e(num_samples) > 0 & e(num_samples) < 2000000

@@ -5,8 +5,8 @@ public sealed class BuildProgress
 {
     private readonly NamedArrays results;
 
-    internal BuildProgress(NamedArrays results, IReadOnlyList<string>? models, BuildConvergence? convergence) =>
-        (this.results, Models, Convergence) = (results, models, convergence);
+    internal BuildProgress(NamedArrays results, IReadOnlyList<string>? models, BuildConvergence? convergence, Figure? figure) =>
+        (this.results, Models, Convergence, Figure) = (results, models, convergence, figure);
 
     private double? Known(string name) => results.ContainsKey(name) && Number(name) is var value && !double.IsNaN(value) ? value : null;
 
@@ -76,6 +76,27 @@ public sealed class BuildProgress
     /// <summary>The sampling error of the mean prediction so far, as a share of the variance of y, if the convergence was asked for. It falls as chains or draws are added and is no
     /// sign of convergence. Null if it is not known, and for the kinds of model that do not show their draws or are ordinal.</summary>
     public double? SamplingError => Known("sampling_error");
+
+    /// <summary>The draws of every iteration of every chain so far, burn-in included, which only <see cref="BartMachineBuild{TModel}.BartMachineWatch"/> gives; else null.</summary>
+    public BuildDraws? Draws => results.ContainsKey("draws_chain") ? BuildDraws.Of(results) : null;
+
+    /// <summary>The plot of the <see cref="Draws"/>, which only <see cref="BartMachineBuild{TModel}.BartMachineWatch"/> gives; null also before the first iteration.</summary>
+    public Figure? Figure { get; }
+}
+
+/// <summary>The draws of a <see cref="BartMachineBuild{TModel}"/> so far, with an element for every iteration of every chain, the burn-in included, chain after chain: the data frame
+/// <c>draws</c> of R's <c>bart_machine_progress()</c>.</summary>
+/// <param name="Chain">The chain of each, from 1.</param>
+/// <param name="Iteration">Its iteration, from 0, the start of the chain.</param>
+/// <param name="Sigsq">sigma^2; null if the model has no single one.</param>
+/// <param name="NumLeaves">The number of leaves of all trees.</param>
+public sealed record BuildDraws(int[] Chain, int[] Iteration, double[]? Sigsq, int[] NumLeaves)
+{
+    internal static BuildDraws Of(NamedArrays now)
+    {
+        int[] Whole(string name) => Array.ConvertAll(now[name].Values, v => (int)v);
+        return new BuildDraws(Whole("draws_chain"), Whole("draws_iteration"), now.ContainsKey("draws_sigsq") ? now["draws_sigsq"].Values : null, Whole("draws_num_leaves"));
+    }
 }
 
 /// <summary>The convergence of the draws after the burn-in that a <see cref="BartMachineBuild{TModel}"/> has so far, the same number from every chain: the list
@@ -132,14 +153,67 @@ public sealed unsafe class BartMachineBuild<TModel> : IDisposable where TModel :
         Native.Check(convergence ? Native.bart_build_progress_convergence(build, &results) : Native.bart_build_progress(build, &results));
         nint taken = results; // as an address is taken of the other
         string printed = "";
+        BuildProgress now = Take(taken, () =>
+        {
+            printed = withText ? Text(taken, whole) : "";
+            return null;
+        });
+        text = printed;
+        return now;
+    }
+
+    private static string Text(nint progress, bool whole) => Native.TextOf((buffer, size) => Native.bart_build_text(progress, whole ? 1 : 0, buffer, size));
+
+    /// <summary>What the engine says of a build, which is freed. first: is run before that and gives the figure, if there is to be one.</summary>
+    private static BuildProgress Take(nint taken, Func<Figure?> first)
+    {
+        Figure? figure = null;
         string[]? models = null, quantities = null, reason = null;
         NamedArrays now = NamedArrays.After(taken, () =>
         {
-            printed = withText ? Native.TextOf((buffer, size) => Native.bart_build_text(taken, whole ? 1 : 0, buffer, size)) : "";
+            figure = first();
             (models, quantities, reason) = (NamedArrays.Texts(taken, "models"), NamedArrays.Texts(taken, "convergence_quantity"), NamedArrays.Texts(taken, "convergence_reason"));
         });
-        text = printed;
-        return new BuildProgress(now, models, quantities == null ? null : BuildConvergence.Of(now, quantities, reason![0]));
+        return new BuildProgress(now, models, quantities == null ? null : BuildConvergence.Of(now, quantities, reason![0]), figure);
+    }
+
+    /// <summary>Plots the draws so far until the build has ended (R's <c>bart_machine_watch()</c>): sigma^2, or the number of leaves of a model without a single one, of every chain by
+    /// iteration, with a gray line at the end of the burn-in and the convergence so far as subtitle. Watching does not change the model. If the build was started with verbose, the progress
+    /// is also printed every time, as R does.</summary>
+    /// <param name="timeDelayInSeconds">The time between two plots, at least 0.1; null plots once.</param>
+    /// <param name="onPlot">Gets the progress with <see cref="BuildProgress.Figure"/> and <see cref="BuildProgress.Draws"/>, on this thread, at every plot, so not before the first
+    /// iteration, to show the figure or to write it to a file again and again. False ends the watching, not the build.</param>
+    /// <param name="cancellationToken">Ends the watching, not the build.</param>
+    /// <returns>The progress as of the last plot, with that plot and its draws. The figures are freed when they are disposed of, or by the garbage collector.</returns>
+    /// <exception cref="ArgumentException">The model is of a kind that does not show its draws while it is built, one whose progress has no
+    /// <see cref="BuildProgress.Convergence"/>.</exception>
+    public BuildProgress BartMachineWatch(double? timeDelayInSeconds = 5, Func<BuildProgress, bool>? onPlot = null, CancellationToken cancellationToken = default)
+    {
+        if (timeDelayInSeconds is { } given && !(given >= 0.1 && given < double.PositiveInfinity))
+        {
+            throw new ArgumentOutOfRangeException(nameof(timeDelayInSeconds), "timeDelayInSeconds must be at least 0.1, or null to plot once");
+        }
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(build.IsClosed, this);
+            nint results = Builds.Take(result => Native.bart_build_progress_draws(build, result));
+            BuildProgress now = Take(results, () =>
+            {
+                if (verbose)
+                {
+                    Console.Out.Write(Text(results, false));
+                }
+                nint figure = Builds.Take(result => Native.bart_plot_build(results, result));
+                return figure == 0 ? null : new Figure(figure);
+            });
+            bool goOn = onPlot == null || now.Figure == null || onPlot(now);
+            if (now.Done || timeDelayInSeconds is not { } seconds || !goOn)
+            {
+                return now;
+            }
+            new Native.Run(null, cancellationToken).Make(_ => Native.bart_build_wait(build, seconds, null));
+        }
     }
 
     /// <summary>How far the model is, and how well its chains agree so far (R's <c>bart_machine_progress()</c>). If the build was started with verbose, it is also printed, as R

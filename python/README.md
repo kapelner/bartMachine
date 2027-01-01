@@ -57,7 +57,7 @@ pip install ./python
 | `split_probabilities`, `split_concentrations` | the split probabilities of the sparse prior and the draws of their concentration |
 | `summary()`, `print(model)` | R's `summary()` / `print()` of a model, line for line (`repr` stays one line) |
 | `regression_errors`, `classification_errors`, `predict_bart_machine_arr`, `bart_machine_arr` | R's errors, the average of several models, R's `bartMachineArr` |
-| `wait=False` of the functions that fit, `BartMachineBuild` with `bart_machine_progress`, `bart_machine_stop`, `bart_machine_wait` | models built in the background (below) |
+| `wait=False` of the functions that fit, `BartMachineBuild` with `bart_machine_progress`, `bart_machine_watch`, `bart_machine_stop`, `bart_machine_wait` | models built in the background (below) |
 | `bart_machine_cv` | R's `bartMachineCV()`: the model with the best hyperparameters, over a grid or by a random, halving or Bayesian search |
 | `var_selection_by_permute_cv` | which rule of variable selection predicts best, and what it selects |
 | `k_fold_cv`, `cov_importance_test` (with `stop_alpha`), `linearity_test`, `var_selection_by_permute`, `investigate_var_importance`, `interaction_investigator`, `rmse_by_num_trees` | many models |
@@ -99,6 +99,7 @@ of the engine, while Python is free. Its `bart_machine_wait` returns what `wait=
 ```python
 build = bartmachine.bart_machine(X, y, num_samples=100_000, seed=1, num_chains=4, wait=False)
 build.bart_machine_progress().progress                                     # also iterations, num_samples_completed, time_remaining_estimate, convergence, sampling_error; print(build)
+build.bart_machine_watch(time_delay_in_seconds=1)                          # plots the draws of the chains until they are done; Ctrl+C ends the watching only
 build.bart_machine_stop()                                                  # enough: use the draws that there are
 model = build.bart_machine_wait()
 ```

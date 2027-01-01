@@ -1610,9 +1610,9 @@ PYBIND11_MODULE(_core, m) {
                     const std::int32_t* codes = y.data();
                     return run([&] { return bart::ModelBuild::fit_multiclass_cv(data.table, codes, labels, o, cv, num_threads); });
                   })
-      .def("progress", [](const bart::ModelBuild& build, bool convergence) { return results(run([&] { return build.progress(convergence); })); })
+      .def("progress", [](const bart::ModelBuild& build, bool convergence, bool draws) { return results(run([&] { return build.progress(convergence, draws); })); })
       .def("stop", &bart::ModelBuild::stop)
-      .def("wait", [](const bart::ModelBuild& build) { run([&] { return build.wait(-1); }); })
+      .def("wait", [](const bart::ModelBuild& build, double seconds) { return run([&] { return build.wait(seconds); }); })
       .def("stats", [](const bart::ModelBuild& build) { return results(build.stats()); })
       .def("model", [](const bart::ModelBuild& build) {
         switch (build.kind()) {
@@ -1854,6 +1854,10 @@ PYBIND11_MODULE(_core, m) {
   m.def("figure_residuals_vs", [](const Vector& x, const Vector& residuals, bool x_is_fitted) { return bart::plot::residuals_vs(x, residuals, x_is_fitted); });
   m.def("figure_sigsq_trace", &bart::plot::sigsq_trace);
   m.def("figure_acceptance", &bart::plot::acceptance);
+  m.def("figure_build_draws", [](const py::list& progress) {
+    bart::plot::Figure figure = bart::plot::build_draws(results_of(progress));
+    return figure.panels.empty() ? std::optional<bart::plot::Figure>() : std::optional<bart::plot::Figure>(std::move(figure));
+  });
   m.def("figure_tree_num_nodes", &bart::plot::tree_num_nodes);
   m.def("figure_tree_depths", &bart::plot::tree_depths);
   m.def("figure_y_vs_yhat", &bart::plot::y_vs_yhat);

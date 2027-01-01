@@ -5,6 +5,7 @@ classdef BartMachineBuild < handle
     %
     %   BartMachineBuild methods:
     %     bartMachineProgress - how far the model is (R's bart_machine_progress)
+    %     bartMachineWatch    - plots the draws of the chains until the build has ended (R's bart_machine_watch)
     %     bartMachineStop     - ends the build early: the model has the draws that there are (R's bart_machine_stop)
     %     bartMachineWait     - waits for the model and returns it (R's bart_machine_wait)
     %     delete              - gives the build up; the model that bartMachineWait returned stays
@@ -14,6 +15,7 @@ classdef BartMachineBuild < handle
     %   Example:
     %       build = bartmachine.bartMachine(X, y, 'NumSamples', 100000, 'Seed', 1, 'NumChains', 4, 'Wait', false);
     %       p = bartMachineProgress(build);  p.Progress
+    %       bartMachineWatch(build, 'TimeDelayInSeconds', 1);
     %       bartMachineStop(build);             % enough: use the draws that there are
     %       model = bartMachineWait(build);
     %
@@ -59,21 +61,48 @@ classdef BartMachineBuild < handle
             call = bartmachine.internal.ownOptions(varargin, struct('Verbose', false, 'Convergence', true));
             [r, text] = bartmachine.internal.bartmex('kprogress', obj.Id, false, call.Convergence);
             if call.Verbose, bartmachine.internal.printText(text); end
-            several = isfield(r, 'models');
-            iterations = r.iterations;
-            if ~several, iterations = iterations(:)'; end
-            p = struct('Iterations', iterations, 'NumIterations', r.num_iterations(:)', 'NumSamplesCompleted', r.num_samples_completed, 'NumSamples', r.num_samples, ...
-                'Progress', r.progress, 'Done', r.done ~= 0, 'Stopped', r.stopped ~= 0, 'Failed', r.failed ~= 0, 'TimeElapsedInMin', r.time_elapsed_in_min, ...
-                'TimeRemainingEstimate', r.time_remaining_estimate, 'Models', [], 'CrossValidated', NaN, 'Convergence', [], 'SamplingError', NaN);
-            if several, p.Models = bartmachine.internal.utf8text(r.models); end
-            if isfield(r, 'cross_validated'), p.CrossValidated = r.cross_validated; end
-            if isfield(r, 'sampling_error'), p.SamplingError = r.sampling_error; end
-            if isfield(r, 'convergence_quantity')
-                diagnostics = struct('quantity', [], 'rhat', r.convergence_rhat(:), 'ess_bulk', r.convergence_ess_bulk(:), 'ess_tail', r.convergence_ess_tail(:));
-                diagnostics.quantity = reshape(bartmachine.internal.utf8text(r.convergence_quantity), [], 1);
-                p.Convergence = struct('Diagnostics', bartmachine.internal.asTable(diagnostics), 'NumRows', r.convergence_num_rows, 'NumChains', r.convergence_num_chains, ...
-                    'NumDrawsPerChain', r.convergence_num_draws_per_chain, 'Every', r.convergence_every, 'Reason', bartmachine.internal.utf8text(r.convergence_reason{1}));
+            p = bartmachine.internal.buildProgress(r);
+        end
+
+        function p = bartMachineWatch(obj, varargin)
+            %BARTMACHINEWATCH Plots the draws so far, and renews the plot until the build has ended (R: bart_machine_watch).
+            %   BARTMACHINEWATCH(build) draws sigma^2, or the number of leaves of a model without a single one, of every chain by iteration, with a gray line at the end of the burn-in and
+            %   the convergence so far as subtitle, always into the same figure window. Ctrl+C ends the watching, not the build, and watching does not change the model.
+            %   p = BARTMACHINEWATCH(...) is what bartMachineProgress returned at the last plot, with one more field: Draws, a table in MATLAB and a struct of columns in Octave: chain,
+            %   iteration (0 is the start), sigsq (if the model has a single sigma^2) and num_leaves (of all trees), a row for every iteration of every chain, burn-in included.
+            %
+            %   Options:
+            %     'TimeDelayInSeconds'  the time between two plots, at least 0.1 (5)
+            %     'Once'                true plots once and returns, as R's bart_machine_watch(build, NULL) (false)
+            %     'Verbose'             true also prints the progress every time, as R does (false)
+            %
+            %   For the models of bartMachine (up to two classes), bartMachineExtended and bartMachineOrdinal; an error for the others, which do not show their draws while they are built.
+            call = bartmachine.internal.ownOptions(varargin, struct('TimeDelayInSeconds', 5, 'Once', false, 'Verbose', false));
+            delay = call.TimeDelayInSeconds;
+            if ~(isnumeric(delay) && isscalar(delay) && delay >= 0.1 && isfinite(delay))
+                bartmachine.internal.fail('TimeDelayInSeconds must be a number of at least 0.1; ''Once'', true plots once');
             end
+            fig = [];
+            while true
+                [r, text, json] = bartmachine.internal.bartmex('kwatch', obj.Id);
+                if call.Verbose, bartmachine.internal.printText(text); end
+                if ~isempty(json)  % else no chain has begun
+                    fig = bartmachine.internal.drawFigure({bartmachine.internal.utf8text(json)}, 1, fig);
+                    drawnow();
+                end
+                p = bartmachine.internal.buildProgress(r);
+                if p.Done || call.Once, break, end
+                start = tic;
+                while toc(start) < delay
+                    pause(min(0.05, max(0.001, delay - toc(start))));  % the window and callbacks react meanwhile
+                    now = bartmachine.internal.bartmex('kprogress', obj.Id, false, false);
+                    if now.done, break, end
+                end
+            end
+            draws = struct('chain', r.draws_chain(:), 'iteration', r.draws_iteration(:));
+            if isfield(r, 'draws_sigsq'), draws.sigsq = r.draws_sigsq(:); end
+            draws.num_leaves = r.draws_num_leaves(:);
+            p.Draws = bartmachine.internal.asTable(draws);
         end
 
         function bartMachineStop(obj, varargin)

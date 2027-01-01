@@ -62,12 +62,17 @@ final class BartMachineBuild
         return $this->build ?? throw new \LogicException('the build is closed');
     }
 
-    /** @return array{Results, array<string, list<string>>, string} the numbers of the engine, its texts by name, and R's text of both */
-    private function now(bool $convergence, bool $withText, bool $whole): array
+    /**
+     * @param string $what the name of the engine's function after bart_build_
+     * @param ?\Closure(CData): void $also gets the engine's results and their text before they are freed
+     * @return array{Results, array<string, list<string>>, string} the numbers of the engine, its texts by name, and R's text of both
+     */
+    private function now(string $what, bool $withText, bool $whole, ?\Closure $also = null): array
     {
         $ffi = $this->ffi;
         $out = $ffi->new('bart_results*');
-        Native::check($convergence ? $ffi->bart_build_progress_convergence($this->handle(), FFI::addr($out)) : $ffi->bart_build_progress($this->handle(), FFI::addr($out)));
+        $function = "bart_build_$what";
+        Native::check($ffi->$function($this->handle(), FFI::addr($out)));
         $text = '';
         $texts = [];
         try {
@@ -78,6 +83,9 @@ final class BartMachineBuild
             }
             if ($withText) {
                 $text = Native::textOf(static fn (?CData $buffer, CData $size): int => $ffi->bart_build_text($out, (int) $whole, $buffer, $size));
+            }
+            if ($also !== null) {
+                $also($out);
             }
         } finally {
             $results = new Results($out);
@@ -95,9 +103,55 @@ final class BartMachineBuild
      */
     public function bartMachineProgress(bool $verbose = false, bool $convergence = true): BuildProgress
     {
-        [$results, $texts, $text] = $this->now($convergence, $verbose, false);
+        [$results, $texts, $text] = $this->now($convergence ? 'progress_convergence' : 'progress', $verbose, false);
         echo $text;
         return new BuildProgress($results, $texts);
+    }
+
+    /**
+     * Plots the draws so far until the build has ended (R's bart_machine_watch()): sigma^2, or the number of leaves of a model without a single one, of every chain by iteration, with a
+     * gray line at the end of the burn-in and the convergence so far as subtitle. $onPlot gets every plot, and may write it to a file again and again:
+     *
+     *     $build->bartMachineWatch(1.0, function (BuildProgress $now): void { $now->figure->savePng('build.png', 800, 550); });
+     *
+     * Watching does not change the model.
+     *
+     * @param ?float $timeDelayInSeconds the time between two plots, at least 0.1; null plots once
+     * @param ?callable(BuildProgress): mixed $onPlot gets the progress with its figure and draws at every plot, so not before the first iteration; false ends the watching, not the build
+     * @param bool $verbose whether to also print the progress every time, as R does
+     * @param ?float $timeLimit seconds after which the watching ends with an InterruptedException; the build goes on
+     * @return BuildProgress as of the last plot, with that figure and its draws
+     * @throws \InvalidArgumentException for the kinds of model that do not show their draws while they are built, those whose progress has no convergence
+     */
+    public function bartMachineWatch(?float $timeDelayInSeconds = 5.0, ?callable $onPlot = null, bool $verbose = false, ?float $timeLimit = null): BuildProgress
+    {
+        if ($timeDelayInSeconds !== null && !($timeDelayInSeconds >= 0.1 && is_finite($timeDelayInSeconds))) {
+            throw new \InvalidArgumentException('timeDelayInSeconds must be at least 0.1, or null to plot once');
+        }
+        if ($timeLimit !== null && !($timeLimit > 0)) {
+            throw new \InvalidArgumentException('the time limit must be positive');
+        }
+        $end = $timeLimit === null ? INF : hrtime(true) / 1e9 + $timeLimit;
+        while (true) {
+            $figure = null;
+            [$results, $texts, $text] = $this->now('progress_draws', $verbose, false, function (CData $progress) use (&$figure): void {
+                $out = $this->ffi->new('bart_figure*');
+                Native::check($this->ffi->bart_plot_build($progress, FFI::addr($out)));
+                $figure = FFI::isNull($out) ? null : new Figure($out);
+            });
+            echo $text;
+            $now = new BuildProgress($results, $texts, $figure);
+            $goOn = $figure === null || $onPlot === null || $onPlot($now) !== false;
+            if ($now->done || $timeDelayInSeconds === null || !$goOn) {
+                return $now;
+            }
+            $left = $end - hrtime(true) / 1e9;
+            $done = $this->ffi->new('int32_t');
+            Native::check($this->ffi->bart_build_wait($this->handle(), max(0.0, min($timeDelayInSeconds, $left)), FFI::addr($done)));
+            if ($done->cdata === 0 && hrtime(true) / 1e9 >= $end) {
+                throw new InterruptedException(sprintf('the time limit of %g seconds is over', $timeLimit));
+            }
+        }
     }
 
     /**
@@ -157,7 +211,7 @@ final class BartMachineBuild
     /** What R prints of the build: how far it is. */
     public function __toString(): string
     {
-        return $this->build === null ? 'BartMachineBuild (closed)' : rtrim($this->now(true, true, true)[2]);
+        return $this->build === null ? 'BartMachineBuild (closed)' : rtrim($this->now('progress_convergence', true, true)[2]);
     }
 
     public function __destruct()

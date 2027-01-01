@@ -37,12 +37,19 @@ final class BuildProgress
     public readonly ?BuildConvergence $convergence;
     /** That of the mean prediction, as a share of the variance of the response; null where it is not known. It falls as chains or draws are added and is no sign of convergence */
     public readonly ?float $samplingError;
+    /**
+     * @var ?array<string, list<int>|list<float>> only of bartMachineWatch(), else null: the draws of every iteration of every chain so far, burn-in included, chain after chain, as the columns
+     *     chain (from 1), iteration (from 0, the start), sigsq (if the model has a single sigma^2) and num_leaves (of all trees)
+     */
+    public readonly ?array $draws;
+    /** The plot of the draws, only of bartMachineWatch(); null also before the first iteration */
+    public readonly ?Figure $figure;
 
     /**
      * @param array<string, list<string>> $texts the entries that are texts
      * @internal
      */
-    public function __construct(Results $results, array $texts)
+    public function __construct(Results $results, array $texts, ?Figure $figure = null)
     {
         $number = static fn (string $name): float => $results->values($name)[0];
         $known = static fn (string $name): ?float => !isset($results[$name]) || is_nan($number($name)) ? null : $number($name);
@@ -71,6 +78,14 @@ final class BuildProgress
         $this->timeRemainingEstimate = $known('time_remaining_estimate');
         $this->crossValidated = $known('cross_validated');
         $this->samplingError = $known('sampling_error');
+        $this->figure = $figure;
+        $draws = null;
+        foreach (isset($results['draws_chain']) ? ['chain', 'iteration', 'sigsq', 'num_leaves'] : [] as $name) {
+            if (isset($results["draws_$name"])) {
+                $draws[$name] = $name === 'sigsq' ? $results->values('draws_sigsq') : $results->integers("draws_$name");
+            }
+        }
+        $this->draws = $draws;
         $this->convergence = isset($texts['convergence_quantity']) ? BuildConvergence::of($results, $texts) : null;
     }
 }

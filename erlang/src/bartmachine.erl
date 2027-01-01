@@ -32,7 +32,7 @@ Models are freed by the garbage collector.
 
 -export([reduce/2, mean/1, regression_errors/2, classification_errors/3]).
 -export([default_options/0, engine_version/0, new_stop/0, stop/1, reset/1]).
--export([bart_machine_progress/1, bart_machine_progress/2, bart_machine_stop/1, bart_machine_stop/2, bart_machine_wait/1, bart_machine_wait/2]).
+-export([bart_machine_progress/1, bart_machine_progress/2, bart_machine_watch/1, bart_machine_watch/2, bart_machine_stop/1, bart_machine_stop/2, bart_machine_wait/1, bart_machine_wait/2]).
 -export([bart_machine/2, bart_machine/3, replicates/4, bart_machine_arr/3, bart_machine_arr/4, predict/2, predict/3, predict/5,
          predict_bart_machine_arr/2, predict_bart_machine_arr/3, predict_class/2, predict_class/3, bart_predict_for_test_data/3,
          bart_predict_for_test_data/4, bart_machine_get_posterior/2, bart_machine_get_posterior/3, calc_credible_intervals/2,
@@ -325,23 +325,26 @@ bart_machine_progress({bartmachine_build, Ref, _}, Opts) ->
         Verbose = verbose(Opts),
         {ok, {Items, Text}} = bartmachine_nif:build_progress(Ref, flag(convergence, Opts, true), false, caller_flag()),
         Verbose andalso message({ok, Text}),
-        Of = progress_items(Items),
-        One = fun(Name) -> [V] = maps:get(Name, Of), V end,
-        Is = fun(Name) -> One(Name) /= 0 end,
-        Maybe = fun(Name) -> case Of of #{Name := [V]} when V =/= nan -> V; _ -> undefined end end,
-        {Iterations, NumIterations, Models} = case Of of
-            #{<<"models">> := Names} ->
-                [Chains] = [Rows || {<<"iterations">>, [Rows, _], _} <- Items],
-                {transpose(chunks(whole(maps:get(<<"iterations">>, Of)), Chains)), whole(maps:get(<<"num_iterations">>, Of)), Names};
-            _ -> {whole(maps:get(<<"iterations">>, Of)), round(One(<<"num_iterations">>)), undefined}
-        end,
-        {ok, #{iterations => Iterations, num_iterations => NumIterations, models => Models, cross_validated => Maybe(<<"cross_validated">>),
-               convergence => convergence_of(Of), sampling_error => Maybe(<<"sampling_error">>),
-               num_samples_completed => round(One(<<"num_samples_completed">>)), num_samples => round(One(<<"num_samples">>)), progress => One(<<"progress">>),
-               done => Is(<<"done">>), stopped => Is(<<"stopped">>), failed => Is(<<"failed">>), time_elapsed_in_min => One(<<"time_elapsed_in_min">>),
-               time_remaining_estimate => case One(<<"time_remaining_estimate">>) of nan -> undefined; T -> T end}}
+        {ok, progress_map(Items)}
     end);
 bart_machine_progress(_, _) -> not_a_build().
+
+progress_map(Items) ->
+    Of = progress_items(Items),
+    One = fun(Name) -> [V] = maps:get(Name, Of), V end,
+    Is = fun(Name) -> One(Name) /= 0 end,
+    Maybe = fun(Name) -> case Of of #{Name := [V]} when V =/= nan -> V; _ -> undefined end end,
+    {Iterations, NumIterations, Models} = case Of of
+        #{<<"models">> := Names} ->
+            [Chains] = [Rows || {<<"iterations">>, [Rows, _], _} <- Items],
+            {transpose(chunks(whole(maps:get(<<"iterations">>, Of)), Chains)), whole(maps:get(<<"num_iterations">>, Of)), Names};
+        _ -> {whole(maps:get(<<"iterations">>, Of)), round(One(<<"num_iterations">>)), undefined}
+    end,
+    #{iterations => Iterations, num_iterations => NumIterations, models => Models, cross_validated => Maybe(<<"cross_validated">>),
+      convergence => convergence_of(Of), sampling_error => Maybe(<<"sampling_error">>),
+      num_samples_completed => round(One(<<"num_samples_completed">>)), num_samples => round(One(<<"num_samples">>)), progress => One(<<"progress">>),
+      done => Is(<<"done">>), stopped => Is(<<"stopped">>), failed => Is(<<"failed">>), time_elapsed_in_min => One(<<"time_elapsed_in_min">>),
+      time_remaining_estimate => case One(<<"time_remaining_estimate">>) of nan -> undefined; T -> T end}.
 
 %% by name: lists of numbers and of texts
 progress_items(Items) ->
@@ -353,6 +356,78 @@ convergence_of(#{<<"convergence_quantity">> := Quantity, <<"convergence_reason">
                              || Name <- [num_rows, num_chains, num_draws_per_chain, every]]),
     Counts#{diagnostics => Columns#{quantity => Quantity}, reason => case Reason of <<>> -> undefined; _ -> Reason end};
 convergence_of(_) -> undefined.
+
+-doc #{equiv => bart_machine_watch(Build, #{})}.
+-spec bart_machine_watch(build()) -> result(map()).
+bart_machine_watch(Build) -> bart_machine_watch(Build, #{}).
+
+-doc """
+Plots the draws so far until the build has ended (R's `bart_machine_watch()`): sigma^2, or the number of leaves of a model without a single one, of every chain by iteration, with a gray line
+at the end of the burn-in and the convergence so far as subtitle. Options:
+
+- `on_plot`: a function that gets every plot: the map of `bart_machine_progress/1` with two more entries, `figure`, the plot, for `figure_png/2`, and `draws`, a map of the columns `chain`,
+  `iteration` (0 is the start), `sigsq` (if the model has a single sigma^2) and `num_leaves` (of all trees). It may write the figure to a file again and again or send it to another process, is
+  called in this process, and not before the first iteration. When it gives `false`, the watching ends, and not the build;
+- `time_delay_in_seconds`: the time between two plots, at least 0.1 (5); `undefined` plots once;
+- `timeout`: milliseconds after which the watching ends with `{error, interrupted}`, and the build goes on (`infinity`);
+- `verbose`: `true` also prints the progress every time, as R does.
+
+```erlang
+{ok, Last} = bartmachine:bart_machine_watch(Build, #{time_delay_in_seconds => 1, on_plot => fun(#{figure := Figure}) ->
+    {ok, Png} = bartmachine:figure_png(Figure, #{}),
+    file:write_file("build.png", Png)
+end}).
+```
+
+Gives the last of these maps; its `figure` is `undefined` if no chain had begun. Watching does not change the model. An error for the kinds of model that do not show their draws while they are built,
+those whose progress has no `convergence`.
+""".
+-spec bart_machine_watch(build(), options()) -> result(map()).
+bart_machine_watch({bartmachine_build, Ref, _}, Opts) ->
+    Checked = guarded(fun() ->
+        check_keys(Opts, [time_delay_in_seconds, on_plot, timeout, verbose]),
+        Delay = maps:get(time_delay_in_seconds, Opts, 5),
+        Delay =:= undefined orelse (is_number(Delay) andalso Delay >= 0.1)
+            orelse invalid("time_delay_in_seconds must be a number of at least 0.1, or undefined to plot once"),
+        OnPlot = maps:get(on_plot, Opts, fun(_) -> ok end),
+        is_function(OnPlot, 1) orelse invalid("on_plot must be a function of one argument"),
+        End = case maps:get(timeout, Opts, infinity) of
+            infinity -> infinity;
+            Timeout when is_integer(Timeout), Timeout >= 0 -> erlang:monotonic_time(millisecond) + Timeout;
+            _ -> invalid("the timeout must be milliseconds or infinity")
+        end,
+        {ok, {Delay, OnPlot, End, verbose(Opts)}}
+    end),
+    case Checked of
+        {ok, How} -> watch(Ref, How);
+        Error -> Error
+    end;
+bart_machine_watch(_, _) -> not_a_build().
+
+%% on_plot is called outside of guarded(), so that its errors are its own
+watch(Ref, {Delay, OnPlot, End, Verbose} = How) ->
+    case guarded(fun() -> look(Ref, Verbose) end) of
+        {ok, #{done := Done, figure := Figure} = Now} ->
+            GoOn = Figure =:= undefined orelse OnPlot(Now) =/= false,
+            case Done orelse Delay =:= undefined orelse not GoOn of
+                true -> {ok, Now};
+                false ->
+                    Next = erlang:monotonic_time(millisecond) + round(1000 * Delay),
+                    case wait_until(Ref, min(Next, End)) of
+                        {error, interrupted} when Next >= End -> {error, interrupted};
+                        _ -> watch(Ref, How)
+                    end
+            end;
+        Error -> Error
+    end.
+
+look(Ref, Verbose) ->
+    {ok, {Items, Text, Figure}} = bartmachine_nif:build_look(Ref, caller_flag()),
+    Verbose andalso message({ok, Text}),
+    Of = progress_items(Items),
+    Draws = #{chain => whole(maps:get(<<"draws_chain">>, Of)), iteration => whole(maps:get(<<"draws_iteration">>, Of)), num_leaves => whole(maps:get(<<"draws_num_leaves">>, Of))},
+    {ok, (progress_map(Items))#{draws => case Of of #{<<"draws_sigsq">> := Sigsq} -> Draws#{sigsq => Sigsq}; _ -> Draws end,
+                                figure => case Figure of undefined -> undefined; _ -> {bartmachine_figure, Figure} end}}.
 
 -doc #{equiv => bart_machine_stop(Build, #{})}.
 -spec bart_machine_stop(build()) -> ok | {error, reason()}.

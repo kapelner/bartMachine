@@ -11,11 +11,18 @@ public final class BuildProgress {
 
     private final List<String> models;
     private final BuildConvergence convergence;
+    private final Figure figure;
 
-    private BuildProgress(Results results, List<String> models, BuildConvergence convergence) {
+    private BuildProgress(Results results, List<String> models, BuildConvergence convergence, Figure figure) {
         this.results = results;
         this.models = models;
         this.convergence = convergence;
+        this.figure = figure;
+    }
+
+    /** The same with the plot of its draws, which may be null. */
+    BuildProgress with(Figure plot) {
+        return new BuildProgress(results, models, convergence, plot);
     }
 
     /** Copies the engine's results and frees them. */
@@ -31,7 +38,7 @@ public final class BuildProgress {
         } finally {
             numbers = Results.take(results);
         }
-        return new BuildProgress(numbers, models == null ? List.of() : models, quantity == null ? null : BuildConvergence.of(numbers, quantity, reason.get(0)));
+        return new BuildProgress(numbers, models == null ? List.of() : models, quantity == null ? null : BuildConvergence.of(numbers, quantity, reason.get(0)), null);
     }
 
     private OptionalDouble known(String name) {
@@ -188,6 +195,24 @@ public final class BuildProgress {
      */
     public OptionalDouble samplingError() {
         return known("sampling_error");
+    }
+
+    /**
+     * The draws so far, which only {@link BartMachineBuild#bartMachineWatch} gives.
+     *
+     * @return those of every iteration of every chain, burn-in included; empty from {@link BartMachineBuild#bartMachineProgress}
+     */
+    public Optional<BuildDraws> draws() {
+        return results.has("draws_chain") ? Optional.of(BuildDraws.of(results)) : Optional.empty();
+    }
+
+    /**
+     * The plot of the {@link #draws} so far, which only {@link BartMachineBuild#bartMachineWatch} gives.
+     *
+     * @return the same figure every time; empty from {@link BartMachineBuild#bartMachineProgress}, and before the first iteration
+     */
+    public Optional<Figure> figure() {
+        return Optional.ofNullable(figure);
     }
 
     @Override

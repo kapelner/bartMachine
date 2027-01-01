@@ -192,6 +192,16 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     run, and can be ended as a fit can, which does not end the build. Dropping the handle gives the build up: `bart_build_free()` does not wait for the thread, so that a finalizer may call it. A library that
     is unloaded before the program ends calls `ModelBuild::end_all()` first. A stop keeps the draws, whereas the progress functions and flags of item 1 give a fit up. After a stop all
     forests of a model have the same draws; a stop while propensity scores are estimated or during a cross-validation is R's error in `bart_machine_wait`, and one after it leaves the scores and the statistics complete.
+    `bart_machine_watch(build, time_delay_in_seconds = 5, verbose)`, a method or function beside `bart_machine_progress`, plots sigma^2 (without a single one the number of leaves) of every iteration so far, a line per
+    chain, until the build has ended, and gives the progress as of the last plot, which then also has the `draws` (columns `chain`, `iteration`, `sigsq` if there is a single sigma^2, and `num_leaves`: R's data frame;
+    Stata stores none). The language's null plots once and returns; in Go, whose durations have none, 0 does, in MATLAB, where `[]` is the default of every option, the option `Once`, and in Stata the option `once`. The
+    delay is at least 0.1 seconds. A look is `bart_build_progress_draws()` and, of its results, `bart_plot_build()`; between two looks is `bart_build_wait()` with the delay, so that the end of the build is shown at once and
+    a user's interrupt ends the watching, not the build (where other work of the language would wait too, ask in short steps instead). Python, MATLAB and Octave, and Stata draw with their own graphics into one window, which
+    they renew. In the others, "live" is a function of the user's, `on_plot`, that gets this progress at every look, with the plot as its `figure` in the form that the language has for figures: to show it in a window, a web
+    page or a notebook, or to write a file again and again. It is optional, is called on the caller's thread (JavaScript awaits it), not at a look before the first iteration, when there is no figure, and ends the watching, not
+    the build, if it returns false, in the form that this has for the progress function of a fit (`ControlFlow::Break` in Rust; in Go an error, which the watching returns too). The result has the last `figure` too. Where a
+    progress is plain values that can be compared, all this is a type around it (`WatchedProgress` in Rust and Swift). The kinds of model without a convergence show no draws: R's error, which `bart_plot_build()` gives. A failed
+    build is no error here: `failed`, as from `bart_machine_progress`.
     WebAssembly has no threads (`bart_build_supported()` is 0): JavaScript has all this in Node only, and in a browser `wait: false` is an error that says so.
 
 Look out for: the numbers of a table are not copied by the C interface, so they must be pinned or kept alive until the table is freed; `bart_last_error()`

@@ -8,6 +8,8 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
 - Models built in the background, as in R: `wait=False` of all the functions that build a model (`bart_machine` and its relatives, `bart_machine_cv`, and those for causal effects, survival,
   competing risks, recurrent events, hurdle models and counts) returns a `BartMachineBuild` at once. Its `bart_machine_progress` tells how far it is, with the convergence of the chains and the
   sampling error of the mean prediction so far, `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` returns the model.
+- `bart_machine_watch` of a `BartMachineBuild`, R's `bart_machine_watch()`: plots sigma^2 (or the number of leaves) of every chain with matplotlib while the model is built, and renews the plot
+  every `time_delay_in_seconds` until the build has ended; with `None` it plots once.
 - The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `summary_values()` has the number, `sampling_error`.
 - The convergence diagnostics of a model with random intercepts also check the variance between the groups, as R's: `tau_sq` in the text, quantity 5 in the results.
 - R's checks of fitted models, as methods of every kind of model: `check_calibration`, `log_predictive_density`, `check_posterior_predictive` (also with functions of one's own as

@@ -1,5 +1,5 @@
-//! Models that are built in the background: R's `wait = FALSE` of every function that builds a model, `bart_machine_progress()`, `bart_machine_stop()` and
-//! `bart_machine_wait()`
+//! Models that are built in the background: R's `wait = FALSE` of every function that builds a model, `bart_machine_progress()`, `bart_machine_watch()`,
+//! `bart_machine_stop()` and `bart_machine_wait()`
 
 use crate::engine::{check, say, text, RawTable};
 use crate::error::{invalid, Error, Result};
@@ -12,11 +12,12 @@ use crate::run::checked;
 use crate::tuning::{another_kind, RawCvOptions, MAY_BE_EXTENDED, MAY_BE_PLAIN};
 use crate::wrappers::{check_causal, check_count, check_events, check_hurdle, Histories, RawResults, RawWrapperCall};
 use crate::{
-    AnyModel, BcfModel, BcfOptions, CvFit, CvOptions, ExtendedModel, Kind, Model, MulticlassModel, MulticlassOptions, Options, Response, ResponseTransform, Table, WrapperModel,
+    AnyModel, BcfModel, BcfOptions, CvFit, CvOptions, ExtendedModel, Figure, Kind, Model, MulticlassModel, MulticlassOptions, Options, Response, ResponseTransform, Table, WrapperModel,
     WrapperOptions,
 };
 use bartmachine_sys as ffi;
 use std::collections::BTreeSet;
+use std::ops::ControlFlow;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -85,6 +86,31 @@ pub struct BuildProgress {
     /// That of the mean prediction, as a share of the variance of the response; `None` where it is not known, for the kinds without `convergence` and for ordinal models. It
     /// falls as chains or draws are added and is no sign of convergence
     pub sampling_error: Option<f64>,
+}
+
+/// The draws so far, with an element for every iteration of every chain, the burn-in included, chain after chain: R's data frame `draws`
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct BuildDraws {
+    /// From 1
+    pub chain: Vec<usize>,
+    /// From 0, the start of the chain
+    pub iteration: Vec<usize>,
+    /// sigma^2; `None` if the model has no single one
+    pub sigsq: Option<Vec<f64>>,
+    /// Of all trees
+    pub num_leaves: Vec<usize>,
+}
+
+/// What [`bart_machine_watch`](BartMachineBuild::bart_machine_watch) shows of a build
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct WatchedProgress {
+    /// What [`bart_machine_progress`](BartMachineBuild::bart_machine_progress) gives, at the time of the plot
+    pub progress: BuildProgress,
+    pub draws: BuildDraws,
+    /// The plot of the draws; `None` before the first iteration
+    pub figure: Option<Figure>,
 }
 
 type Complete<M> = Box<dyn Fn(*const ffi::bart_build, bool) -> Result<M> + Send + Sync>;
@@ -199,6 +225,10 @@ impl<M> BartMachineBuild<M> {
         if self.verbose {
             say(&build_text(&raw, false)?);
         }
+        Ok(Self::progress_of(&raw))
+    }
+
+    fn progress_of(raw: &RawResults) -> BuildProgress {
         let results = raw.copy();
         // later engines may name more, and some names are there for some kinds only
         let values = |name: &str| results.get(name).map_or_else(Vec::new, |a| a.values.clone());
@@ -208,7 +238,7 @@ impl<M> BartMachineBuild<M> {
         let counts = |name: &str| values(name).iter().map(|&n| n as usize).collect::<Vec<_>>();
         let some = |texts: Vec<String>| Some(texts).filter(|t| !t.is_empty());
         let num_iterations_by_model = counts("num_iterations");
-        Ok(BuildProgress {
+        BuildProgress {
             iterations: counts("iterations"),
             num_iterations: num_iterations_by_model.iter().sum(),
             num_iterations_by_model,
@@ -236,7 +266,61 @@ impl<M> BartMachineBuild<M> {
                 reason: raw.texts("convergence_reason").into_iter().next().filter(|r| !r.is_empty()),
             }),
             sampling_error: known("sampling_error"),
-        })
+        }
+    }
+
+    fn look(&self) -> Result<WatchedProgress> {
+        let mut raw = RawResults::none();
+        check(unsafe { ffi::bart_build_progress_draws(self.as_ptr(), raw.place()) })?;
+        if self.verbose {
+            say(&build_text(&raw, false)?);
+        }
+        let figure = Figure::if_any(|out| unsafe { ffi::bart_plot_build(raw.as_ptr(), out) })?; // an error for a kind of model that does not show its draws
+        let results = raw.copy();
+        let counts = |name: &str| results.get(name).map_or_else(Vec::new, |a| a.values.iter().map(|&n| n as usize).collect());
+        let draws = BuildDraws {
+            chain: counts("draws_chain"),
+            iteration: counts("draws_iteration"),
+            sigsq: results.get("draws_sigsq").map(|a| a.values.clone()),
+            num_leaves: counts("draws_num_leaves"),
+        };
+        Ok(WatchedProgress { progress: Self::progress_of(&raw), draws, figure })
+    }
+
+    /// Plots the draws so far until the build has ended (R's `bart_machine_watch()`): sigma^2, or the number of leaves of a model without a single one, of every chain by
+    /// iteration, with a gray line at the end of the burn-in and the convergence so far as subtitle. `on_plot` gets every plot, on this thread, to show it or to write it to a file again
+    /// and again; it is not called before the first iteration. `ControlFlow::Break(())` ends the watching, not the build, and so does a [`Stop`](crate::Stop), with [`Error::Interrupted`].
+    ///
+    /// `time_delay_in_seconds` is the time between two plots, at least 0.1, in R 5; `None` plots once. With [`verbose`](Options#structfield.verbose) the progress is also printed every time,
+    /// as R does. Returns the last look, with its figure and draws. Watching does not change the model. [`Error::Invalid`] for the kinds of model that do not show their draws while they are built,
+    /// those whose progress has no [`convergence`](BuildProgress#structfield.convergence).
+    ///
+    /// ```
+    /// # use bartmachine::{Options, Table};
+    /// use std::ops::ControlFlow;
+    /// # let x: Vec<f64> = (0..100).map(f64::from).collect();
+    /// # let table = Table::new().numbers("x", &x)?;
+    /// # let build = Options::new().num_trees(10).num_samples(100).seed(1).bart_machine_no_wait(&table, &x)?;
+    /// let mut png = Vec::new();
+    /// let last = build.bart_machine_watch(Some(1.0), |now| {
+    ///     png = now.figure.as_ref().unwrap().png(800, 550, 1.0).unwrap(); // show it, or write it to a file
+    ///     ControlFlow::Continue(())
+    /// })?;
+    /// assert!(last.progress.done && !png.is_empty());
+    /// # Ok::<(), bartmachine::Error>(())
+    /// ```
+    pub fn bart_machine_watch(&self, time_delay_in_seconds: Option<f64>, mut on_plot: impl FnMut(&WatchedProgress) -> ControlFlow<()>) -> Result<WatchedProgress> {
+        if time_delay_in_seconds.is_some_and(|s| !(s >= 0.1 && s.is_finite())) {
+            return invalid("time_delay_in_seconds must be at least 0.1, or None to plot once");
+        }
+        loop {
+            let now = self.look()?;
+            let go_on = now.figure.is_none() || on_plot(&now).is_continue();
+            match time_delay_in_seconds {
+                Some(seconds) if go_on && !now.progress.done => check(unsafe { ffi::bart_build_wait(self.as_ptr(), seconds, std::ptr::null_mut()) })?,
+                _ => return Ok(now),
+            }
+        }
     }
 
     /// Ends the build early, and returns at once (R's `bart_machine_stop()`). [`bart_machine_wait`](BartMachineBuild::bart_machine_wait) then gives the model with the

@@ -1,7 +1,9 @@
-"""Models that are built in the background: the option nowait, bart_machine_progress, bart_machine_stop and bart_machine_wait, through the functions the ado files call"""
+"""Models that are built in the background: the option nowait, bart_machine_progress, bart_machine_watch, bart_machine_stop and bart_machine_wait, through the functions the ado files call"""
 import time
 
 import pytest
+
+import host
 
 LONG = 2_000_000  # far more samples than any test waits for
 OPTIONS = "num_trees(10) num_burn_in(20) num_chains(1) seed(3) threads(2) nolog"
@@ -93,6 +95,59 @@ def test_the_checks_are_those_of_a_model_that_waited(stata, kind):
     stata.set_data({**DATA, "a": B})
     assert stata.call("check_calibration", model="built", options="k_folds(2) nolog noplot", clevel="95").rc == 459
     stata.ok("drop", names="built waited")
+
+
+def watch(stata, options):
+    """One look of bart_machine_watch: the macros, and the commands and numbers of its graph (None: no chain has begun)"""
+    now = stata.ok("watch", options=options)
+    count = int(now.macros["num_commands"])
+    return now, host.graph_data(count) if count else None
+
+
+@pytest.mark.parametrize("kind", ["regression", "classes", "heteroskedastic", "linear", "ordinal"])
+def test_a_build_that_is_watched_is_that_of_a_fit(stata, kind, tmp_path):
+    depvar, options = KINDS[kind]
+    fit(stata, depvar, f"{options} name(waited)", samples=300)
+    fit(stata, depvar, f"{options} name(built) nowait", samples=300)
+    done = "0"
+    while done == "0":  # as bart_machine_watch.ado
+        now, graph = watch(stata, "name(built) time_delay_in_seconds(0.1)")
+        done = now.macros["done"]
+        if done == "0":
+            stata.ok("watch_wait", options="name(built) time_delay_in_seconds(0.1)")
+    assert "300 / 300 draws after the burn-in" in now.shown and now.macros["name"] == "built" and now.macros["once"] == "0"
+    data, commands = graph
+    assert len(commands) == 1 and commands[0].startswith("twoway (line ") and "name(bartmachine, replace)" in commands[0]
+    assert ('title("Sigsq by MCMC Iteration"' if kind in ("regression", "linear") else 'title("Number of Leaves by MCMC Iteration"') in commands[0]
+    assert 'subtitle("Split R-hat (ESS): f(x) ' in commands[0] and "xline(20, " in commands[0]
+    iterations = [v for v in data["p1_l1_x"] if v is not None]
+    assert max(iterations) <= 320 and len(iterations) > 200  # but for what is beyond the limits of the axis, at the start
+    stata.ok("wait", options="name(built)")
+    assert bytes_of(stata, "built", tmp_path) == bytes_of(stata, "waited", tmp_path)
+    stata.ok("drop", names="built waited")
+
+
+def test_watching_a_build_that_runs(stata):
+    fit(stata, options="nowait name(early)", samples=LONG)
+    until_samples(stata, "early")
+    now, graph = watch(stata, "name(early) once")
+    assert now.macros["done"] == "0" and now.macros["once"] == "1" and graph is not None
+    stata.state.polls, stata.state.break_at_poll = 0, 2
+    try:
+        assert stata.call("watch_wait", options="name(early) time_delay_in_seconds(60)").rc == 1  # Break
+    finally:
+        stata.state.break_at_poll = 0
+    macros = stata.ok("progress", options="name(early)").macros
+    assert macros["done"] == "0" and macros["stopped"] == "0"  # the build goes on
+    for wrong in ("0", "0.05", "-1"):
+        result = stata.call("watch", options=f"name(early) time_delay_in_seconds({wrong})")
+        assert result.rc == 198 and "time_delay_in_seconds" in result.error
+    stata.ok("drop", names="early")
+    fit(stata, "three", "classification nowait name(several)")
+    result = stata.call("watch", options="name(several) once")
+    assert result.rc == 198 and "There is nothing to plot: this kind of model does not show its draws while it is built." in result.error
+    stata.ok("drop", names="several")
+    assert stata.call("watch", options="name(early)").rc == 301
 
 
 def test_stopped_in_the_burn_in_there_is_no_model(stata):

@@ -64,6 +64,8 @@ Models built in the background, as R's `wait = FALSE`: `bart_machine/3` and the 
 ```erlang
 {ok, Build} = bartmachine:bart_machine(X, Y, #{num_samples => 100000, num_chains => 4, seed => 1, wait => false}),
 {ok, #{progress := Share}} = bartmachine:bart_machine_progress(Build),   % also num_samples_completed, convergence, sampling_error; bartmachine:print(Build)
+{ok, #{draws := Draws}} = bartmachine:bart_machine_watch(Build, #{time_delay_in_seconds => 1,   % plots the draws of every chain until they are done; undefined: once
+    on_plot => fun(#{figure := Figure}) -> {ok, Png} = bartmachine:figure_png(Figure, #{}), file:write_file("build.png", Png) end}),
 ok = bartmachine:bart_machine_stop(Build),                               % enough: use the draws that there are
 {ok, Early} = bartmachine:bart_machine_wait(Build).                      % or bart_machine_wait(Build, Timeout)
 ```
@@ -72,7 +74,7 @@ A stopped model has the draws made after the burn-in, the same number from every
 waiting gives an error. The forests of several classes, types of event or parts of a hurdle model stop with the same draws. A causal model needs its propensity scores and
 `bart_machine_cv/3` its choice of the setting: stopped before, there is no model; stopped later, only the outcome model or the last model has fewer draws. The build ends when no process
 refers to it any more. The convergence and the sampling error are those of the models of `bart_machine/3` (up to two classes), `bart_machine_extended/3` and `bart_machine_ordinal/4`; they can
-take a second or two, so a loop that polls asks with `convergence => false`. (The flag of `new_stop/0`, in contrast, gives a fit up.)
+take a second or two, so a loop that polls asks with `convergence => false`. `bart_machine_watch/2` is for the same models. (The flag of `new_stop/0`, in contrast, gives a fit up.)
 
 With the option `levels`, the values of an ordinal response from the lowest to the highest, `k_fold_cv/3`, `bart_machine_cv/3`, `cov_importance_test/3`,
 `investigate_var_importance/3`, `interaction_investigator/3`, `var_selection_by_permute/3` and `var_selection_by_permute_cv/3` do what R does with an ordered factor, also with

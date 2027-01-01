@@ -84,6 +84,7 @@ Every kind of model has one: `bartMachineExtendedNoWait`, `bartMachineOrdinalNoW
 ```java
 try (BartMachineBuild<BartModel> build = Bart.bartMachineNoWait(x, Response.numeric(y), options, RunOptions.defaults())) {
     double share = build.bartMachineProgress().progress();     // also numSamplesCompleted(), timeRemainingEstimate(); System.out.println(build)
+    build.bartMachineWatch(1.0, now -> { show(now.figure().orElseThrow().toBufferedImage(800, 550)); return true; });    // plots of the draws, in your window
     build.bartMachineStop();                                   // enough: use the draws that there are
     BartModel model = build.bartMachineWait();                 // interrupting the thread ends the waiting, not the build
 }
@@ -95,6 +96,10 @@ burn-in, while the propensity scores of a causal model are estimated or during a
 For plain, extended and ordinal models the progress also has `convergence()`, the split R-hat and the effective sample sizes of the draws so far, and `samplingError()`, that of the mean prediction.
 They can take a second or two when there are many draws: a loop that only looks whether the build is done calls `bartMachineProgress(false)`. For models with several forests `models()` names
 them and `iterationsByModel()` has a column for each; `crossValidated()` is the share of a cross-validation that is done (empty without one).
+
+`bartMachineWatch`, R's `bart_machine_watch()`, plots the draws of these models while they are made: sigma^2, or the number of leaves, of every chain by iteration. The function that it is given gets
+the plot, a `Figure`, with the progress and the draws, at every plot until the build has ended, or it returns `false`: to show it in a window (`toBufferedImage`) or to write a file again and
+again. With `null` instead of the seconds between two plots there is one. It returns the last progress, with its `figure()` and `draws()`.
 
 ## Cross-validation as in R, and R's messages
 

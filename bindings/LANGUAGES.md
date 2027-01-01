@@ -42,7 +42,6 @@ All that R's bartMachine exports but what the next section lists:
 ## What only R has
 
 <!-- generated from parity.csv by scripts/check_parity.py --write: only-r -->
-- `bart_machine_watch`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_num_cores`: The caller gives the number of threads with the call, the options or the model, so there is no setting of a session to ask for; the number that a fit used is num_cores of summary_values.
 - `bart_machine_upgrade`: It returns the model as it is and exists only so that R scripts written for bartMachine 1.x still run.
 - `predict.bartMachine (keep_in_memory)`: The other languages keep nothing of the data between predictions, so there is nothing to choose.
@@ -56,6 +55,7 @@ All that R's bartMachine exports but what the next section lists:
 | R | not in | why |
 |---|---|---|
 | `mcp_serve` | Julia, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift, Stata | The MCP server is a program that an assistant starts, whatever the language of its user: npx -y bartmachine-mcp and uvx bartmachine-mcp need neither R nor a clone (mcp/README.md) |
+| `bart_machine_progress (draws)` | Stata | Stata: bart_machine_watch draws them and stores none |
 <!-- end of differ -->
 
 Also:
@@ -154,6 +154,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_machine_progress` | `BartMachineBuild.bart_machine_progress` | `BartMachineBuild#bart_machine_progress` | `bart_machine_progress` | `BartMachineBuild::bart_machine_progress` | `bart_machine_progress` |
 | `bart_machine_stop` | `BartMachineBuild.bart_machine_stop` | `BartMachineBuild#bart_machine_stop` | `bart_machine_stop` | `BartMachineBuild::bart_machine_stop` | `bart_machine_stop` |
 | `bart_machine_wait` | `BartMachineBuild.bart_machine_wait` | `BartMachineBuild#bart_machine_wait` | `bart_machine_wait` | `BartMachineBuild::bart_machine_wait` | `bart_machine_wait` |
+| `bart_machine_watch` | `BartMachineBuild.bart_machine_watch` | `BartMachineBuild#bart_machine_watch` | `bart_machine_watch` | `BartMachineBuild::bart_machine_watch` | `bart_machine_watch` |
 | `bart_machine_hazard_ratio` | `SurvivalModel.bart_machine_hazard_ratio` | `SurvivalModel#bart_machine_hazard_ratio` | `bart_machine_hazard_ratio` | `WrapperModel::bart_machine_hazard_ratio` | `bart_machine_hazard_ratio` |
 | `predict.bartMachineCausal` | `CausalModel.predict` | `CausalModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_causal` | `predict(wrapper)` |
 | `predict.bartMachineSurvival` | `SurvivalModel.predict` | `SurvivalModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_survival` | `predict(wrapper)` |
@@ -219,6 +220,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bartMachineCV (heteroskedastic)` | `bart_machine_cv` | `bart_machine_cv` | `bart_machine_cv` | `Options::bart_machine_regression_cv` | `bart_machine_cv` |
 | `k_fold_cv (heteroskedastic)` | `k_fold_cv` | `k_fold_cv` | `k_fold_cv` | `Options::k_fold_cv_extended` | `k_fold_cv` |
 | `bart_machine_progress (convergence)` | `BartMachineBuild.bart_machine_progress` | `BartMachineBuild#bart_machine_progress` | `bart_machine_progress` | `BartMachineBuild::bart_machine_progress`, `BartMachineBuild::bart_machine_progress_with` | `bart_machine_progress` |
+| `bart_machine_progress (draws)` | `BartMachineBuild.bart_machine_watch` | `BartMachineBuild#bart_machine_watch` | `bart_machine_watch` | `BartMachineBuild::bart_machine_watch` | `bart_machine_watch` |
 | `bartMachine (wait)` | `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` | `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` | `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` | `Options::bart_machine_no_wait`, `Options::bart_machine_extended_no_wait`, `Options::bart_machine_ordinal_no_wait` | `wait` (option) |
 | `bartMachine (wait multiclass)` | `bart_machine_multiclass` | `bart_machine_multiclass` | `bart_machine_multiclass` | `Options::bart_machine_multiclass_no_wait`, `Options::bart_machine_classes_no_wait` | `bart_machine_multiclass` |
 | `bartMachineCV (wait)` | `bart_machine_cv` | `bart_machine_cv` | `bart_machine_cv` | `Options::bart_machine_cv_no_wait`, `Options::bart_machine_regression_cv_no_wait`, `Options::bart_machine_extended_cv_no_wait`, `Options::bart_machine_ordinal_cv_no_wait`, `Options::bart_machine_multiclass_cv_no_wait`, `Options::bart_machine_classes_cv_no_wait` | `bart_machine_cv` |
@@ -295,6 +297,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_machine_progress` | `BartMachineBuild.bartMachineProgress` | `BartMachineBuild.bartMachineProgress` | `BartMachineBuild.bartMachineProgress` | `BartMachineBuild::bartMachineProgress` | `BartMachineBuild.bartMachineProgress` |
 | `bart_machine_stop` | `BartMachineBuild.bartMachineStop` | `BartMachineBuild.bartMachineStop` | `BartMachineBuild.bartMachineStop` | `BartMachineBuild::bartMachineStop` | `BartMachineBuild.bartMachineStop` |
 | `bart_machine_wait` | `BartMachineBuild.bartMachineWait` | `BartMachineBuild.bartMachineWait` | `BartMachineBuild.bartMachineWait` | `BartMachineBuild::bartMachineWait` | `BartMachineBuild.bartMachineWait` |
+| `bart_machine_watch` | `BartMachineBuild.bartMachineWatch` | `BartMachineBuild.bartMachineWatch` | `BartMachineBuild.bartMachineWatch` | `BartMachineBuild::bartMachineWatch` | `BartMachineBuild.bartMachineWatch` |
 | `bart_machine_hazard_ratio` | `SurvivalModel.bartMachineHazardRatio` | `WrapperModel.bartMachineHazardRatio` | `WrapperModel.bartMachineHazardRatio` | `WrapperModel::bartMachineHazardRatio` | `WrapperModel.bartMachineHazardRatio` |
 | `predict.bartMachineCausal` | `CausalModel.predict` | `WrapperModel.predict` | `WrapperModel.predictCausal` | `WrapperModel::predictCausal` | `WrapperModel.predictCausal` |
 | `predict.bartMachineSurvival` | `SurvivalModel.predict` | `WrapperModel.predict` | `WrapperModel.predictSurvival` | `WrapperModel::predictSurvival` | `WrapperModel.predictSurvival` |
@@ -360,6 +363,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bartMachineCV (heteroskedastic)` | `bartMachineCV` | `bartmachine.bartMachineCV` | `Bart.bartMachineCV` | `Bart::bartMachineCV` | `Bart.bartMachineClassesCV` |
 | `k_fold_cv (heteroskedastic)` | `kFoldCv` | `bartmachine.kFoldCv` | `Bart.kFoldCv` | `Bart::kFoldCv` | `Bart.kFoldCv` |
 | `bart_machine_progress (convergence)` | `BartMachineBuild.bartMachineProgress` | `BartMachineBuild.bartMachineProgress` | `BartMachineBuild.bartMachineProgress` | `BartMachineBuild::bartMachineProgress` | `BartMachineBuild.bartMachineProgress` |
+| `bart_machine_progress (draws)` | `BartMachineBuild.bartMachineWatch` | `BartMachineBuild.bartMachineWatch` | `BartMachineBuild.bartMachineWatch` | `BartMachineBuild::bartMachineWatch` | `BartMachineBuild.bartMachineWatch` |
 | `bartMachine (wait)` | `bartMachine`, `bartMachineExtended`, `bartMachineOrdinal` | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended`, `bartmachine.bartMachineOrdinal` | `Bart.bartMachineNoWait`, `Bart.bartMachineExtendedNoWait`, `Bart.bartMachineOrdinalNoWait` | `wait` (option) | `Bart.bartMachineNoWait`, `Bart.bartMachineExtendedNoWait`, `Bart.bartMachineOrdinalNoWait` |
 | `bartMachine (wait multiclass)` | `bartMachineMulticlass` | `bartmachine.bartMachineMulticlass` | `Bart.bartMachineMulticlassNoWait` | `wait` (option) | `Bart.bartMachineMulticlassNoWait`, `Bart.bartMachineClassesNoWait` |
 | `bartMachineCV (wait)` | `bartMachineCV` | `bartmachine.bartMachineCV` | `Bart.bartMachineCVNoWait`, `Bart.bartMachineMulticlassCVNoWait`, `Bart.bartMachineExtendedCVNoWait` | `wait` (option) | `Bart.bartMachineCVNoWait`, `Bart.bartMachineMulticlassCVNoWait`, `Bart.bartMachineExtendedCVNoWait`, `Bart.bartMachineClassesCVNoWait` |
@@ -436,6 +440,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_machine_progress` | `BartMachineBuild.BartMachineProgress` | `BartMachineBuild.BartMachineProgress` | `bart_machine_progress` |
 | `bart_machine_stop` | `BartMachineBuild.BartMachineStop` | `BartMachineBuild.BartMachineStop` | `bart_machine_stop` |
 | `bart_machine_wait` | `BartMachineBuild.BartMachineWait` | `BartMachineBuild.BartMachineWait` | `bart_machine_wait` |
+| `bart_machine_watch` | `BartMachineBuild.BartMachineWatch` | `BartMachineBuild.BartMachineWatch` | `bart_machine_watch` |
 | `bart_machine_hazard_ratio` | `WrapperModel.BartMachineHazardRatio` | `WrapperModel.BartMachineHazardRatio` | `bart_machine_hazard_ratio` |
 | `predict.bartMachineCausal` | `WrapperModel.PredictCausal` | `WrapperModel.PredictCausal` | `predict, cate` |
 | `predict.bartMachineSurvival` | `WrapperModel.PredictSurvival` | `WrapperModel.PredictSurvival` | `bartmachine_curves` |
@@ -501,6 +506,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bartMachineCV (heteroskedastic)` | `Bart.BartMachineCV` | `BartMachineCV` | `bart_machine_cv, heteroskedastic` |
 | `k_fold_cv (heteroskedastic)` | `Bart.KFoldCv` | `KFoldCvExtended` | `k_fold_cv, heteroskedastic` |
 | `bart_machine_progress (convergence)` | `BartMachineBuild.BartMachineProgress` | `BartMachineBuild.BartMachineProgress`, `BartMachineBuild.BartMachineProgressWith` | `bart_machine_progress` |
+| `bart_machine_progress (draws)` | `BartMachineBuild.BartMachineWatch` | `BartMachineBuild.BartMachineWatch` | – |
 | `bartMachine (wait)` | `Bart.BartMachineNoWait`, `Bart.BartMachineExtendedNoWait`, `Bart.BartMachineOrdinalNoWait` | `BartMachineNoWait`, `BartMachineExtendedNoWait`, `BartMachineOrdinalNoWait` | `bart_machine, nowait` |
 | `bartMachine (wait multiclass)` | `Bart.BartMachineMulticlassNoWait` | `BartMachineMulticlassNoWait`, `BartMachineClassesNoWait` | `bart_machine, nowait` |
 | `bartMachineCV (wait)` | `Bart.BartMachineCVNoWait`, `Bart.BartMachineMulticlassCVNoWait`, `Bart.BartMachineExtendedCVNoWait` | `BartMachineCVNoWait`, `BartMachineExtendedCVNoWait`, `BartMachineOrdinalCVNoWait`, `BartMachineMulticlassCVNoWait`, `BartMachineClassesCVNoWait` | `bart_machine_cv, nowait` |

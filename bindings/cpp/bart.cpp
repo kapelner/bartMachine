@@ -4667,34 +4667,42 @@ const NamedArray* find_if_any(const Results& results, const char* name) {
 
 // R's background_convergence_line() and sampling_error_line(), "" without the arrays of ModelBuild::progress(true)
 std::string convergence_lines(const Results& progress) {
-  std::string out;
-  if (find_if_any(progress, "convergence_quantity") == nullptr) {
+  std::string out = internal::convergence_line(progress);
+  if (out.empty()) {
     return out;
   }
-  const auto number = [&](const char* name) { return static_cast<long long>(find(progress, name).values.at(0)); };
-  const long long num_chains = number("convergence_num_chains"), every = number("convergence_every");
-  if (const std::string reason = find(progress, "convergence_reason").texts.at(0); !reason.empty()) {
-    out += "Split R-hat: not known (" + reason + ").\n";
-  } else {
-    const auto text = [](double x, int digits) { return std::isnan(x) ? std::string("NA") : fixed(x, digits); };
-    const std::vector<std::string>& quantities = find(progress, "convergence_quantity").texts;
-    const std::vector<double>&rhat = find(progress, "convergence_rhat").values, &ess = find(progress, "convergence_ess_bulk").values;
-    for (std::size_t i = 0; i < quantities.size(); i++) {
-      out += (i == 0 ? "Split R-hat (ESS): " : ", ") + quantities[i] + " " + text(rhat.at(i), 3) + " (" + text(ess.at(i), 0) + ")";
-    }
-    out += "; " + (num_chains == 1 ? std::string("the halves of 1 chain") : std::to_string(num_chains) + " chains") + " of " +
-           std::to_string(number("convergence_num_draws_per_chain")) + " draws" + (every > 1 ? ", 1 of every " + std::to_string(every) + " used" : "") + ".\n";
-  }
+  out += ".\n";
   if (const NamedArray* error = find_if_any(progress, "sampling_error"); error != nullptr) {
     const double value = error->values.at(0);
     out += "Sampling error of the mean prediction: " +
            (std::isnan(value) ? "NA (" + find(progress, "sampling_error_reason").texts.at(0) + ")"
-                              : signif_fixed(value, 2) + " of the variance of y (" + std::to_string(num_chains) + " chains)") + ".\n";
+                              : signif_fixed(value, 2) + " of the variance of y (" +
+                                    std::to_string(static_cast<long long>(find(progress, "convergence_num_chains").values.at(0))) + " chains)") + ".\n";
   }
   return out;
 }
 
 }  // namespace
+
+std::string internal::convergence_line(const Results& progress) {
+  if (find_if_any(progress, "convergence_quantity") == nullptr) {
+    return "";
+  }
+  if (const std::string reason = find(progress, "convergence_reason").texts.at(0); !reason.empty()) {
+    return "Split R-hat: not known (" + reason + ")";
+  }
+  const auto number = [&](const char* name) { return static_cast<long long>(find(progress, name).values.at(0)); };
+  const long long num_chains = number("convergence_num_chains"), every = number("convergence_every");
+  const auto text = [](double x, int digits) { return std::isnan(x) ? std::string("NA") : fixed(x, digits); };
+  const std::vector<std::string>& quantities = find(progress, "convergence_quantity").texts;
+  const std::vector<double>&rhat = find(progress, "convergence_rhat").values, &ess = find(progress, "convergence_ess_bulk").values;
+  std::string out;
+  for (std::size_t i = 0; i < quantities.size(); i++) {
+    out += (i == 0 ? "Split R-hat (ESS): " : ", ") + quantities[i] + " " + text(rhat.at(i), 3) + " (" + text(ess.at(i), 0) + ")";
+  }
+  return out + "; " + (num_chains == 1 ? std::string("the halves of 1 chain") : std::to_string(num_chains) + " chains") + " of " +
+         std::to_string(number("convergence_num_draws_per_chain")) + " draws" + (every > 1 ? ", 1 of every " + std::to_string(every) + " used" : "");
+}
 
 std::string ModelBuild::text(const Results& progress, bool whole) {
   const auto number = [&](const char* name) { return find(progress, name).values.at(0); };
@@ -5278,7 +5286,7 @@ ModelBuild ModelBuild::fit_multiclass_cv(const Table& data, const std::int32_t* 
   return ModelBuild(start_cv(std::move(made), options, options.sample_k == 1, num_threads));
 }
 
-Results ModelBuild::progress(bool convergence) const {
+Results ModelBuild::progress(bool convergence, bool draws) const {
   const Background::Status status = state_->status();
   const double cross_validated = state_->cross_validated.load(), cross_validation_work = state_->cross_validation_work.load();
   internal::BuildPlan plan;  // read last, so that it is not older than the iterations
@@ -5327,6 +5335,20 @@ Results ModelBuild::progress(bool convergence) const {
   }
   if (cross_validates) {
     out.push_back(cv_vector("cross_validated", {cross_validated}));
+  }
+  if (draws && state_->watch != nullptr) {  // first, as the convergence takes its time
+    const Watch::Draws seen = state_->watch->draws();
+    std::vector<double> chain(seen.chain.begin(), seen.chain.end());
+    for (double& c : chain) {
+      c += 1;
+    }
+    out.push_back(cv_vector("draws_chain", std::move(chain)));
+    out.push_back(cv_vector("draws_iteration", {seen.iteration.begin(), seen.iteration.end()}));
+    if (!seen.sigsq.empty()) {
+      out.push_back(cv_vector("draws_sigsq", seen.sigsq));
+    }
+    out.push_back(cv_vector("draws_num_leaves", {seen.num_leaves.begin(), seen.num_leaves.end()}));
+    out.push_back(cv_vector("draws_num_burn_in", {static_cast<double>(plan.num_burn_in)}));
   }
   if (convergence && state_->watch != nullptr && status.error.empty()) {
     for (NamedArray& a : state_->convergence_so_far(status.running)) {
@@ -5426,7 +5448,7 @@ ModelBuild ModelBuild::fit_ordinal_cv(const Table&, const std::int32_t*, const E
 ModelBuild ModelBuild::fit_multiclass_cv(const Table&, const std::int32_t*, const std::vector<std::string>&, const MulticlassFitOptions&, const CvOptions&, int) {
   no_background();
 }
-Results ModelBuild::progress(bool) const { no_background(); }
+Results ModelBuild::progress(bool, bool) const { no_background(); }
 bool ModelBuild::stop() const { no_background(); }
 bool ModelBuild::wait(double) const { no_background(); }
 BuildKind ModelBuild::kind() const { no_background(); }

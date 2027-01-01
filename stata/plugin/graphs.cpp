@@ -197,6 +197,43 @@ class Panel {
            line_width(layer["size"].number());
   }
 
+  // The parts of a line within the limits of the y axis and ggplot2's 5% around them, if there are both: R cuts it there, and Stata would widen the axis to all of it
+  void cut(Numbers& x, Numbers& y) const {
+    if (!std::isfinite(y_low_) || !std::isfinite(y_high_)) {
+      return;
+    }
+    const double pad = 0.05 * (y_high_ - y_low_), low = y_low_ - pad, high = y_high_ + pad;
+    Numbers cut_x, cut_y;
+    const auto add = [&](double a, double b) {
+      cut_x.push_back(a);
+      cut_y.push_back(b);
+    };
+    for (std::size_t i = 0; i < y.size(); i++) {
+      if (i > 0 && std::isfinite(y[i - 1]) && std::isfinite(y[i])) {
+        const double from = y[i - 1], to = y[i];
+        const bool up = to > from;
+        for (const double bound : {up ? low : high, up ? high : low}) {
+          if ((from < bound && bound < to) || (to < bound && bound < from)) {
+            add(x[i - 1] + (bound - from) / (to - from) * (x[i] - x[i - 1]), bound);
+            if (up == (bound == high)) {  // the line leaves
+              add(NONE, NONE);
+            }
+          }
+        }
+      }
+      if (!std::isfinite(y[i])) {
+        add(NONE, NONE);
+      } else if (y[i] >= low && y[i] <= high) {
+        add(x[i], y[i]);
+      }
+    }
+    if (cut_x.empty()) {
+      add(NONE, NONE);
+    }
+    x = std::move(cut_x);
+    y = std::move(cut_y);
+  }
+
   // Adds the layer (or several lines of the same look); returns how many it took
   std::size_t add_layer(const std::vector<Json>& layers, std::size_t at) {
     const Json& layer = layers[at];
@@ -212,8 +249,10 @@ class Panel {
       // Lines of the same look that follow one another (one per tree in the convergence plots) are one plot, with a missing value between them, at
       // which cmissing(n) breaks the line: a twoway command of hundreds of plots would be slow, and may be too long
       std::size_t taken = 1;
+      cut(x, y);
       for (; at + taken < layers.size() && look(layers[at + taken]) == look(layer); taken++) {
-        const Numbers more_x = layers[at + taken]["x"].numbers(), more_y = layers[at + taken]["y"].numbers();
+        Numbers more_x = layers[at + taken]["x"].numbers(), more_y = layers[at + taken]["y"].numbers();
+        cut(more_x, more_y);
         x.push_back(NONE);
         y.push_back(NONE);
         x.insert(x.end(), more_x.begin(), more_x.end());

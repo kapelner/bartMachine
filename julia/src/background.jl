@@ -1,4 +1,4 @@
-# Models that are built in the background: R's bartMachine(wait = FALSE), bart_machine_progress(), bart_machine_stop() and bart_machine_wait(). The thread is the
+# Models that are built in the background: R's bartMachine(wait = FALSE), bart_machine_progress(), bart_machine_watch(), bart_machine_stop() and bart_machine_wait(). The thread is the
 # engine's own, never uses Julia, and has a copy of all data
 
 """
@@ -99,6 +99,11 @@ too optimistic.
 function bart_machine_progress(build::BartMachineBuild; verbose::Bool = false, convergence::Bool = true)
     r, text = results_after(r -> verbose ? build_text(r, false) : "", results_of(build, convergence))
     show_message(text)
+    return progress_of(r)
+end
+
+# The results of the engine, by name, as bart_machine_progress() returns them
+function progress_of(r)
     several = haskey(r, :models)
     seen = nothing
     if haskey(r, :convergence_quantity)
@@ -114,6 +119,58 @@ function bart_machine_progress(build::BartMachineBuild; verbose::Bool = false, c
         time_elapsed_in_min = r.time_elapsed_in_min[1], time_remaining_estimate = isnan(remaining) ? nothing : remaining,
         models = several ? r.models : nothing, cross_validated = haskey(r, :cross_validated) ? r.cross_validated[1] : nothing, convergence = seen,
         sampling_error = isnan(sampling_error) ? nothing : sampling_error)
+end
+
+# The figure of a progress with its draws; nothing before the first iteration
+function draws_figure(r::Ptr{Cvoid})
+    out = Ref{Ptr{Cvoid}}(C_NULL)
+    engine((_, _) -> ccall(sym(:bart_plot_build), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), r, out))
+    return out[] == C_NULL ? nothing : Figure(to -> (to[] = out[]; Int32(0)))
+end
+
+"""
+    bart_machine_watch([on_plot,] build; time_delay_in_seconds = 5, verbose = false)
+
+Plots the draws so far until the build has ended (R's `bart_machine_watch()`): sigma^2, or the number of leaves of a model without a single one, of every chain by iteration, with a gray
+line at the end of the burn-in and the convergence so far as subtitle. `on_plot` gets every plot: a function of what [`bart_machine_progress`](@ref) returns with two more fields,
+`figure`, the plot as a [`Figure`](@ref), and `draws`, a table with the columns `chain`, `iteration` (0 is the start), `sigsq` (if the model has a single sigma^2) and `num_leaves` (of all
+trees). It may show the figure or write it to a file, and ends the watching when it returns `false`:
+
+```julia
+bart_machine_watch(build; time_delay_in_seconds = 1) do now
+    display(now.figure)       # with Plots.jl: display(plot(now.figure))
+end
+```
+
+Returns the last of them; its `figure` is `nothing` if no chain had begun, when `on_plot` is not called either. `time_delay_in_seconds` is at least 0.1, and with `nothing` there is one
+plot. `verbose = true` also prints the progress every time, as R does. Other tasks run meanwhile. Ctrl+C ends the watching, not the build, and watching does not change the model. An error for the kinds of
+model that do not show their draws while they are built, those whose progress has no `convergence`.
+"""
+function bart_machine_watch(on_plot, build::BartMachineBuild; time_delay_in_seconds::Union{Real, Nothing} = 5, verbose::Bool = false)
+    time_delay_in_seconds === nothing || 0.1 <= time_delay_in_seconds < Inf ||
+        throw(ArgumentError("time_delay_in_seconds must be at least 0.1, or nothing to plot once"))
+    while true
+        r, figure = results_after(from_build(:bart_build_progress_draws, build)) do r
+            verbose && show_message(build_text(r, false))
+            draws_figure(r)
+        end
+        draws = (; chain = Int.(r.draws_chain), iteration = Int.(r.draws_iteration))
+        haskey(r, :draws_sigsq) && (draws = (; draws..., sigsq = r.draws_sigsq))
+        now = (; progress_of(r)..., draws = (; draws..., num_leaves = Int.(r.draws_num_leaves)), figure)
+        go_on = on_plot === nothing || figure === nothing || on_plot(now) !== false
+        (now.done || time_delay_in_seconds === nothing || !go_on) && return now
+        until = time() + time_delay_in_seconds
+        while time() < until && !has_ended(build)
+            sleep(0.01)  # and not in the engine, where this thread's other tasks would wait too
+        end
+    end
+end
+bart_machine_watch(build::BartMachineBuild; options...) = bart_machine_watch(nothing, build; options...)
+
+function has_ended(build::BartMachineBuild)
+    done = Ref{Int32}(0)
+    GC.@preserve build engine((_, _) -> ccall(sym(:bart_build_wait), Int32, (Ptr{Cvoid}, Cdouble, Ref{Int32}), handle(build), 0, done))
+    return done[] != 0
 end
 
 """
@@ -142,10 +199,7 @@ before there was a model: before the burn-in was over, while propensity scores w
 """
 function bart_machine_wait(build::BartMachineBuild)
     build.complete === nothing && return build.model
-    done = Ref{Int32}(0)
-    while true
-        GC.@preserve build engine((_, _) -> ccall(sym(:bart_build_wait), Int32, (Ptr{Cvoid}, Cdouble, Ref{Int32}), handle(build), 0, done))
-        done[] != 0 && break
+    while !has_ended(build)
         sleep(0.01)  # and not in the engine, where this thread's other tasks would wait too
     end
     return lock(build.taking) do
@@ -158,7 +212,7 @@ function bart_machine_wait(build::BartMachineBuild)
     end
 end
 
-for f in (:bart_machine_progress, :bart_machine_stop, :bart_machine_wait)
+for f in (:bart_machine_progress, :bart_machine_watch, :bart_machine_stop, :bart_machine_wait)
     @eval $f(::Union{BartModel, BartMulticlassModel, BartWrapperModel, BartExtendedModel, BartBcfModel}; _...) =
         throw(ArgumentError("build must be what a function that builds a model returns with wait = false; this model is complete already."))
 end

@@ -2893,6 +2893,26 @@ bart_status bart_build_progress_convergence(const bart_build* build, bart_result
   });
 }
 
+bart_status bart_build_progress_draws(const bart_build* build, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    require(out != nullptr, "there is nowhere to put the progress");
+    put_results(checked_build(build).progress(true, true), out);
+  });
+}
+
+bart_status bart_plot_build(const bart_results* progress, bart_figure** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the figure");
+    *out = nullptr;
+    require(progress != nullptr, "there is no progress");
+    bart::plot::Figure figure = bart::plot::build_draws(progress->results);
+    if (!figure.panels.empty()) {
+      *out = new bart_figure{std::move(figure)};
+    }
+  });
+}
+
 bart_status bart_build_text(const bart_results* progress, int32_t whole, char* buffer, size_t* size) {
   return guarded([&] {
     require(progress != nullptr, "there is no progress");

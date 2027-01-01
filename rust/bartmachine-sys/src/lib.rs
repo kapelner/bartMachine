@@ -1586,6 +1586,8 @@ extern "C" {
     pub fn bart_build_free(build: *mut bart_build);
     pub fn bart_build_progress(build: *const bart_build, out: *mut *mut bart_results) -> bart_status;
     pub fn bart_build_progress_convergence(build: *const bart_build, out: *mut *mut bart_results) -> bart_status;
+    pub fn bart_build_progress_draws(build: *const bart_build, out: *mut *mut bart_results) -> bart_status;
+    pub fn bart_plot_build(progress: *const bart_results, out: *mut *mut bart_figure) -> bart_status;
     pub fn bart_build_text(progress: *const bart_results, whole: i32, buffer: *mut c_char, size: *mut usize) -> bart_status;
     pub fn bart_build_stop(build: *mut bart_build, was_running: *mut i32) -> bart_status;
     pub fn bart_build_stop_text(was_running: i32) -> *const c_char;

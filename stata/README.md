@@ -91,7 +91,7 @@ The commands have the names of R's functions, without a prefix; the one that fit
 | `set_bart_machine_gpu`, `bart_machine_gpu_status`, `bart_machine_gpu_devices` | prediction on a GPU: `auto`, `off` or a vendor; what is used, or why it is the CPU; the GPUs of this computer |
 | `bart_machine_save`, `bart_machine_load` | models in files that every language of bartMachine reads |
 | `bartmachine_drop` | frees models |
-| the option `nowait` of every command that builds a model, `bart_machine_progress`, `bart_machine_stop`, `bart_machine_wait` | a model built in the background (R's `wait = FALSE`): how far it is, its early end with the draws that there are, and the wait for it, which makes it the current model |
+| the option `nowait` of every command that builds a model, `bart_machine_progress`, `bart_machine_watch`, `bart_machine_stop`, `bart_machine_wait` | a model built in the background (R's `wait = FALSE`): how far it is, a graph of its draws that is renewed until it is done, its early end with the draws that there are, and the wait for it, which makes it the current model |
 | `bart_machine depvar predictors, classification` with three or more values | a model of three or more classes (`multiclass_method()`, `class_order()`, `reference_class()`); `predict p1 p2 p3, pr` and `predict c, class` |
 | `bart_machine_causal depvar treatvar covariates` | causal effects of a binary treatment (R's `bart_machine_causal()`): `e(estimates)`; `predict`: `cate`, `credible`, `mu0`, `mu1` |
 | `bart_machine_survival timevar eventvar covariates` | discrete-time survival (R's `bart_machine_survival()`): `e(times)`; `predict`: `rmst`, `credible`, `median`, `survival(#)` |

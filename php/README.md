@@ -84,6 +84,7 @@ engine build the model. Its `bartMachineWait` returns what `wait: true` returns,
 ```php
 $build = Bart::bartMachine($x, $y, $options, numThreads: 4, wait: false);
 $share = $build->bartMachineProgress()->progress;   // also numSamplesCompleted, timeRemainingEstimate, convergence, samplingError; echo $build
+$build->bartMachineWatch(1.0, function ($now) { $now->figure->savePng('build.png', 800, 550); });   // plots the draws of every chain until they are done
 $build->bartMachineStop();                          // enough: use the draws that there are
 $model = $build->bartMachineWait();                 // timeLimit: ends the waiting, not the build
 ```
@@ -93,6 +94,10 @@ A stopped model has the draws made after the burn-in, the same number from every
 its choice of the setting: stopped before, there is no model; stopped later, only the outcome model or the last model has fewer draws. The convergence and the sampling error, which
 `bartMachineProgress(convergence: false)` leaves out, are those of `bartMachine` for up to two classes, `bartMachineExtended` and `bartMachineOrdinal`. A build ends when its object does, so at the
 latest with the script or the request.
+
+`bartMachineWatch`, R's `bart_machine_watch()`, is for the same models as the convergence. Its function gets the plot of sigma^2, or the number of leaves, of every chain by iteration, a `Figure`,
+with the progress and the draws, until the build has ended or the function returns `false`; `null` instead of the seconds between two plots plots once. It returns the last progress, with its
+`figure` and `draws`.
 
 ## Cross-validation as in R, and R's messages
 

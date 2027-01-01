@@ -1618,17 +1618,21 @@ Build start_multiclass_cv(VALUE columns, VALUE y, VALUE labels, VALUE given, VAL
 }
 
 // convergence: also that of the draws so far, which can take a second or two when there are many; other threads of Ruby run meanwhile
-VALUE build_progress(const Build& build, bool convergence) {
+VALUE build_progress(const Build& build, bool convergence, bool draws) {
   bart::Results now;
-  run([&] { now = build.progress(convergence); });
+  run([&] { now = build.progress(convergence, draws); });
   return results(now);
 }
+// of a progress with draws; without panels before the first iteration
+Figure figure_build_draws(VALUE progress) { return bart::plot::build_draws(results_of(progress)); }
 VALUE build_stats(const Build& build) { return results(build.stats()); }
 int build_kind(const Build& build) { return static_cast<int>(build.kind()); }
 VALUE build_text(VALUE progress, bool whole) { return text(Build::text(results_of(progress), whole)); }
 VALUE build_stop_text(bool was_running) { return text(Build::stop_text(was_running)); }
-void build_wait(const Build& build) {
-  run([&] { build.wait(-1); });
+bool build_wait(const Build& build, double seconds) {
+  bool done = false;
+  run([&] { done = build.wait(seconds); });
+  return done;
 }
 
 // ---- Many ordinal models: (columns, packed levels from 0, options, extended options, ...)
@@ -2219,17 +2223,18 @@ void Init_bartmachine() {
                                    Rice::Arg("num_threads"))
         .define_singleton_function("fit_multiclass_cv", &start_multiclass_cv, given("columns"), given("y"), given("labels"), given("options"), given("multiclass"), given("cv"),
                                    Rice::Arg("num_threads"))
-        .define_method("progress", &build_progress, value, Rice::Arg("convergence"))
+        .define_method("progress", &build_progress, value, Rice::Arg("convergence"), Rice::Arg("draws"))
         .define_method("stats", &build_stats, value)
         .define_method("kind", &build_kind)
         .define_method("stop", &Build::stop)
-        .define_method("wait", &build_wait)
+        .define_method("wait", &build_wait, Rice::Arg("seconds"))
         .define_method("plain_model", &Build::model)
         .define_method("extended_model", &Build::extended_model)
         .define_method("multiclass_model", &Build::multiclass_model)
         .define_method("wrapper_model", &Build::wrapper_model)
         .define_method("bcf_model", &Build::bcf_model);
     core.define_singleton_function("build_text", &build_text, value, given("progress"), Rice::Arg("whole"));
+    core.define_singleton_function("figure_build_draws", &figure_build_draws, given("progress"));
     core.define_singleton_function("build_stop_text", &build_stop_text, value, Rice::Arg("was_running"));
     Rice::define_class_under<Extended>(core, "Extended")
         .define_method("check", &check_model<Extended>, value, Rice::Arg("name"), given("training"), given("options"), Rice::Arg("num_threads"), given("progress"))

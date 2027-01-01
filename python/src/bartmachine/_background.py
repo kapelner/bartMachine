@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -47,6 +48,39 @@ class BuildProgress:
     convergence: BuildConvergence | None = None  #: None also for the kinds of model that do not show their draws
     #: of the mean prediction, as a share of the variance of y. It falls as chains or draws are added and is no sign of convergence. None if it is not known
     sampling_error: float | None = None
+    #: what :meth:`BartMachineBuild.bart_machine_watch` returns has the draws of every iteration of every chain so far, burn-in included, R's data frame ``draws`` as columns:
+    #: ``chain`` (from 1), ``iteration`` (from 0, the start), ``sigsq`` (if the model has a single sigma^2) and ``num_leaves`` (of all trees)
+    draws: dict[str, NDArray[Any]] | None = None
+
+
+def _progress_of(now: list[tuple[str, Any]]) -> BuildProgress:
+    """What the engine says of a build, as the class"""
+    of = dict(now)
+    remaining = float(of["time_remaining_estimate"][0])
+    num_iterations = tuple(int(n) for n in of["num_iterations"])
+    seen, error = None, float(of["sampling_error"][0]) if "sampling_error" in of else math.nan
+    if "convergence_quantity" in of:
+        def number(name: str) -> int:
+            return int(of[f"convergence_{name}"][0])
+
+        seen = BuildConvergence({"quantity": list(of["convergence_quantity"]), **{name: of[f"convergence_{name}"] for name in ("rhat", "ess_bulk", "ess_tail")}},
+                                num_rows=number("num_rows"), num_chains=number("num_chains"), num_draws_per_chain=number("num_draws_per_chain"), every=number("every"),
+                                reason=of["convergence_reason"][0] or None)
+    return BuildProgress(
+        iterations=of["iterations"].astype(np.int64), num_iterations=num_iterations if "models" in of else num_iterations[0],
+        num_samples_completed=int(of["num_samples_completed"][0]), num_samples=int(of["num_samples"][0]), progress=float(of["progress"][0]), done=bool(of["done"][0]),
+        stopped=bool(of["stopped"][0]), failed=bool(of["failed"][0]), time_elapsed_in_min=float(of["time_elapsed_in_min"][0]),
+        time_remaining_estimate=None if math.isnan(remaining) else remaining, models=tuple(of["models"]) if "models" in of else None,
+        cross_validated=float(of["cross_validated"][0]) if "cross_validated" in of else None, convergence=seen, sampling_error=None if math.isnan(error) else error,
+        draws=_draws_of(of) if "draws_chain" in of else None)
+
+
+def _draws_of(of: dict[str, Any]) -> dict[str, NDArray[Any]]:
+    out: dict[str, NDArray[Any]] = {name: of[f"draws_{name}"].astype(np.int64) for name in ("chain", "iteration")}
+    if "draws_sigsq" in of:
+        out["sigsq"] = of["draws_sigsq"]
+    out["num_leaves"] = of["draws_num_leaves"].astype(np.int64)
+    return out
 
 
 class BartMachineBuild:
@@ -60,7 +94,7 @@ class BartMachineBuild:
         self._model: Any = None
 
     def __str__(self) -> str:
-        return _core.build_text(self._core.progress(True), True).rstrip("\n")
+        return _core.build_text(self._core.progress(True, False), True).rstrip("\n")
 
     def __reduce__(self) -> tuple[Any, ...]:
         raise TypeError("a build cannot be pickled or copied: the model that bart_machine_wait() returns can")
@@ -72,26 +106,42 @@ class BartMachineBuild:
         :param convergence: whether to calculate the convergence and the sampling error, which can take a second or two when there are many draws. Only the models of
             :func:`bartmachine.bart_machine` for up to two classes, :func:`bartmachine.bart_machine_extended` and :func:`bartmachine.bart_machine_ordinal` have them. They only
             inform: a small R-hat does not prove convergence, and stopping when it looks good makes it too optimistic."""
-        now = self._core.progress(convergence)
+        now = self._core.progress(convergence, False)
         if verbose:
             _say(_core.build_text(now, False))
-        of = dict(now)
-        remaining = float(of["time_remaining_estimate"][0])
-        num_iterations = tuple(int(n) for n in of["num_iterations"])
-        seen, error = None, float(of["sampling_error"][0]) if "sampling_error" in of else math.nan
-        if "convergence_quantity" in of:
-            def number(name: str) -> int:
-                return int(of[f"convergence_{name}"][0])
+        return _progress_of(now)
 
-            seen = BuildConvergence({"quantity": list(of["convergence_quantity"]), **{name: of[f"convergence_{name}"] for name in ("rhat", "ess_bulk", "ess_tail")}},
-                                    num_rows=number("num_rows"), num_chains=number("num_chains"), num_draws_per_chain=number("num_draws_per_chain"), every=number("every"),
-                                    reason=of["convergence_reason"][0] or None)
-        return BuildProgress(
-            iterations=of["iterations"].astype(np.int64), num_iterations=num_iterations if "models" in of else num_iterations[0],
-            num_samples_completed=int(of["num_samples_completed"][0]), num_samples=int(of["num_samples"][0]), progress=float(of["progress"][0]), done=bool(of["done"][0]),
-            stopped=bool(of["stopped"][0]), failed=bool(of["failed"][0]), time_elapsed_in_min=float(of["time_elapsed_in_min"][0]),
-            time_remaining_estimate=None if math.isnan(remaining) else remaining, models=tuple(of["models"]) if "models" in of else None,
-            cross_validated=float(of["cross_validated"][0]) if "cross_validated" in of else None, convergence=seen, sampling_error=None if math.isnan(error) else error)
+    def bart_machine_watch(self, time_delay_in_seconds: float | None = 5, *, verbose: bool = False) -> BuildProgress:
+        """Plots the draws so far with matplotlib, and renews the plot until the build has ended (R's ``bart_machine_watch()``): sigma^2, or the number of leaves of a model
+        without a single one, of every chain by iteration, with a gray line at the end of the burn-in and the convergence so far as subtitle. One window is used, or in Jupyter
+        one output. Ctrl+C ends the watching, not the build. Watching does not change the model.
+
+        :param time_delay_in_seconds: the time between two plots, at least 0.1. None plots once and returns.
+        :param verbose: also print the progress at every plot, as R does.
+        :return: the progress as of the last plot, with its ``draws``.
+        :raises ValueError: for the kinds of model that do not show their draws while they are built, those without a convergence in :meth:`bart_machine_progress`."""
+        if time_delay_in_seconds is not None and not (isinstance(time_delay_in_seconds, (int, float, np.integer, np.floating))
+                                                      and 0.1 <= time_delay_in_seconds < math.inf):
+            raise ValueError("time_delay_in_seconds must be a number of at least 0.1, or None to plot once")
+        from .plots import LiveFigure
+
+        live = LiveFigure()
+        try:
+            while True:
+                now = self._core.progress(True, True)
+                if verbose:
+                    _say(_core.build_text(now, False))
+                figure = _core.figure_build_draws(now)
+                if figure is not None:
+                    live.show(figure)
+                progress = _progress_of(now)
+                if progress.done or time_delay_in_seconds is None:
+                    return progress
+                until = time.monotonic() + float(time_delay_in_seconds)
+                while not self._core.wait(min(0.1, max(0.0, until - time.monotonic()))) and time.monotonic() < until:
+                    live.answer()
+        finally:
+            live.finish()
 
     def bart_machine_stop(self, *, verbose: bool = False) -> BartMachineBuild:
         """Ends the build early and returns it at once (R's ``bart_machine_stop()``): :meth:`bart_machine_wait` then gives the model with the draws that were made after
@@ -114,7 +164,7 @@ class BartMachineBuild:
 
         :raises RuntimeError: if the build failed, or was stopped before there was a model: before the burn-in was over, while propensity scores were estimated or during a
             cross-validation."""
-        self._core.wait()
+        self._core.wait(-1)
         complete = self._complete
         if complete is not None:
             model = complete(self._core.model())

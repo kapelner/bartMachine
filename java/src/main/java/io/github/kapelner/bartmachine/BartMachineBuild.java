@@ -5,7 +5,9 @@ import static java.lang.foreign.ValueLayout.JAVA_INT;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.invoke.MethodHandle;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * A model that the engine is building in the background, on threads of its own, made by {@link Bart#bartMachineNoWait} and the other methods of {@link Bart} whose names end in
@@ -61,14 +63,14 @@ public final class BartMachineBuild<M extends AutoCloseable> implements AutoClos
 
     /** The engine's results; the caller frees them. */
     private MemorySegment progress(boolean convergence) {
+        return progress(convergence ? Native.BUILD_PROGRESS_CONVERGENCE : Native.BUILD_PROGRESS);
+    }
+
+    private MemorySegment progress(MethodHandle how) {
         return handle.use(build -> {
             try (Arena arena = Arena.ofConfined()) {
                 MemorySegment out = arena.allocate(ADDRESS);
-                if (convergence) {
-                    Native.call(() -> (int) Native.BUILD_PROGRESS_CONVERGENCE.invokeExact(build, out));
-                } else {
-                    Native.call(() -> (int) Native.BUILD_PROGRESS.invokeExact(build, out));
-                }
+                Native.call(() -> (int) how.invokeExact(build, out));
                 return out.get(ADDRESS, 0);
             }
         });
@@ -102,6 +104,73 @@ public final class BartMachineBuild<M extends AutoCloseable> implements AutoClos
         }
         System.out.print(text);
         return taken;
+    }
+
+    /** The progress with the draws so far and their figure. */
+    private BuildProgress look() {
+        MemorySegment now = progress(Native.BUILD_PROGRESS_DRAWS);
+        Figure figure = null;
+        BuildProgress taken;
+        try (Arena arena = Arena.ofConfined()) {
+            if (verbose) {
+                System.out.print(text(now, false));
+            }
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.call(() -> (int) Native.PLOT_BUILD.invokeExact(now, out));
+            if (out.get(ADDRESS, 0).address() != 0) {
+                figure = new Figure(out.get(ADDRESS, 0));
+            }
+        } finally {
+            taken = BuildProgress.take(now);
+        }
+        return taken.with(figure);
+    }
+
+    /**
+     * {@link #bartMachineWatch(Double, Predicate)} every 5 seconds, R's default.
+     *
+     * @param onPlot gets the progress with the plot; may be null
+     * @return the last of them
+     */
+    public BuildProgress bartMachineWatch(Predicate<BuildProgress> onPlot) {
+        return bartMachineWatch(5.0, onPlot);
+    }
+
+    /**
+     * Plots the draws so far until the build has ended (R's {@code bart_machine_watch()}): sigma^2, or the number of leaves of a model without a single one, of every chain by
+     * iteration, with a gray line at the end of the burn-in and the convergence so far as subtitle. Watching does not change the model. With {@link RunOptions#verbose} the progress is also
+     * printed every time, as R does.
+     *
+     * {@snippet lang=java :
+     * build.bartMachineWatch(1.0, now -> {
+     *     label.setIcon(new ImageIcon(now.figure().orElseThrow().toBufferedImage(800, 550)));    // or savePng(), again and again
+     *     return true;
+     * });
+     * }
+     *
+     * @param timeDelayInSeconds the time between two plots, at least 0.1; null plots once
+     * @param onPlot gets the progress with {@link BuildProgress#figure} and {@link BuildProgress#draws}, on this thread, at every plot, so not before the first iteration; false ends the
+     *     watching, not the build. May be null
+     * @return the progress as of the last plot, with that plot and its draws. Its figure, as all others, is freed when it is closed or some time after its last use
+     * @throws BartInterruptedException if this thread is interrupted between two plots: that ends the watching, not the build
+     * @throws IllegalArgumentException for the kinds of model that do not show their draws while they are built, those whose progress has no {@link BuildProgress#convergence}
+     */
+    public BuildProgress bartMachineWatch(Double timeDelayInSeconds, Predicate<BuildProgress> onPlot) {
+        if (timeDelayInSeconds != null && !(timeDelayInSeconds >= 0.1 && timeDelayInSeconds < Double.POSITIVE_INFINITY)) {
+            throw new IllegalArgumentException("timeDelayInSeconds must be at least 0.1, or null to plot once");
+        }
+        while (true) {
+            BuildProgress now = look();
+            boolean goOn = onPlot == null || now.figure().isEmpty() || onPlot.test(now);
+            if (now.done() || timeDelayInSeconds == null || !goOn) {
+                return now;
+            }
+            double seconds = timeDelayInSeconds;
+            handle.use(build -> {
+                Native.call(() -> (int) Native.BUILD_WAIT.invokeExact(build, seconds, MemorySegment.NULL));
+                return null;
+            });
+        }
     }
 
     /**

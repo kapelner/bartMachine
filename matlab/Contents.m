@@ -10,7 +10,7 @@
 %   bartmachine.bartMachineLoad              - a model from a file that any language's package wrote
 %   bartmachine.fromBytes                    - a model from bytes
 %   bartmachine.defaultOptions               - the options of a model and their defaults
-%   bartmachine.BartMachineBuild             - a model that is built in the background ('Wait', false): bartMachineProgress, bartMachineStop, bartMachineWait
+%   bartmachine.BartMachineBuild             - a model that is built in the background ('Wait', false): bartMachineProgress, bartMachineWatch, bartMachineStop, bartMachineWait
 %
 %   bartmachine.bartMachineMulticlass        - a model of three or more classes (bartMachine makes one when y has more than two)
 %   bartmachine.MulticlassModel              - its class: predict, predictClass, bartPredictForTestData, bartMachineGetPosterior, calcCredibleIntervals,
