@@ -98,6 +98,7 @@ checks, so they match the current version:
 | A quantile instead of the mean | 14 | `bartMachine(quantile = )`, `bart_predict_for_test_data`, `k_fold_cv` |
 | Counts, with exposures | 15 | `bart_machine_count` (2.4.0) |
 | Check a model before its numbers are reported | 16 | `check_calibration`, `check_systematic_error_regions`, `check_extrapolation`, `check_posterior_predictive`, `log_predictive_density`, `check_survival_predictions`, `check_causal_assumptions` (2.4.0) |
+| A positive, right-skewed response with varying noise | 17 | `response_transform`, `heteroskedastic`, `predict(summarize_posterior_via = "median")` (2.4.0) |
 
 ## Other languages
 

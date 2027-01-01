@@ -27,6 +27,12 @@ add("large trees", with_few(bartMachine, X, y, alpha = 0.99, beta = 0.3) |> (\(m
 add("classification, the defaults", everything(with_few(bartMachine, X, factor(ifelse(y > 4, "yes", "no"))), new))
 add("dispersed starts", predict(with_few(bartMachine, X, y, dispersed_starts = TRUE), new))
 add("log response", { m <- with_few(bartMachine, X, exp(y / 5), response_transform = "log"); list(predict(m, new), calc_prediction_intervals(m, new)) })
+add("log response, heteroskedastic", { m2 <- with_few(bartMachine, X, exp(y / 5), response_transform = "log", heteroskedastic = TRUE); list(predict(m2, new), calc_credible_intervals(m2, new)) })
+
+folds <- rep(1:3, length.out = n)
+of_folds <- function(y, ...) with_few(k_fold_cv, X, y, folds_vec = folds, ...)
+add("cross-validation of every kind of regression", list(of_folds(y), of_folds(y, loss_function = "log_density"), of_folds(y, heteroskedastic = TRUE), of_folds(y, quantile = 0.8),
+  of_folds(exp(y / 5), response_transform = "log"), of_folds(exp(y / 5), response_transform = "log", heteroskedastic = TRUE)))
 
 m <- with_few(bartMachine, X, y, heteroskedastic = TRUE)
 add("heteroskedastic", list(predict(m, new), calc_prediction_intervals(m, new), calc_credible_intervals(m, new)))

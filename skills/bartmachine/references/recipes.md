@@ -248,3 +248,14 @@ c(difference = sum(difference), se = sqrt(length(difference)) * sd(difference)) 
 check_survival_predictions(surv, seed = 1, plot = FALSE)  # concordance, Brier score against that of Kaplan-Meier, observed and expected events by risk group
 check_causal_assumptions(causal, seed = 1, plot = FALSE)  # overlap, balance of the covariates, and how strong a confounder would explain the effect away
 ```
+
+## 17. A positive, right-skewed y whose noise also varies: a model of log(y), predicted by the median (2.4.0)
+
+```r
+cost <- exp(y / 10 + rnorm(n, sd = 0.1 + 0.4 * X$x1))
+skewed <- bartMachine(X[train, ], cost[train], response_transform = "log", heteroskedastic = TRUE, seed = 1, num_chains = 2)
+yhat <- predict(skewed, X[test, ], summarize_posterior_via = "median")     # of E(y | x), on the scale of y. With both options the posterior mean does not exist: a few extreme
+                                                                           # draws can make the default, "mean", absurdly large, which predict() warns of
+bart_predict_for_test_data(skewed, X[test, ], cost[test], summarize_posterior_via = "median")$rmse
+k_fold_cv(X, cost, response_transform = "log", heteroskedastic = TRUE, summarize_posterior_via = "median", k_folds = 3, seed = 1)$rmse
+```
