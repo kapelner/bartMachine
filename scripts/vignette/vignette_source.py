@@ -19,6 +19,8 @@ The source is Markdown with a few additions, so it still reads as a document on 
     <!-- output -->              where the runner puts what the code block above prints (a ```text block, after a blank line in some languages).
                                  assemble carries it over from the current vignette.md when the code above it is unchanged, else writes none:
                                  the runner adds it
+    <!-- include FILE -->        the lines of FILE, beside the source, but its comments: what is made from R's vignette for all languages
+                                 (bindings/vignette/make_calibration.py); its headings are one level deeper for Swift, as all of DocC's
     <!-- generated -->           between the markers of a part that a runner copies in (the theory): carried over from the current vignette.md
 
 {{...}} is read in prose only, never in code blocks. assemble wraps paragraphs and list items at 150 characters; their line breaks in the source
@@ -56,6 +58,7 @@ ONLY = re.compile(r"^<!-- only ([a-z ]+) -->$")
 END_ONLY = "<!-- end only -->"
 OUTPUT = "<!-- output -->"
 GENERATED = "<!-- generated -->"
+INCLUDE = re.compile(r"^<!-- include ([\w.]+) -->$")
 BEGIN_PART = re.compile(r"^<!-- theory")
 END_PART = re.compile(r"^<!-- end (of )?theory")
 HEADER = "<!-- Generated from bindings/vignette/vignette.src.md by scripts/vignette/vignette_source.py: edit the source, not this file. -->"
@@ -336,6 +339,12 @@ def read_source(lang, source_lines):
     plain = (lambda t: plain_math(t, html)) if options.get("math") == "plain" else (lambda t: t)
     kept, region = [], None
     for n, line in enumerate(source_lines, 1):
+        m = INCLUDE.match(line)
+        if m:
+            if region is None or region:
+                shared = [l for l in (SOURCE.parent / m[1]).read_text().rstrip("\n").split("\n") if not l.startswith("<!--")]
+                kept += [re.sub(r"^#+ ", lambda h: "#" + h[0], l) for l in shared] if lang == "swift" else shared
+            continue
         m = ONLY.match(line)
         if m:
             if region is not None:
