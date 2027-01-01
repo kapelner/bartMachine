@@ -74,5 +74,5 @@ test_that("sigma^2 of a heteroskedastic model is the constant that the help says
 	expect_equal(get_sigsqs(hfit), rep(diff(range(y_fan))^2, hfit$num_iterations_after_burn_in))
 	expect_error(investigate_var_importance(hfit, plot = FALSE), "without heteroskedastic = TRUE", fixed = TRUE)
 	expect_error(pd_plot(hfit, 1), "without heteroskedastic = TRUE", fixed = TRUE)
-	expect_error(pd_plot(do.call(bartMachine, c(list(X_het, y_fan), het_args, linear_covariates = names(X_het)[1])), 1), "nonparametric_errors = TRUE.$")
+	expect_error(pd_plot(do.call(bartMachine, c(list(X_het, y_fan), het_args, linear_covariates = names(X_het)[1])), 1), "ordinal\\.$")
 })
