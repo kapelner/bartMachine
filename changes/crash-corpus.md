@@ -12,6 +12,7 @@
 * `calc_prediction_intervals()` of a model with `nonparametric_errors = TRUE` never ended if the range of the response was below about 1e-162. In all languages.
 * `bart_machine_bcf()` refuses a covariate named `propensity`, the name of the column it adds, and says so if a factor has `NA` as a level.
 * `bart_machine_save()` of a model with `missing_indicators = TRUE` but without `use_missing_data = TRUE` writes the same bytes as the other languages do (the predictions were the same before).
+* Ruby: `linear_covariates` may be a single name, as in R. It was a `NoMethodError`.
 
 ## FINISHED: Tests
 - [x] **The crash corpus** (`scripts/crash_corpus/`, `.github/workflows/crash-corpus.yml`): 26 kinds of model on 68 awkward data sets, generated and real, with every pair of 18 options, weekly. Its

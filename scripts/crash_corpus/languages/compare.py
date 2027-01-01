@@ -12,7 +12,7 @@ INTERNAL = re.compile(r"std::|vector::|basic_string|bad_alloc|index out of|out o
 
 # Differences that are meant: (data set, model, step, why)
 KNOWN = [
-    ("names_of_the_package", re.compile("survival|competing_risks|recurrent"), "fit", "a factor named time: the languages whose interaction_constraints can name the column that the model adds refuse it, R, Rust and Go do not"),
+    ("names_of_the_package", re.compile("survival|competing_risks|recurrent"), "fit", "a factor named time: the languages whose interaction_constraints can name the column that the model adds refuse it, the others fit it as R does"),
     ("two_rows", re.compile("ordinal"), "fit", "a level without rows: R fits the model, the other languages refuse it"),
 ]
 
