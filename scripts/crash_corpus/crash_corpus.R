@@ -424,6 +424,7 @@ results_of <- function(case, file, ended, said) {
   more <- function(step, status, message) data.frame(step = step, status = status, message = substr(message, 1, 1200), seconds = NA, checksum = "")
   if (any(grepl(SANITIZER, said))) d <- rbind(d, more(if (is.null(interrupted)) "" else interrupted, "memory_error", report_in(said)))
   else if (!is.null(interrupted)) d <- rbind(d, more(interrupted, ended, if (ended == "crash") paste("the process of R ended:", report_in(said)) else "over the time limit"))
+  if (nrow(d) == 0) d <- more("nothing", "ok", "")
   cbind(suite = SUITE, system = SYSTEM, version = as.character(utils::packageVersion("bartMachine")), case = case$id, dataset = case$dataset, model = case$model, options = case$options, d)
 }
 
