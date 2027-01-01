@@ -254,6 +254,9 @@ compare("cross_validate regression", [server.tool("cross_validate", data=data("y
 for name in ("label", "b"):
     compare(f"cross_validate {name}", [server.tool("cross_validate", data=data(name), response=name, num_trees=10) for server in servers])
 compare("cross_validate, heteroskedastic", [server.tool("cross_validate", data=data("y"), response="y", num_trees=10, heteroskedastic=True, log_density=True) for server in servers])
+compare("cross_validate, variance_prior_sd", [server.tool("cross_validate", data=data("y"), response="y", num_trees=10, heteroskedastic=True, variance_prior_sd=0.5, log_density=True) for server in servers])
+compare("heteroskedastic: fit_model with tune", [server.tool("fit_model", data=data("y"), response="y", heteroskedastic=True, variance_prior_sd=0.5, tune=True, k_folds=3, num_burn_in=50, num_samples=100)
+                                                 for server in servers])
 compare("log, cross_validate, log density", [server.tool("cross_validate", data=data("pay"), response="pay", num_trees=10, response_transform="log", log_density=True) for server in servers])
 compare("log, cross_validate", [server.tool("cross_validate", data=data("pay"), response="pay", num_trees=10, response_transform="log") for server in servers])
 for name, more in (("quantile, cross_validate", {}), ("quantile, cross_validate, median", dict(k_folds=3))):

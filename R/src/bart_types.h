@@ -7,7 +7,7 @@
 #include <vector>
 
 // The types that the engine shares with the interfaces for other languages (bindings/cpp/bart.hpp), with nothing but the standard library, so
-// that a binding does not compile Eigen and Boost
+// that a binding does not compile Boost
 namespace bart {
 
 constexpr double NaN = std::numeric_limits<double>::quiet_NaN();

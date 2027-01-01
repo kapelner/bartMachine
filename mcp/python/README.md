@@ -4,7 +4,8 @@
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server that lets AI assistants fit and use BART models (Bayesian additive regression
 trees) with [bartMachine](https://github.com/kapelner/bartMachine): predictions with credible and prediction intervals, classification, causal
-effects, survival and competing risks, recurrent events, hurdle models, counts, models of a quantile, models of log(y) for skewed responses, variable importance and selection, cross-validation. It runs on your
+effects, survival and competing risks, recurrent events, hurdle models, counts, models of a quantile, models of log(y) for skewed responses, variable importance and selection, checks of a model's
+predictions, cross-validation. It runs on your
 machine, on the Python package [`bartmachine`](https://pypi.org/project/bartmachine/); no R is needed.
 
 ## Setup

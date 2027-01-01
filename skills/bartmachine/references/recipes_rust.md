@@ -1,4 +1,4 @@
-# bartMachine recipes in Rust (the crate `bartmachine`, 2.3.0)
+# bartMachine recipes in Rust (the crate `bartmachine`, 2.4.0)
 
 The crate runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model files are
 those of R's `bart_machine_save()`. Names follow `bindings/LANGUAGES.md`: R's statistical names, set one after the other on `Options`, and
@@ -265,4 +265,23 @@ println!("{}", survival.check_survival_predictions(&all, &new)?);               
 let of_effects = causal.check_causal_assumptions(&all, &CausalAssumptionsOptions::new().propensity(CheckedPropensity::Model))?;
 println!("{of_effects}");                                                   // overlap, balance, sensitivity to an unobserved confounder
 assert!(calibration.figure.is_some() && of_effects.figures.is_some());      // R's plots, as Figure
+```
+
+## 16. Building in the background: progress, and stopping early
+
+For a fit of minutes or hours: `bart_machine_no_wait` gives a build at once, threads of the engine work on it, and your program goes on. The model is the one that waiting
+gives. After `bart_machine_stop` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and `bart_machine_wait` fails.
+The other functions that build a model have such a method too. Here 1,000,000 draws are asked for, and the build is stopped once there are 1,000.
+
+```rust
+let build = options.clone().num_samples(1_000_000).bart_machine_no_wait(&train, y_train)?;
+while build.bart_machine_progress_with(false)?.num_samples_completed < 1000 {       // false: without the convergence, which takes longer
+    std::thread::sleep(std::time::Duration::from_millis(10));                       // or other work
+}
+println!("{build}");                                                                // how far it is, as text
+let so_far = build.bart_machine_progress()?;                                        // also time_remaining_estimate (minutes), convergence (R-hat so far), done
+println!("{} {:?}", so_far.progress, so_far.sampling_error);
+build.bart_machine_stop()?;                                                         // enough; leave it out for all draws
+let early = build.bart_machine_wait()?;                                             // waits for the end, and gives the model
+assert!(early.num_samples() > 0 && early.num_samples() < 1_000_000 && early.predict(&test)?.len() == y_test.len());
 ```

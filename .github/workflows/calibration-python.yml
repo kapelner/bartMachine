@@ -25,7 +25,7 @@ jobs:
         with:
           use-public-rspm: true
       # the engine's headers come from these R packages (bindings/vendor.py), and R downloads the data sets that the repository does not hold
-      - run: Rscript -e 'install.packages(c("RcppEigen", "BH", "dqrng"))'
+      - run: Rscript -e 'install.packages(c("BH", "dqrng"))'
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'

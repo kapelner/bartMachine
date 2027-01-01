@@ -3,6 +3,7 @@
 #include "bart_parallel.h"
 
 #include <algorithm>
+#include <type_traits>
 
 namespace bart {
 

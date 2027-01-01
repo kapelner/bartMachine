@@ -4,7 +4,7 @@ package bartmachine
 
 /*
 #cgo !bart_system CFLAGS: -I${SRCDIR}/internal/engine/c
-#cgo !bart_system CXXFLAGS: -std=c++17 -O3 -g0 -DNDEBUG -Wno-ignored-attributes -Wno-attributes -Wno-unknown-pragmas
+#cgo !bart_system CXXFLAGS: -std=c++17 -O3 -g0 -DNDEBUG -Wno-attributes -Wno-unknown-pragmas
 #cgo !bart_system CXXFLAGS: -I${SRCDIR}/internal/engine/src -I${SRCDIR}/internal/engine/cpp -I${SRCDIR}/internal/engine/c -I${SRCDIR}/internal/engine/include
 #cgo !bart_system,!darwin CXXFLAGS: -fopenmp
 #cgo !bart_system,!darwin LDFLAGS: -fopenmp

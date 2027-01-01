@@ -238,7 +238,7 @@ For AI agents and assistants
 * **Docs for language models**: [llms.txt](https://kapelner.github.io/bartMachine/llms.txt) and every help page as plain text in
   [llms-full.txt](https://kapelner.github.io/bartMachine/llms-full.txt).
 * **Agent Skill**: [`skills/bartmachine/SKILL.md`](skills/bartmachine/SKILL.md), with [tested recipes](skills/bartmachine/references/recipes.md)
-  for the common tasks.
+  for the common tasks, in R and in the 13 other languages.
 * **MCP server**: comes with the package; `Rscript -e "bartMachine::mcp_serve()"` lets agents fit models and predict with intervals
   without writing code ([`mcp/`](mcp/) has the client setup).
 * **Claude Code plugin** (the skill and the MCP server): `/plugin marketplace add kapelner/bartMachine`, then

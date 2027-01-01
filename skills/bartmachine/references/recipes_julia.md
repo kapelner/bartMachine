@@ -1,4 +1,4 @@
-# bartMachine recipes in Julia (the `BartMachine` package, 2.3.0)
+# bartMachine recipes in Julia (the `BartMachine` package, 2.4.0)
 
 The Julia package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model
 files are those of R's `bart_machine_save()`. The functions and their arguments have R's names (`bindings/LANGUAGES.md`), with
@@ -218,4 +218,23 @@ write("regions.png", png_bytes(regions.figure))
 @assert length(check_extrapolation(model, Xtr, Xte).table.flagged) == length(test)   # new rows unlike the training data
 print(summary(check_causal_assumptions(bart_machine_causal(X, z, y_obs; seed = 1, num_trees = 50), X; seed = 1)))    # overlap, balance, sensitivity
 print(summary(check_survival_predictions(bart_machine_survival(X, obs_time, event; seed = 1, num_trees = 50, num_time_points = 10), X; seed = 1)))
+```
+
+## 16. Building in the background: progress, and stopping early
+
+For a fit of minutes or hours: `wait = false` gives a build at once, threads of the engine work on it, and your program goes on. The model is the one that waiting
+gives. After `bart_machine_stop` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and `bart_machine_wait` fails.
+The other functions that build a model have it too. Here 1,000,000 draws are asked for, and the build is stopped once there are 1,000.
+
+```julia
+build = bart_machine(Xtr, y[train]; num_samples = 1_000_000, num_chains = 2, seed = 1, num_threads = 2, wait = false)
+while bart_machine_progress(build; convergence = false).num_samples_completed < 1000    # without the convergence, which takes longer
+    sleep(0.01)                                                 # or other work
+end
+println(build)                                                  # how far it is, as text
+so_far = bart_machine_progress(build)                           # also time_remaining_estimate (minutes), convergence (R-hat so far), done
+println(so_far.progress, " ", so_far.sampling_error)
+bart_machine_stop(build)                                        # enough; leave it out for all draws
+early = bart_machine_wait(build)                                # waits for the end, and gives the model
+@assert 0 < num_samples(early) < 1_000_000 && length(predict(early, Xte)) == length(test)
 ```

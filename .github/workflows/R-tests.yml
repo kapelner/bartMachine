@@ -1,6 +1,18 @@
 # The light R check for the version branches: R CMD check with the full test suite (NOT_CRAN=true) on R release of Linux, macOS and Windows, without
 # the vignettes (so without LaTeX). R-CMD-check.yaml, with CRAN's platforms and flavors, runs on master, on pull requests to it, weekly and by hand:
 # start it by hand before a release (gh workflow run R-CMD-check.yaml --ref <branch>).
+#
+# By hand, on any branch that has been pushed, it also runs the checks of R that no other workflow has, each only when asked for:
+#   gh workflow run R-tests.yml --ref BRANCH                                       the test suite, as on a push
+#   gh workflow run R-tests.yml --ref BRANCH -f checks="bit-identity skill-recipes"
+#     bit-identity     the same seeded fits at two commits, compared with identical() (scripts/dev/run bit-identity): -f before=COMMIT, by default
+#                      where the branch left the newest version branch v*, or the last commit but one if it is that branch
+#     skill-recipes    every recipe of skills/bartmachine/references/recipes.md
+#     vignette-outputs what R prints for the examples of its vignette: the artifact r_outputs is the new bindings/vignette/r_outputs.txt, for
+#                      a person to commit; the summary of the run says what differs (scripts/vignette/compare_outputs.py). Without the example that takes an hour, unless -f skip="" is given
+#     exact-check      whether the sampler draws from the right posterior (calibration/stationarity/exact_check.R), after a change of the engine;
+#                      -f only=REGEX for some of its checks. It compares frequencies with probabilities: repeat a doubtful
+#                      result with other seeds and more draws (-f seed0=1000 -f runs="24 400000"), which makes a real bias grow and chance not
 name: R-tests
 
 on:
@@ -11,17 +23,48 @@ on:
       - '!R/vignettes/**'
       - '!R/pkgdown/**'
       - '.github/workflows/R-tests.yml'
+  workflow_dispatch:
+    inputs:
+      checks:
+        description: 'some of: tests bit-identity skill-recipes vignette-outputs exact-check'
+        type: string
+        default: tests
+      before:
+        description: 'bit-identity: the commit to compare with (empty: where the branch left the newest v*)'
+        type: string
+        default: ''
+      skip:
+        description: 'vignette-outputs: a regular expression of examples to leave out'
+        type: string
+        default: rmse_by_num_trees
+      only:
+        description: 'exact-check: a regular expression of its checks (empty: all)'
+        type: string
+        default: ''
+      runs:
+        description: 'exact-check: the number of chains and the draws of each'
+        type: string
+        default: '16 200000'
+      seed0:
+        description: 'exact-check: added to the seeds 1, 2, ...'
+        type: string
+        default: '0'
 
 permissions:
   contents: read
 
-# A newer push cancels the older run of the branch
+defaults:
+  run:
+    shell: bash  # with pipefail
+
+# A newer push cancels the older run of the branch; runs by hand of other checks go on beside each other
 concurrency:
-  group: R-tests-${{ github.ref }}
+  group: R-tests-${{ github.ref }}-${{ inputs.checks }}-${{ inputs.only }}-${{ inputs.seed0 }}
   cancel-in-progress: true
 
 jobs:
   check:
+    if: github.event_name == 'push' || contains(inputs.checks, 'tests')
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.os }} (release)
     timeout-minutes: 120
@@ -53,3 +96,76 @@ jobs:
           args: 'c("--no-manual", "--ignore-vignettes")'
           build_args: 'c("--no-manual", "--no-build-vignettes")'
           error-on: '"warning"'
+
+  by-hand:
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [bit-identity, skill-recipes, vignette-outputs, exact-check]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    name: ${{ matrix.check }}
+    timeout-minutes: 350
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      ASKED: ${{ contains(inputs.checks, matrix.check) }}
+      BARTMACHINE_SLOTS: 1  # the machine is ours: one compute slot with all its cores
+      BEFORE: ${{ inputs.before }}
+      SKIP: ${{ inputs.skip }}
+      ONLY: ${{ inputs.only }}
+      RUNS: ${{ inputs.runs }}
+      SEED0: ${{ inputs.seed0 }}
+      CORES: 4
+    steps:
+      - uses: actions/checkout@v7
+        if: env.ASKED == 'true'
+        with:
+          fetch-depth: 0
+
+      - uses: r-lib/actions/setup-r@v2
+        if: env.ASKED == 'true'
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        if: env.ASKED == 'true'
+        with:
+          working-directory: R
+          cache-version: ${{ matrix.check }}
+          # the vignette's examples of other packages; what exact_check.R integrates with; what commits before 2.4.0's engine without Eigen link to
+          extra-packages: ${{ matrix.check == 'vignette-outputs' && 'any::bartMan, any::bartXViz' || matrix.check == 'exact-check' && 'any::mvtnorm' || matrix.check == 'bit-identity' && 'any::RcppEigen' || '' }}
+
+      - name: bit-identity
+        if: env.ASKED == 'true' && matrix.check == 'bit-identity'
+        run: |
+          if [ -z "$BEFORE" ]; then
+            newest="$(git branch -r --list 'origin/v[0-9]*' --sort=-version:refname --format='%(refname:short)' | head -n 1)"
+            BEFORE="$(git merge-base HEAD "$newest")"
+            if [ "$BEFORE" = "$(git rev-parse HEAD)" ]; then BEFORE="$(git rev-parse HEAD~1)"; fi
+          fi
+          git log -1 --format='compared with %h %s' "$BEFORE" | tee -a "$GITHUB_STEP_SUMMARY"
+          scripts/dev/run bit-identity "$BEFORE" HEAD | tee result.txt
+          tail -n 1 result.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: skill-recipes
+        if: env.ASKED == 'true' && matrix.check == 'skill-recipes'
+        run: scripts/dev/run skill-recipes
+
+      - name: vignette-outputs
+        if: env.ASKED == 'true' && matrix.check == 'vignette-outputs'
+        run: |
+          scripts/dev/run install "$RUNNER_TEMP/lib"
+          Rscript scripts/vignette/run_examples.R "$RUNNER_TEMP/r_outputs.txt" "$RUNNER_TEMP/lib"
+          python3 scripts/vignette/compare_outputs.py "$RUNNER_TEMP/r_outputs.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always() && env.ASKED == 'true' && matrix.check == 'vignette-outputs'
+        with:
+          name: r_outputs
+          path: ${{ runner.temp }}/r_outputs.txt
+
+      - name: exact-check
+        if: env.ASKED == 'true' && matrix.check == 'exact-check'
+        run: |
+          scripts/dev/run install "$RUNNER_TEMP/lib"
+          Rscript calibration/stationarity/exact_check.R "$RUNNER_TEMP/lib" bartMachine $RUNS | tee -a "$GITHUB_STEP_SUMMARY"

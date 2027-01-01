@@ -25,7 +25,7 @@ with the same results. From a checkout of the repository:
 
     cd ruby
     bundle install
-    bundle exec rake vendor      # copies the engine's sources into ext/ (needs python3, and R with RcppEigen, BH and dqrng)
+    bundle exec rake vendor      # copies the engine's sources into ext/ (needs python3, and R with BH and dqrng)
     bundle exec rake test
 
 ```ruby

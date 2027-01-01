@@ -130,4 +130,4 @@ cd erlang && rebar3 eunit
 To cite: Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical Software*,
 70(4). doi:10.18637/jss.v070.i04
 
-MIT license. The headers of Eigen (MPL 2.0) and Boost (BSL 1.0) in `c_src/engine/include` keep theirs: see `c_src/engine/LICENSES`.
+MIT license. The headers of Boost (BSL 1.0) in `c_src/engine/include` keep theirs: see `c_src/engine/LICENSES`.
