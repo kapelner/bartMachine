@@ -139,6 +139,7 @@ class Interpreter:
             return key
         text = re.sub(r"rowsof\((\w+)\)", lambda m: str(len(self.matrices[m.group(1)]["values"])), text)
         expr = re.sub(r"\b([A-Z][A-Z0-9_]*)\[([^\]]*)\]", matrix_element, text)
+        expr = re.sub(r"!missing\((\w+)\)", r"(\1 == \1)", expr)  # NaN is missing here, and differs from itself
         expr = re.sub(r"\b([re])\((\w+)\)", lambda m: f"__{m.group(1)}['{m.group(2)}']", expr)
         expr = expr.replace("^", "**")
         # the value of one observation: a variable[number], of variables only (a matrix has a name in capitals)
@@ -1534,7 +1535,7 @@ SPEC = {
     "2680": {"rmse": ("all", [-1, None])},
     "2689": {"rmse": ("all", [0, None])},
     "2707": {"rmse": ("all", [-1, None])},
-    "2714": {"weights": ("all", [0, None]), "names": ("names_row", None)},
+    "2714": {"weights": ("rows", r"^\d\."), "names": ("names_row", None)},
     "2829": {"rmse": ("all", [-1, None])},
     "2840": {"rmse": ("all", [0, None])},
     "2866": {"rmse": ("all", [-1, None])},

@@ -13733,10 +13733,10 @@ Rounded.print(3, List.of("error", "truth", "estimate", "ci_lower", "ci_upper"), 
 double[] yExp = skewed.Numbers("y_exp");
 ExtendedModel anyShape = Bart.BartMachineExtended(xSkew, yExp, OneChain(12) with { NonparametricErrors = true }, new ExtendedOptions(), threads);
 double[] errorsAt = [-1.5, -0.75, 0, 1, 3];
-NamedArrays density = anyShape.GetErrorDensity(errorsAt);
+NamedArrays errorDensity = anyShape.GetErrorDensity(errorsAt);
 double[] trueDensity = errorsAt.Select(e => e >= -1 ? Math.Exp(-(e + 1)) : 0).ToArray();
-Rounded.Print(3, ["error", "truth", "estimate", "ci_lower", "ci_upper"], errorsAt, trueDensity, density.Vector("density"),
-    Report.Column(density.Matrix("intervals"), 0), Report.Column(density.Matrix("intervals"), 1));
+Rounded.Print(3, ["error", "truth", "estimate", "ci_lower", "ci_upper"], errorsAt, trueDensity, errorDensity.Vector("density"),
+    Report.Column(errorDensity.Matrix("intervals"), 0), Report.Column(errorDensity.Matrix("intervals"), 1));
 ```
 <!-- output -->
 

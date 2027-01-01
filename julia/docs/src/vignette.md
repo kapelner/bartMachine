@@ -1660,8 +1660,9 @@ separates one level of a factor from all others, which is slow when there are ma
 ## Interaction effect detection
 
 Two variables interact in a tree if they appear together on a path from the root to a leaf: for each splitting rule on $x_j$ we count the rules on
-$x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 models of 20
-trees ([`interaction_investigator`](@ref)), they show which interactions the model uses. On the Friedman function with 10 covariates (500 observations, drawn by R with `set.seed(12)`):
+$x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 models of 20 trees
+([`interaction_investigator`](@ref)), they show which interactions the model uses. On the Friedman function with 10 covariates (500 observations,
+drawn by R with `set.seed(12)`):
 
 ```@example vignette
 train = read_csv(joinpath(data_dir, "friedman_interactions_train.csv"))

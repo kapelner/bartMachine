@@ -91,7 +91,7 @@ SPEC = {
     "2680": {"rmse": ("all", [-1, None])},
     "2689": {"rmse": ("all", [0, None])},
     "2707": {"rmse": ("all", [-1, None])},
-    "2714": {"weights": ("all", [0, None]), "names": ("names_row", None)},
+    "2714": {"weights": ("rows", r"^\d\."), "names": ("names_row", None)},
     "2829": {"rmse": ("all", [-1, None])},
     "2840": {"rmse": ("all", [0, None])},
     "2866": {"rmse": ("all", [-1, None])},

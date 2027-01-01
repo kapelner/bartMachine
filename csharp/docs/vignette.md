@@ -2448,19 +2448,10 @@ credible interval:
 double[] yExp = skewed.Numbers("y_exp");
 ExtendedModel anyShape = Bart.BartMachineExtended(xSkew, yExp, OneChain(12) with { NonparametricErrors = true }, new ExtendedOptions(), threads);
 double[] errorsAt = [-1.5, -0.75, 0, 1, 3];
-NamedArrays density = anyShape.GetErrorDensity(errorsAt);
+NamedArrays errorDensity = anyShape.GetErrorDensity(errorsAt);
 double[] trueDensity = errorsAt.Select(e => e >= -1 ? Math.Exp(-(e + 1)) : 0).ToArray();
-Rounded.Print(3, ["error", "truth", "estimate", "ci_lower", "ci_upper"], errorsAt, trueDensity, density.Vector("density"),
-    Report.Column(density.Matrix("intervals"), 0), Report.Column(density.Matrix("intervals"), 1));
-```
-
-```text
-      error      truth   estimate   ci_lower   ci_upper
-       -1.5          0      0.016      0.005       0.03
-      -0.75      0.779      0.594      0.506      0.691
-          0      0.368      0.404      0.308      0.512
-          1      0.135      0.126      0.092      0.159
-          3      0.018      0.019      0.011      0.027
+Rounded.Print(3, ["error", "truth", "estimate", "ci_lower", "ci_upper"], errorsAt, trueDensity, errorDensity.Vector("density"),
+    Report.Column(errorDensity.Matrix("intervals"), 0), Report.Column(errorDensity.Matrix("intervals"), 1));
 ```
 
 We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
