@@ -119,6 +119,9 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     `bart_extended_fit_messages()` and `bart_bcf_fit_messages()`. The models built on the fits (item 9) print nothing when they are fitted, as in R, and take the option for
     the warnings about new data.
 
+    Not behind `verbose`, always: `bart_wrapper_fit_warning()` and `bart_bcf_fit_warning()` after every fit of a causal, survival, competing risks or recurrent events model or a causal forest (in the
+    background: when the model is there), not after loading. A covariate with the name of a column that the model adds is renamed in the trees by the engine; a binding does not check names itself,
+    and matches new data by the name that the user gave. In interaction constraints that name is the covariate; the added column is then given by its number.
 12. Cross-validation as in R, by `bart_k_fold_cv()` and `bart_fit_cv()`, not by `bart_cross_validate()`:
     - `k_fold_cv` gives for every point of the grid the out-of-fold predictions and R's errors under R's names in the
       language's casing (L1, L2, rmse, pseudo R^2; or the confusion matrix with the language's labels, the misclassification error, Brier score and log
@@ -165,7 +168,8 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
 
 15. Bayesian causal forests (`bart_fit_bcf()`, `bart_bcf_*()`; `bart::BcfModel`), named `bcf` as in R's `bart_machine_bcf()`: the options of mu with the defaults of
     `bart_bcf_options_default()`, those of the effect forest, given or estimated propensity scores, the overlap options; the draws of the average effect, the
-    estimates of ATE, ATT and ATC, the effects at the training rows and at new rows (`bcf_effects`), save and load, R's `print()` text.
+    estimates of ATE, ATT and ATC, the effects at the training rows and at new rows (`bcf_effects`), save and load, R's `print()` text. The option `impute` (default
+    true): missing values of the covariates, also of new rows, are predicted from the other covariates by the engine; a binding hands them over as missing and refuses nothing itself.
 
 16. The assumptions about the noise, as methods of the plain model with R's names: `check_assumption_homoskedasticity`, `check_assumption_independence` and
     `check_assumption_error_normality` (the last also of a regression with additions to the sampler; `bart_check_*()`). Each gives a table with a row per test under R's column names, and the residuals

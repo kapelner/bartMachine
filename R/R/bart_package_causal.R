@@ -162,6 +162,7 @@ bart_machine_causal = function(X, treatment, y, propensity = TRUE, event_level =
 		#engine refuses sparse = FALSE with it
 		own_defaults = list(sparse = sparse_covariates_only))
 	if (sparse_covariates_only) settings$arguments$sparse_covariates_only = TRUE
+	warn_of_added_columns(X, if (isFALSE(propensity)) "treatment" else c("treatment", "propensity_score"))
 	columns = wrapper_columns(X, allow_missing = settings$arguments$use_missing_data)
 	n = nrow(X)
 	z = binary_treatment(treatment, n)
@@ -198,7 +199,7 @@ bart_machine_causal = function(X, treatment, y, propensity = TRUE, event_level =
 
 ##the arguments of bart_machine_bcf that bart_machine_causal(method = "bcf") takes in ...
 BCF_ARGUMENTS = c("num_trees", "num_effect_trees", "num_burn_in", "num_samples", "alpha", "beta", "k", "effect_alpha", "effect_beta", "effect_k",
-	"q", "nu", "num_chains", "seed", "keep_leaf_y_avg")
+	"q", "nu", "num_chains", "seed", "keep_leaf_y_avg", "impute")
 
 ##private: bart_machine_causal with the Bayesian causal forest: the model of bart_machine_bcf (the engine's second forest), and the effects,
 ##overlap flags and averages of the engine (bart::causal_from_bcf), with f(x, 0) = mu(x) and f(x, 1) = mu(x) + b(x)
@@ -448,10 +449,10 @@ predict_causal_bcf = function(object, new_data, new_propensity, conf_level){
 		if (is.null(bcf$propensity_model)){
 			stop("The model was given its propensity scores, so new_propensity must give those of new_data.", call. = FALSE)
 		}
-		new_propensity = predict(bcf$propensity_model, new_data[, colnames(object$X), drop = FALSE], verbose = FALSE)
+		new_propensity = predict(bcf$propensity_model, bcf_covariates(bcf, new_data), verbose = FALSE)
 	}
 	assert_numeric(new_propensity, lower = 0, upper = 1, any.missing = FALSE, len = nrow(new_data))
-	x = pre_process_new_data(cbind(new_data[, colnames(object$X), drop = FALSE], propensity = as.numeric(new_propensity)), bcf)
+	x = pre_process_new_data(cbind(bcf_covariates(bcf, new_data), propensity = as.numeric(new_propensity)), bcf)
 	storage.mode(x) = "double"
 	e = bart_bcf_causal_effects_cpp(list(forest = bcf$fit$forest, kept_sigsqs = bcf$fit$kept_sigsqs), bcf$fit$second_forest, unname(x), conf_level,
 		as.integer(bart_machine_num_cores()))

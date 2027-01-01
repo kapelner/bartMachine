@@ -385,3 +385,45 @@ TEST_CASE("the plot of a build that is watched is that of R's bart_machine_watch
   CHECK(bart::plot::build_draws(progress_of({{-1, -1}, true, 250, {}, {}, 0, 1, ""})).panels.empty());
   CHECK_THROWS_WITH(bart::plot::build_draws({}), "There is nothing to plot: this kind of model does not show its draws while it is built.");
 }
+
+TEST_CASE("a causal forest imputes its covariates and keeps the name of one that is called as its own column") {
+  const int n = 60;
+  std::vector<double> named(n), other(n), y(n), treatment(n);
+  std::vector<std::int32_t> codes(n);
+  for (int i = 0; i < n; i++) {
+    named[i] = (i * 37 % n) / 60.0;
+    other[i] = i % 7 == 0 ? std::nan("") : named[i] + 0.01 * (i % 5);
+    codes[i] = i % 9 == 0 ? -1 : (named[i] > 0.66) + (named[i] > 0.33);
+    treatment[i] = i % 2;
+    y[i] = named[i] + treatment[i] + 0.1 * (i % 3);
+  }
+  bart::Table t;
+  t.num_rows = n;
+  t.columns = {{"propensity", named.data(), nullptr, {}}, {"other", other.data(), nullptr, {}}, {"g", nullptr, codes.data(), {"a", "b", "c"}}};
+  bart::BcfFitOptions o;
+  o.num_trees = 5, o.num_effect_trees = 3, o.num_burn_in = 10, o.num_samples = 10, o.num_chains = 1, o.has_seed = true, o.seed = 3;
+  const bart::BcfModel m = bart::BcfModel::fit(t, treatment.data(), y.data(), o, 2);
+  CHECK(m.columns()[0].name == "propensity");
+  CHECK(m.fit_warning().find("\"x_propensity\"") != std::string::npos);
+  CHECK(m.new_data_warning(t).empty());
+  CHECK(m.summary_text().find("missing values imputed: 9 of other, 7 of g\n") != std::string::npos);
+  CHECK(m.serialize() == bart::BcfModel::fit(t, treatment.data(), y.data(), o, 1).serialize());
+  const bart::Results fitted = m.effects(t, nullptr, 0.95, 1);
+  const std::vector<double>&draws = bart::find(fitted, "cate_draws").values, &in_sample = bart::find(m.fit_results(), "cate_draws").values;
+  REQUIRE(draws.size() == in_sample.size());
+  for (std::size_t i = 0; i < draws.size(); i++) {
+    CHECK(std::fabs(draws[i] - in_sample[i]) < 1e-12);  // computed in two ways, whose last bits differ
+  }
+
+  const std::vector<unsigned char> file = m.serialize();
+  const bart::BcfModel loaded = bart::BcfModel::deserialize(file.data(), file.size());
+  CHECK_THROWS_WITH(loaded.effects(t, nullptr, 0.95, 1), Catch::Matchers::ContainsSubstring("no models to impute"));
+  bart::Table complete = t;
+  std::vector<double> without(n, 0.5);
+  std::vector<std::int32_t> level(n, 1);
+  complete.columns[1].numbers = without.data(), complete.columns[2].codes = level.data();
+  CHECK(loaded.columns()[0].name == "propensity");
+  CHECK(bart::find(loaded.effects(complete, nullptr, 0.95, 1), "cate_draws").values == bart::find(m.effects(complete, nullptr, 0.95, 1), "cate_draws").values);
+  o.impute = false;
+  CHECK_THROWS(bart::BcfModel::fit(t, treatment.data(), y.data(), o, 1));
+}

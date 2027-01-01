@@ -34,6 +34,10 @@ then `rows <number>...` (recurrent events only: the subjects, from 0, whose hist
 outside, a level that the training data did not have, missing values) with their columns, and `end`. Among the arguments, `nu_cvs` and `q_cvs` of `bart_machine_cv` are the one pair of its
 `nu_q_cvs`, and it has 2 folds (`k_folds`), given as `folds_vec` from 0.
 
+A runner passes on **every** argument of a case, whatever it is: besides those of the models, all options of `bart_options` (`alpha`, `beta`, `k`, `q`, `nu`, `mh_prob_steps`, `thin`, `num_cuts`,
+`sparse`, `sample_k`, `num_warm_start`, `factor_orders`, `cov_prior_vec`, `sig_sq_est`, ...; `cov_prior_vec` has a weight per column of the data), `conf_level` and `num_time_points` of the models
+that have them, and `impute`, `effect_alpha`, `effect_beta`, `effect_k` of `bart_machine_bcf`. An argument that the runner does not know is an `error` of the step `fit`, never ignored.
+
 ## What a runner writes
 
 For each case, flushed after every line, so that a crash loses nothing. A step that fails writes `<step> refused <message>`, or `<step> error <message>` if the error is not one that the

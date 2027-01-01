@@ -178,4 +178,52 @@ ModelMatrix model_matrix(const std::vector<DataColumn>& columns, int n, bool mis
   return out;
 }
 
+namespace {
+
+std::string name_beside(const std::string& name, const std::vector<DataColumn>& columns) {
+  std::string out = name;
+  do {
+    out = "x_" + out;
+  } while (std::any_of(columns.begin(), columns.end(), [&](const DataColumn& c) { return c.name == out; }));
+  return out;
+}
+
+bool has(const std::vector<std::string>& names, const std::string& name) { return std::find(names.begin(), names.end(), name) != names.end(); }
+
+}  // namespace
+
+std::vector<DataColumn> beside_added_columns(std::vector<DataColumn> columns, const std::vector<std::string>& reserved) {
+  const std::vector<DataColumn> given = columns;
+  for (DataColumn& c : columns) {
+    if (!c.is_factor && has(reserved, c.name)) {
+      c.name = name_beside(c.name, given);
+    }
+  }
+  return columns;
+}
+
+std::vector<DataColumn> beside_added_columns_as_in(std::vector<DataColumn> columns, const std::vector<std::string>& features) {
+  const std::vector<DataColumn> given = columns;
+  for (DataColumn& c : columns) {
+    if (!c.is_factor && !has(features, c.name)) {
+      const std::string name = name_beside(c.name, given);
+      if (has(features, name)) {
+        c.name = name;
+      }
+    }
+  }
+  return columns;
+}
+
+std::string renamed_columns_warning(const std::vector<DataColumn>& columns, const std::vector<DataColumn>& renamed) {
+  std::string out;
+  for (std::size_t j = 0; j < columns.size(); j++) {
+    if (columns[j].name != renamed[j].name) {
+      out += (out.empty() ? "" : "\n") + ("The model adds a column \"" + columns[j].name + "\" of its own, so the covariate \"" + columns[j].name + "\" is called \"" + renamed[j].name +
+                                         "\" in the model (its trees and variable importances). New data keep the name \"" + columns[j].name + "\".");
+    }
+  }
+  return out;
+}
+
 }  // namespace bart

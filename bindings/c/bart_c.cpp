@@ -2414,6 +2414,7 @@ void bart_bcf_options_default(bart_options* o, size_t options_size, bart_bcf_opt
     all.effect_k = d.effect_k;
     all.overlap_cut = d.overlap_cut;
     all.conf_level = d.conf_level;
+    all.impute = d.impute;
     std::memset(bo, 0, bcf_options_size);
     std::memcpy(bo, &all, all.size);
   }
@@ -2439,6 +2440,7 @@ static bart::BcfFitOptions bcf_given(const bart::Table& t, const bart_options* o
   f.overlap_cut = b.overlap_cut;
   f.exclude_flagged = b.exclude_flagged != 0;
   f.conf_level = b.conf_level;
+  f.impute = b.impute != 0;
   return f;
 }
 
@@ -2519,6 +2521,14 @@ bart_status bart_bcf_effects(const bart_bcf* model, const bart_table* covariates
 
 bart_status bart_bcf_summary_text(const bart_bcf* model, char* buffer, size_t* size) {
   return guarded([&] { give_text(checked_bcf(model, size).summary_text(), buffer, size); });
+}
+
+bart_status bart_bcf_fit_warning(const bart_bcf* model, char* buffer, size_t* size) {
+  return guarded([&] { give_text(checked_bcf(model, size).fit_warning(), buffer, size); });
+}
+
+bart_status bart_wrapper_fit_warning(const bart_wrapper* model, char* buffer, size_t* size) {
+  return guarded([&] { give_text(checked_wrapper(model, size).fit_warning(), buffer, size); });
 }
 
 bart_status bart_bcf_new_data_warning(const bart_bcf* model, const bart_table* covariates, char* buffer, size_t* size) {

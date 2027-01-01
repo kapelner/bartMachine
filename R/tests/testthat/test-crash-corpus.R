@@ -103,8 +103,7 @@ test_that("a missing linear covariate in new data is an error, not a silent NA",
 test_that("Bayesian causal forests name what they do not take", {
 	z = rep(0:1, n_cc / 2)
 	X = data.frame(x1 = X_cc$x1, o = addNA(factor(sample(c("u", NA), n_cc, TRUE))))
-	expect_error(bart_machine_bcf(X, z, y_cc, verbose = FALSE), "does not take missing values")
-	expect_error(bart_machine_bcf(data.frame(propensity = X_cc$x1), z, y_cc, verbose = FALSE), "cannot be named \"propensity\"")
+	expect_error(bart_machine_bcf(X, z, y_cc, impute = FALSE, verbose = FALSE), "X has missing values")
 })
 
 test_that("a level that training did not have is ignored with a warning by the wrappers, as by bartMachine()", {

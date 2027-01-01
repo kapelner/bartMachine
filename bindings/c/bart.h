@@ -1018,10 +1018,13 @@ typedef struct {
   double overlap_cut;
   int32_t exclude_flagged;
   double conf_level;                              /* 0.95 */
+  /* since 2.4.0: 1 (default): missing values of a covariate are predicted from the other covariates, never from the treatment or the response, by a model of its own, also
+   * in new data; 0: they are BART_INVALID. A model file does not hold these models: a loaded model needs new data without missing values. */
+  int32_t impute;
 } bart_bcf_options;
 BART_API void bart_bcf_options_default(bart_options* options, size_t options_size, bart_bcf_options* bcf_options, size_t bcf_options_size);
 
-/* treatment: 0 or 1 per row, both present. The covariates must not have missing values, nor a column named "propensity". */
+/* treatment: 0 or 1 per row, both present. Missing values of the covariates: see impute. */
 BART_API bart_status bart_fit_bcf(const bart_table* covariates, const double* treatment, const double* y, const bart_options* options,
                                   const bart_bcf_options* bcf_options, int32_t num_threads, bart_progress progress, void* user, bart_bcf** out);
 BART_API void bart_bcf_free(bart_bcf* model);
@@ -1049,6 +1052,10 @@ BART_API bart_status bart_bcf_effects(const bart_bcf* model, const bart_table* c
                                       int32_t num_threads, bart_results** out);
 /* R's print(), and the warning about features of new data; buffer, size: as bart_figure_json() */
 BART_API bart_status bart_bcf_summary_text(const bart_bcf* model, char* buffer, size_t* size);
+/* since 2.4.0: what the user is to be told, as a warning, after fitting or loading: a covariate of numbers that has the name of a column that the model adds ("treatment", "time",
+ * ..., "propensity") is called "x_<name>" in the forests; the data, also new data, keep the name. The empty text: nothing. buffer, size: as bart_figure_json() */
+BART_API bart_status bart_bcf_fit_warning(const bart_bcf* model, char* buffer, size_t* size);
+BART_API bart_status bart_wrapper_fit_warning(const bart_wrapper* model, char* buffer, size_t* size);
 BART_API bart_status bart_bcf_new_data_warning(const bart_bcf* model, const bart_table* covariates, char* buffer, size_t* size);
 
 /* ---- The list of R's summary(), and the assumptions about the noise (added in 2.3.0) ------------------------------------------------------ */

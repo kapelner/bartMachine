@@ -1580,6 +1580,16 @@ Results Multiclass::held_out_errors(const Table& data, const std::int32_t* y, in
           number("held_out_brier_score", find(e, "brier").values.at(0))};
 }
 
+std::string WrapperModel::fit_warning() const {
+  std::vector<DataColumn> columns;
+  for (const TrainingColumn& c : data_->columns) {
+    columns.emplace_back();
+    columns.back().name = c.name;
+    columns.back().is_factor = c.is_factor;
+  }
+  return renamed_columns_warning(columns, beside_added_columns_as_in(columns, data_->features));
+}
+
 std::string WrapperModel::new_data_warning(const Table& covariates) const {
   return internal::ignored_features_warning(covariates, data_->columns, data_->features, data_->stored.missing_indicators);
 }

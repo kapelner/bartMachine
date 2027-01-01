@@ -78,6 +78,32 @@ complete_or_background = function(wait, fit, complete, ...){
 	if (wait) complete(fit, NULL) else new_background_fit(fit, function(fit, built, seconds) complete(fit, built), ...)
 }
 
+##private: the names that covariates have in the trees beside the columns that a model adds: a covariate of numbers with the name of one is "x_<name>", with more "x_" if that
+##name is taken (the engine's beside_added_columns()). With features, those of a fit: renamed if the features have the new name and not the old one
+names_beside_added = function(names, is_number, added, features = NULL){
+	for (j in which(is_number & if (is.null(features)) names %in% added else !(names %in% features))){
+		new = paste0("x_", names[j])
+		while (new %in% names){
+			new = paste0("x_", new)
+		}
+		if (is.null(features) || new %in% features){
+			names[j] = new
+		}
+	}
+	names
+}
+
+##private: says which covariates have another name in the trees
+warn_of_added_columns = function(X, added){
+	is_number = !vapply(X, function(column) is.factor(column) || is.character(column), NA)
+	new = names_beside_added(names(X), is_number, added)
+	for (j in which(new != names(X))){
+		warning("The model adds a column \"", names(X)[j], "\" of its own, so the covariate \"", names(X)[j], "\" is called \"", new[j],
+			"\" in the model (its trees and variable importances). New data keep the name \"", names(X)[j], "\".", call. = FALSE)
+	}
+	new
+}
+
 ##private: interaction_constraints, a list of groups of names or numbers (from 1) of the covariates or of the columns the wrapper adds
 ##(names, in this order, after the num_covariates of X), as the engine's 0-based numbers
 constraint_columns = function(interaction_constraints, names, num_covariates){
