@@ -120,6 +120,7 @@ importance_test_of = function(bart_machine, covariates, num_permutations, plot, 
 	stop_if_sampler_additions(bart_machine, "cov_importance_test", ordinal_ok = TRUE)
 	is_ordinal = bart_machine$pred_type == "ordinal"
 	need_training_data(bart_machine, "cov_importance_test()")
+	if (!is_ordinal) need_in_sample_fit(bart_machine, "cov_importance_test()")
 	#be able to handle regular expressions to find the covariates
 	
 	all_covariates = bart_machine$training_data_features_with_missing_features
@@ -352,6 +353,9 @@ linearity_test = function(lin_mod = NULL, X = NULL, y = NULL, ..., num_permutati
 
   assert_number(stop_alpha, lower = 0, upper = 1, null.ok = TRUE)
 
+	if (!is.null(X) && !is.null(y) && length(y) != nrow(X)){
+		stop("y has ", length(y), " values but X has ", nrow(X), " rows: give one response per row.", call. = FALSE)
+	}
 	#the design of the linear model, on whose columns (and an intercept) the null draws are projected
 	if (is.null(lin_mod)){
 		design = unname(pre_process_training_data(X)$data)

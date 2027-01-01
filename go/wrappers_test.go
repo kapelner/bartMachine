@@ -470,7 +470,9 @@ func TestSparsePriorForTheCovariatesOnly(t *testing.T) {
 	if _, err := fit(1, func(o *Options, _ *WrapperOptions) { o.Sparse = Bool(false) }); err == nil || !strings.Contains(err.Error(), "cannot be combined with sparse = FALSE") {
 		t.Errorf("Sparse false: %v", err)
 	}
-	_, err := fit(1, func(o *Options, w *WrapperOptions) { o.CovPriorVec, w.AddedWeights = []float64{1, 1, 1}, []float64{1, 1} })
+	_, err := fit(1, func(o *Options, w *WrapperOptions) {
+		o.CovPriorVec, w.AddedWeights = []float64{1, 1, 1}, []float64{1, 1}
+	})
 	if err == nil || !strings.Contains(err.Error(), "of the covariates only") {
 		t.Errorf("AddedWeights: %v", err)
 	}
@@ -499,5 +501,86 @@ func TestSparseIsOffByDefaultForCausalEffectsOnly(t *testing.T) {
 		if !slices.Equal(unset, fit(kind, Bool(byDefault))) || slices.Equal(unset, fit(kind, Bool(!byDefault))) {
 			t.Errorf("%s: the default of Sparse is not %v", kind, byDefault)
 		}
+	}
+}
+
+func TestACovariateWithTheNameOfAnAddedColumn(t *testing.T) {
+	d := readWrapperData(t)
+	x1, x2, n := floats(t, d.columns["x1"]), floats(t, d.columns["x2"]), d.n()
+	y, treatment, time, end := floats(t, d.columns["y"]), floats(t, d.columns["treatment"]), floats(t, d.columns["time"]), floats(t, d.columns["end_time"])
+	event := codesOf(t, d.columns["event"])
+	type fitted interface {
+		AnyModel
+		FitWarning() (string, error)
+	}
+	opts := func(constraints [][]string) *Options {
+		o, _ := wrapperOptions(t, 1)
+		o.NumBurnIn, o.NumSamples, o.InteractionConstraints = 20, 20, constraints
+		return o
+	}
+	x := func(name string, rows int) *Table {
+		return NewTable().Numbers(name, x1[:rows]).Numbers("x2", x2[:rows])
+	}
+	// of the kind that adds a column of the name
+	fit := func(of, name string, constraints ...[]string) (fitted, error) {
+		switch of {
+		case "time":
+			return BartMachineSurvival(background, x(name, n), time, event, opts(constraints), nil)
+		case "num_previous":
+			return BartMachineRecurrent(background, x(name, n), d.histories, end, opts(constraints), nil)
+		case "treatment":
+			build, err := BartMachineCausalNoWait(x(name, n), treatment, y, opts(constraints), nil)
+			if err != nil {
+				return nil, err
+			}
+			return build.BartMachineWait(background)
+		}
+		return BartMachineBcf(background, x(name, n), treatment, y, opts(constraints), nil)
+	}
+	predicted := func(m AnyModel, name string) string {
+		var r Results
+		switch m := m.(type) {
+		case *BCFModel:
+			r = must(m.BcfEffects(background, x(name, 9), nil, 0.95))(t)
+		case *WrapperModel:
+			switch m.Kind() {
+			case KindSurvival:
+				r = must(m.PredictSurvival(background, x(name, 9), math.NaN(), 0.95))(t)
+			case KindRecurrent:
+				r = must(m.PredictRecurrent(background, x(name, 9), d.histories[:9], end[:9], 0.95))(t)
+			default:
+				r = must(m.PredictCausal(background, x(name, 9), nil, 0.95))(t)
+			}
+		}
+		return fmt.Sprint(r)
+	}
+	for _, name := range []string{"time", "num_previous", "treatment", "propensity"} {
+		var m, plain fitted
+		out, warned := said(t, func() (err error) { m, err = fit(name, name); return err })
+		if text := fmt.Sprintf("%q is called %q", name, "x_"+name); out != "" || strings.Count(warned, text) != 1 || warned != must(m.FitWarning())(t)+"\n" {
+			t.Error(name, out, warned)
+		}
+		out, warned = said(t, func() (err error) { plain, err = fit(name, "x1"); return err })
+		if out != "" || warned != "" {
+			t.Error(name, out, warned)
+		}
+		if predicted(m, name) != predicted(plain, "x1") {
+			t.Error(name, "changes more than the name")
+		}
+		_, warned = said(t, func() error {
+			loaded, err := UnmarshalAny(must(m.MarshalBinary())(t))
+			if err == nil && predicted(loaded, name) != predicted(m, name) {
+				t.Error(name, "of the loaded model")
+			}
+			return err
+		})
+		if warned != "" {
+			t.Error(name, warned)
+		}
+	}
+	// in a constraint the name is the covariate, and the number 2, after the covariates 0 and 1, the column that the model adds
+	named, plain := must(fit("time", "time", []string{"time", "2"}, []string{"x2"}))(t), must(fit("time", "x1", []string{"x1", "time"}, []string{"x2"}))(t)
+	if predicted(named, "time") != predicted(plain, "x1") {
+		t.Error("the constraint is another")
 	}
 }

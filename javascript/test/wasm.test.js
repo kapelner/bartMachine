@@ -17,6 +17,7 @@ import { nonparametricErrorsSuite } from "./nonparametric_errors.js";
 import { ordinalSuite } from "./ordinal.js";
 import { logLinearSuite } from "./log_linear.js";
 import { modelChecksSuite } from "./model_checks.js";
+import { addedColumnsSuite } from "./added_columns.js";
 
 if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
   const bart = await import("../lib/browser.js");
@@ -42,6 +43,7 @@ if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
     for (const make of Object.values(BACKGROUND_KINDS)) assert.equal((await make(bart, { numSamples: 5, wait: true })).numSamples, 5);
   });
   modelChecksSuite("wasm", bart, { threaded: false });
+  addedColumnsSuite("wasm", bart, { threaded: false });
 } else {
   test("wasm", { skip: "wasm/ was not built" }, () => {});
 }

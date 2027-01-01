@@ -12,13 +12,13 @@ INTERNAL = re.compile(r"std::|vector::|basic_string|bad_alloc|index out of|out o
 
 # Differences that are meant: (data set, model, step, why)
 KNOWN = [
-    ("names_of_the_package", re.compile("survival|competing_risks|recurrent"), "fit", "a factor named time: the languages whose interaction_constraints can name the column that the model adds refuse it, the others fit it as R does"),
+    ("one_row", re.compile("binary|rare_class|ordinal"), "fit", "a class without rows: R fits the model, the other languages refuse it"),
     ("two_rows", re.compile("ordinal"), "fit", "a level without rows: R fits the model, the other languages refuse it"),
 ]
 
 
 def known(language, case, step, text):
-    if language == "stata" and step == "fit" and text.startswith("Stata cannot hold"):  # names, empty strings and numbers that no Stata data set has
+    if language == "stata" and step == "fit" and (text.startswith("Stata cannot hold") or case[0] == "one_row"):  # names, empty strings and numbers that no Stata data set has
         return True
     if language == "octave" and case[0] in ("odd_levels", "rpart_car90"):  # data sets with a level that is the empty string
         return True
@@ -40,8 +40,10 @@ def read(path):
     return cases
 
 
-def same(a, b):
+def same(a, b, no_infinity=False):
     a, b = [float(v) for v in a], [float(v) for v in b]
+    if no_infinity:  # Stata has missing values in their place
+        b = [math.nan if math.isinf(v) else v for v in b]
     if len(a) != len(b):
         return f"{len(a)} numbers, not {len(b)}"
     wrong = [(x, y) for x, y in zip(a, b) if not (x == y or math.isnan(x) and math.isnan(y))]
@@ -58,7 +60,7 @@ def message(step):
     return None, ""
 
 
-def check(r, got):
+def check(r, got, language):
     """(step, kind, text) of everything that is wrong"""
     for how in ("crash", "timeout"):
         if how in got:
@@ -92,7 +94,7 @@ def check(r, got):
             if name not in ours:
                 yield step, "result missing", name
                 continue
-            difference = same(ours[name], values)
+            difference = same(ours[name], values, language == "stata")
             if difference:
                 yield step, f"{name} differs from R's", difference
             elif any(math.isnan(float(v)) for v in values):
@@ -109,7 +111,7 @@ def check(r, got):
         for name, values in got.get("loaded", {}).items() if comparable else ():
             if name in got["training"] and same(values, got["training"][name]):
                 yield "loaded", "the loaded model predicts something else", same(values, got["training"][name])
-        if message(got.get("loaded", {}))[0]:
+        if message(got.get("loaded", {}))[0] and "no models to impute" not in message(got["loaded"])[1]:  # a file does not hold them, as documented
             yield "loaded", "refused", message(got["loaded"])[1]
     if "ok" in got.get("lacking", {}):
         yield "lacking", "predicted rows without a column", ""
@@ -129,7 +131,7 @@ for argument in sys.argv[3:]:
     got = read(path) if os.path.exists(path) else {}
     groups, bad, refused, meant = collections.OrderedDict(), set(), 0, 0
     for number, r in expected.items():
-        found = list(check(r, got[number])) if number in got else [("fit", "the case was not run", "")]
+        found = list(check(r, got[number], language)) if number in got else [("fit", "the case was not run", "")]
         wrong = [w for w in found if not known(language, r["case"], w[0], w[2]) or w[1] in ("crash", "timeout", "the case was not run")]
         meant += len(found) > 0 and not wrong
         refused += not found and "refused" in r["fit"]

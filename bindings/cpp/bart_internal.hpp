@@ -5,6 +5,8 @@
 
 #include "bart_held_out.h"
 
+#include <memory>
+#include <deque>
 #include <atomic>
 #include <functional>
 #include <string>
@@ -129,6 +131,13 @@ struct CheckSubject {
 };
 
 // The same of a model of a treatment's effects
+// A table whose missing values are filled in
+struct FilledTable {
+  Table table;
+  std::deque<std::vector<double>> numbers;
+  std::deque<std::vector<std::int32_t>> codes;
+};
+
 struct CausalSubject {
   bool has_fit = false;
   std::vector<double> treatment, y, propensity, flagged;  // propensity: empty without
@@ -137,6 +146,7 @@ struct CausalSubject {
   double conf_level = 0.95;
   std::vector<TrainingColumn> columns;
   FitOptions propensity_options;                          // of the models of the folds
+  std::function<std::shared_ptr<const FilledTable>(const Table&)> impute;  // of a causal forest that imputed its covariates; else empty
 };
 
 // format(x, digits = digits) in R

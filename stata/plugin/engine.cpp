@@ -90,10 +90,10 @@ EngineOptions::EngineOptions(const Json& given, const std::vector<std::string>& 
     } else if (reals.count(name) > 0) {
       *reals.at(name) = value.number();
     } else if (name == "s_sq_y") {
-      if (value.text() != "mse" && value.text() != "var") {
-        throw Fail(198, "bartmachine: s_sq_y must be \"mse\" or \"var\"");
+      if (value.text() != "mse" && value.text() != "mse_df" && value.text() != "var") {
+        throw Fail(198, "bartmachine: s_sq_y must be \"mse\", \"mse_df\" or \"var\"");
       }
-      o.s_sq_y = value.text() == "var" ? BART_VARIANCE : BART_OLS;
+      o.s_sq_y = value.text() == "var" ? BART_VARIANCE : value.text() == "mse_df" ? BART_OLS_DF : BART_OLS;
     } else if (name == "response_transform") {
       if (value.text() != "none" && value.text() != "log") {
         throw Fail(198, "bartmachine: response_transform must be \"none\" or \"log\"");
@@ -126,7 +126,11 @@ EngineOptions::EngineOptions(const Json& given, const std::vector<std::string>& 
       group_starts_.push_back(0);
       for (const Json& group : value.items()) {
         for (const Json& column : group.items()) {
-          const auto found = std::find(names.begin(), names.end(), column.text());
+          auto found = std::find(names.begin(), names.end(), column.text());
+          if (found == names.end() && column.text().size() < 10 && column.text().find_first_not_of("0123456789") == std::string::npos) {  // no name of a variable: a number, from 1
+            const std::size_t number = std::stoul(column.text());
+            found = number >= 1 && number <= names.size() ? names.begin() + static_cast<std::ptrdiff_t>(number - 1) : found;
+          }
           if (found == names.end()) {
             throw Fail(198, "bartmachine: there is no column \"" + column.text() + "\"");
           }

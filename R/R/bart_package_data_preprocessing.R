@@ -49,6 +49,25 @@ without_matrix_columns = function(data){
 	data
 }
 
+##private: a plain data frame with memory of its own in place of a data.table, which its user can change in place (set(), :=): a model or the cache of the last new data would change with it
+own_data = function(data){
+	if (!inherits(data, "data.table")){
+		return(data)
+	}
+	data = unserialize(serialize(data, NULL))
+	attr(data, ".internal.selfref") = NULL
+	class(data) = "data.frame"
+	data
+}
+
+##private: stops if a column has no name
+check_names_of_columns = function(data, what){
+	none = which(is.na(names(data)) | names(data) == "")
+	if (length(none)){
+		stop("Every column of ", what, " needs a name: column ", paste(none, collapse = ", "), " has none.", call. = FALSE)
+	}
+}
+
 ##private: the data without the columns of these names. data[, setdiff(names(data), dropped)] would also lose the second of two columns of a name
 without_columns = function(data, dropped){
 	keep = !(names(data) %in% dropped)
@@ -105,13 +124,13 @@ pre_process_new_data = function(new_data, bart_machine){
 			new_data[missing, column] = bart_machine$x_j_bar[[column]]
 		}
 	}
-	#a predictor that was a factor in the training data is one here, whatever its type, with every level of the training data
+	#a predictor that was a factor (or text) in the training data is one here, whatever its type, with every level of the training data
 	#(then those not seen in training, whose dummies are ignored with a warning below): a missing value is then missing in the
 	#dummy of every level, as in training. Until 2.3.0 the levels were only those of the new rows, so a missing value was
 	#missing in some dummies and 0 in the others, and a row's prediction depended on which other rows came with it.
 	trained = which(given)
-	for (j in which(vapply(X[trained], is.factor, NA))){
-		training_levels = levels(X[[trained[j]]])
+	for (j in which(vapply(X[trained], function(column) is.factor(column) || is.character(column), NA))){
+		training_levels = levels(as.factor(X[[trained[j]]]))
 		values = as.character(new_data[[j]])
 		new_data[[j]] = factor(values, levels = c(training_levels, setdiff(unique(values[!is.na(values)]), training_levels)))
 	}

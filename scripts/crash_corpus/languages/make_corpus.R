@@ -15,13 +15,16 @@ suppressMessages(library(bartMachine))
 
 # ---- the data sets, as every language can have them: columns of numbers and factors, whose levels are those of some row, sorted by their bytes ----
 
-NOT_FOR_LANGUAGES <- c("types", "matrix_column", "list_column", "missing_as_level", "unused_levels", "ordered_factor", "row_names", "duplicated_names")
+NOT_FOR_LANGUAGES <- c("types", "matrix_column", "list_column", "missing_as_level", "unused_levels", "ordered_factor", "row_names", "duplicated_names",
+  # only R has these types and names, or the lines of the files cannot hold them
+  "complex_column", "raw_column", "nested_data_frame", "factor_in_data_frame", "one_column_matrix", "time_series_column", "as_is_column", "classed_numbers", "named_column", "time_as_list",
+  "classed_data_frame", "named_response", "matrix_response", "empty_name", "missing_name", "factor_all_missing", "names_with_breaks", "levels_with_breaks", "many_rows")
 portable <- function(X) {
   X[] <- lapply(X, function(column) {
-    if (is.factor(column) || is.character(column)) {
+    if ((is.factor(column) || is.character(column)) && !all(is.na(column))) { # without any value, a column has no type in some languages: numbers here
       column <- enc2utf8(as.character(column))
       factor(column, levels = sort(unique(column), method = "radix"))
-    } else as.numeric(column)
+    } else if (is.character(column) || is.factor(column)) rep(NA_real_, length(column)) else as.numeric(column)
   })
   rownames(X) <- NULL
   X
@@ -89,7 +92,7 @@ for (method in c("probit_independent", "probit", "logit", "sequential")) local({
 # the options that all languages have and R's function of the model takes, as in ../models.R
 PLANNED <- c(probit_independent = "multiclass", probit = "multiclass_probit", logit = "multiclass_logit", sequential = "multiclass_sequential")
 model_of_plan <- function(name) { m <- sub("^multiclass_", "", name); if (m %in% names(PLANNED) && startsWith(name, "multiclass_")) PLANNED[[m]] else name }
-NOT_IN_LANGUAGES <- c("use_xoshiro", "flush_indices_to_save_RAM", "mem_cache_for_speed", "keep_leaf_y_avg")
+NOT_IN_LANGUAGES <- c("run_in_sample", "impute_for_lm", "use_xoshiro", "flush_indices_to_save_RAM", "mem_cache_for_speed", "keep_leaf_y_avg")
 
 row_major <- function(m) as.vector(t(m))
 # R's predictions, each a vector: what belongs to the first row first. NULL results are left out
@@ -123,13 +126,14 @@ table_lines <- function(X, what) c(line(what, nrow(X)), vapply(seq_along(X), fun
   column <- X[[j]]
   if (is.factor(column)) line("factor", names(X)[j], nlevels(column), levels(column), ifelse(is.na(column), -1L, as.integer(column) - 1L)) else line("number", names(X)[j], number(column))
 }, ""))
+VECTORS <- c("y", "time", "event", "treatment", "end_time", "exposure", "censored", "num_trees_cvs", "k_cvs", "nu_cvs", "q_cvs", "folds_vec", "cov_prior_vec", "mh_prob_steps") # also if they have one value
 argument_lines <- function(a) unlist(lapply(names(a), function(name) {
   v <- a[[name]]
   if (name == "event_times") return(c(line("events", name, length(v)), vapply(v, function(t) line("of", number(t)), "")))
   if (name == "interaction_constraints") return(c(line("groups", name, length(v)), vapply(v, function(g) line("of", g), "")))
   if (!is.null(attr(v, "levels"))) return(line("classes", name, length(attr(v, "levels")), attr(v, "levels"), as.integer(v)))
   type <- if (is.character(v)) "text" else if (is.logical(v)) "flag" else if (is.integer(v)) "integer" else "real"
-  line(paste0(type, if (length(v) > 1 || name %in% c("y", "num_trees_cvs", "k_cvs", "nu_cvs", "q_cvs", "folds_vec")) "s"), name,
+  line(paste0(type, if (length(v) > 1 || name %in% VECTORS) "s"), name,
     if (is.character(v)) v else if (is.logical(v)) as.integer(v) else number(as.numeric(v)))
 }))
 
@@ -142,13 +146,20 @@ run <- function(case) {
   missing <- anyNA(X)
   options <- SMALL
   picked <- Filter(Negate(is.null), Map(function(values, i) values[[i]], OPTIONS, case$picks[[1]]))
-  picked <- picked[setdiff(names(picked), c(NOT_IN_LANGUAGES, if (spec$fun == "bart_machine_cv") c("num_trees", "sample_k", "sparse", "num_cuts")))]
+  picked <- picked[setdiff(names(picked), c(NOT_IN_LANGUAGES, if (spec$fun == "bart_machine_cv") c("num_trees", "sample_k", "sparse", "num_cuts", "k", "q", "nu", "alpha")))]
   options[names(picked)] <- picked
+  if (options$num_burn_in < 5) options$num_warm_start <- NULL # which is a part of it
   if (spec$fun == "bart_machine_cv") options$num_trees <- NULL
   if (!is.null(options$sample_k)) options$sample_k <- isTRUE(options$sample_k)
   if (!is.null(options$interaction_constraints)) options$interaction_constraints <- if (case$model == "linear_and_groups") NULL else as.list(names(X))
   if (missing && spec$fun != "bart_machine_bcf") options$use_missing_data <- TRUE
   options$seed <- 1000L + case$id
+  # a weight per column of the data, which R takes per column of the matrix
+  weights <- NULL
+  if (!is.null(options$cov_prior_vec)) {
+    weights <- if (is.null(options$missing_indicators) && is.null(options$factor_orders) && case$model != "linear_and_groups") 10^(-3 * (seq_along(X) %% 3))
+    options$cov_prior_vec <- weights
+  }
   quiet <- if (spec$fun %in% c("bart_machine", "bart_machine_extended", "bart_machine_multiclass", "bart_machine_ordinal", "bart_machine_cv", "bart_machine_bcf")) list(verbose = FALSE)
   new <- new_rows(X, isTRUE(options$use_missing_data), a$linear_covariates)
   # without a number and a factor to use, it is a model as any other
@@ -158,7 +169,12 @@ run <- function(case) {
   text <- c(head, prediction_args, table_lines(new$training, "training"), table_lines(new$odd, "odd"), "end")
   written <- function(what, p) vapply(names(p), function(name) line(what, name, number(p[[name]])), "")
   attempt <- function(what, code) tryCatch(suppressWarnings(code), error = function(e) line(what, "refused", gsub("[[:space:]]+", " ", conditionMessage(e))))
-  m <- tryCatch(suppressWarnings(spec$call(X, c(a, options, quiet))), error = identity)
+  of_r <- options
+  if (!is.null(weights)) { # the columns of a factor share its weight
+    matrix <- bartMachine:::data_to_model_matrix(X, FALSE)
+    of_r$cov_prior_vec <- weights[matrix$data_column + 1L] / pmax(1, matrix$num_levels)
+  }
+  m <- tryCatch(suppressWarnings(spec$call(X, c(a, of_r, quiet))), error = identity)
   expected <- line("case", case$id, case$dataset, case$model)
   if (inherits(m, "error")) return(list(text = text, expected = c(expected, line("fit", "refused", gsub("[[:space:]]+", " ", conditionMessage(m))), "end")))
   expected <- c(expected, line("fit", "ok"))
@@ -171,7 +187,7 @@ run <- function(case) {
   list(text = text, expected = c(expected, "end"))
 }
 
-DATASETS_HERE <- lapply(DATASETS[setdiff(names(DATASETS), NOT_FOR_LANGUAGES)], identity)
+DATASETS_HERE <- lapply(DATASETS[setdiff(names(DATASETS), c(NOT_FOR_LANGUAGES, names(LARGE)))], identity)
 chosen <- function(name, all) { v <- option(name); if (is.null(v)) all else intersect(all, strsplit(v, ",")[[1]]) }
 DATASETS_HERE <- DATASETS_HERE[chosen("datasets", names(DATASETS_HERE))]
 for (i in seq_along(DATASETS_HERE)) {

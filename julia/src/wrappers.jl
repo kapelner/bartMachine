@@ -41,7 +41,7 @@ models take both as keywords.
 | | |
 |---|---|
 | `conf_level` | the level of the intervals computed at fitting time (as R's) |
-| `added_weights` | `nothing`, or a prior weight per column the model adds (needs `cov_prior_vec`): causal `treatment` and, with a propensity score, `propensity_score`; survival and competing risks `time`; recurrent `time`, `num_previous`, `time_since`; hurdle none. `interaction_constraints` may name these columns too. |
+| `added_weights` | `nothing`, or a prior weight per column the model adds (needs `cov_prior_vec`): causal `treatment` and, with a propensity score, `propensity_score`; survival and competing risks `time`; recurrent `time`, `num_previous`, `time_since`; hurdle none. `interaction_constraints` may name these columns too, or number them after those of the data. |
 | `binary` | causal: the response is 0/1 and the effects are differences of probabilities |
 | `propensity` | causal: `true` (a model of the treatment estimates the propensity scores), `false` (none), or the scores, one per row |
 | `overlap_rule`, `overlap_cut` | causal: `:sd` or `:chisq`, and its cut (`nothing`: 1 for `:sd`, 0.05 for `:chisq`) |
@@ -132,6 +132,15 @@ function handle(model::BartWrapperModel)
     return model.pointer
 end
 
+# A model that was just built, of bart_machine_bcf() too, with the engine's warning if one of its covariates has another name in the trees: that of a column that the model adds
+function with_fit_warning(model)
+    GC.@preserve model show_warning(engine_text((buffer, size) -> ccall(sym(fit_warning_name(model)), Int32, (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), handle(model), buffer, size)))
+    return model
+end
+fit_warning_name(::BartWrapperModel) = :bart_wrapper_fit_warning
+
+Data(X, model::BartWrapperModel) = as_in_training(Data(X), model)
+
 # f(table, options, wrapper_options, threads) gives the two functions of @both
 function fit_wrapper(f, X, kind::Symbol, progress, stop, wait::Bool, options)
     check_background(wait, progress, stop)
@@ -143,7 +152,7 @@ function fit_wrapper(f, X, kind::Symbol, progress, stop, wait::Bool, options)
     with_table(data) do table
         with_options(o, data, false; added) do c, threads
             with_wrapper_options(w) do cw
-                made = fit_or_start(f(table, c, cw, threads)..., pointer -> BartWrapperModel(pointer, o.num_threads), wait, progress, stop)
+                made = fit_or_start(f(table, c, cw, threads)..., pointer -> with_fit_warning(BartWrapperModel(pointer, o.num_threads)), wait, progress, stop)
             end
         end
     end
@@ -160,7 +169,8 @@ end
 
 Individual and average treatment effects (R's `bart_machine_causal()`): `treatment` is 0 or 1 (or `false`, `true`) per row, `y` the response (0 or 1
 with `binary = true`). `options`: those of [`default_options`](@ref) (`sparse` is off here unless it is given) and [`default_wrapper_options`](@ref). `progress` and `stop` as for
-[`bart_machine`](@ref). `verbose` is accepted here and by the other models built on the fits, as by `bart_machine`, but R prints nothing when it builds them.
+[`bart_machine`](@ref). A covariate of numbers with the name of a column that the model adds (`treatment`, `propensity_score`) is called `x_<name>` in the trees, with a warning; new data keep the
+name, and `interaction_constraints` name the covariate by it, the added column by its number. The same of `time`, `num_previous` and `time_since` in the models below. `verbose` is accepted here and by the other models built on the fits, as by `bart_machine`, but R prints nothing when it builds them.
 So is `wait`: `false` returns a [`BartMachineBuild`](@ref) at once, without `progress` and `stop`.
 """
 function bart_machine_causal(X, treatment::AbstractVector, y::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, wait::Bool = true, options...)
@@ -388,7 +398,7 @@ function StatsAPI.predict(model::BartWrapperModel, X; conf_level::Union{Real, No
 end
 
 function predict_causal(model::BartWrapperModel, X; new_propensity = nothing, conf_level::Real = 0.95, verbose::Bool = false)
-    data = Data(X)
+    data = Data(X, model)
     scores = new_propensity === nothing ? nothing : Float64.(new_propensity)
     scores === nothing || rows("the propensity scores", scores, data)
     with_table(data) do table
@@ -400,7 +410,7 @@ function predict_causal(model::BartWrapperModel, X; new_propensity = nothing, co
 end
 
 function predict_survival(model::BartWrapperModel, X; rmst_horizon = nothing, conf_level::Real = 0.95, verbose::Bool = false)
-    with_table(Data(X)) do table
+    with_table(Data(X, model)) do table
         results(model; new_data = verbose ? (table,) : ()) do m, threads, out
             ccall(sym(:bart_wrapper_event_curves), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Cdouble, Cdouble, Int32, Ref{Ptr{Cvoid}}),
                 m, table, rmst_horizon === nothing ? NaN : rmst_horizon, conf_level, threads, out)
@@ -410,7 +420,7 @@ end
 
 function predict_hurdle(model::BartWrapperModel, X; conf_level::Real = 0.95, seed = nothing, keep_draws::Bool = false, verbose::Bool = false)
     s = seed === nothing ? C_NULL : Ref{Int32}(int32(:seed, seed))
-    with_table(Data(X)) do table
+    with_table(Data(X, model)) do table
         results(model; new_data = verbose ? (table,) : ()) do m, threads, out
             ccall(sym(:bart_wrapper_hurdle), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Cdouble, Ptr{Int32}, Int32, Int32, Ref{Ptr{Cvoid}}),
                 m, table, conf_level, s, keep_draws, threads, out)
@@ -419,7 +429,7 @@ function predict_hurdle(model::BartWrapperModel, X; conf_level::Real = 0.95, see
 end
 
 function predict_count(model::BartWrapperModel, X; conf_level::Real, exposure = nothing, keep_draws::Bool = false, verbose::Bool = false)
-    data = Data(X)
+    data = Data(X, model)
     e = exposure === nothing ? nothing : exposure isa Real ? fill(Float64(exposure), data.num_rows) : Float64.(exposure)
     e === nothing || rows("exposure", e, data)
     with_table(data) do table
@@ -431,7 +441,7 @@ function predict_count(model::BartWrapperModel, X; conf_level::Real, exposure = 
 end
 
 function StatsAPI.predict(model::BartWrapperModel, X, event_times::AbstractVector, end_time::AbstractVector; conf_level::Real = 0.95, verbose::Bool = false)
-    data = Data(X)
+    data = Data(X, model)
     offsets, times, ends = histories(event_times, end_time, data)
     with_table(data) do table
         subjects_from_one(results(model; new_data = verbose ? (table,) : ()) do m, threads, out
@@ -448,8 +458,8 @@ Survival and competing risks: the ratio of the average hazards of `event` over t
 of their sums (last): `mean`, `median`, `lower`, `upper`.
 """
 function bart_machine_hazard_ratio(model::BartWrapperModel, new_data_1, new_data_0; event::Integer = 1, conf_level::Real = 0.95, verbose::Bool = false)
-    with_table(Data(new_data_1)) do t1
-        with_table(Data(new_data_0)) do t0
+    with_table(Data(new_data_1, model)) do t1
+        with_table(Data(new_data_0, model)) do t0
             results(model; new_data = verbose ? (t1, t0) : ()) do m, threads, out
                 ccall(sym(:bart_wrapper_hazard_ratio), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Int32, Cdouble, Int32, Ref{Ptr{Cvoid}}),
                     m, t1, t0, int32(:event, event), conf_level, threads, out)
@@ -621,6 +631,8 @@ mutable struct BartMulticlassModel
     end
 end
 
+Data(X, model::BartMulticlassModel) = as_in_training(Data(X), model)
+
 function Base.close(model::BartMulticlassModel)
     pointer, model.pointer = model.pointer, C_NULL
     ccall(sym(:bart_multiclass_free), Cvoid, (Ptr{Cvoid},), pointer)
@@ -748,7 +760,7 @@ end
 function mcall(f, model::BartMulticlassModel, X; stop = nothing, verbose::Bool = false)
     GC.@preserve model begin
         m = handle(model)
-        with_table(Data(X)) do table
+        with_table(Data(X, model)) do table
             verbose && warn_new_data(:bart_multiclass_new_data_warning, m, table)
             engine((_, _) -> f(m, table, int32(:num_threads, model.num_threads)); stop)
         end

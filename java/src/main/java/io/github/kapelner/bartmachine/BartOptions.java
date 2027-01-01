@@ -19,10 +19,12 @@ import java.util.OptionalInt;
 public final class BartOptions {
     /** From what the rough estimate of the error variance is computed, on which its prior is based. */
     public enum VarianceEstimate {
-        /** The residuals of a linear regression. */
+        /** The mean squared residual of a linear regression or, if that leaves fewer than a fifth of the rows as degrees of freedom, the variance of the response. */
         OLS,
         /** The variance of the response. */
-        VARIANCE
+        VARIANCE,
+        /** The squared residuals of a linear regression divided by its degrees of freedom. */
+        OLS_DF
     }
 
     /** What a regression models (R's {@code response_transform}). */
@@ -144,6 +146,9 @@ public final class BartOptions {
                     int at = data.names().indexOf(name);
                     if (at < 0 && added.contains(name)) {
                         at = data.names().size() + added.indexOf(name);
+                    }
+                    if (at < 0 && name.matches("[0-9]{1,9}") && Integer.parseInt(name) < data.names().size() + added.size()) {
+                        at = Integer.parseInt(name);
                     }
                     columns.add(at < 0 ? data.indexOf(name) : at);
                 }
@@ -777,7 +782,8 @@ public final class BartOptions {
         /**
          * Lets columns interact only within groups.
          *
-         * @param groups the names of the columns of every group; a column may be in several
+         * @param groups the names of the columns of every group; a column may be in several. A column that the model adds, such as {@code time}, can be named
+         *     too; if a covariate has that name, the name is the covariate, and the added column is given by its number from 0, after the covariates, as text ("5")
          * @return this builder
          */
         public Builder interactionConstraints(List<List<String>> groups) {

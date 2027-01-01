@@ -40,7 +40,8 @@ function model = bartMachine(X, y, varargin)
 %     'FactorOrders'        split a factor of many levels by so many random orders of its levels; 0: an indicator per level
 %     'UseMissingData'      let the trees send missing values left or right; without it they are an error
 %     'MissingIndicators'   with UseMissingData, also add a feature that says where each feature is missing
-%     'SSqY'                the estimate for the prior of sigma^2: 'mse' of a linear regression, or 'var', the variance of y
+%     'SSqY'                the estimate for the prior of sigma^2: 'mse' of a linear regression ('var' if that leaves fewer than a
+%                           fifth of the rows as degrees of freedom), 'mse_df', its squared residuals divided by the degrees of freedom, or 'var', the variance of y
 %     'SigSqEst'            that estimate itself, on the scale of y
 %     'ResponseTransform'   'none' (the default), or 'log': a regression of log(y), y above 0, whose predictions, intervals and errors of kFoldCv are on the
 %                           scale of y. The model is a bartmachine.ExtendedModel. For bartMachine, bartMachineExtended, bartMachineCV and kFoldCv

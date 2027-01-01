@@ -92,8 +92,11 @@ export interface ModelOptions {
   useMissingData?: boolean | null;
   /** With `useMissingData`, also add a feature that says where each feature is missing */
   missingIndicators?: boolean | null;
-  /** The estimate for the prior of sigma^2: "mse" of a linear regression, or "var", the variance of y */
-  sSqY?: "mse" | "var" | null;
+  /**
+   * The estimate for the prior of sigma^2: "mse" of a linear regression ("var" if that leaves fewer than a fifth of the rows as degrees of freedom),
+   * "mse_df", its squared residuals divided by the degrees of freedom, or "var", the variance of y
+   */
+  sSqY?: "mse" | "mse_df" | "var" | null;
   /**
    * "log": a regression of log(y), y above 0, whose predictions, intervals and errors of {@link kFoldCv} are on the scale of y. For {@link bartMachine},
    * {@link bartMachineExtended}, {@link bartMachineCV} and {@link kFoldCv}; an error elsewhere. "none" (the default): a model of y
@@ -1157,6 +1160,8 @@ export interface WrapperFitOptions extends ModelOptions, CallOptions, VerboseOpt
 /**
  * Of {@link bartMachineCausal}; every option of the engine's default when it is left out (`sparse`: false). The groups of `interactionConstraints` may name the columns that a
  * model adds ("treatment", "propensity_score"; "time"; "time", "num_previous", "time_since"), or number them after the covariates.
+ * A covariate of numbers may have the name of such a column: it is called "x_<name>" in the features of the model, with a warning (`console.warn`), and new data keep the name. In
+ * `interactionConstraints` the name is then the covariate, and the added column is given by its number.
  */
 export interface CausalFitOptions extends WrapperFitOptions {
   /** y is 0/1 and the effects are differences of P(y = 1). */
@@ -1997,6 +2002,13 @@ export interface BcfFitOptions extends ModelOptions, CallOptions, VerboseOptions
   excludeFlagged?: boolean;
   /** Of the intervals at fitting time (0.95) */
   confLevel?: number;
+  /**
+   * true (the default): missing values of a covariate are imputed. Each covariate that has some is predicted from the other covariates by a {@link bartMachine} model of the rows that have
+   * it, a number by its posterior mean and a factor by its most probable level; never from the treatment or the response, which would bias the effects. These models also impute new data.
+   * The uncertainty of the imputed values is not part of that of the effects. They are in the model, not in its file: a model that was loaded needs new data without missing values.
+   * false: missing values are an error.
+   */
+  impute?: boolean;
 }
 /**
  * A Bayesian causal forest (Hahn, Murray and Carvalho 2020; R: `bart_machine_bcf()`), y = mu(x, propensity) + b(x) treatment + noise, made by {@link bartMachineBcf},
@@ -2040,7 +2052,8 @@ export class BcfModel {
   bartMachineSave(path: string): Promise<void>;
   free(): void;
 }
-/** A Bayesian causal forest. treatment: 0 or 1 per row (both must occur). x: without missing values and without a column called "propensity". */
+/** A Bayesian causal forest. treatment: 0 or 1 per row (both must occur). x: missing values are imputed (see `impute`), and a
+ * covariate of numbers called "propensity", as the column that the model adds, is called "x_propensity" in the trees, with a warning; new data keep the name. */
 export function bartMachineBcf(x: Data, treatment: ArrayLike<number>, y: ArrayLike<number>, options: BcfFitOptions & { wait: false }): Promise<BartMachineBuild<BcfModel>>;
 export function bartMachineBcf(x: Data, treatment: ArrayLike<number>, y: ArrayLike<number>, options?: BcfFitOptions): Promise<BcfModel>;
 

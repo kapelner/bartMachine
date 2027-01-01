@@ -68,6 +68,9 @@ def cases():
 
 def fit(case, X, num_threads):
     a = dict(case["arguments"])
+    for name in ("cov_prior_vec", "linear_covariates"):  # a weight, or a name, alone is a vector too
+        if name in a and not isinstance(a[name], list):
+            a[name] = [a[name]]
     function = getattr(bm, case["function"])
     if "nu_cvs" in a:
         a["nu_q_cvs"] = list(zip(a.pop("nu_cvs"), a.pop("q_cvs")))
@@ -128,7 +131,8 @@ def attempt(what, action):
     try:
         return action()
     except Exception as e:  # the package's own errors; a crash ends the process
-        internal = isinstance(e, (AttributeError, IndexError, KeyError, NameError, AssertionError, ZeroDivisionError, UnicodeError))
+        unknown = isinstance(e, TypeError) and ("there is no option" in str(e) or "unexpected keyword argument" in str(e))  # an argument of the corpus
+        internal = unknown or isinstance(e, (AttributeError, IndexError, KeyError, NameError, AssertionError, ZeroDivisionError, UnicodeError))
         say(what, "error" if internal else "refused", f"{type(e).__name__}: {e}" if internal else e)
         return None
 

@@ -300,7 +300,8 @@ class TestExtended < Minitest::Test
 
   def test_the_defaults_of_a_causal_forest
     defaults = BartMachine.default_bcf_options
-    assert_equal [200, 500, 1000, 50, 0.25, 3.0, 2.0], defaults.values_at(:num_trees, :num_burn_in, :num_samples, :num_effect_trees, :effect_alpha, :effect_beta, :effect_k)
+    assert_equal [200, 500, 1000, 50, 0.25, 3.0, 2.0, true],
+                 defaults.values_at(:num_trees, :num_burn_in, :num_samples, :num_effect_trees, :effect_alpha, :effect_beta, :effect_k, :impute)
     model = BartMachine.bart_machine_bcf(X, DATA["treatment"], Y, propensity: X["x1"], num_burn_in: 5, num_samples: 10, num_chains: 1)
     assert_equal [200, 50], [model.num_trees, model.num_effect_trees]
   end

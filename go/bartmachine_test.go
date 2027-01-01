@@ -195,6 +195,7 @@ func TestEveryOptionReachesTheEngine(t *testing.T) {
 		"NumWarmStart":           func(o *Options) { o.NumWarmStart = 3 },
 		"FactorOrders":           func(o *Options) { o.FactorOrders = 4 },
 		"SSqY":                   func(o *Options) { o.SSqY = Variance },
+		"SSqY of OLSDf":          func(o *Options) { o.SSqY = OLSDf },
 		"SigSqEst":               func(o *Options) { o.SigSqEst = 2 },
 		"Seed":                   func(o *Options) { o.Seed = Seed(4) },
 		"UseMissingData":         func(o *Options) { o.UseMissingData = true },

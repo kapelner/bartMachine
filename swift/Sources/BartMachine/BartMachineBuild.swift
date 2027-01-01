@@ -369,13 +369,13 @@ extension Bart {
     private static func builtWrapper(_ build: OpaquePointer) throws -> WrapperModel {
         var model: OpaquePointer?
         try check(bart_build_wrapper(build, &model))
-        return try WrapperModel(model!)
+        return try WrapperModel.fitted(model!)
     }
 
     private static func builtBcf(_ build: OpaquePointer) throws -> BcfModel {
         var model: OpaquePointer?
         try check(bart_build_bcf(build, &model))
-        return BcfModel(model!)
+        return try BcfModel.fitted(model!)
     }
 
     // ---- three or more classes

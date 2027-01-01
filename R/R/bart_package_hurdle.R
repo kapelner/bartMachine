@@ -44,6 +44,7 @@
 #' @export
 bart_machine_hurdle = function(X, y, log_transform = TRUE, conf_level = 0.95, ..., wait = TRUE){
 	assert_flag(wait)
+	X = own_data(X)
 	settings = wrapper_settings(list(...), X)
 	columns = wrapper_columns(X, allow_missing = settings$arguments$use_missing_data)
 	assert_numeric(y, lower = 0, finite = TRUE, any.missing = FALSE, len = nrow(X))

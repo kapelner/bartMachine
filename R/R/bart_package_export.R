@@ -352,8 +352,8 @@ export_feature_map = function(bart_machine){
 			level_places[[column]] = matrix(data_to_model_matrix(one_of_each, FALSE, orders)$data, length(levs), dimnames = list(levs, orders))
 			next
 		}
-		map = rbind(map, data.frame(name = paste(column, levs, sep = "_"), kind = "dummy", source = column, level = levs,
-			stringsAsFactors = FALSE))
+		map = rbind(map, data.frame(name = paste(rep(column, length(levs)), levs, sep = "_"), kind = rep("dummy", length(levs)), source = rep(column, length(levs)), level = levs,
+			stringsAsFactors = FALSE)) #no levels if every value of the factor is missing
 	}
 	for (feature in features[-seq_len(nrow(map))]){
 		if (startsWith(feature, "M_") && substring(feature, 3) %in% map$name){
@@ -490,10 +490,8 @@ bart_machine_import = function(file){
 	categorical = which(training$is_factor | training$is_character)
 	by_position = anyDuplicated(training$name) > 0 #the levels are in the order of the columns
 	X = lapply(seq_len(nrow(training)), function(j){
-		if (training$is_factor[j]){
+		if (training$is_factor[j] || training$is_character[j]){ #a text as the factor that it is for the trees, so that its levels are known
 			factor(character(0), levels = exported$features$factor_levels[[if (by_position) match(j, categorical) else training$name[j]]])
-		} else if (training$is_character[j]){
-			character(0)
 		} else {
 			numeric(0)
 		}

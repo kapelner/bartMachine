@@ -1,0 +1,57 @@
+# What the package can do with a model, for the step "functions" of the crash corpus (crash_corpus.R): every function with the smallest settings that do something. Each is called with
+# the model m, its covariates X, the response y as the model got it (a factor for a classification) and some rows of them. A refusal is no failure: many are for some kinds of model only.
+LITTLE <- list(num_trees = 5, num_burn_in = 10, num_samples = 20)
+little <- function(f, ...) do.call(f, c(list(...), LITTLE))
+last <- function(X) ncol(X)
+
+FUNCTIONS <- list(
+  bart_machine_convergence_diagnostics = function(m, X, y, rows) { print(d <- bart_machine_convergence_diagnostics(m, verbose = FALSE)); d },
+  plot_convergence_diagnostics = function(m, X, y, rows) plot_convergence_diagnostics(m, verbose = FALSE),
+  get_var_counts_over_chain = function(m, X, y, rows) list(get_var_counts_over_chain(m), get_var_counts_over_chain(m, type = "trees")),
+  get_var_props_over_chain = function(m, X, y, rows) get_var_props_over_chain(m, type = "trees"),
+  investigate_var_importance = function(m, X, y, rows) investigate_var_importance(m, num_replicates = 2, num_trees = 5, verbose = FALSE),
+  interaction_investigator = function(m, X, y, rows) interaction_investigator(m, num_replicates = 2, num_trees = 5, verbose = FALSE),
+  pd_plot = function(m, X, y, rows) pd_plot(m, 1, verbose = FALSE),
+  pd_plot_of_last = function(m, X, y, rows) pd_plot(m, names(X)[last(X)], levs = c(0.1, 0.5), prop_data = 0.5, verbose = FALSE),
+  plot_y_vs_yhat = function(m, X, y, rows) { plot_y_vs_yhat(m, credible_intervals = TRUE, verbose = FALSE); plot_y_vs_yhat(m, X[rows, , drop = FALSE], y[rows], prediction_intervals = TRUE, verbose = FALSE) },
+  check_assumption_error_normality = function(m, X, y, rows) check_assumption_error_normality(m),
+  check_assumption_homoskedasticity = function(m, X, y, rows) check_assumption_homoskedasticity(m, num_permutations = 3, num_trees = 5, seed = 1),
+  check_assumption_independence = function(m, X, y, rows) check_assumption_independence(m, num_permutations = 9, bart_permutations = 3, num_trees = 5, seed = 1),
+  check_calibration = function(m, X, y, rows) print(check_calibration(m, k_folds = 2, seed = 1)),
+  check_calibration_of_new_data = function(m, X, y, rows) print(check_calibration(m, new_data = X[rows, , drop = FALSE], new_y = y[rows], num_bins = 2)),
+  check_posterior_predictive = function(m, X, y, rows) print(check_posterior_predictive(m, num_draws = 20, seed = 1)),
+  check_systematic_error_regions = function(m, X, y, rows) print(check_systematic_error_regions(m, num_sign_flips = 9, k_folds = 2, seed = 1)),
+  check_extrapolation = function(m, X, y, rows) print(check_extrapolation(m, X[rows, , drop = FALSE])),
+  cov_importance_test = function(m, X, y, rows) cov_importance_test(m, covariates = 1, num_permutations = 3, verbose = FALSE),
+  omnibus_test = function(m, X, y, rows) cov_importance_test(m, num_permutations = 3, verbose = FALSE),
+  linearity_test = function(m, X, y, rows) little(linearity_test, X = X, y = y, num_permutations = 3, verbose = FALSE),
+  var_selection_by_permute = function(m, X, y, rows) suppressWarnings(var_selection_by_permute(m, num_replicates = 2, num_permutations = 3, num_trees = 5, verbose = FALSE)),
+  var_selection_by_permute_cv = function(m, X, y, rows)
+    suppressWarnings(var_selection_by_permute_cv(m, k_folds = 2, num_replicates = 1, num_permutations = 3, num_trees = 5, num_trees_final = 5, verbose = FALSE)),
+  k_fold_cv = function(m, X, y, rows) little(k_fold_cv, X, y, k_folds = 2, use_missing_data = anyNA(X, recursive = TRUE)),
+  rmse_by_num_trees = function(m, X, y, rows) rmse_by_num_trees(m, num_trees = c(2, 5), num_replicates = 1, verbose = FALSE),
+  extract_raw_node_data = function(m, X, y, rows) extract_raw_node_data(m, g = 1),
+  node_prediction_training_data_indices = function(m, X, y, rows) list(node_prediction_training_data_indices(m), node_prediction_training_data_indices(m, X[rows, , drop = FALSE])),
+  get_projection_weights = function(m, X, y, rows) get_projection_weights(m, X[rows, , drop = FALSE]),
+  bart_machine_get_posterior = function(m, X, y, rows) bart_machine_get_posterior(m, X[rows, , drop = FALSE], verbose = FALSE),
+  bart_machine_get_sd_posterior = function(m, X, y, rows) bart_machine_get_sd_posterior(m, X[rows, , drop = FALSE]),
+  get_error_density = function(m, X, y, rows) get_error_density(m),
+  get_cutpoints = function(m, X, y, rows) get_cutpoints(m),
+  get_linear_part = function(m, X, y, rows) get_linear_part(m),
+  get_sigsqs = function(m, X, y, rows) get_sigsqs(m, plot_hist = TRUE, verbose = FALSE),
+  log_predictive_density = function(m, X, y, rows) log_predictive_density(m, k_folds = 2, seed = 1),
+  bart_predict_for_test_data = function(m, X, y, rows) bart_predict_for_test_data(m, X[rows, , drop = FALSE], y[rows], verbose = FALSE),
+  predict_class = function(m, X, y, rows) predict(m, X[rows, , drop = FALSE], type = "class", verbose = FALSE),
+  summary_held_out = function(m, X, y, rows) summary(m, new_data = X[rows, , drop = FALSE], new_y = y[rows]),
+  bartMachineArr = function(m, X, y, rows) predict_bartMachineArr(bartMachineArr(m, R = 2), X[rows, , drop = FALSE]),
+  bart_machine_aft_survival = function(m, X, y, rows) bart_machine_aft_survival(m, X[rows, , drop = FALSE], times = c(0.5, 1, 2)),
+  bart_machine_hazard_ratio = function(m, X, y, rows) bart_machine_hazard_ratio(m, X[rows, , drop = FALSE], X[rev(rows), , drop = FALSE]),
+  check_survival_predictions = function(m, X, y, rows) print(check_survival_predictions(m, k_folds = 2, seed = 1)),
+  check_causal_assumptions = function(m, X, y, rows) print(check_causal_assumptions(m, k_folds = 2, seed = 1)),
+  tidy = function(m, X, y, rows) generics::tidy(m),
+  glance = function(m, X, y, rows) generics::glance(m),
+  augment = function(m, X, y, rows) generics::augment(m),
+  saveRDS = function(m, X, y, rows) { file <- tempfile(); saveRDS(m, file); predict(readRDS(file), X[rows, , drop = FALSE]) },
+  widest_and_narrowest_intervals = function(m, X, y, rows) lapply(c(0.001, 0.999), function(l) calc_credible_intervals(m, X[rows, , drop = FALSE], conf_level = l)),
+  prediction_intervals_by_draws = function(m, X, y, rows) calc_prediction_intervals(m, X[rows, , drop = FALSE], num_draws_per_row = 20)
+)

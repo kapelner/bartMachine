@@ -137,7 +137,7 @@ final class ModelTest extends TestCase
         $changes = [
             ['alpha' => 0.5], ['beta' => 1.0], ['k' => 5.0], ['q' => 0.5], ['nu' => 10.0], ['mhProbSteps' => [1, 1, 5]], ['thin' => 2], ['numCuts' => 5],
             ['dispersedStarts' => true], ['changeAnyNode' => true], ['sampleK' => true], ['sparse' => false], ['numWarmStart' => 3], ['factorOrders' => 4],
-            ['varianceEstimate' => VarianceEstimate::Variance], ['sigSqEst' => 9.0], ['seed' => 3], ['covPriorVec' => [1, 1, 50]],
+            ['varianceEstimate' => VarianceEstimate::Variance], ['varianceEstimate' => VarianceEstimate::OlsDf], ['sigSqEst' => 9.0], ['seed' => 3], ['covPriorVec' => [1, 1, 50]],
             ['covPriorVec' => ['group' => 50, 'x1' => 1, 'x2' => 1]], ['interactionConstraints' => [['x1'], ['x2', 'group']]],
         ];
         $bytes = [];
@@ -146,7 +146,7 @@ final class ModelTest extends TestCase
             $bytes[] = $other->toBytes();
             self::assertFalse($before === end($bytes), json_encode($change));
         }
-        self::assertTrue($bytes[17] === $bytes[18], 'weights by name are those by place');
+        self::assertTrue($bytes[18] === $bytes[19], 'weights by name are those by place');
     }
 
     public function testConstraintsHold(): void

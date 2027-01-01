@@ -77,11 +77,11 @@ The options of a model with their defaults, which are the engine's. Every functi
 | `factor_orders` | 0: an indicator per level of a factor; otherwise a factor becomes so many random orders of its levels |
 | `use_missing_data` | let the trees send missing values left or right; without it missing values are an error |
 | `missing_indicators` | also let the trees split on whether a value is missing |
-| `s_sq_y` | `:ols` or `:variance`: what sigma^2 is estimated with (regression) |
+| `s_sq_y` | what sigma^2 is estimated with (regression). `:ols`: the mean squared residual of a linear regression or, if that leaves fewer than a fifth of the rows as degrees of freedom, the variance of the response; `:ols_df`: the squared residuals of a linear regression divided by its degrees of freedom; `:variance`: the variance of the response |
 | `sig_sq_est` | an estimate of sigma^2 to use instead; `nothing`: compute it |
 | `seed` | the seed of the random numbers; `nothing`: a different model every time |
 | `cov_prior_vec` | how often each column of the data is tried for splits, relative to the others; `nothing`: equally |
-| `interaction_constraints` | groups of names of columns that may interact, such as `[["x1"], ["x2", "x3"]]`; empty: all may |
+| `interaction_constraints` | groups of names of columns (or numbers, from 1) that may interact, such as `[["x1"], ["x2", "x3"]]`; empty: all may |
 | `keep_leaf_y_avg` | the kept trees also hold the average response of the training rows in every leaf; it changes no draw, and the model file never holds them |
 | `response_transform` | `:none`, or `:log`: a regression of log(y), y > 0, whose predictions, intervals and errors of [`k_fold_cv`](@ref) are on the scale of y; for [`bart_machine`](@ref), [`bart_machine_extended`](@ref), [`bart_machine_cv`](@ref) and [`k_fold_cv`](@ref), and an error elsewhere |
 | `quantile` | a probability strictly between 0 and 1: a regression of that quantile of y instead of its mean, such as 0.5 for the median (quantile BART); `nothing`: the mean. For [`bart_machine`](@ref), [`bart_machine_extended`](@ref) and [`k_fold_cv`](@ref), whose errors are then the check loss, and an error elsewhere. Not to be confused with `q` |
@@ -104,7 +104,7 @@ function options_of(c::COptions)
         (name => getfield(c, name) != 0 for name in FLAGS)...,
         sample_k = c.sample_k < 0 ? nothing : c.sample_k != 0,
         sparse = c.sparse < 0 ? nothing : c.sparse != 0,
-        s_sq_y = c.s_sq_y == 1 ? :variance : :ols,
+        s_sq_y = (:ols, :variance, :ols_df)[c.s_sq_y + 1],
         response_transform = c.response_transform == 1 ? :log : :none,
         k = isnan(c.k) ? nothing : c.k,
         quantile = isnan(c.quantile) ? nothing : c.quantile,
@@ -143,6 +143,13 @@ function error_prior_parts(given)
     return map(name -> Float64(get(parts, name, NaN)), ERROR_PRIOR)
 end
 
+# The position of a column that an interaction group has: its name, which is the covariate if the model adds a column of that name too, or its number, those of the added columns after the data's
+member(data::Data, name, added) = position(data, name, added)
+function member(data::Data, j::Integer, added)
+    1 <= j <= length(data.columns) + length(added) || throw(ArgumentError("interaction_constraints: there is no column $j"))
+    return Int(j)
+end
+
 """
 Calls `f(options, num_threads)` with the options of C for a model of `data`. `added`: the columns that a model built on the fits adds after those
 of the data, which interaction groups may name.
@@ -154,10 +161,10 @@ function with_options(f, o::NamedTuple, data::Data, classification::Bool; added 
     starts, members = Int32[0], Int32[]
     for group in o.interaction_constraints
         group isa Union{AbstractString, Symbol} && throw(ArgumentError("interaction_constraints must be groups of names, such as [[\"x1\"], [\"x2\", \"x3\"]]"))
-        append!(members, (position(data, name, added) - 1 for name in group))
+        append!(members, (member(data, column, added) - 1 for column in group))
         push!(starts, length(members))
     end
-    o.s_sq_y in (:ols, :variance) || throw(ArgumentError("s_sq_y must be :ols or :variance"))
+    o.s_sq_y in (:ols, :ols_df, :variance) || throw(ArgumentError("s_sq_y must be :ols, :ols_df or :variance"))
     o.response_transform in (:none, :log) || throw(ArgumentError("response_transform must be :none or :log"))
     length(o.mh_prob_steps) == 3 || throw(ArgumentError("mh_prob_steps must have three probabilities"))
     isempty(members) && push!(members, 0)  # never NULL, which C would refuse
@@ -167,7 +174,7 @@ function with_options(f, o::NamedTuple, data::Data, classification::Bool; added 
             d.size, classification, int32(:num_trees, o.num_trees), int32(:num_burn_in, o.num_burn_in), int32(:num_samples, o.num_samples),
             o.alpha, o.beta, o.k === nothing ? NaN : o.k, o.q, o.nu, Tuple(Float64.(collect(o.mh_prob_steps))), int32(:num_chains, o.num_chains), int32(:thin, o.thin),
             int32(:num_cuts, o.num_cuts), o.dispersed_starts, o.change_any_node, o.sample_k === nothing ? d.sample_k : Int32(o.sample_k), o.sparse === nothing ? d.sparse : Int32(o.sparse), int32(:num_warm_start, o.num_warm_start),
-            int32(:factor_orders, o.factor_orders), o.use_missing_data, o.missing_indicators, o.s_sq_y === :variance ? 1 : 0,
+            int32(:factor_orders, o.factor_orders), o.use_missing_data, o.missing_indicators, o.s_sq_y === :variance ? 1 : o.s_sq_y === :ols_df ? 2 : 0,
             o.sig_sq_est === nothing ? NaN : o.sig_sq_est, o.seed !== nothing, o.seed === nothing ? 0 : int32(:seed, o.seed),
             o.cov_prior_vec === nothing ? C_NULL : pointer(weights), length(starts) - 1,
             length(starts) == 1 ? C_NULL : pointer(starts), length(starts) == 1 ? C_NULL : pointer(members), o.keep_leaf_y_avg, o.response_transform === :log,
