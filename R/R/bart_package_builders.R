@@ -123,14 +123,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		if (!inherits(Xy, "data.frame")){
 			stop(paste("The training data Xy must be a data frame."), call. = FALSE)	
 		}
-		y = Xy[, ncol(Xy)]
-		for (cov in 1 : (ncol(Xy) - 1)){
-			if (colnames(Xy)[cov] == ""){
-				colnames(Xy)[cov] = paste("V", cov, sep = "")
-			}
-		}
-		X = as.data.frame(Xy[, 1 : (ncol(Xy) - 1)])
-		colnames(X) = colnames(Xy)[1 : (ncol(Xy) - 1)]
+		parts = split_Xy(Xy)
+		y = parts$y
+		X = parts$X
 	}
 	
 	#make sure it's a data frame
@@ -631,6 +626,18 @@ confusion_matrix = function(counts, y_levels){
 	m
 }
 
+##private: the response and the predictors of Xy: the response is the column named y or, as ever, the last one if there is none of that name
+split_Xy = function(Xy){
+	if (ncol(Xy) < 2){
+		stop("Xy must have a column of the response, named \"y\", and at least one predictor.", call. = FALSE)
+	}
+	at = match("y", names(Xy), nomatch = ncol(Xy))
+	X = as.data.frame(Xy)[-at]
+	unnamed = which(names(X) == "")
+	names(X)[unnamed] = paste0("V", unnamed)
+	list(X = X, y = as.data.frame(Xy)[[at]])
+}
+
 ##private: what the functions that build many models from the data and settings of one (see src/bart_refits.h) hand to the engine
 
 ##the response as the engine takes it: 1 for the first level of a classification model's response
@@ -772,9 +779,9 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		if (!inherits(Xy, "data.frame")){
 			stop(paste("The training data Xy must be a data frame."), call. = FALSE)	
 		}
-		y = Xy$y
-		Xy$y = NULL
-		X = Xy
+		parts = split_Xy(Xy)
+		y = parts$y
+		X = parts$X
 	}	
 	if (!is.null(folds_vec) & !inherits(folds_vec, "integer")){
 		stop("folds_vec must give the fold of each row: a vector of integers, one per row of X.", call. = FALSE)  

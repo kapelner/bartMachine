@@ -247,6 +247,19 @@ test_that("the estimate of sigma^2 is the variance of the response if the regres
 	expect_equal(c(largest(23, "mse"), largest(24, "mse"), largest(24, "mse_df"), largest(23, "var")), c(of_regression(23), of_mean, of_regression(24), of_mean), tolerance = 1e-8)
 })
 
+test_that("the response of Xy is the column named y, wherever it is", {
+	expected = predict(fit_cc(X_cc, y_cc), X_cc, verbose = FALSE)
+	of = function(Xy, fun = bartMachine, ...) predict(fun(Xy = Xy, num_trees = 5, num_burn_in = 10, num_samples = 20, num_chains = 1, seed = 1, verbose = FALSE, ...), X_cc, verbose = FALSE)
+	last = of(cbind(X_cc, y = y_cc))
+	expect_identical(of(cbind(y = y_cc, X_cc)), last)
+	expect_identical(of(cbind(X_cc[1], y = y_cc, X_cc[-1])), last)
+	expect_identical(of(cbind(X_cc, response = y_cc)), last) #without such a name the last one, as ever
+	cv = function(Xy) of(Xy, function(num_trees, ...) bartMachineCV(..., num_trees_cvs = num_trees, k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), k_folds = 2))
+	expect_identical(cv(cbind(y = y_cc, X_cc)), cv(cbind(X_cc, y = y_cc)))
+	expect_identical(cv(cbind(X_cc, yield = y_cc)), cv(cbind(X_cc, y = y_cc)))
+	expect_error(bartMachine(Xy = data.frame(y = y_cc), verbose = FALSE), "at least one predictor")
+})
+
 test_that("a data.table that is changed in place changes neither the model nor a later prediction", {
 	skip_if_not_installed("data.table") #not a dependency, not even a suggested one
 	as_data_table = getExportedValue("data.table", "as.data.table")
