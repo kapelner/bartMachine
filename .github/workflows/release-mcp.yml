@@ -5,7 +5,7 @@
 #   tag mcp-vX.Y.Z         also publish: to PyPI and npm by trusted publishing, and the extensions as assets of a GitHub release. The tag must be the
 #                          version of mcp/python/src/bartmachine_mcp/__init__.py, which the manifests share (mcp/python/tests/test_units.py)
 #
-# The Python server depends on bartmachine from PyPI, so the package must be published first (python-v2.3.0): until then only the tests, which compile
+# The Python server depends on bartmachine from PyPI, so the package must be published first (python-v2.4.0): until then only the tests, which compile
 # python/, can pass. The npm package carries the WebAssembly build and does not need the package bartmachine on npm.
 #
 # Maintainer setup, once: on PyPI a pending trusted publisher (project bartmachine-mcp, workflow release-mcp.yml, environment pypi). npm has no pending

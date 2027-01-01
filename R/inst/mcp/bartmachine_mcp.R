@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 # bartMachine MCP server: exposes fitting, prediction, intervals, importance, diagnostics, tests and partial dependence, and the
 # causal, survival, hurdle and count models, as tools of the Model Context Protocol, so agents that don't write R can use
-# bartMachine. Transport: stdio (one JSON-RPC message per line). Needs R, bartMachine (>= 2.3.0) and jsonlite. Installed with the
+# bartMachine. Transport: stdio (one JSON-RPC message per line). Needs R, bartMachine (>= 2.4.0) and jsonlite. Installed with the
 # package (inst/mcp/) and started by bartMachine::mcp_serve(); see mcp/README.md in the repository for the client configuration.
 #
 #   Rscript -e "bartMachine::mcp_serve()"    serve on stdin / stdout (or: Rscript <this file>)
@@ -12,14 +12,14 @@
 # objects or an object of columns) or from a CSV file. Nothing but protocol messages is ever written to stdout: the package's own
 # output goes to stderr.
 
-options(bartMachine.verbose = FALSE)   # quiet mode (bartMachine >= 2.3.0): no messages from building or predicting
+options(bartMachine.verbose = FALSE)   # quiet mode: no messages from building or predicting
 suppressPackageStartupMessages({
   library(jsonlite)
   invisible(utils::capture.output(library(bartMachine)))
 })
-SERVER_VERSION <- "0.2.0"
-if (utils::packageVersion("bartMachine") < "2.3.0") {
-  cat("bartmachine_mcp.R needs bartMachine >= 2.3.0; this is ", as.character(utils::packageVersion("bartMachine")), "\n", sep = "", file = stderr())
+SERVER_VERSION <- "0.3.0"
+if (utils::packageVersion("bartMachine") < "2.4.0") {
+  cat("bartmachine_mcp.R needs bartMachine >= 2.4.0; this is ", as.character(utils::packageVersion("bartMachine")), "\n", sep = "", file = stderr())
   quit(status = 1)
 }
 threads <- suppressWarnings(as.integer(Sys.getenv("BARTMACHINE_MCP_THREADS", "2")))
@@ -750,7 +750,7 @@ TOOLS <- list(
       s <- model_summary(a$model_id, fit)
       text <- utils::capture.output(numbers <- if (inherits(fit, "bartMachine")) summary(fit) else print(fit))
       if (inherits(fit, "bartMachine")) {
-        s$summary <- numbers                                        # the numbers summary() prints, by name (bartMachine >= 2.3.0)
+        s$summary <- numbers                                        # the numbers summary() prints, by name
         s$inclusion <- safe(utils::head(generics_tidy(fit), 20))
       }
       c(s, list(printed_summary = paste(text, collapse = "\n")))

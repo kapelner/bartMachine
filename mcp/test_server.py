@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Tests of a bartMachine MCP server over stdio: starts it, calls every tool, and checks the answers; exits 1 on the first failure.
 
-  python3 mcp/test_server.py                             the R server (needs bartMachine >= 2.3.0 and jsonlite on R's library path, e.g.
+  python3 mcp/test_server.py                             the R server (needs bartMachine >= 2.4.0 and jsonlite on R's library path, e.g.
                                                          R_LIBS=<library>); MCP_TEST_SCRIPT=<file> tests a script instead
   python3 mcp/test_server.py COMMAND [ARGUMENT...]       the server that COMMAND starts: bartmachine-mcp, node mcp/javascript/bin/bartmachine-mcp.js
 
 What only the R server has is tested there, and elsewhere that the server says so. mcp/test_servers.sh tests all three servers."""
 import base64, json, math, os, random, shutil, struct, subprocess, sys, tempfile, zlib
 
-# as an MCP client starts it: the server installed with the package (bartMachine >= 2.3.0); MCP_TEST_SCRIPT=<file> tests a script instead
+# as an MCP client starts it: the server installed with the package (bartMachine >= 2.4.0); MCP_TEST_SCRIPT=<file> tests a script instead
 command = sys.argv[1:] or (["Rscript", os.environ["MCP_TEST_SCRIPT"]] if os.environ.get("MCP_TEST_SCRIPT") else ["Rscript", "-e", "bartMachine::mcp_serve()"])
 proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
 next_id = 0

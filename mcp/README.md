@@ -5,7 +5,7 @@ without writing code. There are three, with the same tools on the same engine, a
 
 | Server | Start | Needs | Has |
 |---|---|---|---|
-| R | `Rscript -e "bartMachine::mcp_serve()"` | R, bartMachine (>= 2.3.0), jsonlite | every tool |
+| R | `Rscript -e "bartMachine::mcp_serve()"` | R, bartMachine (>= 2.4.0), jsonlite | every tool |
 | Python (`python/`) | `uvx bartmachine-mcp` | [uv](https://docs.astral.sh/uv/) | every tool, but no RDS files (see below); several threads |
 | JavaScript (`javascript/`) | `npx -y bartmachine-mcp` | Node 20 or later | the same as Python; one thread, nothing to compile (WebAssembly) |
 
@@ -122,7 +122,7 @@ installs Python and the package with uv).
 
 ### R
 
-Install R, then the package and jsonlite. That is the whole setup: the server comes with the package (bartMachine >= 2.3.0) and is
+Install R, then the package and jsonlite. That is the whole setup: the server comes with the package (bartMachine >= 2.4.0) and is
 started by `bartMachine::mcp_serve()`; there is nothing to clone or download.
 
 ```r
