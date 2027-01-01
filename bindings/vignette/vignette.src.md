@@ -297,7 +297,7 @@ From a checkout of the repository: `cd ruby; bundle install; bundle exec rake co
 <!-- only php -->
 The [README](../README.md) says where the native library comes from, and the [guide](guide.md) is a shorter introduction; this vignette is the long
 one. The code below is one script that uses
-`Kapelner\BartMachine\{Bart, DataTable, Interactions, Matrix, Model, Options, Plots, Response, VariableImportance}`, run with `php -d ffi.enable=1`.
+`Kapelner\BartMachine\{AssumptionChecks, Bart, BcfModel, BcfOptions, CountType, CvOptions, DataTable, ExtendedModel, ExtendedOptions, Interactions, Matrix, Model, MulticlassModel, MulticlassOptions, Options, Plots, Response, ResponseTransform, VariableImportance, WrapperOptions}`, run with `php -d ffi.enable=1`.
 
 <!-- end only -->
 <!-- only java -->
@@ -5651,7 +5651,7 @@ fn power(v: f64) -> String {
 <!-- end only -->
 <!-- only go -->
 ```go
-naturalValues := Must(natural.SummaryValues()).Values
+naturalValues := Must(natural.SummaryValues(0.5)).Values
 fmt.Printf("rhat %.6e sampling_error %.6e\n", naturalValues.Values("rhat")[0], naturalValues.Values("sampling_error")[0])
 ```
 <!-- output -->

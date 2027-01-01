@@ -60,7 +60,8 @@ composer require kapelner/bartmachine
 
 The [README](../README.md) says where the native library comes from, and the [guide](guide.md) is a shorter introduction; this vignette is the long
 one. The code below is one script that uses
-`Kapelner\BartMachine\{Bart, DataTable, Interactions, Matrix, Model, Options, Plots, Response, VariableImportance}`, run with `php -d ffi.enable=1`.
+`Kapelner\BartMachine\{AssumptionChecks, Bart, BcfModel, BcfOptions, CountType, CvOptions, DataTable, ExtendedModel, ExtendedOptions, Interactions, Matrix, Model, MulticlassModel, MulticlassOptions, Options, Plots, Response, ResponseTransform, VariableImportance, WrapperOptions}`,
+run with `php -d ffi.enable=1`.
 
 
 The original article (Kapelner and Bleich 2016) has been cited by about 400 works. Those that used the R package applied it, for instance, to choosing

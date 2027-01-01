@@ -1334,7 +1334,7 @@ last message above, the $\hat{R}$ of $f(\mathbf{x})$ and the sampling error are 
 is of at most 20,000 of its draws.)
 
 ```go
-naturalValues := Must(natural.SummaryValues()).Values
+naturalValues := Must(natural.SummaryValues(0.5)).Values
 fmt.Printf("rhat %.6e sampling_error %.6e\n", naturalValues.Values("rhat")[0], naturalValues.Values("sampling_error")[0])
 ```
 <!-- R: 1553 -->
