@@ -1,6 +1,6 @@
 # Reverse-dependency check before a CRAN release, by hand only.
 #
-# The job "revdep" runs R CMD check on the sources of every CRAN package that uses bartMachine, twice: with the bartMachine on CRAN
+# The job "revdep" runs R CMD check on the sources of every package on CRAN and Bioconductor (IntegratedLearner) that uses bartMachine, twice: with the bartMachine on CRAN
 # ("old") and with this checkout ("new") (scripts/revdep/check_packages.sh), one job per package, and prints what differs. A check that did
 # not run fails the job. (Until January 2027 revdepcheck did this; it took the Linux binaries of Posit's package manager for
 # sources, so that it checked nothing and the run was green all the same.)
@@ -26,6 +26,10 @@
 on:
   workflow_dispatch:
     inputs:
+      packages:
+        description: 'The packages to check, as JSON; without vivid the direct runs are left out'
+        default: '["bartMan", "bartXViz", "condvis2", "evalITR", "IntegratedLearner", "MachineShop", "SuperLearner", "tidytreatment", "vivid"]'
+        type: string
       java_opts:
         description: 'JAVA_TOOL_OPTIONS for the checks (empty = as on CRAN)'
         default: ''
@@ -41,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [bartMan, bartXViz, condvis2, evalITR, MachineShop, SuperLearner, tidytreatment, vivid]
+        package: ${{ fromJSON(inputs.packages) }}
     runs-on: ubuntu-latest
     name: R CMD check of ${{ matrix.package }}
     timeout-minutes: 180
@@ -81,7 +85,8 @@ jobs:
       - name: Suggested packages, as far as they can be had
         run: |
           package <- Sys.getenv("PACKAGE")
-          db <- available.packages(repos = "https://cloud.r-project.org")
+          if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager")
+          db <- available.packages(repos = c("https://cloud.r-project.org", BiocManager::repositories()[c("BioCsoft", "BioCann", "BioCexp")]))
           wanted <- setdiff(intersect(tools::package_dependencies(package, db, which = c("LinkingTo", "Suggests"))[[1]], rownames(db)), "bartMachine")
           if (!requireNamespace("pak", quietly = TRUE)) install.packages("pak")
           ok <- tryCatch({ pak::pkg_install(wanted, upgrade = FALSE, ask = FALSE); TRUE }, error = function(e) { message(conditionMessage(e)); FALSE })
@@ -95,7 +100,7 @@ jobs:
           Rscript -e 'install.packages("bartMachine", lib = Sys.getenv("LIB_OLD"), dependencies = FALSE)'
           R CMD INSTALL --no-test-load -l "$LIB_NEW" R
           for l in "$LIB_OLD" "$LIB_NEW"; do R_LIBS="$l" Rscript -e 'cat(format(packageVersion("bartMachine")), dirname(find.package("bartMachine")), "\n")'; done | tee revdep-results/versions.txt
-          Rscript -e 'download.packages(Sys.getenv("PACKAGE"), "sources", repos = "https://cloud.r-project.org", type = "source")'
+          Rscript -e 'download.packages(Sys.getenv("PACKAGE"), "sources", repos = c("https://cloud.r-project.org", BiocManager::repositories()["BioCsoft"]), type = "source")'
           if tar -xOzf sources/*.tar.gz "$PACKAGE/DESCRIPTION" | grep '^Built:'; then echo "::error::this is a built package, not its sources"; exit 1; fi
         env:
           LIB_OLD: ${{ runner.temp }}/lib_old
@@ -128,6 +133,7 @@ jobs:
           retention-days: 30
 
   direct:
+    if: contains(inputs.packages, 'vivid')
     runs-on: ubuntu-latest
     name: revdep-direct
     timeout-minutes: 120
