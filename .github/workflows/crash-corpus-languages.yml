@@ -66,8 +66,7 @@ jobs:
       - name: The headers that the engine needs (bindings/vendor.py), so that no other job needs R
         run: |
           python3 bindings/vendor.py "$RUNNER_TEMP/engine"
-          mkdir -p headers/eigen headers/boost headers/dqrng
-          cp -r "$RUNNER_TEMP/engine/include/Eigen" headers/eigen/
+          mkdir -p headers/boost headers/dqrng
           cp -r "$RUNNER_TEMP/engine/include/boost" headers/boost/
           cp "$RUNNER_TEMP/engine/include/xoshiro.h" "$RUNNER_TEMP/engine/include/mystdint.h" headers/dqrng/
       - uses: actions/upload-artifact@v7
@@ -95,7 +94,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: corpus
-      - run: echo "BART_INCLUDE_DIRS=$PWD/headers/eigen;$PWD/headers/boost;$PWD/headers/dqrng" >> "$GITHUB_ENV"
+      - run: echo "BART_INCLUDE_DIRS=$PWD/headers/boost;$PWD/headers/dqrng" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'

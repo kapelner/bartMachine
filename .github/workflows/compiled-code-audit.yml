@@ -34,7 +34,7 @@ jobs:
           # /usr/bin/perf only starts the version of the running kernel, which the runner may not have
           perf=$(find /usr/lib/linux-tools* -name perf -type f | head -1)
           mkdir -p "$RUNNER_TEMP/bin" && ln -s "$perf" "$RUNNER_TEMP/bin/perf" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          Rscript -e 'install.packages(c("RcppEigen", "BH", "sitmo", "dqrng"))'
+          Rscript -e 'install.packages(c("BH", "sitmo", "dqrng"))'
 
       - name: Profile and look at the code
         id: audit
