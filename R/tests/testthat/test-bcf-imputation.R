@@ -13,6 +13,21 @@ with_missing$x3[1:15] = NA
 with_missing$b[10:20] = NA
 with_missing$g[30:40] = NA
 
+test_that("the models that impute do not keep the training data", {
+	size = function(n){
+		X = as.data.frame(matrix(rnorm(n * 20), n))
+		X$text = rep(c("u", "v"), n / 2)
+		X$text[n] = NA
+		for (j in 1:4) X[j, j] = NA
+		m = do.call(bart_machine_bcf, c(list(X = X, treatment = rep(0:1, n / 2), y = rnorm(n), num_effect_trees = 2, verbose = FALSE), few))
+		new = X[c(1:4, n), ]
+		new$text[2] = "w" #not in the training data
+		expect_length(suppressWarnings(bcf_effects(m, new))$cate, 5)
+		length(serialize(m$imputation, NULL))
+	}
+	expect_lt(size(6000), 1.5 * size(600)) #the trees of both have about the same size. The data alone would be 10 times as large
+})
+
 test_that("missing covariates are imputed from the other covariates, never from the treatment or the response", {
 	m = bcf_im(with_missing)
 	filled = bartMachine:::bcf_training_covariates(m)
