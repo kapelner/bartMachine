@@ -12,7 +12,7 @@ corrected <- function(new, trained, version, wrapper) {
   dummies <- unlist(Map(function(name, l) if (length(l)) paste0(name, "_", c(l, "order_1")), names(trained), levels))
   if (version < "2.3.0" && missing(is.factor)) "missing values of a factor" else if (missing(is.character)) "missing values of a text column" else
     if (anyDuplicated(c(names(trained), dummies))) "columns that share a name" else
-      if (wrapper && any(vapply(names(new), function(n) length(levels[[n]]) > 0 && !all(as.character(new[[n]]) %in% c(levels[[n]], NA)), NA))) "a level that training did not have"
+      if (wrapper && "propensity" %in% names(trained)) "a covariate with the name of a column of the model" else if (wrapper && any(vapply(names(new), function(n) length(levels[[n]]) > 0 && !all(as.character(new[[n]]) %in% c(levels[[n]], NA)), NA))) "a level that training did not have"
 }
 
 if (!exists("SUITES")) { # the old version writes
@@ -29,6 +29,7 @@ if (!exists("SUITES")) { # the old version writes
   for (e in parse(file.path(corpus, "crash_corpus.R"), keep.source = FALSE)) # odd_rows() and the small arguments of a fit
     if (is.call(e) && identical(e[[1]], as.name("<-")) && as.character(e[[2]])[1] %in% c("odd_rows", "arguments_of", "numbers_in")) eval(e)
   cases <- expand.grid(model = if (java) c("regression", "binary") else OLD_MODELS, dataset = names(DATASETS), stringsAsFactors = FALSE)
+  cases <- cases[!cases$dataset %in% c("empty_name", "missing_name"), ] # columns without a name are refused now
   if (java) cases <- cases[!cases$dataset %in% c("list_column", "complex_column", "raw_column", "time_as_list"), ] # columns that were taken by mistake and are refused now
   seed <- if (length(arguments) > 1) as.integer(arguments[2]) else 1L
   set_bart_machine_num_cores(if (java) 1 else 2)

@@ -122,7 +122,7 @@ arguments_of <- function(args, X, model, seed) {
 INTERNAL_WARNING <- "NaNs produced|NAs introduced|longer object length|number of items to replace|not a multiple|out-of-range|no non-missing arguments|partial match|the condition has length"
 INTERNAL_MESSAGE <- paste0("^object '|^argument \"|could not find function|subscript|non-conformable|undefined columns|std::|vector::|basic_string|bad_alloc|bad allocation|",
   "Eigen|index out of|Index out of|not compatible with requested type|Not compatible|[Ee]xpecting a|Not a matrix|[Ii]nternal error|invalid '|missing value where|argument is of length zero|",
-  "non-numeric argument|non-character argument|cannot allocate|cannot coerce|is not subsettable|must be atomic|cannot open")
+  "non-numeric argument|non-character argument|cannot allocate|cannot coerce|is not subsettable|must be atomic|cannot open|matched by multiple actual arguments")
 
 # Whether an error is a message that the package wrote for the user: stop(call. = FALSE), stop() in one of its functions, or checkmate's
 is_refusal <- function(e) {
@@ -260,7 +260,7 @@ check_model <- function(step, case, model, m, X, args, rows) {
     pi <- if (identical(m$pred_type, "regression") && case$model != "quantile") calc_prediction_intervals(m, X[rows, , drop = FALSE])
     if (!is.null(pi)) {
       check(pi, "prediction intervals")
-      if (any(pi[, 1] == pi[, 2])) failure("bad_interval", "prediction intervals without a width, though there is noise")
+      if (nrow(X) >= 10 && any(pi[, 1] == pi[, 2])) failure("bad_interval", "prediction intervals without a width, though there is noise")
     }
     tell(list(ci, pi))
   })

@@ -65,7 +65,7 @@ run_stopped <- function(case, note) {
   num_samples <- built$num_samples
   if (isTRUE(num_samples < 5000)) analyse(step, model, m, X, data$y, rows, setdiff(chosen_functions, "node_prediction_training_data_indices")) # memory: draws x trees x rows^2
   # not as documented: the propensity scores and the cross-validation of a shorter run are others, and so is a second forest if a chain was left out
-  comparable <- !case$model %in% c("causal", "causal_binary", "cv") && (case$model != "heteroskedastic" || identical(as.numeric(built$num_chains), as.numeric(args$num_chains)))
+  comparable <- !case$model %in% c("causal", "causal_binary", "cv") && (!case$model %in% c("heteroskedastic", "bcf") || identical(as.numeric(built$num_chains), as.numeric(args$num_chains)))
   if (!is.null(all) && comparable && !is.null(num_samples) && num_samples < 20000) step("shorter_run", {
     args[names(built)] <- built
     must_be_same(model$predict(fit(args), X, seq_len(nrow(X))), all, paste("the stopped model and a run of", num_samples, "draws"))

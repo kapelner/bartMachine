@@ -91,7 +91,7 @@ has a chain per thread. All others keep their defaults. A matrix is written colu
 | `check_assumption_homoskedasticity` | | `statistic`, `p_value`, `residuals` |
 | `check_assumption_independence` | the order n, ..., 1; `num_permutations = 9`, `bart_permutations = 3` | `statistic`, `p_value` |
 | `check_assumption_error_normality` | | `statistic`, `p_value` (compared to 1e-9) |
-| `check_calibration` | `num_bins = 5` | `statistic`, `p_value`, `folds` (from 0), `pit` or `p_hat` |
+| `check_calibration` | `num_bins = 5` | `statistic`, `p_value`, `folds` (from 1), `pit` or `p_hat` |
 | `log_predictive_density` | | `log_density`, `se`, `mean`, `pointwise` |
 | `check_posterior_predictive` | `mean`, `variance`, `min`, `max`; `num_draws = 20` | `observed`, `mean`, `lower`, `upper`, `p_value`, `replicated` |
 | `check_systematic_error_regions` | `num_sign_flips = 9` | `n`, `mean_error`, `lower`, `upper`, `statistic`, `p_value`, `share_of_mse`, `errors` |
