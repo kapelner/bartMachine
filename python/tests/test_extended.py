@@ -93,7 +93,9 @@ def test_the_models_are_rs(name, fitted, tmp_path):
         assert model.log_response == name.startswith("of_log")
         predictions = model.predict(new, keep_draws=True, num_threads=2)
         check("", predictions)
-        assert set(predictions) - set(want) <= {"class_draws"}
+        assert set(predictions) - set(want) <= {"class_draws", "y_hat", "unreliable_means"}
+        if "y_hat" in predictions:
+            assert predictions["y_hat"].tolist() == predictions["mean"].tolist()
         if model.heteroskedastic:
             assert same(model.bart_machine_get_sd_posterior(new, num_threads=2), want["sd_draws"])
         else:
