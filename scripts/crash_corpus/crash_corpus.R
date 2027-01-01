@@ -26,6 +26,10 @@
 #   print      print() and summary() work
 #   doubled    fitted again with every number of X twice as large, and for some models also y: the predictions are exactly the same, or twice as large. Only
 #              without the linear regression of s_sq_y = "mse", whose last bits change, and for data that are neither huge nor tiny
+#   xy         for one case in CHECKED_EVERY: fitted to one data frame Xy, with the response first: exactly the same (class bartMachine)
+#   printing   for another: fitted with verbose, serialize and debug_log on, and the pictures of the trees: exactly the same (class bartMachine)
+#   impute     causal forests with impute = FALSE: a refusal if values are missing, else exactly the same
+#   classes    the predicted classes of a two-class model are those of its probabilities and prob_rule_class
 #   background built with wait = FALSE: exactly the same
 #   fn:<name>  three of the functions that analyse a model (functions.R), chosen at random for every case, so that over the cases all meet all kinds of data and models
 #   threads    fitted again on one thread, the predictions are exactly the same
@@ -45,6 +49,7 @@ listed <- function(text) if (is.null(text)) NULL else strsplit(text, ",", fixed 
 FAILURES <- c("crash", "timeout", "error", "internal_warning", "not_finite", "mismatch", "bad_interval", "refused_plain", "refused_later")
 SEED <- as.integer(option("seed", "1"))
 FRESH_SESSION_EVERY <- 10L
+CHECKED_EVERY <- 5L
 here <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])))
 source(file.path(here, "openml.R"), encoding = "UTF-8")
 source(file.path(here, "data.R"), encoding = "UTF-8")
@@ -87,7 +92,7 @@ make_cases <- function(seed) {
 }
 
 options_of <- function(picks) Filter(Negate(is.null), Map(function(values, i) values[[i]], OPTIONS, picks))
-text_of <- function(args) paste(names(args), vapply(args, function(a) paste(deparse(a), collapse = ""), ""), sep = " = ", collapse = ", ")
+text_of <- function(args) paste(names(args), vapply(args, function(a) if (is.function(a)) "<made of the data>" else paste(deparse(a), collapse = ""), ""), sep = " = ", collapse = ", ")
 
 # The arguments that only this kind of model has: each with a value other than its default in about a third of the cases, none where all options are at their defaults
 own_arguments <- function(model, seed, picks) {
@@ -178,7 +183,8 @@ run_steps <- function(case, picks, note) {
   data <- DATASETS[[case$dataset]]()
   X <- data$X
   own <- own_arguments(model, seed, picks)
-  args <- c(arguments_of(options_of(picks), X, model, seed), own)
+  with_own <- function(args, X, y) c(args, lapply(own, function(value) if (is.function(value)) value(X, y) else value))
+  args <- with_own(arguments_of(options_of(picks), X, model, seed), X, data$y)
   fit <- function() { set.seed(seed); model$fit(X, data$y, args) }
   rows <- unique(round(seq(1, nrow(X), length.out = min(5, nrow(X)))))
   is_bart <- identical(model$kind, "bart")
@@ -187,7 +193,7 @@ run_steps <- function(case, picks, note) {
   refit <- function() { # refused options are refused on plain data too
     set.seed(seed)
     plain <- DATASETS$plain()
-    e <- tryCatch({ model$fit(plain$X, plain$y, c(arguments_of(options_of(picks), plain$X, model, seed), own)); NULL }, error = identity)
+    e <- tryCatch({ model$fit(plain$X, plain$y, with_own(arguments_of(options_of(picks), plain$X, model, seed), plain$X, plain$y)); NULL }, error = identity)
     !is.null(e) && is_refusal(e)
   }
   step <- function(name, code) {
@@ -290,6 +296,35 @@ run_steps <- function(case, picks, note) {
     set.seed(seed)
     of_twice <- model$fit(twice(X), if (scales) 2 * data$y else data$y, args)
     must_be_same(model$predict(of_twice, twice(X), seq_len(nrow(X))), (if (scales) 2 else 1) * all, "the data twice as large")
+  })
+  again <- function(change = list()) { now <- args; now[names(change)] <- change; set.seed(seed); model$fit(X, data$y, now) }
+  if (!is.null(all) && is_bart && case$id %% CHECKED_EVERY == 0L) step("xy", {
+    GIVEN_AS_XY <<- TRUE
+    on.exit(GIVEN_AS_XY <<- FALSE, add = TRUE)
+    must_be_same(model$predict(again(), X, seq_len(nrow(X))), all, "fitted to Xy and to X and y")
+  })
+  if (!is.null(all) && is_bart && case$id %% CHECKED_EVERY == 1L) step("printing", {
+    flags <- if (startsWith(case$model, "cv")) list(verbose = TRUE) else list(verbose = TRUE, debug_log = TRUE, serialize = TRUE)
+    if (!startsWith(case$model, "cv") && !identical(m$pred_type, "multiclass") && !isTRUE(args$soft_splits) && case$model != "soft_splits") flags$print_tree_illustrations <- TRUE
+    folder <- tempfile("pictures")
+    dir.create(folder)
+    before <- setwd(folder)
+    on.exit({ setwd(before); unlink(folder, recursive = TRUE) }, add = TRUE)
+    utils::capture.output(loud <- again(flags))
+    must_be_same(model$predict(loud, X, seq_len(nrow(X))), all, "printing and silent")
+    if (isTRUE(flags$print_tree_illustrations) && length(list.files(folder, "^BART_sample_")) == 0) failure("mismatch", "no pictures of the trees")
+  })
+  if (!is.null(all) && startsWith(case$model, "bcf")) step("impute", {
+    refusal <- NULL
+    plain_fit <- tryCatch(again(list(impute = FALSE)), error = function(e) { if (!is_refusal(e)) stop(e); refusal <<- conditionMessage(e); NULL })
+    if (anyNA(X, recursive = TRUE)) { if (is.null(refusal)) failure("mismatch", "missing values were accepted with impute = FALSE") }
+    else if (!is.null(refusal)) failure("mismatch", "impute = FALSE was refused without missing values: ", refusal)
+    else must_be_same(model$predict(plain_fit, X, seq_len(nrow(X))), all, "with impute and without, nothing missing")
+  })
+  if (!is.null(all) && identical(m$pred_type, "classification")) step("classes", {
+    classes <- predict(m, X, type = "class", verbose = FALSE)
+    by_rule <- ifelse(as.numeric(all) > m$prob_rule_class, m$y_levels[1], m$y_levels[2])
+    if (!identical(as.character(classes), as.character(by_rule))) failure("mismatch", sum(as.character(classes) != by_rule), " classes are not those of the probabilities")
   })
   if (!is.null(all) && !startsWith(case$model, "cv")) step("background", {
     build <- { set.seed(seed); model$fit(X, data$y, c(args, list(wait = FALSE))) }

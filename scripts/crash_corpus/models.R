@@ -62,11 +62,26 @@ counts_of <- function(y) stats::rpois(length(y), 3 * rank(y) / length(y))
 first_numeric <- function(X) Find(function(name) is.numeric(X[[name]]) && is.null(dim(X[[name]])) && !anyNA(X[[name]]) && all(is.finite(X[[name]])), names(X))
 first_factor <- function(X) Find(function(name) is.factor(X[[name]]) && !anyNA(X[[name]]), names(X))
 
+# bartMachine() or bartMachineCV() of X and y, or (GIVEN_AS_XY, the step "xy") of one data frame with the response as its first column
+GIVEN_AS_XY <- FALSE
+fit_as_given <- function(X, y, ..., CV = FALSE) {
+  fun <- if (CV) bartMachineCV else bartMachine
+  if (GIVEN_AS_XY) fun(Xy = cbind(data.frame(y = y), X), ...) else fun(X, y, ...)
+}
 fit_bart <- function(response, ...) {
   fixed <- list(...)
-  structure(function(X, y, args) do.call(bartMachine, c(list(X = X, y = response(y)), fixed, args)), response = response)
+  structure(function(X, y, args) do.call(fit_as_given, c(list(X = X, y = response(y)), fixed, args)), response = response)
 }
 as_is <- function(y) y
+# Values of own that depend on the data
+folds_of_odd_sizes <- function(X, y) sample(c(1:3, rep(5L, max(0L, length(y) - 3L))))[seq_along(y)]
+folds_in_order <- function(X, y) rep_len(1:3, length(y))
+scores_between <- function(X, y) seq(0.02, 0.98, length.out = length(y))
+scores_at_the_ends <- function(X, y) rep_len(c(0, 1, 0.5), length(y))
+# The effects at new rows: a model that was given propensity scores needs theirs too
+given_scores <- function(m, X) if (is.null(m$propensity_model) && !is.null(m$propensity)) rep_len(c(0.3, 0.9), nrow(X))
+predict_causal <- function(m, X, rows) predict(m, X, new_propensity = given_scores(m, X))
+predict_bcf <- function(m, X, rows) bcf_effects(m, X, propensity = given_scores(m, X))
 predict_plain <- function(m, X, rows) predict(m, X)
 quiet_predict <- function(m, X, rows) predict(m, X, verbose = FALSE)
 
@@ -85,20 +100,20 @@ MODELS <- list(
     own = list(error_prior = list(list(max_clusters = 2), list(nu = 3, q = 0.5, mean_scale = 2), list(power = 0), list(concentration = 1)))),
   soft_splits = list(kind = "bart", fit = fit_bart(as_is, soft_splits = TRUE),
     no = c("use_missing_data", "missing_indicators", "interaction_constraints", "num_cuts", "change_any_node", "dispersed_starts", "num_warm_start", "keep_leaf_y_avg"), save = FALSE),
-  censored = list(kind = "bart", fit = function(X, y, args) do.call(bartMachine, c(list(X = X, y = y, censored = flag_of(-seq_along(y)) == 1), args))),
+  censored = list(kind = "bart", fit = function(X, y, args) do.call(fit_as_given, c(list(X = X, y = y, censored = flag_of(-seq_along(y)) == 1), args))),
   interval_censored = list(kind = "bart", fit = function(X, y, args) { # a third observed, a third in an interval, a third only known to be above y
     width <- rep(c(0, 1, Inf), length.out = length(y)) * max(stats::sd(y), 1e-300)
     width[is.nan(width)] <- 0
-    do.call(bartMachine, c(list(X = X, y = y, y_upper = y + width), args))
+    do.call(fit_as_given, c(list(X = X, y = y, y_upper = y + width), args))
   }),
   linear_and_groups = list(kind = "bart", linear = first_numeric, fit = function(X, y, args) {
     args$linear_covariates <- first_numeric(X)
     args$random_intercepts <- first_factor(X)
     args$interaction_constraints <- NULL
-    do.call(bartMachine, c(list(X = X, y = y), args))
+    do.call(fit_as_given, c(list(X = X, y = y), args))
   }),
-  binary = list(kind = "bart", fit = fit_bart(function(y) classes_of(y, 2))),
-  rare_class = list(kind = "bart", fit = fit_bart(rare_class_of)),
+  binary = list(kind = "bart", fit = fit_bart(function(y) classes_of(y, 2)), own = list(prob_rule_class = list(0.1, 0.9))),
+  rare_class = list(kind = "bart", fit = fit_bart(rare_class_of), own = list(prob_rule_class = list(0.02, 0.9))),
   ordinal = list(kind = "bart", fit = fit_bart(function(y) factor(classes_of(y, 3), ordered = TRUE))),
   ordinal_cloglog = list(kind = "bart", fit = fit_bart(function(y) factor(classes_of(y, 3), ordered = TRUE), ordinal_link = "cloglog"), no = NO_FOREST_EXTRAS),
   multiclass = list(kind = "bart", fit = fit_bart(function(y) classes_of(y, 3))),
@@ -108,17 +123,17 @@ MODELS <- list(
   multiclass_sequential = list(kind = "bart", fit = fit_bart(function(y) classes_of(y, 3), multiclass_method = "sequential"), own = list(class_order = list(c("C", "A", "B")))),
   cv = list(kind = "bart", fit = function(X, y, args) {
     args[c("num_trees", "sample_k", "sparse", "num_cuts", "k", "q", "nu", "alpha")] <- NULL
-    do.call(bartMachineCV, c(list(X = X, y = y, num_trees_cvs = c(5, 10), k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), k_folds = 2), args))
-  }, own = list(loss_function = list("log_density"), alpha_cvs = list(c(0.5, 0.95)), search = list("random", "halving", "bayesopt"), search_budget = list(3), cv_chain_share = list(0.5),
+    do.call(fit_as_given, c(CV = TRUE, list(X = X, y = y, num_trees_cvs = c(5, 10), k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), k_folds = 2), args))
+  }, own = list(folds_vec = list(folds_of_odd_sizes, folds_in_order), loss_function = list("log_density"), alpha_cvs = list(c(0.5, 0.95)), search = list("random", "halving", "bayesopt"), search_budget = list(3), cv_chain_share = list(0.5),
     share_models = list(FALSE), num_cuts_cvs = list(list(NULL, 10)), sample_k_cvs = list(c(FALSE, TRUE)), sparse_cvs = list(c(TRUE, FALSE)), heteroskedastic_cvs = list(c(FALSE, TRUE), TRUE))),
   cv_binary = list(kind = "bart", fit = function(X, y, args) {
     args[c("num_trees", "sample_k", "sparse", "num_cuts", "k", "q", "nu", "alpha", "s_sq_y", "sig_sq_est")] <- NULL
-    do.call(bartMachineCV, c(list(X = X, y = classes_of(y, 2), num_trees_cvs = c(5, 10), k_cvs = c(1, 2), k_folds = 2), args))
-  }, own = list(loss_function = list("Log", "misclassification"), search = list("random", "halving", "bayesopt"), search_budget = list(3), sample_k_cvs = list(c(FALSE, TRUE)), sparse_cvs = list(c(TRUE, FALSE)))),
+    do.call(fit_as_given, c(CV = TRUE, list(X = X, y = classes_of(y, 2), num_trees_cvs = c(5, 10), k_cvs = c(1, 2), k_folds = 2), args))
+  }, own = list(folds_vec = list(folds_of_odd_sizes, folds_in_order), loss_function = list("Log", "misclassification"), search = list("random", "halving", "bayesopt"), search_budget = list(3), sample_k_cvs = list(c(FALSE, TRUE)), sparse_cvs = list(c(TRUE, FALSE)))),
   cv_multiclass = list(kind = "bart", fit = function(X, y, args) {
     args[c("num_trees", "sample_k", "sparse", "num_cuts", "k", "q", "nu", "alpha", "s_sq_y", "sig_sq_est")] <- NULL
-    do.call(bartMachineCV, c(list(X = X, y = classes_of(y, 3), num_trees_cvs = c(5, 10), k_cvs = 2, k_folds = 2), args))
-  }, own = list(loss_function = list("Log", "misclassification"), alpha_cvs = list(c(0.5, 0.95)), multiclass_method = list("sequential", "logit", "probit"))),
+    do.call(fit_as_given, c(CV = TRUE, list(X = X, y = classes_of(y, 3), num_trees_cvs = c(5, 10), k_cvs = 2, k_folds = 2), args))
+  }, own = list(folds_vec = list(folds_of_odd_sizes, folds_in_order), loss_function = list("Log", "misclassification"), alpha_cvs = list(c(0.5, 0.95)), multiclass_method = list("sequential", "logit", "probit"))),
   poisson = list(own = list(prior_sd = list(0.1, 5), conf_level = list(0.5)), fit = function(X, y, args) do.call(bart_machine_count, c(list(X = X, y = counts_of(y)), args)), no = c(NO_WRAPPER, NO_FOREST_EXTRAS, "s_sq_y", "q", "nu", "sig_sq_est", "impute_for_lm"), verbose = FALSE),
   negative_binomial = list(own = list(prior_sd = list(0.1, 5), dispersion_prior = list(c(1, 1), c(50, 0.1)), conf_level = list(0.5)), fit = function(X, y, args)
     do.call(bart_machine_count, c(list(X = X, y = counts_of(y), family = "negative_binomial", exposure = seq_along(y) / length(y)), args)), no = c(NO_WRAPPER, NO_FOREST_EXTRAS, "s_sq_y", "q", "nu", "sig_sq_est", "impute_for_lm"), verbose = FALSE,
@@ -132,18 +147,18 @@ MODELS <- list(
   recurrent = list(own = list(num_time_points = list(2L, 4L), conf_level = list(0.5)), fit = function(X, y, args)
     do.call(bart_machine_recurrent, c(list(X = X, event_times = lapply(times_of(y), function(t) which(stats::runif(t) < 0.4)), end_time = times_of(y)), args)), no = NO_WRAPPER, verbose = FALSE,
     predict = function(m, X, rows) predict(m, X, event_times = m$event_times[rows], end_time = m$end_time[rows])),
-  causal_confounded = list(own = list(propensity = list(FALSE), overlap_rule = list("chisq"), overlap_cut = list(0.01, 3), exclude_flagged = list(TRUE), method = list("bcf"), conf_level = list(0.5)),
-    fit = function(X, y, args) do.call(bart_machine_causal, c(list(X = X, treatment = treatment_from(X, y), y = y), args)), no = NO_WRAPPER, verbose = FALSE),
-  causal = list(own = list(propensity = list(FALSE), sparse_covariates_only = list(TRUE), conf_level = list(0.5)), fit = function(X, y, args) do.call(bart_machine_causal, c(list(X = X, treatment = noisy_flag_of(y), y = y), args)), no = NO_WRAPPER, verbose = FALSE),
-  causal_binary = list(own = list(propensity = list(FALSE), event_level = list("A", "B"), overlap_rule = list("chisq"), exclude_flagged = list(TRUE)), fit = function(X, y, args) do.call(bart_machine_causal, c(list(X = X, treatment = noisy_flag_of(y), y = classes_of(y, 2)), args)), no = NO_WRAPPER, verbose = FALSE),
-  bcf_confounded = list(own = list(effect_alpha = list(0.95), effect_beta = list(0, 8), effect_k = list(0.1, 20)), fit = function(X, y, args) {
+  causal_confounded = list(own = list(propensity = list(FALSE, scores_between, scores_at_the_ends), overlap_rule = list("chisq"), overlap_cut = list(0.01, 3), exclude_flagged = list(TRUE), method = list("bcf"), conf_level = list(0.5)),
+    fit = function(X, y, args) do.call(bart_machine_causal, c(list(X = X, treatment = treatment_from(X, y), y = y), args)), no = NO_WRAPPER, verbose = FALSE, predict = predict_causal),
+  causal = list(own = list(propensity = list(FALSE, scores_between, scores_at_the_ends), sparse_covariates_only = list(TRUE), conf_level = list(0.5)), fit = function(X, y, args) do.call(bart_machine_causal, c(list(X = X, treatment = noisy_flag_of(y), y = y), args)), no = NO_WRAPPER, verbose = FALSE, predict = predict_causal),
+  causal_binary = list(own = list(propensity = list(FALSE, scores_between, scores_at_the_ends), event_level = list("A", "B"), overlap_rule = list("chisq"), exclude_flagged = list(TRUE)), fit = function(X, y, args) do.call(bart_machine_causal, c(list(X = X, treatment = noisy_flag_of(y), y = classes_of(y, 2)), args)), no = NO_WRAPPER, verbose = FALSE, predict = predict_causal),
+  bcf_confounded = list(own = list(effect_alpha = list(0.95), effect_beta = list(0, 8), effect_k = list(0.1, 20), propensity = list(scores_between, scores_at_the_ends)), fit = function(X, y, args) {
     args$num_effect_trees <- 5L
     do.call(bart_machine_bcf, c(list(X = X, treatment = treatment_from(X, y), y = y), args))
-  }, no = setdiff(names(OPTIONS), c("num_chains", "num_trees", "keep_leaf_y_avg", "num_burn_in", "num_samples", "alpha", "beta", "k", "q", "nu")), missing_values = FALSE, predict = function(m, X, rows) bcf_effects(m, X)),
-  bcf = list(own = list(effect_alpha = list(0.95), effect_beta = list(0, 8), effect_k = list(0.1, 20)), fit = function(X, y, args) {
+  }, no = setdiff(names(OPTIONS), c("num_chains", "num_trees", "keep_leaf_y_avg", "num_burn_in", "num_samples", "alpha", "beta", "k", "q", "nu")), missing_values = FALSE, predict = predict_bcf),
+  bcf = list(own = list(effect_alpha = list(0.95), effect_beta = list(0, 8), effect_k = list(0.1, 20), propensity = list(scores_between, scores_at_the_ends)), fit = function(X, y, args) {
     args$num_effect_trees <- 5L
     do.call(bart_machine_bcf, c(list(X = X, treatment = noisy_flag_of(y), y = y), args))
-  }, no = setdiff(names(OPTIONS), c("num_chains", "num_trees", "keep_leaf_y_avg", "num_burn_in", "num_samples", "alpha", "beta", "k", "q", "nu")), missing_values = FALSE, predict = function(m, X, rows) bcf_effects(m, X))
+  }, no = setdiff(names(OPTIONS), c("num_chains", "num_trees", "keep_leaf_y_avg", "num_burn_in", "num_samples", "alpha", "beta", "k", "q", "nu")), missing_values = FALSE, predict = predict_bcf)
 )
 MODELS <- lapply(MODELS, function(m) {
   if (is.null(m$predict)) m$predict <- if (identical(m$kind, "bart")) quiet_predict else predict_plain
