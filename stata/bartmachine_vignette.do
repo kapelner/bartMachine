@@ -839,3 +839,13 @@ bart_machine_causal y z x1 x2, use_missing_data interaction_constraints(x1 x2 pr
 * ==> 4551 Every unit has the same effect
 predict cate, cate
 summarize cate
+
+* ==> 5307 The model file, from any language, and the first four rows of its data, written with 15 significant digits as R's write.csv does
+import delimited using "`data'/friedman_interactions_train.csv", clear
+drop if _n > 4
+format x1-x10 %21.15g
+export delimited x1-x10 using "x_new.csv", datafmt replace
+bart_machine_load using "`model'", name(shared)
+import delimited using "x_new.csv", clear
+predict yhat
+list yhat

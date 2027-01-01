@@ -37,7 +37,7 @@ plain form, not in {{lang}}'s layout. Please report what fails, and what works, 
 <!-- end only -->
 This is the counterpart in {{lang}} of the vignette of the R package bartMachine, *bartMachine: Machine Learning with Bayesian Additive Regression
 Trees* (Kapelner and Bleich 2016, Journal of Statistical Software 70(4), [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04), brought
-up to date with version 2.3.0). Please cite that article. It has the same sections, data, settings and seeds, with the {{go rust java csharp php
+up to date with version 2.4.0). Please cite that article. It has the same sections, data, settings and seeds, with the {{go rust java csharp php
 erlang ruby javascript swift python matlab: code,}} {{stata: commands and}} outputs {{go rust java csharp php erlang ruby javascript swift python
 matlab: and figures}} of the {{go: package `github.com/kapelner/bartMachine/go/v2`.}} {{rust: crate `bartmachine`.}} {{java: package
 `io.github.kapelner:bartmachine`.}} {{csharp swift: package `BartMachine`.}} {{php: package `kapelner/bartmachine`.}} {{erlang: application
@@ -109,12 +109,6 @@ The test builds a few hundred models, so it is not run by `cargo test` unless as
 The test builds a few hundred models, so it runs only when asked for, from `erlang/` in a checkout of the repository:
 <!-- end only -->
 
-<!-- only matlab stata -->
-Where the {{matlab: toolbox}} {{stata: package}} has no counterpart of an R function, this page says so; where a few {{matlab: lines of}} {{lang}}
-{{stata: commands}} make one, they are shown. Left out, as they concern R alone: the changes since the original publication, backwards compatibility
-with the Java versions of bartMachine, and the interoperability with other R packages and with AI assistants. The calibration study of R's
-vignette, which compares bartMachine with other R packages, is in the repository's `calibration-report.md` (see *Calibration and other packages*).
-<!-- end only -->
 <!-- only erlang -->
 ```sh
 BARTMACHINE_VIGNETTE=1 rebar3 eunit --module=bartmachine_vignette_tests
@@ -146,14 +140,8 @@ hand.}} {{javascript: the appendix.}}
 <!-- only ruby javascript matlab stata -->
 
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript swift python -->
-Where the {{go java csharp php javascript swift python: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} has no counterpart of an R
-function, this page says so; where a few lines of {{lang}} make one, they are shown. Left out, as they concern R alone: the changes since the original
-publication, backwards compatibility with the Java versions of bartMachine, and the interoperability with other R packages and with AI assistants.
-The calibration study of R's vignette, which compares bartMachine with other R packages, is in the repository's `calibration-report.md` (see
-*Calibration and other packages*).
+Where the {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} has no counterpart of an R function, this page says so; where a few {{go rust java csharp php erlang ruby javascript swift python matlab: lines of {{lang}}}} {{stata: {{lang}} commands}} make one, they are shown. Only what needs R itself is left out: how R's package is installed, and the R packages bartMan and bartXViz.
 
-<!-- end only -->
 <!-- only swift -->
 ## Introduction
 <!-- end only -->
@@ -163,7 +151,7 @@ The calibration study of R's vignette, which compares bartMachine with other R p
 
 Ensemble-of-trees methods have become popular choices for forecasting in both regression and classification problems. Bayesian additive regression
 trees (BART; Chipman, George and McCulloch 2010) depart from random forests (Breiman 2001) and stochastic gradient boosting (Friedman 2002) in that
-they rely on an underlying Bayesian probability model rather than a pure algorithm. bartMachine was written for R; its engine is in C++, and this {{go
+they rely on an underlying Bayesian probability model rather than a pure algorithm. BART has done well in many simulations and applications, such as predicting avalanches on mountain roads (Blattenberger and Fowles 2014), how transcription factors interact with DNA (Zhou and Liu 2008) and the revenues of movies (Eliashberg, Hui and Zhang 2010). bartMachine was written for R; its engine is in C++, and this {{go
 java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} calls the same
 engine from {{go: {{lang}} through cgo.}} {{rust javascript: {{lang}}.}} {{java: {{lang}} through the Foreign Function and Memory API.}} {{csharp: {{lang}} through P/Invoke.}} {{php: {{lang}} through the FFI extension.}} {{erlang: {{lang}}, as a NIF on the dirty CPU schedulers.}} {{ruby: {{lang}}
 through a C++ extension.}} {{swift: {{lang}} through its C interface.}} {{python: {{lang}} through a compiled extension module.}} {{matlab: {{lang}}
@@ -171,6 +159,29 @@ and Octave through a MEX file.}} {{stata: {{lang}}, as a plugin.}} Models are bu
 model with a seed and a number of chains is the same, bit for bit, in every language. Beside the model itself bartMachine offers credible and
 prediction intervals, plots for checking convergence, variable importance with permutation tests and interaction detection, variable selection (Bleich
 et al. 2014), informed priors on the predictors, and missing values handled inside the trees (Kapelner and Bleich 2015).
+
+<!-- part languages -->
+bartMachine is a fast, easy-to-use machine learning package, rich in plots. It uses as many cores as desired: models are built in parallel, and so are predictions, cross-validation, variable selection and many other features.
+
+The engine does not depend on any language, and since version 2.3.0 it has a package in fourteen of them, with a C interface for any other. Every package gives the same models for the same data, settings and seed, and all of them read and write the same model file, so a model fitted in one language can be used in any other (see *Other languages*). The table lists the registry where each package is or will be published. Until then, each is installed from its folder of the repository <https://github.com/kapelner/bartMachine>, named after its language. Each package has this vignette on the website, <https://kapelner.github.io/bartMachine/>.
+
+| Language | Package | Registry |
+|---|---|---|
+| [R](https://kapelner.github.io/bartMachine/) | `bartMachine` | CRAN |
+| [Python](https://kapelner.github.io/bartMachine/python/) | `bartmachine` | PyPI |
+| [JavaScript](https://kapelner.github.io/bartMachine/javascript/) | `bartmachine` | npm |
+| [MATLAB, Octave](https://kapelner.github.io/bartMachine/matlab/) | `bartmachine` | MATLAB File Exchange, Octave Packages |
+| [Julia](https://kapelner.github.io/bartMachine/julia/) | `BartMachine` | the General registry |
+| [Java](https://kapelner.github.io/bartMachine/java/) | `io.github.kapelner:bartmachine` | Maven Central |
+| [Ruby](https://kapelner.github.io/bartMachine/ruby/) | `bartmachine` | RubyGems.org |
+| [C#](https://kapelner.github.io/bartMachine/csharp/) | `BartMachine` | NuGet |
+| [Rust](https://kapelner.github.io/bartMachine/rust/) | `bartmachine` | crates.io |
+| [Go](https://kapelner.github.io/bartMachine/go/) | `github.com/kapelner/bartMachine/go/v2` | the Go module proxy |
+| [PHP](https://kapelner.github.io/bartMachine/php/) | `kapelner/bartmachine` | Packagist |
+| [Stata](https://kapelner.github.io/bartMachine/stata/) | `bartmachine` | GitHub (`net install`), SSC later |
+| [Erlang, Elixir](https://kapelner.github.io/bartMachine/erlang/) | `bartmachine` | Hex |
+| [Swift](https://kapelner.github.io/bartMachine/swift/) | `BartMachine` | the Swift Package Index |
+<!-- end part -->
 
 <!-- only stata -->
 [bartmachine](help:bartmachine) describes the commands of the {{lang}} package; it needs {{lang}} 14.1 or later. Run the do-file from the folder
@@ -263,32 +274,31 @@ The {{go: first}} build compiles the {{go rust: engine,}} {{erlang: engine with 
 and}} nothing else.
 <!-- end only -->
 
-<!-- only stata -->
-# Overview of BART
-<!-- end only -->
 <!-- only matlab -->
 ```
 addpath('/path/to/bartMachine/matlab')
 make
 ```
+
 <!-- end only -->
 <!-- only python -->
 From a checkout of the repository, with a C++17 compiler and CMake: `python3 bindings/vendor.py python/engine`, then `pip install ./python`.
+
 <!-- end only -->
 <!-- only swift -->
 **Math.** DocC shows no formulas, so the overview of BART and the appendix, which are mostly formulas, are in
 [theory.md](https://github.com/kapelner/bartMachine/blob/master/swift/docs/theory.md), and the formulas of this article are written as plain text.
+
 <!-- end only -->
 <!-- only ruby -->
 From a checkout of the repository: `cd ruby; bundle install; bundle exec rake compile` (see the README).
-<!-- end only -->
-<!-- only erlang -->
-<!-- theory.md: overview (copied by guides/vignette_tool.py from bindings/vignette/theory.md: do not edit by hand) -->
+
 <!-- end only -->
 <!-- only php -->
 The [README](../README.md) says where the native library comes from, and the [guide](guide.md) is a shorter introduction; this vignette is the long
 one. The code below is one script that uses
 `Kapelner\BartMachine\{Bart, DataTable, Interactions, Matrix, Model, Options, Plots, Response, VariableImportance}`, run with `php -d ffi.enable=1`.
+
 <!-- end only -->
 <!-- only java -->
 ```xml
@@ -298,8 +308,55 @@ one. The code below is one script that uses
   <version>2.4.0</version>
 </dependency>
 ```
+
 <!-- end only -->
-<!-- only java php ruby swift python matlab stata -->
+<!-- only java -->
+The jar holds the engine for Linux, macOS and Windows. Start {{lang}} with `--enable-native-access=ALL-UNNAMED`. The [guide](guide.md) is a shorter
+introduction; this vignette is the long one.
+
+<!-- end only -->
+<!-- only csharp -->
+The package holds the engine for Linux, macOS and Windows. The [guide](guide.md) is a shorter introduction; this vignette is the long one. The code
+below is a program with top-level statements (it uses `System.Globalization` and `BartMachine`).
+
+<!-- end only -->
+
+<!-- part changes -->
+The original article (Kapelner and Bleich 2016) has been cited by about 400 works. Those that used the R package applied it, for instance, to choosing between psychotherapies for depression (Cohen et al. 2020), dosing warfarin (Steiner et al. 2021), predicting childhood asthma (Ahmadiankalati et al. 2024), gait analysis in children with cerebral palsy (Schwartz et al. 2024), forecasting peak electricity load (Chen et al. 2016), the reliability of power grids (Dehghani, Zamanian and Shafieezadeh 2021), energy savings in buildings (Touzani et al. 2019), the recovery of forests after fire (Sun et al. 2021), measuring soil carbon (Goodwin et al. 2022), non-response in surveys (Küfner, Sakshaug and Zins 2022), the success of crowdfunding campaigns (Blanchard et al. 2023), the effects of contact between ethnic groups (Asimovic, Ditlmann and Samii 2024) and the arrival time of solar storms (Chen et al. 2025).
+
+*Changes since the original publication* summarizes what is new since then. *Overview of BART* introduces the model, and *How bartMachine works* its speed, its handling of missing data and its method of variable selection. *Fitting and checking a regression model* fits a model step by step and checks its assumptions and convergence, and *Understanding a model* explores what the model has learned. *Missing data and variable selection* fits data with missing values and selects variables, *Priors and interactions* shapes the prior and finds interactions, *Extensions of the model* extends the model, and *Saving and reproducing* saves and reproduces models. *Features for classification* turns to classification, and *Models built on the fits* to causal effects, survival, competing risks, recurrent events and responses with many zeros. *Calibration and other packages* introduces other BART packages and summarizes a study that compares them, and *Interoperability* shows how models move between the languages and how AI assistants can use the package. We conclude, with our plans, in the *Discussion*.
+
+<!-- only swift -->
+### Changes since the original publication
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
+## Changes since the original publication
+<!-- end only -->
+
+The original article describes version 1.2.1 of the R package, whose engine was written in Java. This is what has changed since. The {{go java csharp php javascript swift python stata julia: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} for {{lang}} came with version 2.3.0 and has all of it; the file `NEWS.md` of the R package has the full record.
+
+- **A new engine.** Since version 2.0 the engine is written in C++, and needs no other software. Since version 2.1.0 all computation is done in the engine, which is why it could be given to other languages. The model is the same: before its random number generator was replaced, the new engine reproduced the trees of the old one exactly, on 32 models that cover all settings. The license is MIT.
+- **Speed.** The engine has been rewritten for speed and memory (see *Speed improvements and parallelization*); in version 2.2.0 a fit takes half to four fifths of the time of version 2.1.0. Every function that builds many models (cross-validation, the permutation tests, variable selection, and the averages over replicates) builds them in parallel.
+- **Corrected tests.** Version 2.1.0 corrected the omnibus test of all covariates for regression and the linearity test, which had rejected always in versions 1.4.2 to 2.0.0, the tests of several covariates, which are now permuted as a unit, the covariate tests for classification, the counts and standard errors of the interactions, and, for data with factors, which predictors the interaction constraints apply to.
+- **Several chains and convergence diagnostics.** The number of chains does not have to equal the number of cores, and chains can start from trees drawn from the prior. The diagnostics report the split $\hat{R}$, the bulk and tail effective sample sizes (Vehtari et al. 2021) and Geweke's (1992) $z$-scores, and the summary of a model shows its $\hat{R}$ (see *Multiple chains*).
+- **Building in the background.** A build can return at once while the chains run; the model can be followed, stopped early and then used (see *Building in the background*). New in version 2.4.0.
+- **Reproducibility.** A seed makes a model reproducible on any number of cores and every platform, and also everything that is computed with it, such as the folds of cross-validation and the permutations of the tests (see *Reproducibility*).
+- **Interaction constraints** restrict which predictors may interact, along the whole path from the root of a tree to a leaf (see *Interaction constraints*).
+- **New priors and starts.** Since version 2.2.0 the sparse prior learns which predictors to split on (see *Informed prior information on covariates*), and $k$ can be drawn along with the trees (see *Model building*); since version 2.3.0 both are defaults, the latter for classification with two classes only. Off by default: chains that start from good trees, and splits that separate sets of levels of a factor. Turn both off for the models of version 2.2.0.
+- **Cross-validation.** The hyperparameters can be searched over ranges instead of trying every point of a grid, and covariate tests can stop early. For classification, they are chosen by the out-of-fold Brier score by default, with a new default grid for $k$. The tree prior's $\alpha$ can be cross-validated too. Since version 2.4.0 a drawn $k$ can be compared with fixed ones, models with the sparse prior with models without it, and a constant with a varying noise variance, and a regression can be judged by the log predictive density.
+- **Sampler options.** Chains can be thinned (see *Multiple chains*), and split values can be drawn from an evenly spaced grid (see *Split values from a grid*). The change proposal can alter any split of a tree (see *Sampling to Modify Tree Structure*).
+- **Saving models.** Since version 2.3.0 a model is saved to a file, a fraction of the former size, that every language reads (see *Model persistence across sessions and languages*).
+- **Tree proposals.** Version 1.4.5 corrected the Metropolis-Hastings ratios of the grow and prune steps and the tree prior: the grow step's leaf count is now the number of terminal nodes it can split, the probability of proposing a grow at a single root node is 1, and a terminal node that cannot be split has prior split probability zero. On a small problem whose posterior over trees can be enumerated, the total variation distance between the sampler's draws and the posterior fell from 0.18 to 0.004, and in an exact simulation-based calibration the share of extreme ranks of $f(\mathbf{x})$ moved from 0.193 to 0.199 (0.200 expected), removing a small excess spread of the posterior draws.
+- **New models (2.3.0; in this package with 2.4.0 at the latest).** More than two classes; models built on the fits for causal effects, survival, competing risks, recurrent events and responses with many zeros; a linear part and random intercepts, censored and ordinal responses, heteroskedastic BART, Bayesian causal forests, quantiles, errors of any shape and counts.
+- **Other languages (2.3.0).** Packages for thirteen languages besides R on the same engine, which read and write the same model file (see *Other languages*).
+- **Checks of the predictions (2.4.0).** Calibration, simulated against observed responses, regions of systematic error and extrapolation (see *Checking the predictions*), the assumptions behind a causal effect (see *Causal effects*) and survival predictions (see *Survival times*).
+- **Priors (2.4.0).** The standard deviation of random intercepts has a half-Cauchy prior, which changes the results of all models with them (see *A linear part and random intercepts*). {{variance_prior_sd}} sets how much the noise of a heteroskedastic model may vary a priori. The model of a causal effect can keep the treatment out of the sparse prior ({{sparse_covariates_only}}, see *Causal effects*).
+- **Sampling error (2.4.0).** The summary of a model shows how far the mean prediction is still off because the draws are finite, if there are two chains or more (see *Model building*).
+- **Exact prediction intervals.** Since version 2.2.0 they are the quantiles of the posterior predictive distribution instead of those of a simulation from it (see *Credible intervals and prediction intervals*).
+<!-- end part -->
+
+<!-- only stata -->
+# Overview of BART
 
 <!-- end only -->
 <!-- only stata -->
@@ -309,35 +366,36 @@ response ($k$ sets how much), and put an inverse gamma prior on the variance $\s
 in turn, given the others, by Metropolis-Hastings steps that grow, prune or change it, and then $\sigma^2$. The draws after a burn-in are the
 posterior: their average is the prediction, and their spread gives credible intervals. For two classes the trees model the probit of the probability
 of one of them.
-<!-- end only -->
-<!-- only python matlab -->
-<!-- theory overview -->
-<!-- end only -->
-<!-- only swift -->
-## Overview of BART
-<!-- end only -->
-<!-- only java -->
-The jar holds the engine for Linux, macOS and Windows. Start {{lang}} with `--enable-native-access=ALL-UNNAMED`. The [guide](guide.md) is a shorter
-introduction; this vignette is the long one.
-<!-- end only -->
-<!-- only csharp -->
-The package holds the engine for Linux, macOS and Windows. The [guide](guide.md) is a shorter introduction; this vignette is the long one. The code
-below is a program with top-level statements (it uses `System.Globalization` and `BartMachine`).
-<!-- end only -->
-<!-- only java csharp ruby javascript swift stata -->
 
 <!-- end only -->
 <!-- only stata -->
 SMCL shows no typeset formulas. The overview of BART of R's vignette, with its formulas, is in the Markdown file
 [bartmachine_vignette_theory.md](https://github.com/kapelner/bartMachine/blob/master/stata/bartmachine_vignette_theory.md), beside this file in the
 repository (copied there from R's vignette by a script), together with the appendix on the Metropolis-Hastings steps.
+
+<!-- end only -->
+<!-- only swift -->
+## Overview of BART
+
 <!-- end only -->
 <!-- only swift -->
 The overview of BART (the model, its priors, the posterior and classification) is in
 [theory.md](https://github.com/kapelner/bartMachine/blob/master/swift/docs/theory.md), its first part, with its formulas.
+
 <!-- end only -->
-<!-- only ruby -->
+<!-- only ruby javascript -->
 # Overview of BART
+
+<!-- end only -->
+<!-- only ruby javascript -->
+See [vignette_theory.md](vignette_theory.md), sections "Overview of BART", "Priors and Likelihood", "Posterior Distribution and Prediction" and "BART
+for Classification". In short: y = T_1(x) + ... + T_m(x) + e, a sum of m regression trees plus normal noise with variance sigma^2; priors keep every
+tree small, and a Metropolis-within-Gibbs sampler draws the trees and sigma^2 from their posterior, one tree at a time on the residuals of the others.
+For a response with two classes the sum of trees is the probit of the probability of one of them.
+
+<!-- end only -->
+<!-- only python matlab -->
+<!-- theory overview -->
 <!-- end only -->
 <!-- only java csharp php -->
 <!-- theory part 1 -->
@@ -347,6 +405,9 @@ The overview of BART (the model, its priors, the posterior and classification) i
 <!-- end only -->
 <!-- only go -->
 <!-- theory.md: overview (copied by docs/vignette_tool.py from bindings/vignette/theory.md: do not edit by hand) -->
+<!-- end only -->
+<!-- only erlang -->
+<!-- theory.md: overview (copied by guides/vignette_tool.py from bindings/vignette/theory.md: do not edit by hand) -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang python matlab -->
 <!-- generated -->
@@ -360,26 +421,18 @@ The overview of BART (the model, its priors, the posterior and classification) i
 <!-- only go rust erlang -->
 <!-- end of theory.md -->
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby swift python matlab stata -->
 
-<!-- end only -->
-<!-- only stata -->
-
-<!-- end only -->
-<!-- only ruby -->
-See [vignette_theory.md](vignette_theory.md), sections "Overview of BART", "Priors and Likelihood", "Posterior Distribution and Prediction" and "BART
-for Classification". In short: y = T_1(x) + ... + T_m(x) + e, a sum of m regression trees plus normal noise with variance sigma^2; priors keep every
-tree small, and a Metropolis-within-Gibbs sampler draws the trees and sigma^2 from their posterior, one tree at a time on the residuals of the others.
-For a response with two classes the sum of trees is the probit of the probability of one of them.
-
-<!-- end only -->
 <!-- only swift -->
 ## How bartMachine works
+
+The package divides its work among threads at the level of the chains, the predictions and the models of the functions that build many. A model holds the entire posterior distribution of the tree ensembles, so predictions and everything else about the trees need no new run of the Gibbs sampler, and it can be saved (see *Model persistence across sessions and languages*). *Calibration and other packages* reports its predictive accuracy on many data sets.
 
 ### Speed improvements and parallelization
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
 # How bartMachine works
+
+The package divides its work among threads at the level of the chains, the predictions and the models of the functions that build many. A model holds the entire posterior distribution of the tree ensembles, so predictions and everything else about the trees need no new run of the Gibbs sampler, and it can be saved (see *Model persistence across sessions and languages*). *Calibration and other packages* reports its predictive accuracy on many data sets.
 
 ## Speed improvements and parallelization
 <!-- end only -->
@@ -431,8 +484,8 @@ this:
   number of threads and on every machine.
 <!-- end only -->
 
-<!-- only go rust java csharp php erlang ruby javascript swift matlab -->
-R's `mem_cache_for_speed` is not an option of the engine, which no longer needs it. A machine that runs several programs with bartMachine at once
+<!-- only go rust java csharp php erlang ruby javascript swift matlab python stata -->
+A machine that runs several programs with bartMachine at once
 should give each of them a thread or two.
 <!-- end only -->
 <!-- only java csharp php swift -->
@@ -442,6 +495,35 @@ the same numbers.
 <!-- only go rust java csharp php erlang ruby javascript swift matlab -->
 
 <!-- end only -->
+<!-- part speed -->
+With the default 250 burn-in iterations, 1,000 posterior samples and four chains, each chain draws 500 samples: 250 for its burn-in and 250 that are kept. This has the drawback that the burn-in is repeated in every chain (which suffers from Amdahl's law), but the chains are independent, so their pooled samples are less correlated, which may predict better. Prediction and the other features scale with the number of cores without such diminishing returns.
+
+The threads are provided by OpenMP (Dagum and Menon 1998), the standard interface for shared-memory parallelism in C++. Work is split into independent units: a Gibbs chain when models are built, and a block of records for predictions and intervals. Each thread takes the next unit as soon as it has finished one, so the cores stay busy even if some units take longer than others. A function that builds many models puts the chains of all of them in one such queue. All threads read the same copy of the training data, and each chain has its own random number generator, so the results do not depend on which thread does what. The threads work in slices of about 0.1 seconds, between which the engine checks whether the user has asked to stop. If the engine was compiled without OpenMP, everything runs on one core with the same results.
+
+A number of computational shortcuts make the sampler fast:
+
+- The unfitted responses of each tree (Equation (4) of *Overview of BART*) need not be computed from all trees: a running vector is updated as the Gibbs sampler goes from tree to tree, and the residuals for the draw of $\sigma^2$ come from it too.
+- The likelihood ratios are functions of the squared sums of the responses only, and do not need the sum of the squares (see *Sampling to Modify Tree Structure*).
+- A tree proposal is made on the tree itself and undone if rejected, instead of on a copy. Candidate split values are found from ranks computed once per model. The running vectors are updated for one tree and prepared for the next in a single pass over the data, for which each tree stores the leaf of every observation in two bytes.
+- The inner loops use the vector instructions of the processor, chosen when the program runs, in a way that gives the same results on every processor. The engine has its own exponential and logarithm, so that a model with a given seed has the same numbers on every platform.
+- The roots of all trees share one list of the records. Folds of cross-validation and permuted predictors derive their ranks from those of the data instead of sorting again, and a permutation copies only the columns it permutes. Whether a proposed leaf could be split further is settled by a few of its records instead of their list, which makes fits for data with ties (integers, rounded values and the dummies of factors) about twice as fast.
+- Prediction passes blocks of 64 records down a tree at a time. Most trees keep their splits from one posterior sample to the next; their records are not routed again, and for the posterior mean of a regression model such a run of trees is replaced by one tree with averaged leaf values, so that the predictions take a third of the time or less.
+
+With these, a fit of version 2.2.0 takes 0.58 to 0.79 of the time of version 2.1.0 on one core, and 0.12 to 0.47 for data with ties. R keeps the data of a prediction in memory for the next call, which its option `keep_in_memory` controls; here nothing of the data is kept between predictions, so there is no such option.
+
+The in-sample statistics of a model are its predictions of the training data $\hat{y}$, the residuals $e = y - \hat{y}$, the $L_1$ error $\sum |e_i|$, the $L_2$ error $\sum e_i^2$, the pseudo-$R^2$, which is $1 - L_2 / \sum (y_i - \bar{y})^2$, and the root mean squared error $\sqrt{L_2 / n}$.
+
+{{go rust java csharp php erlang ruby javascript python julia: The two figures show}} {{swift matlab stata: [One figure](https://raw.githubusercontent.com/kapelner/bartMachine/master/R/vignettes/speed_full4.png) shows, and [another](https://raw.githubusercontent.com/kapelner/bartMachine/master/R/vignettes/speed_zoomed4.png) for small samples,}} the time to build a model by the number of records $n$, for a linear regression with 20 normal covariates and $m = 50$ trees. The timings are those of the original article, for version 1.2.1 in Java on a computer with four cores, and are kept for the record; current versions are considerably faster. The engine no longer needs the options of that version that they compare (`mem_cache_for_speed` and `run_in_sample`).
+
+<!-- only go rust java csharp php erlang ruby javascript python julia -->
+![Time to build a model, large samples](https://raw.githubusercontent.com/kapelner/bartMachine/master/R/vignettes/speed_full4.png)
+
+![Time to build a model, small samples](https://raw.githubusercontent.com/kapelner/bartMachine/master/R/vignettes/speed_zoomed4.png)
+
+<!-- end only -->
+The time is approximately linear in $n$, and largely unaffected by the number of predictors (Chipman, George and McCulloch 2010). In version 1.2.1 four cores instead of one saved about 30% of it, and leaving out the in-sample statistics about half.
+<!-- end part -->
+
 <!-- only swift -->
 ### Missing data in bartMachine
 <!-- end only -->
@@ -449,7 +531,15 @@ the same numbers.
 ## Missing data in bartMachine
 <!-- end only -->
 
-R's vignette describes here how the engine incorporates missing values into the trees, by Missing Incorporated in Attributes (Twala, Jones and Hand 2008): a splitting rule also sends the missing values of its predictor to the left or to the right, or splits on whether the value is missing, and indicators of missingness can be added as predictors. *Incorporating missing data* below shows it.
+<!-- part missing -->
+The engine incorporates missing data natively into both model building and prediction (Kapelner and Bleich 2015). Of the ways to do so in tree-based methods (reviewed by Ding and Simonoff 2010) it uses "Missing Incorporated in Attributes" (MIA; Twala, Jones and Hand 2008), which extends the splitting rules to (a) also send the missing values to the left or to the right and (b) use missingness itself as a variable to split on. For a predictor $j$ and a split value $x^*_{ij}$ the rules are:
+
+- If $x_{ij}$ is missing, send it to the left; if it is present and $x_{ij} \le x^*_{ij}$, send it to the left, otherwise to the right.
+- If $x_{ij}$ is missing, send it to the right; if it is present and $x_{ij} \le x^*_{ij}$, send it to the left, otherwise to the right.
+- If $x_{ij}$ is missing, send it to the left; if it is present, send it to the right.
+
+These rules are drawn uniformly during the grow and change steps. To split on missingness itself, dummy vectors of length $n$ are made for the $p$ attributes, $M_1, \ldots, M_p$, which are 1 where the entry is missing and 0 where it is present. The training matrix is augmented with them, which can increase the number of predictors by up to a factor of 2; but BART's run time increases only negligibly in the number of covariates (Chipman, George and McCulloch 2010, Section 6), which has been our experience with the augmented matrix too. *Incorporating missing data* below builds such a model.
+<!-- end part -->
 
 <!-- only swift -->
 ### Variable selection by permutation
@@ -458,7 +548,17 @@ R's vignette describes here how the engine incorporates missing values into the 
 ## Variable selection by permutation
 <!-- end only -->
 
-R's vignette also describes here the selection of variables by permutation (Bleich et al. 2014), which compares the inclusion proportions of the predictors with their null distribution from models of permuted responses. *Selecting variables* below shows it, with its three rules.
+<!-- part selection -->
+The variable selection of Bleich et al. (2014) suits problems where few of many covariates influence the response. It uses the *variable inclusion proportions*: the proportion of times each predictor is chosen for a splitting rule among all splitting rules of the model (see *Variable importance*). First the model's proportions are computed. Then the response is permuted, which breaks its relationship with the covariates, and the model is built again; its proportions are "null" ones. Repeated many times, this gives a null distribution. Three rules, in the order of their stringency, select from it:
+
+- **Local**: select a predictor if its proportion exceeds the $1 - \alpha$ quantile of its own null distribution, the observed proportion counted as one of its values.
+- **Global SE**: select it if its proportion exceeds a threshold from the mean and the standard deviation of its own null distribution with a multiplier shared by all predictors. (Since version 2.2.0 the multiplier comes from null proportions that are standardized as the observed ones are, by all other values, so that this rule too selects any useless predictor with probability at most $\alpha$.)
+- **Global Max**: select it if its proportion exceeds the $1 - \alpha$ quantile of the maximum of the null proportions over all predictors, the observed proportion again counted as one of its values.
+
+With $B$ permutations, the local and the global max rule select a proportion if at most $\alpha(B + 1) - 1$ of the null values are at least as large, e.g., 4 of 100 for $\alpha = 0.05$. At least $1/\alpha - 1$ permutations are therefore needed to select anything, 19 for $\alpha = 0.05$. Bleich et al. (2014) and versions before 2.1.0 use the quantile of the null values alone, which can select a useless predictor slightly more often than $\alpha$ (Phipson and Smyth 2010).
+
+The global SE rule is a compromise, but behaves more similarly to the global max rule. The best rule depends on how sparse the problem is, which is often unknown, so cross-validation can choose it. That performs favorably compared to variable selection by the "importance scores" of random forests, which rely on the loss of out-of-bag accuracy when the values of a predictor are shuffled (Bleich et al. 2014). *Selecting variables* below shows all of this.
+<!-- end part -->
 
 <!-- only stata -->
 <!-- smcl: {marker regression}{...} -->
@@ -9718,7 +9818,7 @@ permutation distribution, and not (an open dot) otherwise. In the bottom panel, 
 those of the global SE rule: a solid dot passes the first, an asterisk only the second, and an open dot neither.
 
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript swift matlab -->
+<!-- only go rust java csharp php erlang ruby javascript swift python matlab stata -->
 How much the rules find depends on the data, and not always in the expected direction. In the calibration study of R's package
 (`calibration/inference/var_selection_study.R`, 50 data sets per setting), the local rule found all five useful predictors of Friedman's function with
 250 and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the weakest useful predictor
@@ -14505,6 +14605,28 @@ data. A loaded model predicts and gives intervals, and has its draws of $\sigma^
 <!-- only go rust java csharp php erlang ruby swift stata -->
 
 <!-- end only -->
+<!-- part backwards -->
+<!-- only swift -->
+### Backwards compatibility
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
+## Backwards compatibility
+<!-- end only -->
+
+Models of R's package from before version 2.0 were Java objects, which no current version can read. They can be converted without fitting them again. Export the model in version 1.4.5 of R's package, the last one with the Java engine. Then import the file in the current version for R, and save it as a model file, which {{load_model}} reads here:
+
+```r
+# in an R library with bartMachine 1.4.5 (needs Java)
+bart_machine <- readRDS("old_model.rds")
+bart_machine_export(bart_machine, "portable.rds")
+
+# in the current bartMachine for R (no Java)
+bart_machine_save(bart_machine_import("portable.rds"), "old_model.bart")
+```
+
+For a regression and a classification model with a factor and missing values, the predictions, probabilities and credible intervals after the conversion were exactly those of version 1.4.5. The model must have been built with `serialize = TRUE`; otherwise its trees were never in the saved file, and it has to be rebuilt. Version 1.4.5 also reads the models saved by versions 1.3.4 to 1.4.4. It needs Java 21 or later, and is on GitHub, not on CRAN: `remotes::install_github("kapelner/bartMachine", ref = "v1.4.5", subdir = "bartMachine")`.
+<!-- end part -->
+
 <!-- only swift -->
 ### Reproducibility
 <!-- end only -->
@@ -20857,36 +20979,127 @@ System.out.println(Report.signif(Arrays.stream(cate).min().orElseThrow(), 7) + "
 <!-- only go rust java csharp php erlang swift stata -->
 
 <!-- end only -->
+<!-- part calibration -->
 <!-- only swift -->
 ## Calibration and other packages
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
 # Calibration and other packages
 <!-- end only -->
 
-R's vignette introduces here the other BART packages of R and summarizes a study that checks the accuracy and the calibration of the intervals of
-bartMachine and of those packages. The study, which needs R and those packages, is in the repository's `calibration-report.md`.
+<!-- include calibration.md -->
+<!-- end part -->
 
+<!-- part interoperability -->
 <!-- only swift -->
 ## Interoperability
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
+# Interoperability
+<!-- end only -->
 
+This section shows how models move between the languages, what the package offers to other software that works with its models, and how AI assistants can use it.
+
+<!-- only swift -->
 ### Other languages
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
-# Interoperability
-
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
 ## Other languages
 <!-- end only -->
 
-<!-- only go rust erlang ruby javascript python matlab -->
-R's vignette moves the model of *Model persistence across sessions and languages* between languages: R saves it and writes the first four rows of its
-data to `x_new.csv` with `write.csv`, which writes 15 significant digits, and every language predicts from that file the same four numbers, which
-differ a little from those of the saved model above because the rows were rounded. Here the rows are written as `write.csv` writes them, and {{go rust
-erlang ruby matlab: read back:}} {{javascript: read back, and the file saved above predicts them:}} {{python: the file saved above predicts them:}}
+The engine is written in C++ without any other language, and the same engine is in the package of every language of the table in the *Introduction*, besides a C interface for any other. Each package fits and predicts with it and offers the models of this page: regression, classification with two or more classes, a linear part and random intercepts, censored and ordinal responses, heteroskedastic BART, Bayesian causal forests, quantiles, errors of any shape, counts, causal effects, survival times, competing risks, recurrent events and responses with many zeros.
+
+All of them read and write the same model file (see *Model persistence across sessions and languages*). A model fitted in one language can therefore be loaded in any other with nothing lost: the file holds every tree of every kept posterior sample and the draws of $\sigma^2$, and the loaded model predicts bit for bit as the model that was saved. The engine draws its random numbers in the same way on every platform and for any number of threads, so the same data, settings and seed give the same model, and the same bytes in the file, in every language. The tests of every package check both against reference files that all must reproduce exactly.
+<!-- end part -->
+
+For instance, the model of *Model persistence across sessions and languages*, which any language can have fitted, is given the first four rows of its data from a file `x_new.csv`. R's `write.csv` writes 15 significant digits, and so does this code. Every language predicts the same four numbers from that file. {{go rust erlang matlab ruby python javascript java csharp php swift stata: Here the rows are written and read back, and the saved model predicts them:}}
+
+<!-- only java csharp php swift -->
+<!-- R: 5307 -->
 <!-- end only -->
-<!-- only java csharp php swift stata -->
-R's vignette moves the model of *Model persistence across sessions and languages* between languages, through a file of four rows that R writes; that
-example is not repeated here. Its other subsections, on other R packages and on AI assistants, concern R alone.
+<!-- only java -->
+```java
+Path shared = Files.createTempFile("bart_demo", ".bart"), xNew = Files.createTempFile("x_new", ".csv");
+bartMachineIt.bartMachineSave(shared);
+Frame four = interTrain.without("y").rows(0, 4);
+List<String> csv = new ArrayList<>(List.of(String.join(",", four.names())));
+for (int i = 0; i < 4; i++) {
+    int row = i;
+    csv.add(four.names().stream().map(name -> String.format("%.14e", four.numbers(name)[row])).collect(Collectors.joining(",")));
+}
+Files.write(xNew, csv);
+try (BartModel received = (BartModel) Bart.bartMachineLoad(shared)) { // the file of bart_machine_save, from R or any other language
+    System.out.println(Arrays.stream(received.predict(Frame.read(xNew).table())).mapToObj(v -> Report.round(v, 6)).collect(Collectors.joining(" ")));
+}
+Files.delete(shared);
+Files.delete(xNew);
+```
+<!-- end only -->
+<!-- only csharp -->
+```csharp
+string shared = Path.GetTempFileName(), xNew = Path.GetTempFileName();
+bartMachineIt.BartMachineSave(shared);
+Frame four = interTrain.Without("y").SelectRows(0..4);
+var csv = new List<string> { string.Join(",", four.Names) };
+csv.AddRange(Enumerable.Range(0, 4).Select(i =>
+    string.Join(",", four.Names.Select(name => four.Numbers(name)[i].ToString("E14", CultureInfo.InvariantCulture)))));
+File.WriteAllLines(xNew, csv);
+using (BartModel received = (BartModel)Bart.BartMachineLoad(shared))   // the file of bart_machine_save, from R or any other language
+{
+    Console.WriteLine(string.Join(" ", received.Predict(Frame.Read(xNew).Table()).Select(v => Report.Round(v, 6))));
+}
+File.Delete(shared);
+File.Delete(xNew);
+```
+<!-- end only -->
+<!-- only php -->
+```php
+$shared = tempnam(sys_get_temp_dir(), 'bart_demo');
+$xNew = tempnam(sys_get_temp_dir(), 'x_new');
+$bartMachineIt->bartMachineSave($shared);
+$four = $interTrain->without('y')->selectRows(range(0, 3));
+$names = array_keys($four->columns);
+$lines = [implode(',', $names)];
+for ($i = 0; $i < 4; $i++) {
+    $lines[] = implode(',', array_map(static fn (string $name): string => sprintf('%.14e', $four->numbers($name)[$i]), $names));
+}
+file_put_contents($xNew, implode("\n", $lines) . "\n");
+$received = Bart::bartMachineLoad($shared); // the file of bart_machine_save, from R or any other language
+echo implode(' ', array_map(static fn (float $v): string => Report::round($v, 6), $received->predict(Frame::read($xNew)->table()))), "\n";
+unlink($shared);
+unlink($xNew);
+```
+<!-- end only -->
+<!-- only swift -->
+```swift
+let shared = FileManager.default.temporaryDirectory.appendingPathComponent("bart_demo_shared.bart")
+let xNew = FileManager.default.temporaryDirectory.appendingPathComponent("x_new.csv")
+try bartMachineIt.bartMachineSave(to: shared)
+let four = interTrain.without("y").rows(Array(0..<4))
+let fourLines = (0..<4).map { i in four.names.map { String(format: "%.14e", four.numbers($0)[i]) }.joined(separator: ",") }
+try ([four.names.joined(separator: ",")] + fourLines).joined(separator: "\n").write(to: xNew, atomically: true, encoding: .utf8)
+let received = try BartModel(contentsOf: shared)  // the file of bart_machine_save, from R or any other language
+print(try received.predict(try Frame.read(xNew).table()).map { Report.round($0, 6) }.joined(separator: " "))
+try FileManager.default.removeItem(at: shared)
+try FileManager.default.removeItem(at: xNew)
+```
+<!-- end only -->
+<!-- only stata -->
+```stata
+import delimited using "`data'/friedman_interactions_train.csv", clear
+drop if _n > 4
+format x1-x10 %21.15g
+export delimited x1-x10 using "x_new.csv", datafmt replace
+bart_machine_load using "`model'", name(shared)
+import delimited using "x_new.csv", clear
+predict yhat
+list yhat
+```
+<!-- R: 5307 -->
+<!-- end only -->
+<!-- only java csharp php swift -->
+
+<!-- output -->
 <!-- end only -->
 <!-- only go rust erlang -->
 
@@ -21010,17 +21223,56 @@ p y_new.map { |v| v.round(6) }
 <!-- only java csharp php ruby javascript swift python matlab -->
 
 <!-- end only -->
+
+<!-- part interoperability-2 -->
+The predictions agree bit for bit when the data agree bit for bit. The file `x_new.csv` has 15 significant digits, so the four numbers differ a little from those of the saved model above: a value rounded across a split point gives a different prediction, in every language alike.
+
+Nearly every function of R's package has a counterpart in the other languages, under the same name in the style of the language. The few things that only R has are listed, with the reasons, in `bindings/LANGUAGES.md` of the repository; the one kind of model among them is the experimental soft splits. The packages, their documentation and this vignette for each language are in the folders of the repository named after the languages, and on the website, <https://kapelner.github.io/bartMachine/>.
+
+<!-- only swift -->
+### Other packages
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
+## Other packages
+<!-- end only -->
+
+A model keeps its whole posterior: every tree of every kept iteration, and the draws of $\sigma^2$. Besides the functions of the previous sections, the {{go java csharp php javascript swift python stata julia: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} gives this posterior in several ways that let other software work with it:
+
+- {{posterior_2}} returns the posterior draws of $f(\mathbf{x})$ (probabilities for classification), {{sigsq_draws}} the draws of $\sigma^2$, and {{split_counts_2}} and {{inclusion_proportions_2}} the number, or proportion, of splits on each predictor in each draw.
+- {{raw_nodes}} returns the trees of a posterior draw as their nodes (split predictor, split value, leaf value, number of observations, and so on), and {{node_indices}} and {{projection_weights}} give the training observations in each leaf and the weights of the training responses in each prediction.
+- {{save_model}} writes all of the trees to a file whose layout is documented in `R/inst/model_file_format.md` of the repository.
+
+The draws can be passed to general tools for MCMC. Two visualization packages for R, bartMan (Inglis, Parnell and Hurley 2024) and bartXViz, read the models of R's package directly and draw their trees, the importance of variables and their interactions, and Shapley values. They need R, so only R's vignette shows them (<https://kapelner.github.io/bartMachine/articles/bartMachine.html>).
+
+<!-- only swift -->
+### AI assistants
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
+## AI assistants
+<!-- end only -->
+
+AI assistants and agents can use bartMachine through the Model Context Protocol (MCP), an open standard by which an assistant calls the functions of a program. The server `bartmachine-mcp` comes in Python and in JavaScript, and R's package has one too. It is a program that the assistant starts itself, whatever language you use, for example in Claude Code:
+
+```sh
+claude mcp add bartmachine -- uvx bartmachine-mcp
+claude mcp add bartmachine -- npx -y bartmachine-mcp
+```
+
+One of the two lines is enough: the first needs Python's tool uv, the second Node. The server offers the models of this page, predictions with intervals, summaries, variable importance and selection, permutation tests, convergence diagnostics, partial dependence, cross-validation, and saving and loading the model file. The folder `mcp` of the repository has the details. For assistants that write code, the repository has an Agent Skill (folder `skills/bartmachine`) with tested recipes for the common tasks.
+<!-- end part -->
+
+<!-- part discussion -->
 <!-- only swift -->
 ## Discussion
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
 # Discussion
 <!-- end only -->
 
-The {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} brings the
-engine of the R package to {{go rust java csharp php ruby javascript swift python stata: {{lang}},}} {{erlang: {{lang}} (and Elixir),}} {{matlab: {{lang}} and Octave,}} with the same models, the same numbers and the same {{go rust java csharp php erlang ruby swift python matlab stata: files.}}
-{{javascript: files, in Node and in browsers.}} What R adds on top of the engine is mostly a few {{go rust java csharp php erlang ruby javascript
-swift python matlab: lines of {{lang}},}} {{stata: {{lang}} commands,}} as this page shows. Every function of R's package has a counterpart in the {{go java csharp php javascript swift python stata: package,}} {{rust: crate,}} {{erlang: application,}} {{ruby: gem,}} {{matlab: toolbox,}} under R's name in the style of {{lang}}; `bindings/LANGUAGES.md` in the repository lists them, and the few things that only R has, such as drawing every tree to a file and the plots of `check_assumption_independence`.
+bartMachine implements Bayesian additive regression trees. Its goal is a fast, extensive and user-friendly implementation for a wide range of data analysts, in the language that they use, and more visibility of BART for a broader audience. We hope to have provided organized, well-documented open-source code, and we encourage the community to build on it.
+
+The {{go java csharp php javascript swift python stata julia: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} brings the engine of bartMachine to {{erlang: Erlang (and Elixir)}} {{matlab: MATLAB and Octave}} {{go rust java csharp php ruby javascript swift python stata julia: {{lang}}}} with the same models, the same numbers and the same files as in every other language. Since the original publication bartMachine has become much faster and has gained several chains with numerical convergence diagnostics, interaction constraints, reproducible seeding on any number of cores and platforms, an engine in C++ that needs no other software, and a model file that every language reads. Version 2.2.0 added a sparse prior on the split variables, draws of $k$, starts from good trees, splits on sets of levels and searches for hyperparameters. Version 2.3.0 made the sparse prior and, for two classes, the draws of $k$ the defaults, and added models for more than two classes, causal effects, survival and other responses.
+<!-- end part -->
 
 <!-- only swift -->
 It needs nothing but {{lang}} 5.9 or later.
@@ -21063,19 +21315,56 @@ if (process.env.BARTMACHINE_VIGNETTE_NUMBERS) writeFileSync(process.env.BARTMACH
 <!-- only javascript python -->
 
 <!-- end only -->
+
+<!-- part future -->
 <!-- only swift -->
 ### Future work
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
 ## Future work
 <!-- end only -->
 
-R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and `ROADMAP.md` in the repository
-has the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here.
-R's package
-and those of the other languages already have quantile BART, errors from a Dirichlet-process mixture, and log-linear trees for counts and for many
-classes. Soft splits are a research project. Predictions can already use a GPU, with a library that is built separately (`gpu/README.md` in the repository); it is off by default, and models are
-always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs are planned for version 2.5.0.
+This section outlines what we plan to add. The versions and their order are a plan and may change; the file `ROADMAP.md` in the repository has the details and the current state. New models will be optional: unless they are turned on, the engine will keep fitting the model described here.
+
+**Done in version 2.3.0.** Causal effects, survival times, competing risks, recurrent events and responses with many zeros (see *Models built on the fits*); a linear part with random intercepts, censored and ordinal responses, heteroskedastic BART (Pratola et al. 2020) and Bayesian causal forests (Hahn, Murray and Carvalho 2020); classification with more than two classes (Kindo, Wang and Peña 2016); quantile BART, errors from a Dirichlet-process mixture, and log-linear trees for counts and for many classes; and the packages of the other languages.
+
+**Better defaults (2.3.0).** Two options of version 2.2.0 did as well as the old defaults or better on nearly all of 35 simulated and real data sets: the sparse Dirichlet prior, and for classification the draws of $k$. The study of *Calibration and other packages* confirmed it: they lowered the error in all of its regression simulations and on most of its real classification data sets, with prediction intervals as well calibrated. So they are the defaults since version 2.3.0. BART chains mix slowly (see *Multiple chains*), so for version 2.2.0 we also tried proposals that move a split value a little (Pratola 2016) or draw it in proportion to its likelihood. They mixed better per iteration but not per second. We have no plans for particle Gibbs samplers (Lakshminarayanan, Roy and Teh 2015): after a start with trees grown from the root (He, Yalov and Hahn 2019; He and Hahn 2023), runs 80 times as long lowered the RMSE by no more than 5%.
+
+**Other kinds of trees (2.4.0).** Soft splits (Linero and Yang 2018), which suit smooth functions better, stay an experimental option of R's package, the only one of its models that this {{go java csharp php javascript swift python stata julia: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} does not have.
+
+**GPUs of all major vendors (2.3.0 and later).** Prediction passes every record down every tree of every posterior draw, which suits a graphics processing unit (GPU). Since version 2.3.0 posterior means, posterior draws and credible intervals can be computed on a GPU. On one that computes in double precision so can prediction intervals, the class probabilities and partial dependence of multiclass probit models, causal effects and projection weights. This is off by default: {{set_gpu}} with "auto" turns it on, and {{gpu_status}} says which device was used, or why it was the CPU. It needs a library that is not part of the {{go java csharp php javascript swift python stata julia: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} and that the user has to build; the folder `gpu` of the repository has the sources and instructions. Without the library or a suitable GPU, and for small data, the CPU does the work. The code is written once, in CUDA, the language of NVIDIA devices, and the compiler AdaptiveCpp translates it for the device that it finds when the program runs (Alpay and Heuveline 2026). We have run it on an NVIDIA and an Intel device. On an Apple device, which computes in single precision only, we have run only a first version of the prediction code, and we have not yet run any of it on an AMD device. Tests on these two, and libraries that need not be built by the user, are planned.
+
+Building a model suits a GPU less. The Gibbs sampler updates one tree at a time, and each update needs the residuals left by the one before it, so the updates of a chain cannot run at the same time. Each is also small: a few passes over the data, which for most data sets take less time than starting a computation on a GPU. What runs in parallel is whole chains, for which a CPU with several cores is well suited. We measured what a tree update would cost if only its passes over the data ran on a GPU, and it was not worthwhile, so models are always built on the CPU. For very large data sets a sampler designed for a GPU reports large gains (Petrillo 2024), and we will examine whether that is worthwhile.
+
+**The packages of the languages (2.4.0).** They offer the models of R's package but for soft splits, with its printed summaries, convergence diagnostics, node functions and searches for hyperparameters. With version 2.4.0 they are to be published on the registries of the table in the *Introduction*.
+
+<!-- only swift -->
+## Replication
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
+# Replication
+<!-- end only -->
+
+bartMachine is released at <https://github.com/kapelner/bartMachine>, under the MIT license (versions of R's package before 1.4.3 were released under the GPL-3). The results of the original article can be replicated with the scripts in the folder `bart_package_paper` of the repository. The numbers and figures of this vignette were produced by the same engine as R's, with a seed for every model; the main study of *Calibration and other packages* was run with a development version of 2.3.0 (commit `a5c75b0`), and the comparison on 35 data sets in *Future work* with the engine of 2.2.0.
+
+<!-- only swift -->
+## Acknowledgments
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
+# Acknowledgments
+<!-- end only -->
+
+We thank Richard Berk, Andreas Buja, Zachary Cohen, Ed George, Alex Goldstein, Shane Jensen, Abba Krieger and Robert DeRubeis for helpful discussions. We thank Simon Urbanek for his very generous help with the R package rJava, on which the versions of R's package before 2.0 were built. Adam Kapelner acknowledges support from the National Science Foundation's Graduate Research Fellowship Program.
+
+<!-- only swift -->
+## References
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
+# References
+<!-- end only -->
+
+<!-- include references.md -->
+<!-- end part -->
 
 <!-- only ruby -->
 # Sampling to Modify Tree Structure

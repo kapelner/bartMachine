@@ -1191,6 +1191,8 @@ def record_all(interp, block, numbers, data=None):
         check(block, rmse=interp.last_rmse)
     elif block == "3414":
         check(block, y_hat=data["yhat_demo"][:4])
+    elif block == "5307":
+        check(block, y_hat=data["yhat"][:4])
     elif block == "3491":
         check(block, size=interp.filelen / 1e6, same=float(interp.r["N"] == 0))
     elif block == "3575":
@@ -1488,6 +1490,7 @@ SPEC = {
     "3349": {"kappa": ("all", [-3, None])},
     "3376": {"rmse": ("all", [-1, None])},
     "3414": {"y_hat": ("all", [0, None])},
+    "5307": {"y_hat": ("all", [0, None])},
     "3491": {"size": ("all", [0, 1]), "same": ("logical", None)},
     # repository does not hold: not compared
     "3575": {"same": ("logical", None)},

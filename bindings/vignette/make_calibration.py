@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Writes calibration.md, the section "Calibration and Other Packages" of R's vignette, as Markdown, for the vignettes of the other languages:
-python3 make_calibration.py
+"""Writes calibration.md, the section "Calibration and Other Packages" of R's vignette, and references.md, the works that it cites, as Markdown,
+for the vignettes of the other languages: python3 make_calibration.py
 
 The study concerns the engine, which every language shares, so the section is the same in every vignette: scripts/vignette/vignette_source.py puts
 calibration.md in the place of the line <!-- include calibration.md --> of vignette.src.md. Needs pandoc. Tables become pipe tables with plain text
 (a table of LaTeX with two rows of headings gets one), their math as Unicode; references to sections become their titles; citations are rendered
-as text. Run it again when that section of R/vignettes/bartMachine.Rnw changes, then `vignette_source.py assemble`; do not edit calibration.md by hand."""
+as text. Run it again when that section or a citation of R/vignettes/bartMachine.Rnw changes, then `vignette_source.py assemble`; do not edit
+the two files by hand."""
 import re
 import subprocess
 import sys
@@ -99,19 +100,31 @@ body = re.sub(r"\\label\{[^}]*\}", "", body)
 body = re.sub(r"\\(pkg|proglang)\{([^}]*)\}", r"\2", body)
 body = re.sub(r"\\(sub)*section\[[^\]]*\]", lambda m: m[0].split("[")[0], body)
 macros = "\n".join(line for line in text.split("\n") if re.match(r"\\(re)?newcommand|\\def|\\DeclareMathOperator", line) and "\\renewcommand{\\_}" not in line)
-with tempfile.NamedTemporaryFile("w", suffix=".tex", delete=False) as f:
-    f.write(macros + "\n\\begin{document}\n" + body + "\n\\end{document}\n")
-md = subprocess.run(["pandoc", "-f", "latex", "-t", "markdown-citations+tex_math_dollars-raw_tex-raw_attribute-header_attributes-bracketed_spans"
-                     "-native_spans-fenced_divs-native_divs-smart", "--citeproc", "--metadata=suppress-bibliography:true", "--bibliography",
-                     str(RNW.parent / "v70i04.bib"), "--wrap=none", f.name], capture_output=True, text=True, check=True).stdout
-Path(f.name).unlink()
+
+
+def pandoc(content, *options):
+    with tempfile.NamedTemporaryFile("w", suffix=".tex", delete=False) as f:
+        f.write(macros + "\n\\begin{document}\n" + content + "\n\\end{document}\n")
+    out = subprocess.run(["pandoc", "-f", "latex", "-t", "markdown-citations+tex_math_dollars-raw_tex-raw_attribute-header_attributes-bracketed_spans"
+                          "-native_spans-fenced_divs-native_divs-smart", "--citeproc", "--bibliography", str(RNW.parent / "v70i04.bib"), "--wrap=none",
+                          *options, f.name], capture_output=True, text=True, check=True).stdout
+    Path(f.name).unlink()
+    return out.replace("’", "'").replace("“", '"').replace("”", '"')  # as in the rest of the vignettes
+
+
+md = pandoc(body, "--metadata=suppress-bibliography:true")
 md = re.sub(r"^TABLE(\d+)TABLE$", lambda m: tables[int(m[1])], md, flags=re.M)
 md = re.sub(r"^-   ", "- ", md, flags=re.M)
 md = re.sub(r"^    (?=\S)", "  ", md, flags=re.M)
 md = re.sub(r"\n{3,}", "\n\n", md)
 md = re.sub(r"^(#+ )(.*)$", lambda m: m[1] + sentence(m[2]), md, flags=re.M)
 md = re.sub(r"\\mathbb\{P\}\\left\(([^$]*?)~\|~([^$]*?)\\right\)", r"P(\1 \\mid \2)", md)
-md = md.replace("’", "'").replace("“", '"').replace("”", '"')  # as in the rest of the vignettes
 md = md.split("\n", 1)[1]  # the title is a heading of vignette.src.md, as DocC and the others have their own levels
 (HERE / "calibration.md").write_text("<!-- Made by bindings/vignette/make_calibration.py from R/vignettes/bartMachine.Rnw: do not edit. -->\n" + md.strip("\n") + "\n")
 print(f"calibration.md: {md.count(chr(10))} lines, {len(tables)} tables")
+
+keys = sorted({key.strip() for group in re.findall(r"\\cite\w*\*?(?:\[[^\]]*\])*\{([^}]*)\}", re.sub(r"^%.*\n", "", text, flags=re.M)) for key in group.split(",")})
+references = pandoc("\\nocite{" + ",".join(keys) + "}")
+(HERE / "references.md").write_text("<!-- Made by bindings/vignette/make_calibration.py from R/vignettes/bartMachine.Rnw and v70i04.bib: do not edit. -->\n"
+                                    + re.sub(r"\n{3,}", "\n\n", re.sub(r"^</?div.*$", "", references, flags=re.M)).strip("\n") + "\n")
+print(f"references.md: {len(keys)} works")
