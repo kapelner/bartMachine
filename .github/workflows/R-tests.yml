@@ -11,7 +11,8 @@
 #     vignette-outputs what R prints for the examples of its vignette: the artifact r_outputs is the new bindings/vignette/r_outputs.txt, for
 #                      a person to commit; the summary of the run says what differs (scripts/vignette/compare_outputs.py). Without the example that takes an hour, unless -f skip="" is given
 #     exact-check      whether the sampler draws from the right posterior (calibration/stationarity/exact_check.R), after a change of the engine;
-#                      -f only=REGEX for some of its checks. It compares frequencies with probabilities: a doubtful result calls for other seeds
+#                      -f only=REGEX for some of its checks. It compares frequencies with probabilities: repeat a doubtful
+#                      result with other seeds and more draws (-f seed0=1000 -f runs="24 400000"), which makes a real bias grow and chance not
 name: R-tests
 
 on:
@@ -40,6 +41,14 @@ on:
         description: 'exact-check: a regular expression of its checks (empty: all)'
         type: string
         default: ''
+      runs:
+        description: 'exact-check: the number of chains and the draws of each'
+        type: string
+        default: '16 200000'
+      seed0:
+        description: 'exact-check: added to the seeds 1, 2, ...'
+        type: string
+        default: '0'
 
 permissions:
   contents: read
@@ -50,7 +59,7 @@ defaults:
 
 # A newer push cancels the older run of the branch; runs by hand of other checks go on beside each other
 concurrency:
-  group: R-tests-${{ github.ref }}-${{ inputs.checks }}-${{ inputs.only }}
+  group: R-tests-${{ github.ref }}-${{ inputs.checks }}-${{ inputs.only }}-${{ inputs.seed0 }}
   cancel-in-progress: true
 
 jobs:
@@ -104,6 +113,8 @@ jobs:
       BEFORE: ${{ inputs.before }}
       SKIP: ${{ inputs.skip }}
       ONLY: ${{ inputs.only }}
+      RUNS: ${{ inputs.runs }}
+      SEED0: ${{ inputs.seed0 }}
       CORES: 4
     steps:
       - uses: actions/checkout@v7
@@ -157,4 +168,4 @@ jobs:
         if: env.ASKED == 'true' && matrix.check == 'exact-check'
         run: |
           scripts/dev/run install "$RUNNER_TEMP/lib"
-          Rscript calibration/stationarity/exact_check.R "$RUNNER_TEMP/lib" bartMachine | tee -a "$GITHUB_STEP_SUMMARY"
+          Rscript calibration/stationarity/exact_check.R "$RUNNER_TEMP/lib" bartMachine $RUNS | tee -a "$GITHUB_STEP_SUMMARY"
