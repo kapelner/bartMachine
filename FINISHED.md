@@ -3787,6 +3787,80 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
       falls by 6.3 (2.3) per response (median 0.7). No share met the rule for a default.
     - *Not done:* a comparison with a smaller prior standard deviation of the variance forest (branch `variance-prior-sd`), which is aimed at the same weakness.
 
+### Heteroskedastic models: the prior of the variance forest, and a noise estimate near 0
+
+- [x] **The prior of the variance forest is an argument, `variance_prior_sd`**, in R, C, C++ and the 13 languages (`test-variance-prior-sd.R`; `heteroskedastic_prior` of `bindings/reference/extended`, `k_fold_hetero_prior` and `cv_hetero_prior` of `studies`).
+      Seeded fits are bit-identical with the default.
+- [x] **Its default stays 1.5** (`calibration/variance_prior_sd/README.md`; 78 problems, 29,640 fits, the rule fixed beforehand). Against it 0.75 and 1 lower the held-out RMSE by 5.3% (1.3) and 3.1% (0.9), mostly where the mean jumps in a few rows, and lower the coverage of
+      y in the noisiest third by about 1.3 and 0.6 points. No value passed the rule on the first 28 problems; 0.75 and 1 passed it on the 50 new ones. Cross-validating the value gains less than 1% of density: not built.
+- [x] The collapsing noise estimate of `heteroskedastic = TRUE` (`calibration/hetero_noise_collapse/`, run 52850252226, 15,407 fits, none failed). Where the training responses of a region are all equal, the posterior of s(x)
+  itself lies near 0: the sampler agrees with the exact posterior in a case that can be computed. It happened with 60% or more equal responses, hardly ever below 25%, and the mean's chains then stop moving. By the rules fixed beforehand neither another prior, nor a floor, nor a warning is
+  recommended, but to document it.
+
+### Random intercepts: the interval of the variance between groups
+
+- [x] (Investigation.) With 20 groups the 95% interval of tau^2 covered 0.82 (n = 500) and 0.77 (n = 2,000) in `sim-grouped`. The cause is the prior, InvGamma(1, s0) with s0
+      the residual variance of a linear regression (5.6 there, against a variance between groups of 1). With 1,000 replicates the coverage is 0.778 and 0.797 (standard error 0.013), and 0.799 and 0.801 from the same prior on the
+      same data with the true intercepts known, without BART. With InvGamma(0.5, 0.05 s0) the same fits cover 0.950 and 0.943. Ruled out: mixing (chains 20 times as long give the same intervals), the study's true
+      value (the population variance is right) and the sampler (exact posterior of a small problem, tau^2 given the intercepts, `dbarts::rbart_vi` with the same prior). The difference between the two n was chance. With tau^2 = 0.1
+      the interval never covers, and the smaller prior lowers the RMSE by 1.9% (20 groups) and 5.5% (100 groups of 5 records). `calibration/sampler_additions/group_variance/`.
+- [x] The half-Cauchy prior tau ~ C+(0, sqrt(s0)) (scale 1 for classes) as an experimental, undocumented option, off by default: `options(bartMachine.experimental_group_prior = "half-cauchy")`, `Augmentation::group_half_cauchy`.
+      With it off every seeded result is the same (`bit-identity 875387b5 tree`, with new fits with random intercepts). Checked against the exact posterior of tau^2 in a small problem (largest |z| 1.6) and against its prior in
+      `cpp_tests/test_augment.cpp`; both fail for a deliberately wrong draw. Compared with today's prior by a rule written before the runs: with tau^2 = 0.1 it covers 0.92 to 0.94 where today's covers 0, the RMSE is 5.6% lower with
+      100 groups of 5 records and nowhere more than 0.1% higher, and six real data sets show no difference. Two classes and ordinal responses have the defect too (coverage 0.11 to 0.26 with tau^2 = 0.1). It does not meet the rule: with
+      100 small groups R-hat of tau^2 is above 1.05 in 95% of the fits (effective sample size 14), and the lower end of the interval is unreliable at the default length. `calibration/sampler_additions/group_variance/`, part 2.
+- [x] An interweaving step for the experimental half-Cauchy prior (always on with it): tau and the random intercepts are multiplied by one factor, two random numbers and a pass over the groups per sweep. With 100 groups of 5 records and tau^2 = 0.1 the effective sample size of tau^2 of 1,000 draws goes
+      from 14 to 46 (7 to 95 with tau^2 = 0; 27 to 96 with two classes), and the lower end of its interval from 2.6 times too high to within 11%. Coverage and RMSE do not change. Checked against the exact posterior (largest |z| 0.74; two wrong versions fail), and against chains without the step with every
+      other part of the model. At most 0.7% of a sweep, 3.9% with a group for every record. By the rule written before the runs it does not become the default: R-hat of the predictions is 0.015 above today's prior where 0.01 is allowed. `calibration/sampler_additions/group_variance/`, part 3.
+- [x] The half-Cauchy prior with this step is the default since 2.4.0, for all kinds of response, by decision of the maintainer on 2026-12-31, though it narrowly missed the rule written before the runs: under the old prior the interval of tau^2 never covers when the groups differ little,
+      predictions are never noticeably worse, and 2.4.0 is the first 2.x on CRAN and the first release of the other languages. No option for the old prior. The experimental option is gone; the engine has `Augmentation::group_scale_sq`. `bart_machine_convergence_diagnostics()`
+      reports tau^2 in R, C, C++, the 13 languages and the MCP servers. The reference models with random intercepts are renewed; model files of before load and predict as before.
+
+### The treatment and the sparse prior in `bart_machine_causal()`
+
+- [x] Whether the s-learner can keep the sparse prior for the covariates with the treatment exempt from it, at a fixed share of the splits:
+      `calibration/causal/treatment_outside_sparse/` (54 settings, twice 100 data sets, 5 arms, 54,000 fits; the rule was committed first). With the treatment and the
+      propensity score each fixed at 1 / (p + 2), an effect of 0.5 is no more shrunk than with `sparse = FALSE` (bias -0.003 against -0.004; `sparse = TRUE`: -0.053), and the
+      RMSE of the ATE is 5 to 7% lower with 5 and 20 covariates and 20% lower with 100. The rule is not met: it held on the first data, but on the repetition the coverage for an
+      effect of 0.5 with 100 covariates was 0.912 for a bound of 0.92 (`sparse = FALSE`: 0.920). The accuracy of the sparse prior without an effect does not survive: it came from
+      shrinking the effect. The defaults stay. In the engine it is
+      `Settings::fixed_split_probs`, whose posterior `calibration/stationarity/exact_check.R` (`ONLY="exempt"`) checks.
+- [x] The same prototype on binary responses and real covariates (second part of the same README; 126 settings of 100 data sets, 37,800 fits, rule committed first): for continuous
+      responses on the real covariates of ACIC 2016 and Communities and Crime the RMSE of the ATE is 14% lower than with today's default and coverage is no worse (0.016 higher over all three tables);
+      half of all covariates in the response: no gain and no loss. For binary responses no harm, but on real covariates a gain below 1%. The rule speaks for an option for continuous responses only.
+- [x] `sparse_covariates_only` of `bart_machine_causal()`: that prior as an option, off by default, in R, the C and C++ interfaces, all 13 languages (`bindings/parity.csv`) and the MCP servers. The shares are fixed at
+      1 / (number of covariates + 2), a factor counted once. It is refused with `sparse = FALSE`, with prior weights for the treatment or the propensity score, and with `method = "bcf"`. The reference model
+      `bindings/reference/wrappers/causal_sparse_x.bart` is reproduced by every language's tests.
+
+### Corrections of the sampler
+
+- [x] **The expected numbers of `Chain::sample_failed_picks()`** (since 2.2.0). After 1,000 and more draws in vain it added to every predictor its expected number of them. For a predictor of small probability that
+      number is small (0.3, say) and tells far more about its probability than the 0 or 1 it stands for. Given the time until the first predictor that can split the node, the numbers of the others are independent
+      Poisson numbers, and they are now drawn as such; above a million the mean stays, with a relative error of 0.001. Found by the check "exempt from sparse: a large share" of
+      `calibration/stationarity/exact_check.R` (`ONLY="exempt"`; 90% of the splits fixed on one two-valued predictor): 192 runs of 200,000 draws in three batches, each with a reference integral of its own, gave
+      mean z^2 3.72, largest |z| 5.9 and frequencies off by up to 3%, all in the same direction in the three batches; on the same seeds it is now 1.08 and 2.5. All 12 checks of the sparse prior pass with 32 runs
+      (mean z^2 0.66 to 1.88; the two that were highest again with 64 runs and new seeds: 0.61 and 0.83). The 52 fits of `test-fingerprints.R` do not change; of `bindings/reference/`, 14 files do. The Poisson
+      generator is that of the posterior predictive checks, now `Rng::poisson()`.
+- [x] **sigma^2 with fixed weights of the records** (`Augmentation::weights`; only checks of the sampler can set them, so no user's result was wrong and
+      none changes). `Chain::sample_sigsq()` took the plain sum of the squared residuals and n, while all other draws use the variance sigma^2 / w_i. It now
+      takes sum w_i r_i^2 and the number of records with w_i > 0; a record of weight 0 is one that is not observed. A censored record of weight 0 made its
+      latent response infinite (a division by the weight); it is no longer drawn. The models whose weights change in every iteration (the variance forest,
+      nonparametric errors, quantile BART, the treatment forest) fix sigma^2 or draw it themselves and do not reach this code. Evidence: five new checks of
+      `calibration/stationarity/exact_check.R` (weights with a drawn sigma^2, alone and with `change_any_node`, a linear part, random intercepts and
+      censoring): mean z^2 of 109 to 263 before, and for censoring no finite one, 0.8 to 1.4 after; two new tests in `cpp_tests/test_augment.cpp`, one of
+      them of the exact posterior of sigma^2. Still without weights, for whoever builds a feature on them: the range of the response, the defaults
+      of `sample_var_y`, `leaf_var_rate` and `group_var_rate`, the latent responses of classification, prediction intervals (they are for a new record of
+      weight 1) and the fit statistics of R. The folds of `bart_held_out.cpp` do not take the weights apart, so weighted models are refused there.
+
+### Accuracy against the other BART packages, and the data of the calibration study
+
+- [x] **Centre of f at the midrange or the mean of y** (side finding of the study of heteroskedastic models: stochtree better than bartMachine on r_cpu). Not the cause, and no change: `calibration/centre_of_f/`, runs 52796574280, 52803236155,
+      52816825291. On r_cpu (200 splits, same priors) stochtree has 0.683 (0.021) of bartMachine's RMSE; with bartMachine's split values 0.966 (0.020), and bartMachine with split values uniform over the node's range 0.707 (0.019). The centre alone:
+      1.001 (0.005) over 15 pairs of settings. On the 30 sets of OpenML-CTR23 that the repository does not have, mean / midrange is 0.998 [0.996, 1.001], on the 13 skewed ones 0.996 [0.991, 1.002]; with k by cross-validation 0.999. The rule,
+      committed beforehand, says neither a new default nor an option. For a positive skewed response a model of log y is the better remedy (MAE 0.887 [0.791, 0.994] on 10 new skewed sets).
+- [x] **The OpenML-CTR23 shards of the calibration study (`bench-ctr23-1..4`) download their data again.** Since December 2026 OpenML gives a task's data set and response as XML in a text; `openml_source()` of `calibration/run_study.R` reads both forms,
+      and `calibration/stationary_prior/fetch_data.R` uses the same functions.
+
 ### Predictions, builds in the background and the packages of Python
 
 - [x] Large data are not kept between predictions (asked for by the maintainer, 2026-12-28): `MAX_KEPT_ROWS` and `forget_large_prediction_data()` in `R/R/bart_package_predicts.R`; tests in `test-prediction-cache.R`.
@@ -3802,6 +3876,23 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
       (`calibration-python.yml`, called by `calibration-study.yml`; run 52371861287, and 52405148934 for 16 of the 18 real data sets). bartz has the same model and gives the same accuracy. pymc-bart 0.14.0 with bartrs 0.4.0 gives
       every chain seed 0 (`check_seeds.py`), which the study corrects.
       A Julia package (ecorecipes/BayesianAdditiveRegressionTrees.jl) was not released yet in December 2026.
+- [x] The sampling error of the mean prediction in the summaries of the 13 other languages: `ModelAssembly::chains_of_f()` in `bindings/cpp/bart.cpp`, from the draws that give the R-hat of the summary, with R's reasons where there is none; no new C function.
+      The printed summaries and numbers of `bindings/reference/` are R's again and only gained lines (no model, prediction or other line changed); `cpp_tests/test_checks.py` checks the reasons. On fe0ad3f4 all jobs passed of
+      languages (52927963700, all 13 and C), language-vignettes (52927966770), julia-docs (52927976358), cpp-checks (52927969954, with the sanitizers and valgrind) and parity (52927973170). Not run: Stata itself, only its stand-in. R-CMD-check (52927979395) failed in tests
+      of background builds that v2.4.0 had wrong: a short build can end before its stop, and without OpenMP a second chain may not have begun. These tests are corrected (cf0cbaf8; R-CMD-check 53013998610, all 11 jobs passed).
+- [x] Builds in the background of the remaining kinds of models in all languages. One handle, `bart::ModelBuild` and `bart_build` in C, serves every kind (12 more functions that start one, `bart_build_kind()`,
+      `bart_build_stats()`, `bart_build_progress_convergence()`). The engine's wrappers tell a caller that can stop them when their arguments are checked, so that a start gives wrong arguments as errors. A build is identical
+      to the fit that waits, and a stopped one to the shorter run, for every kind (`cpp_tests/test_c_background_kinds.c`, under both sanitizers, and a test file in each package).
+      The sanitizers found two mistakes: a table of numbers of the engine (`log_gamma()`) and the state of the GPU were destroyed at the end of the program before a build that nobody waits for had
+      ended, if that build was the first to use them (also possible for the kinds that there were before).
+      GitHub's Windows runners found two more. With MSVC a wrong argument of the wrappers and causal forests ended the program (C#, PHP), because the functions that read the options stood inside
+      `extern "C"`, where MSVC takes it that nothing throws. Go's tests did not start, because `std::promise` needs variables that the libstdc++ of Git for Windows, first on the PATH, does not have.
+      At 3884ebfe all is well on GitHub: languages 53023072657, language-vignettes 53023077520, julia-docs 53023082580, cpp-checks 53023087083.
+- [x] `bart_machine_watch()` in the other languages. The C interface has two more functions: `bart_build_progress_draws()`, the progress with the draws of every iteration so far, and `bart_plot_build()`, R's plot of
+      them. `cpp_tests/test_bindings.cpp` compares the plot with R's own of six sets of draws (`bindings/reference/watch/`, `make_watch_reference.R`): texts, limits of the axis, colors, and the points that are left of
+      long chains. A watched build gives the same bytes as a fit (`cpp_tests/test_c_background.c` for nine kinds of model, and the tests of the packages).
+      On GitHub on a17703e8: languages.yml 53045623728 (all languages and platforms), cpp-checks.yaml 53045626400 and parity.yml 53045629443, all passed. Not run: Stata itself (its plugin was
+      tested without it), and nobody has looked at the plots on a screen.
 
 ### Studies that end without a change: updating a model, a build that ends by itself, the number of chains
 
