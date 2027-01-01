@@ -189,8 +189,8 @@ model_type(::BartMulticlassModel) = 2
 model_type(::BartWrapperModel) = 3
 model_type(::BartBcfModel) = 4
 
-new_rows(X, model::BartModel) = Data(X, model)
-new_rows(X, _) = Data(X)
+new_rows(X, model) = Data(X, model)
+new_rows(X, ::BartExtendedModel) = Data(X)
 maybe_table(f, ::Nothing) = f(C_NULL)
 maybe_table(f, data::Data) = with_table(f, data)
 
@@ -232,7 +232,7 @@ function call_check(name::Symbol, model::CheckedModel, X; progress = nothing, st
         push!(vectors, names, pointers)
         given[k], given[:num_statistics] = address(pointers), Int32(length(names))
     end
-    training = X === nothing ? nothing : Data(X)
+    training = X === nothing ? nothing : new_rows(X, model)
     out = Ref{Ptr{Cvoid}}(C_NULL)
     GC.@preserve model vectors maybe_table(training) do table
         maybe_table(new_data === nothing ? nothing : new_rows(new_data, model)) do new_table

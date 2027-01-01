@@ -152,6 +152,9 @@ class CoreWrapper {
   summary_text() {
     return unwrap(this.#model.summary_text());
   }
+  fit_warning() {
+    return unwrap(this.#model.fit_warning());
+  }
   fit_results() {
     return this.#model.fit_results();
   }
@@ -322,6 +325,9 @@ class CoreBcf {
   }
   summary_text() {
     return unwrap(this.#model.summary_text());
+  }
+  fit_warning() {
+    return unwrap(this.#model.fit_warning());
   }
   new_data_warning(table, rows) {
     return unwrap(this.#model.new_data_warning(table, rows));

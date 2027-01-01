@@ -2,6 +2,7 @@
 fitted with its data and settings they give the bytes of <kind>.bart, and loaded they give every number of <kind>_predictions.txt exactly."""
 import math
 import pickle
+import warnings
 
 import numpy as np
 import pytest
@@ -301,3 +302,34 @@ def test_sparse_is_off_by_default_for_causal_effects_only():
     assert hurdle() == hurdle(sparse=True) == (FOLDER / "hurdle.bart").read_bytes() != hurdle(sparse=False)
     with pytest.raises(ValueError, match="sparse"):
         causal(sparse=2)
+
+
+NAMED = {"causal": "treatment", "survival": "time", "competing_risks": "time", "recurrent": "num_previous"}
+
+
+@pytest.mark.parametrize("of", NAMED)
+def test_a_covariate_with_the_name_of_an_added_column(of, tmp_path, monkeypatch):
+    plain = fit(of, num_threads=1)
+    monkeypatch.setitem(X, NAMED[of], X["x1"])  # fit() takes X
+    monkeypatch.delitem(X, "x1")
+    calls = []
+    with pytest.warns(UserWarning) as caught:
+        # the name is the covariate, and the added column is given by its number, here the first after the three covariates
+        calls += [fit(of, num_threads=1), fit(of, num_threads=1, interaction_constraints=[[NAMED[of], "x2", "g", 3]])]
+    assert len(caught) == 2 and f'"{NAMED[of]}" is called "x_{NAMED[of]}"' in str(caught[0].message)
+    model = calls[0]
+    assert {f"x_{NAMED[of]}", "x2"} <= set(model.features) and [name for name in model.columns if name == NAMED[of]]
+    new = rows(0, 4)
+    more = (HISTORIES[:4], numbers("end_time")[:4]) if of == "recurrent" else ()
+    model.bart_machine_save(tmp_path / "m.bart")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        loaded = bartmachine.bart_machine_load(tmp_path / "m.bart")
+        got, again = flat(model.predict(new, *more, verbose=True)), flat(loaded.predict(new, *more))
+    assert str(got) == str(again)
+    assert len(plain.features) == len(model.features)
+    factor = {**X, NAMED[of]: X["g"]}  # a factor has other names in the trees: nothing to rename
+    monkeypatch.setitem(X, NAMED[of], factor[NAMED[of]])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        fit(of, num_threads=1)

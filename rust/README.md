@@ -99,6 +99,10 @@ let averages = &forest.summary_values()?["estimates"];       // ATE, ATT, ATC by
 let effects = &forest.bcf_effects(&new_rows, None, 0.95)?["cate_mean"];
 ```
 
+A causal forest imputes missing values of the covariates, also of new rows, from the other covariates (`BcfOptions::impute`, by default true). In it and in the other causal
+models, those of survival and those of recurrent events, a covariate of numbers with the name of a column that the model adds, such as `time`, is called `x_time` in the trees, with a
+warning on the standard error; new data keep the name.
+
 What R does with many ordinal models has functions with `_ordinal` in their names, which take the labels, the levels and the additions as `bart_machine_ordinal` does:
 `k_fold_cv_ordinal`, `bart_machine_ordinal_cv`, `cov_importance_test_ordinal`, `investigate_var_importance_ordinal`, `interaction_investigator_ordinal`,
 `var_selection_by_permute_ordinal` and `var_selection_by_permute_cv_ordinal`. They compare models by the ranked probability score, which is aware of the order of the levels.

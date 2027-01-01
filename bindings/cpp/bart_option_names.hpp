@@ -65,10 +65,14 @@ inline void set_error_prior(bart::FitOptions& o, const std::string& name, double
 
 // s_sq_y as R names its values
 inline void set_s_sq_y(bart::FitOptions& o, const std::string& value) {
-  if (value != "mse" && value != "var") {
-    throw std::invalid_argument("s_sq_y must be \"mse\" or \"var\"");
+  using From = bart::PriorVariance::From;
+  if (value != "mse" && value != "mse_df" && value != "var") {
+    throw std::invalid_argument("s_sq_y must be \"mse\", \"mse_df\" or \"var\"");
   }
-  o.prior_variance.from = value == "var" ? bart::PriorVariance::From::variance : bart::PriorVariance::From::ols;
+  o.prior_variance.s_sq_y = value == "var" ? From::variance : value == "mse_df" ? From::ols_df : From::ols;
+  if (o.prior_variance.from != From::given) {  // in whatever order the options come
+    o.prior_variance.from = o.prior_variance.s_sq_y;
+  }
 }
 
 inline void set_sig_sq_est(bart::FitOptions& o, double value) {

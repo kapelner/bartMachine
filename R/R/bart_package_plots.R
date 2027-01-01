@@ -38,6 +38,7 @@ check_assumption_error_normality = function(bart_machine, plot = TRUE){
 	assert_flag(plot)
 	check_model(bart_machine)
 	need_training_data(bart_machine, "check_assumption_error_normality()")
+	need_in_sample_fit(bart_machine, "check_assumption_error_normality()")
 	if (bart_machine$pred_type != "regression"){
 		stop("check_assumption_error_normality() is for regression models: a classification model has no residuals to check.", call. = FALSE)
 	}
@@ -46,6 +47,9 @@ check_assumption_error_normality = function(bart_machine, plot = TRUE){
 		stop("check_assumption_error_normality(): a model with nonparametric_errors = TRUE does not assume normal errors. get_error_density() shows their distribution.", call. = FALSE)
 	}
 	es = bart_machine$residuals
+	if (length(es) < 3 || max(es) == min(es)){
+		stop("check_assumption_error_normality() needs at least 3 residuals that are not all the same.", call. = FALSE)
+	}
 	sample_es = normality_sample(es)
 	shapiro = shapiro.test(sample_es)
 	centered = t.test(es)
@@ -274,7 +278,7 @@ plot_mh_acceptance_reject = function(bart_machine){
 	num_gibbs_per_core = bart_machine$num_burn_in + num_after_burn_in_per_core
 
 	burn_in_df = data.frame(
-		iter = 1 : bart_machine$num_burn_in,
+		iter = seq_len(bart_machine$num_burn_in), #there may be none
 		acceptance = a_r_before_burn_in_avg_over_trees
 	)
 	after_iter = (bart_machine$num_burn_in + 1) : num_gibbs_per_core
@@ -868,7 +872,7 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
 		conf_upper = avg_var_props + 1.96 * sd_var_props / sqrt(num_replicates)
 		conf_lower = avg_var_props - 1.96 * sd_var_props / sqrt(num_replicates)
 		plot_df = data.frame(
-			variable = factor(names(avg_var_props), levels = names(avg_var_props)),
+			variable = factor(make.unique(names(avg_var_props)), levels = make.unique(names(avg_var_props))), #columns of the matrix can share a name
 			value = as.numeric(avg_var_props),
 			conf_lower = as.numeric(conf_lower),
 			conf_upper = as.numeric(conf_upper)
@@ -1167,7 +1171,7 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates = 
 		conf_upper = avg_counts + 1.96 * sd_counts / sqrt(num_replicates)
 		conf_lower = avg_counts - 1.96 * sd_counts / sqrt(num_replicates)
 		plot_df = data.frame(
-			interaction = factor(names(avg_counts), levels = names(avg_counts)),
+			interaction = factor(make.unique(names(avg_counts)), levels = make.unique(names(avg_counts))),
 			value = as.numeric(avg_counts),
 			conf_lower = as.numeric(conf_lower),
 			conf_upper = as.numeric(conf_upper)
@@ -1294,7 +1298,7 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
   upper_ci = if (is.null(dots$upper_ci)) 1 - (1 - conf_level) / 2 else dots$upper_ci
   assert_class(bart_machine, "bartMachine")
   # j checked manually later because it can be numeric or character
-  assert_numeric(levs, lower = 0, upper = 1, min.len = 1)
+  assert_numeric(levs, lower = 0, upper = 1, any.missing = FALSE, min.len = 1)
   assert_number(lower_ci, lower = 0, upper = 1)
   assert_number(upper_ci, lower = 0, upper = 1)
   assert_number(prop_data, lower = 0, upper = 1)
@@ -1309,8 +1313,11 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 	if (inherits(j, "integer")){
 		j = as.numeric(j)
 	}
-	if (inherits(j, "numeric") && (j < 1 || j > bart_machine$p)){
-		stop(paste("You must set j to a number between 1 and p =", bart_machine$p))
+	if (length(j) != 1 || is.na(j)){
+		stop("j must be one column number or column name.", call. = FALSE)
+	}
+	if (inherits(j, "numeric") && (j < 1 || j > bart_machine$p || j != round(j))){
+		stop("j must be a column number between 1 and p = ", bart_machine$p, " or a column name.", call. = FALSE)
 	} else if (inherits(j, "character") && !(j %in% c(bart_machine$training_data_features, colnames(bart_machine$training_linear)))){
 		stop("j must be the name of one of the training features (see \"<bart_model>$training_data_features\")")
 	} else if (!(inherits(j, "numeric") || inherits(j, "character"))){
@@ -1437,7 +1444,7 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 rmse_by_num_trees = function(bart_machine, ..., num_trees = c(5, seq(10, 50, 10), 100, 150, 200), in_sample = FALSE, plot = TRUE, holdout_share = 0.3, num_replicates = 4, verbose = TRUE){
   accept_old_names(list(...))
   assert_class(bart_machine, "bartMachine")
-  assert_integerish(num_trees, lower = 1, min.len = 1)
+  assert_integerish(num_trees, lower = 1, any.missing = FALSE, min.len = 1)
   assert_flag(in_sample)
   assert_flag(plot)
   assert_number(holdout_share, lower = 0, upper = 1)

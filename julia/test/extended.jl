@@ -298,3 +298,27 @@ end
     ccall(BartMachine.sym(:bart_bcf_options_default), Cvoid, (Ptr{Cvoid}, Csize_t, Ptr{UInt8}, Csize_t), C_NULL, 0, buffer, length(buffer))
     @test reinterpret(Csize_t, buffer[1:sizeof(Csize_t)])[1] == sizeof(BartMachine.CBcfOptions)
 end
+
+@testset "causal forest: missing covariates" begin
+    (; X, y, treatment) = EX
+    few = (; EX_OPTIONS..., num_trees = 5, num_effect_trees = 3, num_burn_in = 10, num_samples = 20)
+    x2 = Vector{Union{Missing, Float64}}(X.x2)
+    g = Vector{Union{Missing, String}}(X.g)
+    x2[1:9], g[5:12] = fill(missing, 9), fill(missing, 8)
+    holes = (; X.x1, x2, g)
+    @test default_bcf_options().impute
+    model = bart_machine_bcf(holes, treatment, y; few...)
+    @test occursin("missing values imputed: 9 of x2, 8 of g", summary(model))
+    @test bytes(model) == bytes(bart_machine_bcf(holes, treatment, y; few..., num_threads = 1))
+    @test bcf_effects(model, holes).cate_mean ≈ fit_results(model).cate_mean
+    nothing_there = (; x1 = X.x1[1:3], x2 = fill(missing, 3), g = fill(missing, 3))  # the columns keep the types of the training data
+    effects = bcf_effects(model, nothing_there).cate_mean
+    @test all(isfinite, effects) && effects == bcf_effects(model, (; x1 = X.x1[1:3], x2 = fill(NaN, 3), g = fill(NaN, 3))).cate_mean
+    @test occursin("had none", message(() -> bcf_effects(model, (; x1 = [NaN], x2 = [0.5], g = ["a"]))))
+    @test check_causal_assumptions(model, holes; k_folds = 2, seed = 1, plot = false) isa BartCheck
+    @test occursin("missing values", message(() -> bart_machine_bcf(holes, treatment, y; few..., impute = false)))
+    loaded = bart_machine_load(bytes(model))
+    complete = (; x1 = X.x1[20:25], x2 = X.x2[20:25], g = X.g[20:25])
+    @test bcf_effects(loaded, complete).cate_draws == bcf_effects(model, complete).cate_draws
+    @test occursin("no models to impute", message(() -> bcf_effects(loaded, holes)))
+end

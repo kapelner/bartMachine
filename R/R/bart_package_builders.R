@@ -16,7 +16,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		mh_prob_steps = c(2.5, 2.5, 4) / 9, #only the first two matter
 		debug_log = FALSE,
 		run_in_sample = TRUE,
-		s_sq_y = "mse", # "mse" or "var"
+		s_sq_y = "mse", # "mse", "mse_df" or "var"
 		sig_sq_est = NULL, #you can pass this in to speed things up if you have an idea about what you want to use a priori
 		print_tree_illustrations = FALSE, #POWER USERS ONLY
 		cov_prior_vec = NULL,
@@ -76,10 +76,10 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
   assert_numeric(mh_prob_steps, len = 3, lower = .Machine$double.eps)
   assert_flag(debug_log)
   assert_flag(run_in_sample)
-  assert_choice(s_sq_y, c("mse", "var"))
-  assert_number(sig_sq_est, lower = .Machine$double.eps, null.ok = TRUE)
+  assert_choice(s_sq_y, c("mse", "mse_df", "var"))
+  assert_number(sig_sq_est, lower = .Machine$double.eps, finite = TRUE, null.ok = TRUE)
   assert_flag(print_tree_illustrations)
-  assert_numeric(cov_prior_vec, lower = .Machine$double.eps, null.ok = TRUE)
+  assert_numeric(cov_prior_vec, lower = .Machine$double.eps, finite = TRUE, any.missing = FALSE, min.len = 1, null.ok = TRUE)
   assert_list(interaction_constraints, null.ok = TRUE)
   assert_flag(use_missing_data)
   assert_flag(missing_indicators)
@@ -123,20 +123,16 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		if (!inherits(Xy, "data.frame")){
 			stop(paste("The training data Xy must be a data frame."), call. = FALSE)	
 		}
-		y = Xy[, ncol(Xy)]
-		for (cov in 1 : (ncol(Xy) - 1)){
-			if (colnames(Xy)[cov] == ""){
-				colnames(Xy)[cov] = paste("V", cov, sep = "")
-			}
-		}
-		X = as.data.frame(Xy[, 1 : (ncol(Xy) - 1)])
-		colnames(X) = colnames(Xy)[1 : (ncol(Xy) - 1)]
+		parts = split_Xy(Xy)
+		y = parts$y
+		X = parts$X
 	}
 	
 	#make sure it's a data frame
 	if (!inherits(X, "data.frame")){
 		stop(paste("The training data X must be a data frame."), call. = FALSE)	
 	}
+	X = own_data(X)
 	if (soft_splits){ #a prototype (bart_package_soft_splits.R)
 		stop_if_not_for_soft_splits(y, as.list(environment()))
 	}
@@ -205,6 +201,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	}
 	if (nrow(X) == 0){
 		stop("X has no rows.", call. = FALSE)
+	}
+	if (!is.null(colnames(X))){
+		check_names_of_columns(X, "X")
 	}
 	if (length(y) != nrow(X)){
 		stop("y has ", length(y), " values but X has ", nrow(X), " rows: give one response per row.", call. = FALSE)
@@ -423,7 +422,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 				attr(training_matrix, "linear") = linear_values
 			}
 			if (isTRUE(additions$nonparametric_errors)){ #the scale of the clusters' means, from the residuals of the regression behind sig_sq_est
-				additions$error_prior$largest_residual = bart_largest_residual_cpp(unname(training_matrix), as.double(y_remaining), impute_for_lm, s_sq_y == "var")
+				additions$error_prior$largest_residual = bart_largest_residual_cpp(unname(training_matrix), as.double(y_remaining), impute_for_lm, s_sq_y)
 			}
 			if (wait){
 				fit = bart_build_augmented_cpp(unname(training_matrix), as.double(y_remaining), engine_settings,
@@ -627,6 +626,19 @@ confusion_matrix = function(counts, y_levels){
 	m
 }
 
+##private: the response and the predictors of Xy: the response is the column named y or, as ever, the last one if there is none of that name
+split_Xy = function(Xy){
+	if (ncol(Xy) < 2){
+		stop("Xy must have a column of the response, named \"y\", and at least one predictor.", call. = FALSE)
+	}
+	at = match("y", names(Xy), nomatch = ncol(Xy))
+	X = as.data.frame(Xy)[-at]
+	names(X) = names(Xy)[-at] #as they were: [ makes those that two columns share unique
+	unnamed = which(names(X) == "")
+	names(X)[unnamed] = paste0("V", unnamed)
+	list(X = X, y = as.data.frame(Xy)[[at]])
+}
+
 ##private: what the functions that build many models from the data and settings of one (see src/bart_refits.h) hand to the engine
 
 ##the response as the engine takes it: 1 for the first level of a classification model's response
@@ -706,12 +718,18 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
     return(cross_validate_in_background(lapply(as.list(match.call())[-1], eval, envir = caller), verbose))
   }
   dots = accept_old_names(list(...), pass_on = TRUE)
+  for (name in intersect(c("num_trees", "k", "nu", "q"), names(dots))){
+    name_cvs = c(num_trees = "num_trees_cvs", k = "k_cvs", nu = "nu_q_cvs", q = "nu_q_cvs")[[name]]
+    stop("bartMachineCV cross-validates ", name, ": give \"", name_cvs, "\", not \"", name, "\" (use a single value to fix it, e.g. ",
+      if (name_cvs == "nu_q_cvs") "nu_q_cvs = list(c(3, 0.9))" else paste0(name_cvs, " = ", dots[[name]][1]), ").", call. = FALSE)
+  }
 	
   # Validate arguments
   assert_data_frame(X, null.ok = TRUE)
   if (!is.null(y)) assert_atomic_vector(y)
   assert_data_frame(Xy, null.ok = TRUE)
-  assert_integerish(num_trees_cvs, lower = 1, min.len = 1)
+  assert_integerish(num_trees_cvs, lower = 1, any.missing = FALSE, min.len = 1)
+  assert_int(dots$seed, null.ok = TRUE, .var.name = "seed")
   assert_numeric(k_cvs, lower = .Machine$double.eps, any.missing = FALSE, min.len = 1, null.ok = TRUE)
   assert_list(nu_q_cvs, null.ok = TRUE)
   assert_number(k_folds, lower = 2) # Inf: leave-one-out
@@ -762,9 +780,9 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		if (!inherits(Xy, "data.frame")){
 			stop(paste("The training data Xy must be a data frame."), call. = FALSE)	
 		}
-		y = Xy$y
-		Xy$y = NULL
-		X = Xy
+		parts = split_Xy(Xy)
+		y = parts$y
+		X = parts$X
 	}	
 	if (!is.null(folds_vec) & !inherits(folds_vec, "integer")){
 		stop("folds_vec must give the fold of each row: a vector of integers, one per row of X.", call. = FALSE)  
@@ -1028,6 +1046,7 @@ resolve_alpha_cvs = function(alpha_cvs, alpha_cvs_given, dots){
 			stop("Give \"alpha_cvs\" or \"alpha\", not both: bartMachineCV cross-validates alpha over alpha_cvs (use a single value, e.g. alpha_cvs = ", dots$alpha, ", to fix it).", call. = FALSE)
 		}
 		#build_bart_machine validates this alpha as it did before alpha_cvs existed
+		assert_number(dots$alpha, lower = 0, upper = 1, .var.name = "alpha")
 		alpha_cvs = dots$alpha
 		dots$alpha = NULL
 		return(list(alpha_cvs = alpha_cvs, dots = dots))

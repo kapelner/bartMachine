@@ -29,6 +29,13 @@ final class BcfOptions
     public readonly bool $excludeFlagged;
     /** The probability of the intervals of the average effects */
     public readonly float $confLevel;
+    /**
+     * Whether missing values of a covariate are imputed: each covariate that has some is predicted from the other covariates by a model of the rows that have it, as that of
+     * Bart::bartMachine(), a number by its posterior mean and a factor by its most probable level; never from the treatment or the response, which would bias the effects. These models also
+     * impute new data. The uncertainty of the imputed values is not part of that of the effects. They are in the model, not in its file: a model that was loaded needs new data without
+     * missing values. false: missing values are an error.
+     */
+    public readonly bool $impute;
 
     /**
      * @param ?list<int|float> $propensity the probability of the treatment per row; null: estimated by a probit BART model of the treatment
@@ -43,6 +50,7 @@ final class BcfOptions
         ?float $overlapCut = null,
         ?bool $excludeFlagged = null,
         ?float $confLevel = null,
+        ?bool $impute = null,
     ) {
         [, $d] = self::defaults();
         $this->numEffectTrees = $numEffectTrees ?? $d->num_effect_trees;
@@ -56,6 +64,7 @@ final class BcfOptions
         $this->overlapCut = $overlapCut ?? (is_nan($d->overlap_cut) ? null : $d->overlap_cut);
         $this->excludeFlagged = $excludeFlagged ?? $d->exclude_flagged !== 0;
         $this->confLevel = $confLevel ?? $d->conf_level;
+        $this->impute = $impute ?? $d->impute !== 0;
     }
 
     /**
@@ -92,6 +101,7 @@ final class BcfOptions
         $b->overlap_cut = $this->overlapCut ?? NAN;
         $b->exclude_flagged = (int) $this->excludeFlagged;
         $b->conf_level = $this->confLevel;
+        $b->impute = (int) $this->impute;
         return [$b, $scores];
     }
 

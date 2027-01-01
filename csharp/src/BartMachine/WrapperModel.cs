@@ -178,7 +178,15 @@ public sealed unsafe class WrapperModel : ISavedModel
         delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* result);
 
     private static BartMachineBuild<WrapperModel> Building(nint build, bool verbose) =>
-        new(build, verbose, done => new WrapperModel(Builds.Take(result => Native.bart_build_wrapper(done, result))));
+        new(build, verbose, done => Fitted(Builds.Take(result => Native.bart_build_wrapper(done, result))));
+
+    /// <summary>A model that was fitted here, not loaded: warns of a covariate that has another name in the trees.</summary>
+    private static WrapperModel Fitted(nint handle)
+    {
+        var fitted = new WrapperModel(handle);
+        Native.Warning(true, (buffer, size) => Native.bart_wrapper_fit_warning(fitted.model, buffer, size));
+        return fitted;
+    }
 
     /// <summary>The engine's model or its build.</summary>
     private static nint Make(BartData covariates, int numValues, BartOptions? options, WrapperOptions? wrapperOptions, IProgress<double>? progress,
@@ -207,7 +215,7 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <summary><see cref="Bart.BartMachineCausal"/>.</summary>
     internal static WrapperModel FitCausal(BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y, BartOptions? options = null,
         WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
-        new(MakeCausal(false, covariates, treatment, y, options, wrapperOptions, numThreads, progress, cancellationToken));
+        Fitted(MakeCausal(false, covariates, treatment, y, options, wrapperOptions, numThreads, progress, cancellationToken));
 
     /// <summary><see cref="Bart.BartMachineCausalNoWait"/>.</summary>
     internal static BartMachineBuild<WrapperModel> StartCausal(BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y,
@@ -236,7 +244,7 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <summary><see cref="Bart.BartMachineSurvival"/>.</summary>
     internal static WrapperModel FitSurvival(BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events, BartOptions? options = null,
         WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
-        new(MakeSurvival(false, covariates, time, events, options, wrapperOptions, numThreads, progress, cancellationToken));
+        Fitted(MakeSurvival(false, covariates, time, events, options, wrapperOptions, numThreads, progress, cancellationToken));
 
     /// <summary><see cref="Bart.BartMachineSurvivalNoWait"/>.</summary>
     internal static BartMachineBuild<WrapperModel> StartSurvival(BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events,
@@ -256,7 +264,7 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <summary><see cref="Bart.BartMachineCompetingRisks"/>.</summary>
     internal static WrapperModel FitCompetingRisks(BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events, BartOptions? options = null,
         WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
-        new(MakeCompetingRisks(false, covariates, time, events, options, wrapperOptions, numThreads, progress, cancellationToken));
+        Fitted(MakeCompetingRisks(false, covariates, time, events, options, wrapperOptions, numThreads, progress, cancellationToken));
 
     /// <summary><see cref="Bart.BartMachineCompetingRisksNoWait"/>.</summary>
     internal static BartMachineBuild<WrapperModel> StartCompetingRisks(BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events,
@@ -297,7 +305,7 @@ public sealed unsafe class WrapperModel : ISavedModel
     internal static WrapperModel FitRecurrent(BartData covariates, IReadOnlyList<IReadOnlyList<double>> eventTimes, IReadOnlyList<double> endTime,
         BartOptions? options = null, WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null,
         CancellationToken cancellationToken = default, bool verbose = false) =>
-        new(MakeRecurrent(false, covariates, eventTimes, endTime, options, wrapperOptions, numThreads, progress, cancellationToken));
+        Fitted(MakeRecurrent(false, covariates, eventTimes, endTime, options, wrapperOptions, numThreads, progress, cancellationToken));
 
     /// <summary><see cref="Bart.BartMachineRecurrentNoWait"/>.</summary>
     internal static BartMachineBuild<WrapperModel> StartRecurrent(BartData covariates, IReadOnlyList<IReadOnlyList<double>> eventTimes, IReadOnlyList<double> endTime,
@@ -328,7 +336,7 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <summary><see cref="Bart.BartMachineHurdle"/>.</summary>
     internal static WrapperModel FitHurdle(BartData covariates, IReadOnlyList<double> y, BartOptions? options = null, WrapperOptions? wrapperOptions = null,
         int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
-        new(MakeHurdle(false, covariates, y, options, wrapperOptions, numThreads, progress, cancellationToken));
+        Fitted(MakeHurdle(false, covariates, y, options, wrapperOptions, numThreads, progress, cancellationToken));
 
     /// <summary><see cref="Bart.BartMachineHurdleNoWait"/>.</summary>
     internal static BartMachineBuild<WrapperModel> StartHurdle(BartData covariates, IReadOnlyList<double> y,
@@ -352,7 +360,7 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <summary><see cref="Bart.BartMachineCount"/>.</summary>
     internal static WrapperModel FitCount(BartData covariates, IReadOnlyList<double> y, BartOptions? options = null, WrapperOptions? wrapperOptions = null,
         int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default) =>
-        new(MakeCount(false, covariates, y, options, wrapperOptions, numThreads, progress, cancellationToken));
+        Fitted(MakeCount(false, covariates, y, options, wrapperOptions, numThreads, progress, cancellationToken));
 
     /// <summary><see cref="Bart.BartMachineCountNoWait"/>.</summary>
     internal static BartMachineBuild<WrapperModel> StartCount(BartData covariates, IReadOnlyList<double> y,

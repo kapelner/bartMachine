@@ -756,7 +756,8 @@ of clusters in every draw. It goes with `linearCovariates`, but with none of the
 
 `bartMachineBcf` is R's `bart_machine_bcf()` (Hahn, Murray and Carvalho 2020): one forest for the response without treatment and another, with a stronger prior, for the
 effect. The options of `bartMachine` are those of the first, with R's defaults for this model (200 trees, 500 iterations of burn-in, 1000 samples). The propensity
-scores are estimated unless `propensity` gives them; new rows then need theirs too.
+scores are estimated unless `propensity` gives them; new rows then need theirs too. Missing values of the covariates, also of new rows, are imputed from the other covariates by models
+of their own (`impute: false`: they are an error); the file of a model does not hold these, so a loaded model needs rows without missing values.
 
 ```js
 const forest = await bart.bartMachineBcf(w, treated, outcome, { numEffectTrees: 10, ...fitSettings });

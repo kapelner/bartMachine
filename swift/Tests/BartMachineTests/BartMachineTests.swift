@@ -262,7 +262,7 @@ final class BartModelTests: XCTestCase {
         let changes: [(inout BartOptions) -> Void] = [
             { $0.alpha = 0.5 }, { $0.beta = 1 }, { $0.k = 5 }, { $0.q = 0.5 }, { $0.nu = 10 }, { $0.mhProbSteps = (1, 1, 5) }, { $0.thin = 2 },
             { $0.numCuts = 5 }, { $0.dispersedStarts = true }, { $0.changeAnyNode = true }, { $0.sampleK = true }, { $0.sparse = false },
-            { $0.numWarmStart = 3 }, { $0.factorOrders = 4 }, { $0.varianceEstimate = .variance }, { $0.sigSqEst = 9 }, { $0.seed = 3 },
+            { $0.numWarmStart = 3 }, { $0.factorOrders = 4 }, { $0.varianceEstimate = .variance }, { $0.varianceEstimate = .olsDf }, { $0.sigSqEst = 9 }, { $0.seed = 3 },
             { $0.covPriorVec = [1, 1, 50] }, { $0.interactionConstraints = [["x1"], ["x2", "group"]] }, { $0.numTrees = 11 }, { $0.numBurnIn = 51 },
             { $0.numSamples = 102 }, { $0.numChains = 1 },
         ]

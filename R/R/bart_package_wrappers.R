@@ -45,8 +45,8 @@ wrapper_settings = function(dots, X, added = character(), own_defaults = list())
 	assert_flag(a$keep_leaf_y_avg)
 	assert_flag(a$mem_cache_for_speed)
 	assert_int(a$seed, null.ok = TRUE)
-	assert_choice(a$s_sq_y, c("mse", "var"))
-	assert_number(a$sig_sq_est, lower = .Machine$double.eps, null.ok = TRUE)
+	assert_choice(a$s_sq_y, c("mse", "mse_df", "var"))
+	assert_number(a$sig_sq_est, lower = .Machine$double.eps, finite = TRUE, null.ok = TRUE)
 	assert_flag(a$impute_for_lm)
 	assert_numeric(a$cov_prior_vec, lower = .Machine$double.eps, finite = TRUE, any.missing = FALSE, min.len = 1, null.ok = TRUE, .var.name = "cov_prior_vec")
 	assert_flag(a$use_missing_data)
@@ -76,6 +76,32 @@ settings_as_built = function(arguments, built){
 ##private: the model of a wrapper, or its handle. complete(fit, built) makes it from what the engine returned; more: arguments of new_background_build
 complete_or_background = function(wait, fit, complete, ...){
 	if (wait) complete(fit, NULL) else new_background_fit(fit, function(fit, built, seconds) complete(fit, built), ...)
+}
+
+##private: the names that covariates have in the trees beside the columns that a model adds: a covariate of numbers with the name of one is "x_<name>", with more "x_" if that
+##name is taken (the engine's beside_added_columns()). With features, those of a fit: renamed if the features have the new name and not the old one
+names_beside_added = function(names, is_number, added, features = NULL){
+	for (j in which(is_number & if (is.null(features)) names %in% added else !(names %in% features))){
+		new = paste0("x_", names[j])
+		while (new %in% names){
+			new = paste0("x_", new)
+		}
+		if (is.null(features) || new %in% features){
+			names[j] = new
+		}
+	}
+	names
+}
+
+##private: says which covariates have another name in the trees
+warn_of_added_columns = function(X, added){
+	is_number = !vapply(X, function(column) is.factor(column) || is.character(column), NA)
+	new = names_beside_added(names(X), is_number, added)
+	for (j in which(new != names(X))){
+		warning("The model adds a column \"", names(X)[j], "\" of its own, so the covariate \"", names(X)[j], "\" is called \"", new[j],
+			"\" in the model (its trees and variable importances). New data keep the name \"", names(X)[j], "\".", call. = FALSE)
+	}
+	new
 }
 
 ##private: interaction_constraints, a list of groups of names or numbers (from 1) of the covariates or of the columns the wrapper adds
@@ -116,6 +142,7 @@ constraint_columns = function(interaction_constraints, names, num_covariates){
 ##values only if allowed (use_missing_data)
 wrapper_columns = function(X, what = "X", allow_missing = FALSE){
 	assert_data_frame(X, min.rows = 1, min.cols = 1, .var.name = what)
+	check_names_of_columns(X, what)
 	if (!allow_missing && anyNA(X)){
 		stop(what, " must not have missing values (unless the model is fitted with use_missing_data = TRUE).", call. = FALSE)
 	}
@@ -123,6 +150,9 @@ wrapper_columns = function(X, what = "X", allow_missing = FALSE){
 		column = X[[j]]
 		if (is.character(column)){
 			column = as.factor(column)
+		}
+		if (length(dim(column)) == 2 && ncol(column) == 1){ #as scale() makes them
+			column = column[, 1]
 		}
 		if (!(is.numeric(column) || is.logical(column) || is.factor(column)) || length(dim(column)) == 2){
 			stop("The column ", names(X)[j], " of ", what, " must be numeric, logical, character or a factor.", call. = FALSE)

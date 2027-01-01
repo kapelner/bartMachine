@@ -206,6 +206,9 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 	#sigma^2 and the number of leaves: every chain's full share of the kept post burn-in iterations (with thinning, the
 	#kept sweeps only, as for f(x_i) below)
 	if (is.null(rows)){
+		if (num_rows > 0){
+			need_training_data(bart_machine, "The check of f(x) at training rows (use num_rows = 0 to leave it out)")
+		}
 		rows = convergence_rows(bart_machine$n, num_rows)
 	}
 	rows = as.integer(rows)

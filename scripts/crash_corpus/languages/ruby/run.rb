@@ -116,7 +116,8 @@ INTERNAL = [NameError, IndexError, ZeroDivisionError, FloatDomainError, FrozenEr
 def attempt(what)
   yield
 rescue StandardError, NotImplementedError => e # the package's own errors; a crash ends the process
-  internal = INTERNAL.any? { |kind| e.is_a?(kind) }
+  # or an argument that the function does not know
+  internal = INTERNAL.any? { |kind| e.is_a?(kind) } || (e.is_a?(ArgumentError) && e.message.match?(/\A(unknown keyword|missing keyword|wrong number of arguments|there is no option )/))
   say(what, internal ? "error" : "refused", internal ? "#{e.class}: #{e.message}" : e.message)
   nil
 end

@@ -179,7 +179,7 @@ prepare_prediction_data = function(bart_machine, new_data){
 	if (isTRUE(bart_machine$imputed_with_rf)){
 		stop("This model, imported from bartMachine 1.x, imputed missing values with random forests fitted to the training data, which an imported model does not have, so it cannot predict on new data: rebuild the model.", call. = FALSE)
 	}
-	clean_data = new_data
+	clean_data = own_data(new_data)
 	if (!bart_machine$use_missing_data && is.null(bart_machine$x_j_bar)){
 		if (anyNA(clean_data)){
 			nrow_before = nrow(clean_data)
@@ -340,6 +340,9 @@ bart_predict_for_test_data = function(bart_machine, new_data, new_y, prob_rule_c
   assert_number(prob_rule_class, lower = 0, upper = 1, null.ok = TRUE)
   assert_flag(verbose)
 
+	if (anyNA(new_y) || (is.numeric(new_y) && !all(is.finite(new_y)))){
+		stop("new_y must not have missing or infinite values.", call. = FALSE)
+	}
 	check_model(bart_machine, multiclass_ok = TRUE, soft_ok = TRUE)
 	if (identical(bart_machine$pred_type, "multiclass")){
 		return(predict_for_test_data_multiclass(bart_machine, new_data, new_y))

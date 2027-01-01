@@ -66,6 +66,10 @@ and {helpb bart_machine_save} writes the file that they read. {helpb bart_machin
 {pstd}
 The output ends with what R's {cmd:print()} shows of the model, line for line, from the engine; {helpb bart_machine_save##bart_machine_load:bart_machine_load} shows it for a model from a file.{p_end}
 
+{pstd}
+A covariate of numbers that has the name of a column that the model adds (time; for recurrent events also num_previous and time_since) is called {cmd:x_}{it:name} in the trees, with a warning;
+new data keep the name. In {opt interaction_constraints()} such a name is the covariate, and the added column is given by its number: the first after k covariates is k + 1.
+
 
 {title:Postestimation}
 

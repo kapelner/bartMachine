@@ -60,7 +60,8 @@ double sample_sd(const std::vector<double>& values, double mean) {
 ModelMatrix covariate_matrix(const std::vector<DataColumn>& columns, int n, const std::vector<std::string>* features,
                              bool missing_indicators = true, bool allow_missing = true) {
   check_argument(n >= 1, "there must be at least one row of covariates");
-  ModelMatrix m = model_matrix(columns, n, features != nullptr || (allow_missing && missing_indicators), features, 0);
+  ModelMatrix m = features != nullptr ? model_matrix(beside_added_columns_as_in(columns, *features), n, true, features, 0)
+                                      : model_matrix(columns, n, allow_missing && missing_indicators, nullptr, 0);
   check_argument(!m.names.empty(), "there must be at least one covariate");
   if (!allow_missing) {
     for (const double v : m.x) {
@@ -70,8 +71,9 @@ ModelMatrix covariate_matrix(const std::vector<DataColumn>& columns, int n, cons
   return m;
 }
 
-ModelMatrix covariate_matrix(const std::vector<DataColumn>& columns, int n, const WrapperOptions& o) {
-  return covariate_matrix(columns, n, nullptr, o.missing_indicators, o.use_missing_data);
+// added: the columns that the model adds to those of the covariates
+ModelMatrix covariate_matrix(const std::vector<DataColumn>& columns, int n, const WrapperOptions& o, const std::vector<std::string>& added = {}) {
+  return covariate_matrix(beside_added_columns(columns, added), n, nullptr, o.missing_indicators, o.use_missing_data);
 }
 
 // The prior weights and interaction groups of the user, for a wrapper that adds A columns after the p of the covariates' model matrix
@@ -192,7 +194,7 @@ PlannedModel plan_one(const Options& user, int p, int C, const ModelMatrix& m, s
   out.p = static_cast<int>(m.names.size());
   if (!classification) {
     PriorVariance prior = options.prior_variance;
-    if (prior.from == PriorVariance::From::ols && out.p >= m.n) {
+    if (prior.from != PriorVariance::From::given && out.p >= m.n) {
       prior.from = PriorVariance::From::variance;  // as bartMachine does when the linear model cannot be fitted
     }
     spec.settings.sample_var_y = prior.estimate(Columns(m.x.data(), m.n, out.p), y, num_threads);
@@ -525,7 +527,7 @@ CausalFit fit_causal(const std::vector<DataColumn>& covariates, int n, const dou
   check_argument(o.overlap_rule == OverlapRule::sd ? cut >= 0 : cut > 0 && cut < 1,
                  "overlap_cut must be at least 0 for the sd rule and in (0, 1) for the chisq rule");
 
-  const ModelMatrix m = covariate_matrix(covariates, n, o);
+  const ModelMatrix m = covariate_matrix(covariates, n, o, o.propensity.empty() && !o.estimate_propensity ? std::vector<std::string>{"treatment"} : std::vector<std::string>{"treatment", "propensity_score"});
   const int p = static_cast<int>(m.names.size()), D = static_cast<int>(covariates.size());
   check_column_options(o, p, D, o.propensity.empty() && !o.estimate_propensity ? 1 : 2);
   check_argument(!o.sparse_covariates_only || static_cast<int>(o.predictor_weights.size()) <= p,
@@ -595,7 +597,9 @@ BcfFit fit_bcf(BcfPlan plan, int num_threads, const BetweenSlices& between_slice
           between_slices(progress);
         }
       });
-  std::copy(out.scores_model.in_sample_mean.begin(), out.scores_model.in_sample_mean.end(), plan.x.begin() + static_cast<std::ptrdiff_t>(plan.scores_column) * n);
+  // as the scores of new rows are computed: those summed up during the sampling differ in the last bits, and a split at the score of a record would send it the other way in new data
+  predict(out.scores_model.view(plan.scores_spec, static_cast<int>(plan.scores_x.size() / n)), out.scores_model.scale, plan.scores_x.data(), n, num_threads, nullptr,
+          plan.x.data() + static_cast<std::ptrdiff_t>(plan.scores_column) * n);
   // the prior of sigma^2 comes from the regression on the treatment too
   std::vector<double> design = plan.x;
   design.insert(design.end(), treatment.begin(), treatment.end());
@@ -928,7 +932,7 @@ EventFit fit_events(const std::vector<DataColumn>& covariates, int n, const doub
   for (int c = 1; c <= C; c++) {
     check_argument(counts[c] > 0, "every event code from 1 to the largest must occur");
   }
-  const ModelMatrix subjects = covariate_matrix(covariates, n, o);
+  const ModelMatrix subjects = covariate_matrix(covariates, n, o, {"time"});
   const int p = static_cast<int>(subjects.names.size()), D = static_cast<int>(covariates.size());
   check_column_options(o, p, D, 1);
   EventFit out;
@@ -1153,7 +1157,7 @@ RecurrentFit fit_recurrent(const std::vector<DataColumn>& covariates, int n, con
                            const BetweenSlices& between_slices, const std::atomic<bool>* stop) {
   check_coverage(o.coverage);
   check_argument(o.num_time_points >= 0 && o.num_time_points != 1, "num_time_points must be 0 (all times) or at least 2");
-  const ModelMatrix subjects = covariate_matrix(covariates, n, o);
+  const ModelMatrix subjects = covariate_matrix(covariates, n, o, {"time", "num_previous", "time_since"});
   const int p = static_cast<int>(subjects.names.size()), D = static_cast<int>(covariates.size());
   check_column_options(o, p, D, 3);
   RecurrentFit out;

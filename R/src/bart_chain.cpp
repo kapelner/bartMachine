@@ -51,8 +51,12 @@ Response::Response(std::vector<double> y_, const Settings& s) : y(std::move(y_))
   if (!(scale.y_max > scale.y_min)) {
     throw std::invalid_argument("the response is constant");
   }
-  if (scale.y_max > 1e300 || scale.y_min < -1e300) {  // the fits go a bit beyond the range of the response
-    throw std::invalid_argument("the response has values that are too large");
+  // the variance of the noise, of the order of the square of the range, must be a number too
+  if (!(scale.y_max - scale.y_min <= 1e150)) {
+    throw std::invalid_argument("the response has values that are too large: the square of its range must not be above 1e300. Divide it by a constant");
+  }
+  if (scale.y_max - scale.y_min < 1e-150) {
+    throw std::invalid_argument("the response has values that are too close to each other: the square of its range must not be below 1e-300. Multiply it by a constant");
   }
   for (int i = 0; i < n; i++) {
     y_trans[i] = (y[i] - scale.y_min) / (scale.y_max - scale.y_min) - RESPONSE_HALF_RANGE;

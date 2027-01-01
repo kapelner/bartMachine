@@ -7,10 +7,9 @@ for i = 1:numel(names)
     callDefaults.(names{i}) = own.(names{i});
 end
 [columns, columnNames] = bartmachine.internal.toColumns(X, []);
-% added: the columns the model adds after the covariates, which InteractionConstraints may name (or number, after the covariates)
+% added: the columns the model adds after the covariates, which InteractionConstraints may name (or number, after the covariates); a name that a covariate has too is the covariate
 if nargin < 4, added = {}; end
-clash = intersect(columnNames, added);
-if ~isempty(clash), bartmachine.internal.fail('a covariate is called "%s", as a column that the model adds: rename it', clash{1}); end
+added(ismember(added, columnNames)) = {''};
 [engine, call] = bartmachine.internal.parseOptions(arguments, callDefaults, [reshape(columnNames, 1, []), reshape(added, 1, [])]);
 engine.num_threads = call.NumThreads;
 if isempty(engine.num_threads), engine.num_threads = bartmachine.internal.defaultThreads(); end

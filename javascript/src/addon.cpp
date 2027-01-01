@@ -881,6 +881,7 @@ class Wrapper : public Napi::ObjectWrap<Wrapper> {
                        {InstanceMethod("free", &Wrapper::free), InstanceMethod("check", &Wrapper::check), InstanceMethod("info", &Wrapper::info), InstanceMethod("serialize", &Wrapper::serialize),
                         InstanceMethod("summary", &Wrapper::summary), InstanceMethod("summary_text", &Wrapper::summary_text),
                         InstanceMethod("fit_results", &Wrapper::fit_results), InstanceMethod("new_data_warning", &Wrapper::new_data_warning),
+                        InstanceMethod("fit_warning", &Wrapper::fit_warning),
                         InstanceMethod("causal_effects", &Wrapper::causal_effects), InstanceMethod("event_curves", &Wrapper::event_curves),
                         InstanceMethod("hazard_ratio", &Wrapper::hazard_ratio), InstanceMethod("recurrent", &Wrapper::recurrent),
                         InstanceMethod("hurdle", &Wrapper::hurdle), InstanceMethod("count", &Wrapper::count)});
@@ -942,6 +943,7 @@ class Wrapper : public Napi::ObjectWrap<Wrapper> {
   Napi::Value summary(const Napi::CallbackInfo& info) { return results_of(info.Env(), model().summary()); }
   // R's print() of the model
   Napi::Value summary_text(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), model().summary_text()); }
+  Napi::Value fit_warning(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), model().fit_warning()); }
   Napi::Value fit_results(const Napi::CallbackInfo& info) { return results_of(info.Env(), model().fit_results()); }
 
   // (table, rows): as the Model's
@@ -1253,6 +1255,7 @@ bart::BcfFitOptions bcf_options_of(const Napi::Value& v, const Napi::Value& b) {
   if (given.Has("overlap_cut")) set("overlap_cut", o.overlap_cut, given.Get("overlap_cut"));
   if (given.Has("exclude_flagged")) set("exclude_flagged", o.exclude_flagged, given.Get("exclude_flagged"));
   if (given.Has("conf_level")) set("conf_level", o.conf_level, given.Get("conf_level"));
+  if (given.Has("impute")) set("impute", o.impute, given.Get("impute"));
   return o;
 }
 
@@ -1394,7 +1397,8 @@ class Bcf : public Napi::ObjectWrap<Bcf> {
     return DefineClass(env, "Bcf",
                        {InstanceMethod("free", &Bcf::free), InstanceMethod("check", &Bcf::check), InstanceMethod("info", &Bcf::info), InstanceMethod("serialize", &Bcf::serialize),
                         InstanceMethod("summary", &Bcf::summary), InstanceMethod("fit_results", &Bcf::fit_results), InstanceMethod("effects", &Bcf::effects),
-                        InstanceMethod("summary_text", &Bcf::summary_text), InstanceMethod("new_data_warning", &Bcf::new_data_warning)});
+                        InstanceMethod("summary_text", &Bcf::summary_text), InstanceMethod("new_data_warning", &Bcf::new_data_warning),
+                        InstanceMethod("fit_warning", &Bcf::fit_warning)});
   }
   static Napi::Value make(Napi::Env env, bart::BcfModel model) {
     const Napi::Object o = env.GetInstanceData<Classes>()->bcf.New({});
@@ -1449,6 +1453,7 @@ class Bcf : public Napi::ObjectWrap<Bcf> {
         [=](Napi::Env env) { return results_of(env, *out); });
   }
   Napi::Value summary_text(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), model().summary_text()); }
+  Napi::Value fit_warning(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), model().fit_warning()); }
   Napi::Value new_data_warning(const Napi::CallbackInfo& info) {
     return guarded(info, [&] { return Napi::String::New(info.Env(), model().new_data_warning(Data(info[0], integer(info[1])).table)); });
   }

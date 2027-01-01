@@ -728,7 +728,7 @@ WrapperModel WrapperModel::counts(const Table& covariates, const double* y, cons
   };
   refuse(options.q != defaults.q, "q");
   refuse(options.nu != defaults.nu, "nu");
-  refuse(options.prior_variance.from == PriorVariance::From::variance, "s_sq_y");
+  refuse(options.prior_variance.s_sq_y != PriorVariance::From::ols, "s_sq_y");
   refuse(options.prior_variance.from == PriorVariance::From::given, "sig_sq_est");
   wrapper_require(no_effect.empty(), no_effect + (num_no_effect > 1 ? " are" : " is") + " for the error variance of a regression, which a count model does not have.");
   refuse_log_linear_settings(options, "A count model");
@@ -1578,6 +1578,16 @@ Results Multiclass::held_out_errors(const Table& data, const std::int32_t* y, in
   const Results e = errors(y, prob.data(), data.num_rows, num_classes());
   return {number("held_out_n", data.num_rows), number("held_out_misclassification_error", find(e, "misclassified").values.at(0)),
           number("held_out_brier_score", find(e, "brier").values.at(0))};
+}
+
+std::string WrapperModel::fit_warning() const {
+  std::vector<DataColumn> columns;
+  for (const TrainingColumn& c : data_->columns) {
+    columns.emplace_back();
+    columns.back().name = c.name;
+    columns.back().is_factor = c.is_factor;
+  }
+  return renamed_columns_warning(columns, beside_added_columns_as_in(columns, data_->features));
 }
 
 std::string WrapperModel::new_data_warning(const Table& covariates) const {

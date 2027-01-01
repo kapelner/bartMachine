@@ -28,6 +28,7 @@ report what fails, and what works, at
 {synopt:{opt overlap_rule(sd|chisq)}}which units lack overlap, as for {helpb bart_machine_causal}; default {cmd:sd}{p_end}
 {synopt:{opt overlap_cut(#)}}the cut of that rule; default 1 for sd and 0.05 for chisq{p_end}
 {synopt:{opt exclude_flagged}}leave the units without overlap out of the averages{p_end}
+{synopt:{opt noimpute}}missing values of the covariates are an error; by default they are imputed: see below{p_end}
 {synopt:{opt level(#)}}coverage of the intervals at fitting time, in percent; default the engine's (95){p_end}
 {synopt:{opt generate(stub)}}keep the results at the observations of the fit in new variables: see below{p_end}
 {synopt:{opt name(name)}}the name under which the model is kept; default {cmd:bartmachine}{p_end}
@@ -45,8 +46,17 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 
 {pstd}
 A Bayesian causal forest (Hahn, Murray and Carvalho 2020), R's {cmd:bart_machine_bcf()}: the response is mu(x, propensity score) + b(x) treatment + noise, where
-the effect b has a forest of its own, with a prior of shallower trees than that of mu. {it:treatvar} is 0 or 1. The covariates must not have missing values, and none may
-be called propensity. {cmd:e(estimates)} has the average effects over all units, the treated and the others, as R's {cmd:bart_machine_causal(method = "bcf")}.
+the effect b has a forest of its own, with a prior of shallower trees than that of mu. {it:treatvar} is 0 or 1. {cmd:e(estimates)} has the average effects over all units, the treated and the others, as R's {cmd:bart_machine_causal(method = "bcf")}.
+
+{pstd}
+{bf:Missing values} of a covariate are imputed: each covariate that has some is predicted from the other covariates by a model (of 250 samples) of the observations that have it, a number by its
+posterior mean and a factor by its most probable level among the 10 most frequent. Never from the treatment or the response, which would bias the effects. These models also impute new data in {cmd:predict}.
+The uncertainty of the imputed values is not part of that of the effects. With {opt noimpute} missing values are an error. The models are in memory, not in the file of
+{helpb bart_machine_save}: a model read from it needs new data without missing values. ({helpb bart_machine_causal} can also let the trees use the missing values:
+{opt use_missing_data}.)
+
+{pstd}
+A covariate of numbers called propensity, as the column that the model adds, is called x_propensity in the trees, with a warning; new data keep the name.
 
 {pstd}
 {opt generate(stub)} makes the variables {it:stub}_cate_mean, _cate_sd, _cate_lower and _cate_upper (the effect of each unit), _mu_0 and _mu_1 (its expected response

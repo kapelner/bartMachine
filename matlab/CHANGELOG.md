@@ -12,6 +12,10 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
   plot every `'TimeDelayInSeconds'` until the build has ended; with `'Once', true` it plots once.
 - The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `summaryValues` has the number, `sampling_error`.
 - The convergence diagnostics of a model with random intercepts also check the variance between the groups, as R's: `tau_sq` in the text, quantity 5 in the results.
+- `bartMachineBcf` takes missing values of the covariates: with `'Impute', true` (the default) each covariate that has some is predicted from the other covariates, never from the treatment or
+  the response, by a model of its own, also in new data. With `'Impute', false` they are an error.
+- A covariate of numbers with the name of a column that the model adds (`time`, `num_previous`, `time_since`, `treatment`, `propensity_score`, `propensity`) is called `x_<name>` in the trees, with a
+  warning (`bartmachine:renamed`), and is no longer an error. New data keep the name.
 - `'SparseCovariatesOnly', true` for `bartMachineCausal`, as in R: the sparse prior for the covariates, but not for the treatment and the propensity score, whose small effects it would shrink. For observational studies
   with a numeric response and many covariates of which few matter; off by default.
 - Quantile BART, as in R: the option `'Quantile'`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear

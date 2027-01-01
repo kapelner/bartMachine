@@ -345,3 +345,31 @@ fn sparse_is_off_by_default_for_causal_effects_only() {
         assert!(bytes(kind, None) != bytes(kind, Some(!by_default)), "{kind}");
     }
 }
+
+#[test]
+fn a_covariate_keeps_the_name_of_an_added_column_in_the_data() {
+    let d = Data::read();
+    let (o, _) = options(1);
+    let (time, event, end) = (numbers(d.column("time")), codes(d.column("event")), numbers(d.column("end_time")));
+    let x = |name: &str, rows: usize| Table::new().numbers(name, numbers(&d.column("x1")[..rows])).unwrap().numbers("x2", numbers(&d.column("x2")[..rows])).unwrap();
+    let fit = |name: &str, o: &Options| match name {
+        "num_previous" => o.bart_machine_recurrent(&x(name, d.n()), &d.histories, &end, &WrapperOptions::new()).unwrap(),
+        _ => o.bart_machine_survival(&x(name, d.n()), &time, &event, &WrapperOptions::new()).unwrap(),
+    };
+    let predicted = |model: &WrapperModel, name: &str| match name {
+        "num_previous" => model.predict_recurrent(&x(name, 9), &d.histories[..9], &end[..9], 0.95).unwrap(),
+        _ => model.predict_survival(&x(name, 9), None, 0.95).unwrap(),
+    };
+    assert_eq!(fit("x1", &o).fit_warning().unwrap(), None);
+    for name in ["time", "num_previous"] {
+        let model = fit(name, &o);
+        assert!(model.fit_warning().unwrap().unwrap().contains(&format!("\"{name}\" is called \"x_{name}\"")));
+        assert!(model.training_columns()[0].name == name && model.feature_names()[0] == format!("x_{name}"));
+        let loaded = WrapperModel::from_bytes(&model.to_bytes().unwrap()).unwrap();
+        assert_eq!(predicted(&loaded, name), predicted(&model, name));
+    }
+    assert_eq!(predicted(&fit("time", &o), "time"), predicted(&fit("x1", &o), "x1")); // the name changes nothing but the name
+    // in a constraint the name is the covariate, and the number 2, after the covariates 0 and 1, the column that the model adds
+    let constrained = |name: &str, groups: [&[&str]; 2]| predicted(&fit(name, &o.clone().interaction_constraints(groups)), name);
+    assert_eq!(constrained("time", [&["time", "2"], &["x2"]]), constrained("x1", [&["x1", "time"], &["x2"]]));
+}

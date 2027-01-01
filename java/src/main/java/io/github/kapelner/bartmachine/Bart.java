@@ -676,7 +676,7 @@ public final class Bart {
     /**
      * Builds a Bayesian causal forest, R's {@code bart_machine_bcf()}.
      *
-     * @param covariates the covariates, without missing values and without a column named {@code propensity}
+     * @param covariates the covariates; missing values are imputed unless {@link BcfOptions.Builder#impute} says otherwise
      * @param treatment 0 or 1 per row, both present
      * @param y the response
      * @param options the settings of the forest of mu and of the sampler: {@link BcfModel#defaultOptions()}, changed as needed
@@ -693,7 +693,7 @@ public final class Bart {
      * {@link #bartMachineBcf} in the background, as {@link #bartMachineNoWait}.
      * A stop while the propensity scores are estimated leaves no model; one after that only shortens the outcome model.
      *
-     * @param covariates the covariates, without missing values and without a column named {@code propensity}
+     * @param covariates the covariates; missing values are imputed unless {@link BcfOptions.Builder#impute} says otherwise
      * @param treatment 0 or 1 per row, both present
      * @param y the response
      * @param options the settings of the forest of mu and of the sampler: {@link BcfModel#defaultOptions()}, changed as needed

@@ -468,7 +468,7 @@ pd_plot_multiclass = function(bart_machine, j, levs, lower_ci, upper_ci, prop_da
 
 ##private: the plot and the result of pd_plot() from pd, the average class probabilities: values of the predictor x draws x classes
 class_partial_dependence = function(pd, x_j_quants, y_levels, var_name, lower_ci, upper_ci, verbose){
-	avg = apply(pd, c(1, 3), mean)
+	avg = apply(pd, c(1, 3), engine_mean) #the same bits on every platform
 	lower = apply(pd, c(1, 3), quantile, lower_ci, names = FALSE)
 	upper = apply(pd, c(1, 3), quantile, upper_ci, names = FALSE)
 	dimnames(avg) = dimnames(lower) = dimnames(upper) = list(NULL, y_levels)

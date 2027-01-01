@@ -82,6 +82,7 @@ bart_machine_count = function(X, y, family = "poisson", exposure = NULL, prior_s
 		stop(paste(no_effect, collapse = ", "), if (length(no_effect) > 1) " are" else " is", " for the error variance of a regression, which a count model does not have.", call. = FALSE)
 	}
 	stop_log_linear_settings(dots, "A count model")
+	X = own_data(X)
 	settings = wrapper_settings(dots, X, own_defaults = list(sample_k = FALSE))
 	columns = wrapper_columns(X, allow_missing = settings$arguments$use_missing_data)
 	assert_numeric(y, lower = 0, finite = TRUE, any.missing = FALSE, len = nrow(X))

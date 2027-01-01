@@ -620,7 +620,7 @@ impl Options {
         BartMachineBuild::start(
             self,
             |out| unsafe { ffi::bart_fit_bcf_start(raw.table.as_ptr(), treatment.as_ptr(), y.as_ptr(), &o.options, &raw.bcf, o.num_threads, out) },
-            move |build, _| BcfModel::from_raw(taken(build, ffi::bart_build_bcf)?, options.num_threads, options.verbose),
+            move |build, _| BcfModel::fitted(taken(build, ffi::bart_build_bcf)?, &options),
         )
     }
 

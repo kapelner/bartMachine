@@ -83,7 +83,7 @@ public class BartModelTests(Models models) : IClassFixture<Models>
         [
             o with { Alpha = 0.5 }, o with { Beta = 1 }, o with { K = 5 }, o with { Q = 0.5 }, o with { Nu = 10 }, o with { MhProbSteps = (1, 1, 5) },
             o with { Thin = 2 }, o with { NumCuts = 5 }, o with { DispersedStarts = true }, o with { ChangeAnyNode = true }, o with { SampleK = true },
-            o with { Sparse = false }, o with { NumWarmStart = 3 }, o with { FactorOrders = 4 }, o with { VarianceEstimate = VarianceEstimate.Variance },
+            o with { Sparse = false }, o with { NumWarmStart = 3 }, o with { FactorOrders = 4 }, o with { VarianceEstimate = VarianceEstimate.Variance }, o with { VarianceEstimate = VarianceEstimate.OlsDf },
             o with { SigSqEst = 9 }, o with { Seed = 3 }, o with { CovPriorVec = [1, 1, 50] }, o with { InteractionConstraints = [["x1"], ["x2", "group"]] },
         ];
         foreach (BartOptions other in changed)
