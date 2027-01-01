@@ -1,9 +1,9 @@
 # BART in Python: bartmachine, bartz and pymc-bart
 
-Commit `4415b622c57e995384c3ed67d085e473f48dade5`, 2026-12-29 01:36 UTC. Every fit was made in Python, in a process of its own; `calibration/python_bakeoff/fit.py` says what is matched. `bartmachine` is bartMachine's Python package with the model of the others (`sparse=False, sample_k=False`): 200 trees, 4 chains of 250 burn-in iterations and 250 kept draws. `bartz` has the same model and settings, except that its trees have a depth of at most 5. `pymc-bart` samples with particle Gibbs and has priors that no argument changes: "matched budget" has the same trees, chains and iterations, all trees updated in each; "its defaults" are 50 trees, a tenth updated in each of 1000 + 1000 iterations of 4 chains. In both, each chain's tree sampler was given a seed of its own, which pymc-bart 0.14.0 does not do (`check_seeds.py`). Reported only: nothing here is a gate. The shards are of run 52371861287, except for `py-bench-small`, `py-bench-large` and `py-bench-letters`, run again (52405148934) after a correction of `fit.py`, which had refused pymc-bart's fits of data with repeated whole numbers; bartmachine's and bartz's errors in them were the same in both runs.
+Commit `3b8bbf7e2fa599560c8ab595aaad12ca18ae8069`, 2027-01-01 08:23 UTC. Every fit was made in Python, in a process of its own; `calibration/python_bakeoff/fit.py` says what is matched. `bartmachine` is bartMachine's Python package with the model of the others (`sparse=False, sample_k=False`): 200 trees, 4 chains of 250 burn-in iterations and 250 kept draws. `bartz` has the same model and settings, except that its trees have a depth of at most 5. `pymc-bart` samples with particle Gibbs and has priors that no argument changes: "matched budget" has the same trees, chains and iterations, all trees updated in each; "its defaults" are 50 trees, a tenth updated in each of 1000 + 1000 iterations of 4 chains. In both, each chain's tree sampler was given a seed of its own, which pymc-bart 0.14.0 does not do (`check_seeds.py`). Reported only: nothing here is a gate.
 
 ```
-bartmachine @ file:///home/runner/work/bartMachine/bartMachine/inputs/wheel/bartmachine-2.3.1-cp313-cp313-linux_x86_64.whl#sha256=8c9a60368abce5607fdee310ec624cd99162a9d5ad97944802081d0e74fca0c3
+bartmachine @ file:///home/runner/work/bartMachine/bartMachine/inputs/wheel/bartmachine-2.4.0-cp313-cp313-linux_x86_64.whl#sha256=b32f4cdc71a13a0e7bf641debea02c9a99319e7cec90efc3aa011eba75ed08a3
 bartrs==0.4.0
 bartz==0.15.0
 jax==0.12.2
@@ -30,9 +30,9 @@ pymc==6.5.1
 | bartmachine divided by | sets | median | smallest | largest | below 1 |
 |---|---|---|---|---|---|
 | bartmachine, its defaults | 16 | 1.136 | 1.081 | 2.693 | 0 of 16 |
-| bartz | 16 | 0.994 | 0.869 | 1.020 | 9 of 16 |
-| pymc-bart, matched budget | 16 | 0.954 | 0.857 | 1.482 | 10 of 16 |
-| pymc-bart, its defaults | 16 | 0.805 | 0.649 | 1.474 | 13 of 16 |
+| bartz | 16 | 0.994 | 0.869 | 1.019 | 9 of 16 |
+| pymc-bart, matched budget | 16 | 0.954 | 0.857 | 1.483 | 10 of 16 |
+| pymc-bart, its defaults | 16 | 0.807 | 0.649 | 1.474 | 13 of 16 |
 
 ### Real data: ratio of the RMSE out of sample
 
@@ -40,7 +40,7 @@ pymc==6.5.1
 |---|---|---|---|---|---|
 | bartmachine, its defaults | 12 | 1.002 | 0.945 | 1.957 | 5 of 12 |
 | bartz | 12 | 0.994 | 0.872 | 1.209 | 7 of 12 |
-| pymc-bart, matched budget | 12 | 0.942 | 0.543 | 1.049 | 10 of 12 |
+| pymc-bart, matched budget | 12 | 0.942 | 0.543 | 1.047 | 10 of 12 |
 | pymc-bart, its defaults | 12 | 0.866 | 0.426 | 1.025 | 10 of 12 |
 
 ### Well-specified simulations: intervals and convergence
@@ -48,30 +48,30 @@ pymc==6.5.1
 | median over fits | bartmachine | bartmachine, its defaults | bartz | pymc-bart, matched budget | pymc-bart, its defaults |
 |---|---|---|---|---|---|
 | coverage of f, 95% credible interval | 0.986 | 0.990 | 0.984 | 0.955 | 0.917 |
-| coverage of y, 95% prediction interval | 0.956 | 0.951 | 0.954 | 0.946 | 0.969 |
+| coverage of y, 95% prediction interval | 0.956 | 0.951 | 0.954 | 0.946 | 0.970 |
 | width of the credible interval | 3.010 | 2.717 | 2.942 | 2.570 | 2.580 |
 | width of the prediction interval | 4.603 | 4.420 | 4.626 | 4.955 | 5.738 |
 | R-hat of sigma^2 | 1.157 | 1.168 | 1.163 | 1.146 | 1.341 |
-| R-hat of f(x) | 1.176 | 1.175 | 1.203 | 1.120 | 1.423 |
+| R-hat of f(x) | 1.176 | 1.175 | 1.204 | 1.120 | 1.422 |
 
 ### Real data
 
 | median over fits | bartmachine | bartmachine, its defaults | bartz | pymc-bart, matched budget | pymc-bart, its defaults |
 |---|---|---|---|---|---|
 | coverage of y, 95% prediction interval | 0.952 | 0.954 | 0.952 | 0.941 | 0.951 |
-| R-hat of sigma^2 | 1.182 | 1.242 | 1.200 | 1.224 | 1.527 |
+| R-hat of sigma^2 | 1.182 | 1.242 | 1.200 | 1.233 | 1.527 |
 
 ### Well-specified simulations, n = 1000: time and memory
 
 | median over fits | bartmachine | bartmachine, its defaults | bartz | pymc-bart, matched budget | pymc-bart, its defaults |
 |---|---|---|---|---|---|
-| seconds a fit, compiling included | 0.28 | 0.29 | 8.22 | 71.40 | 9.91 |
-| CPU seconds, compiling included | 1.12 | 1.16 | 18.99 | 194.27 | 26.32 |
-| seconds, compiled before | 0.28 | 0.29 | 2.71 | 73.62 | 9.01 |
-| CPU seconds, compiled before | 1.11 | 1.15 | 6.45 | 196.28 | 24.94 |
-| peak memory (MB) | 37 | 38 | 675 | 6758 | 912 |
+| seconds a fit, compiling included | 0.27 | 0.27 | 7.42 | 60.79 | 8.58 |
+| CPU seconds, compiling included | 1.05 | 1.08 | 17.20 | 153.42 | 21.59 |
+| seconds, compiled before | 0.27 | 0.27 | 2.66 | 60.74 | 7.73 |
+| CPU seconds, compiled before | 1.06 | 1.08 | 6.45 | 151.77 | 20.12 |
+| peak memory (MB) | 36 | 36 | 668 | 4635 | 800 |
 | effective draws of f(x) | 12 | 13 | 12 | 15 | 6 |
-| effective draws per CPU second | 10.54 | 11.15 | 0.65 | 0.07 | 0.22 |
+| effective draws per CPU second | 13.29 | 14.47 | 0.79 | 0.11 | 0.30 |
 
 ## Classification with two classes
 
@@ -113,13 +113,13 @@ pymc==6.5.1
 
 | median over fits | bartmachine | bartmachine, its defaults | bartz | pymc-bart, matched budget | pymc-bart, its defaults |
 |---|---|---|---|---|---|
-| seconds a fit, compiling included | 0.38 | 0.54 | 8.11 | 160.59 | 17.55 |
-| CPU seconds, compiling included | 1.46 | 2.06 | 18.61 | 549.31 | 58.13 |
-| seconds, compiled before | 0.38 | 0.53 | 2.73 | 164.88 | 17.14 |
-| CPU seconds, compiled before | 1.46 | 2.03 | 6.33 | 548.88 | 57.99 |
-| peak memory (MB) | 69 | 102 | 665 | 6483 | 796 |
+| seconds a fit, compiling included | 0.36 | 0.51 | 7.42 | 150.70 | 16.42 |
+| CPU seconds, compiling included | 1.35 | 1.92 | 16.85 | 504.86 | 52.72 |
+| seconds, compiled before | 0.35 | 0.50 | 2.68 | 153.52 | 16.11 |
+| CPU seconds, compiled before | 1.34 | 1.92 | 6.23 | 512.72 | 53.24 |
+| peak memory (MB) | 70 | 97 | 658 | 4616 | 786 |
 | effective draws of f(x) | 142 | 166 | 128 | 682 | 46 |
-| effective draws per CPU second | 101.37 | 78.67 | 6.93 | 1.29 | 0.80 |
+| effective draws per CPU second | 108.58 | 83.06 | 7.01 | 1.36 | 0.85 |
 
 ## Time by the number of rows
 
@@ -130,39 +130,39 @@ Friedman's function with 10 predictors, 3 data sets.
 | median over fits | bartmachine | bartmachine, its defaults | bartz | pymc-bart, matched budget | pymc-bart, its defaults |
 |---|---|---|---|---|---|
 | RMSE against the true f | 0.572 | 0.498 | 0.573 | 0.564 | 0.802 |
-| seconds a fit, compiling included | 0.30 | 0.30 | 10.00 | 74.10 | 10.91 |
-| CPU seconds, compiling included | 1.17 | 1.19 | 22.14 | 199.09 | 28.82 |
-| seconds, compiled before | 0.30 | 0.30 | 2.68 | 77.83 | 9.87 |
-| CPU seconds, compiled before | 1.21 | 1.13 | 6.41 | 202.22 | 27.64 |
-| peak memory (MB) | 37 | 36 | 673 | 6955 | 1047 |
+| seconds a fit, compiling included | 0.36 | 0.37 | 10.27 | 91.14 | 12.62 |
+| CPU seconds, compiling included | 1.43 | 1.45 | 24.20 | 247.49 | 33.84 |
+| seconds, compiled before | 0.36 | 0.37 | 3.56 | 93.82 | 11.36 |
+| CPU seconds, compiled before | 1.42 | 1.45 | 8.42 | 248.92 | 31.74 |
+| peak memory (MB) | 35 | 36 | 669 | 4705 | 794 |
 | effective draws of f(x) | 12 | 13 | 12 | 12 | 6 |
-| effective draws per CPU second | 10.03 | 11.14 | 0.55 | 0.06 | 0.19 |
+| effective draws per CPU second | 8.33 | 8.92 | 0.50 | 0.05 | 0.16 |
 
 ### n = 10000
 
 | median over fits | bartmachine | bartmachine, its defaults | bartz | pymc-bart, matched budget | pymc-bart, its defaults |
 |---|---|---|---|---|---|
 | RMSE against the true f | 0.231 | 0.225 | 0.249 | 0.374 | 0.893 |
-| seconds a fit, compiling included | 1.99 | 2.15 | 15.42 | 414.97 | 44.90 |
-| CPU seconds, compiling included | 7.87 | 8.24 | 26.91 | 1534.41 | 163.45 |
-| seconds, compiled before | 1.95 | 2.26 | 9.24 | 435.68 | 44.83 |
-| CPU seconds, compiled before | 7.77 | 8.98 | 13.56 | 1565.26 | 163.52 |
-| peak memory (MB) | 91 | 89 | 702 | 7308 | 1395 |
+| seconds a fit, compiling included | 2.43 | 2.43 | 19.06 | 535.23 | 57.97 |
+| CPU seconds, compiling included | 9.63 | 9.61 | 33.56 | 1987.68 | 211.77 |
+| seconds, compiled before | 2.44 | 2.42 | 12.46 | 555.78 | 58.34 |
+| CPU seconds, compiled before | 9.70 | 9.57 | 17.84 | 2018.78 | 215.28 |
+| peak memory (MB) | 89 | 92 | 723 | 4789 | 1439 |
 | effective draws of f(x) | 7 | 8 | 8 | 5 | 5 |
-| effective draws per CPU second | 0.81 | 0.90 | 0.29 | 0.00 | 0.03 |
+| effective draws per CPU second | 0.68 | 0.84 | 0.23 | 0.00 | 0.02 |
 
 ### n = 100000
 
 | median over fits | bartmachine | bartmachine, its defaults | bartz |
 |---|---|---|---|
 | RMSE against the true f | 0.113 | 0.111 | 0.122 |
-| seconds a fit, compiling included | 25.61 | 25.45 | 70.38 |
-| CPU seconds, compiling included | 100.96 | 99.98 | 138.43 |
-| seconds, compiled before | 24.49 | 23.95 | 61.91 |
-| CPU seconds, compiled before | 95.76 | 94.38 | 120.98 |
-| peak memory (MB) | 753 | 770 | 1148 |
+| seconds a fit, compiling included | 32.74 | 32.33 | 100.67 |
+| CPU seconds, compiling included | 129.45 | 127.37 | 192.86 |
+| seconds, compiled before | 32.91 | 32.45 | 93.29 |
+| CPU seconds, compiled before | 129.89 | 127.79 | 176.14 |
+| peak memory (MB) | 757 | 769 | 1160 |
 | effective draws of f(x) | 6 | 6 | 6 |
-| effective draws per CPU second | 0.06 | 0.06 | 0.04 |
+| effective draws per CPU second | 0.04 | 0.04 | 0.03 |
 
 ## Every setting and data set
 
@@ -170,17 +170,17 @@ Friedman's function with 10 predictors, 3 data sets.
 
 | component | setting | n | bartmachine | bartmachine, its defaults | bartz | pymc-bart, matched budget | pymc-bart, its defaults |
 |---|---|---|---|---|---|---|---|
-| py-sim-correlated | regression | 250 | 1.0171 | 0.9251 | 1.0089 | 0.9848 | 1.1072 |
+| py-sim-correlated | regression | 250 | 1.0171 | 0.9251 | 1.0094 | 0.9848 | 1.1068 |
 | py-sim-correlated | regression | 1000 | 0.5746 | 0.5152 | 0.5787 | 0.5825 | 0.7886 |
-| py-sim-friedman | regression | 250 | 1.1105 | 0.9617 | 1.0884 | 1.2337 | 1.3750 |
+| py-sim-friedman | regression | 250 | 1.1105 | 0.9617 | 1.0902 | 1.2337 | 1.3702 |
 | py-sim-friedman | regression | 1000 | 0.5869 | 0.5021 | 0.5765 | 0.6106 | 0.8987 |
-| py-sim-heavytail | regression-misspecified | 250 | 1.0488 | 0.8851 | 1.0302 | 1.1608 | 1.3368 |
-| py-sim-heavytail | regression-misspecified | 1000 | 0.5701 | 0.5257 | 0.5923 | 0.6123 | 0.8790 |
+| py-sim-heavytail | regression-misspecified | 250 | 1.0488 | 0.8851 | 1.0302 | 1.1633 | 1.3368 |
+| py-sim-heavytail | regression-misspecified | 1000 | 0.5701 | 0.5257 | 0.5923 | 0.6119 | 0.8790 |
 | py-sim-hetero | regression-misspecified | 250 | 1.2980 | 1.1141 | 1.2872 | 1.3713 | 1.4623 |
 | py-sim-hetero | regression-misspecified | 1000 | 0.7342 | 0.6580 | 0.7341 | 0.7248 | 0.9439 |
-| py-sim-highdim | regression | 250 | 2.0621 | 1.1312 | 2.2019 | 2.2913 | 2.7360 |
-| py-sim-highdim | regression | 1000 | 1.3744 | 0.5103 | 1.3905 | 1.5387 | 1.7874 |
-| py-sim-linear | regression | 250 | 0.2536 | 0.2330 | 0.2489 | 0.1996 | 0.1976 |
+| py-sim-highdim | regression | 250 | 2.0621 | 1.1312 | 2.2019 | 2.2941 | 2.7360 |
+| py-sim-highdim | regression | 1000 | 1.3744 | 0.5103 | 1.3905 | 1.5387 | 1.7870 |
+| py-sim-linear | regression | 250 | 0.2536 | 0.2330 | 0.2489 | 0.1996 | 0.1978 |
 | py-sim-linear | regression | 1000 | 0.1836 | 0.1644 | 0.1864 | 0.1239 | 0.1246 |
 | py-sim-sparse | regression | 250 | 0.3807 | 0.3087 | 0.3845 | 0.3636 | 0.3859 |
 | py-sim-sparse | regression | 1000 | 0.2479 | 0.2063 | 0.2534 | 0.2125 | 0.2374 |
@@ -191,8 +191,8 @@ Friedman's function with 10 predictors, 3 data sets.
 
 | component | setting | n | bartmachine | bartmachine, its defaults | bartz | pymc-bart, matched budget | pymc-bart, its defaults |
 |---|---|---|---|---|---|---|---|
-| py-bench-highdim | r_friedman_hd | 100 | 3.1922 | 2.0309 | 3.1312 | 3.0442 | 3.1526 |
-| py-bench-highdim | r_treemodel_high_p | 1000 | 6.2194 | 3.1774 | 6.9365 | 6.3244 | 9.8498 |
+| py-bench-highdim | r_friedman_hd | 100 | 3.1922 | 2.0309 | 3.1312 | 3.0495 | 3.1508 |
+| py-bench-highdim | r_treemodel_high_p | 1000 | 6.2194 | 3.1774 | 6.9365 | 6.3339 | 9.8498 |
 | py-bench-large | r_compactiv | 8192 | 2.1803 | 2.1373 | 2.1952 | 2.6708 | 3.2795 |
 | py-bench-large | r_pole | 5000 | 8.1680 | 7.1130 | 9.3680 | 15.0537 | 19.1742 |
 | py-bench-small | r_ankara | 1609 | 1.2822 | 1.2903 | 1.3229 | 1.4305 | 1.6319 |
@@ -256,18 +256,18 @@ Friedman's function with 10 predictors, 3 data sets.
 
 | component | setting | n | bartmachine | bartmachine, its defaults | bartz | pymc-bart, matched budget | pymc-bart, its defaults |
 |---|---|---|---|---|---|---|---|
-| py-sim-correlated | regression | 250 | 0.9784 | 0.9796 | 0.9782 | 0.9502 | 0.9428 |
+| py-sim-correlated | regression | 250 | 0.9784 | 0.9796 | 0.9778 | 0.9502 | 0.9424 |
 | py-sim-correlated | regression | 1000 | 0.9832 | 0.9874 | 0.9836 | 0.9854 | 0.9278 |
-| py-sim-friedman | regression | 250 | 0.9706 | 0.9760 | 0.9766 | 0.9094 | 0.8946 |
+| py-sim-friedman | regression | 250 | 0.9706 | 0.9760 | 0.9764 | 0.9094 | 0.8944 |
 | py-sim-friedman | regression | 1000 | 0.9836 | 0.9898 | 0.9868 | 0.9764 | 0.8914 |
-| py-sim-heavytail | regression-misspecified | 250 | 0.9784 | 0.9872 | 0.9786 | 0.9034 | 0.8918 |
+| py-sim-heavytail | regression-misspecified | 250 | 0.9784 | 0.9872 | 0.9786 | 0.9026 | 0.8918 |
 | py-sim-heavytail | regression-misspecified | 1000 | 0.9862 | 0.9814 | 0.9802 | 0.9706 | 0.8920 |
 | py-sim-hetero | regression-misspecified | 250 | 0.9696 | 0.9750 | 0.9714 | 0.8912 | 0.8928 |
 | py-sim-hetero | regression-misspecified | 1000 | 0.9836 | 0.9870 | 0.9844 | 0.9634 | 0.8876 |
-| py-sim-highdim | regression | 250 | 0.9806 | 0.9882 | 0.9780 | 0.8280 | 0.6938 |
-| py-sim-highdim | regression | 1000 | 0.9532 | 0.9940 | 0.9576 | 0.7976 | 0.5876 |
-| py-sim-linear | regression | 250 | 0.9964 | 0.9964 | 0.9972 | 0.9730 | 0.9824 |
-| py-sim-linear | regression | 1000 | 0.9964 | 0.9972 | 0.9956 | 0.9958 | 0.9918 |
+| py-sim-highdim | regression | 250 | 0.9806 | 0.9882 | 0.9780 | 0.8272 | 0.6938 |
+| py-sim-highdim | regression | 1000 | 0.9532 | 0.9940 | 0.9576 | 0.7976 | 0.5870 |
+| py-sim-linear | regression | 250 | 0.9964 | 0.9964 | 0.9972 | 0.9734 | 0.9822 |
+| py-sim-linear | regression | 1000 | 0.9964 | 0.9972 | 0.9956 | 0.9956 | 0.9918 |
 | py-sim-sparse | regression | 250 | 0.9954 | 0.9928 | 0.9958 | 0.9662 | 0.9620 |
 | py-sim-sparse | regression | 1000 | 0.9926 | 0.9908 | 0.9878 | 0.9922 | 0.9566 |
 | py-sim-step | regression | 250 | 0.9800 | 0.9772 | 0.9760 | 0.7984 | 0.8562 |
@@ -277,17 +277,17 @@ Friedman's function with 10 predictors, 3 data sets.
 
 | component | setting | n | bartmachine | bartmachine, its defaults | bartz | pymc-bart, matched budget | pymc-bart, its defaults |
 |---|---|---|---|---|---|---|---|
-| py-sim-correlated | regression | 250 | 0.9480 | 0.9438 | 0.9498 | 0.9576 | 0.9766 |
-| py-sim-correlated | regression | 1000 | 0.9566 | 0.9494 | 0.9544 | 0.9824 | 0.9892 |
-| py-sim-friedman | regression | 250 | 0.9410 | 0.9340 | 0.9498 | 0.9314 | 0.9616 |
+| py-sim-correlated | regression | 250 | 0.9480 | 0.9438 | 0.9496 | 0.9576 | 0.9772 |
+| py-sim-correlated | regression | 1000 | 0.9566 | 0.9494 | 0.9544 | 0.9820 | 0.9892 |
+| py-sim-friedman | regression | 250 | 0.9410 | 0.9340 | 0.9494 | 0.9314 | 0.9610 |
 | py-sim-friedman | regression | 1000 | 0.9492 | 0.9490 | 0.9526 | 0.9676 | 0.9788 |
-| py-sim-heavytail | regression-misspecified | 250 | 0.9564 | 0.9526 | 0.9504 | 0.9332 | 0.9672 |
-| py-sim-heavytail | regression-misspecified | 1000 | 0.9536 | 0.9472 | 0.9526 | 0.9672 | 0.9750 |
+| py-sim-heavytail | regression-misspecified | 250 | 0.9564 | 0.9526 | 0.9504 | 0.9330 | 0.9672 |
+| py-sim-heavytail | regression-misspecified | 1000 | 0.9536 | 0.9472 | 0.9526 | 0.9674 | 0.9750 |
 | py-sim-hetero | regression-misspecified | 250 | 0.9252 | 0.9268 | 0.9308 | 0.9224 | 0.9500 |
 | py-sim-hetero | regression-misspecified | 1000 | 0.9378 | 0.9346 | 0.9396 | 0.9468 | 0.9630 |
-| py-sim-highdim | regression | 250 | 0.9812 | 0.9794 | 0.9790 | 0.8904 | 0.9592 |
-| py-sim-highdim | regression | 1000 | 0.9648 | 0.9486 | 0.9698 | 0.9476 | 0.9682 |
-| py-sim-linear | regression | 250 | 0.9452 | 0.9460 | 0.9468 | 0.9148 | 0.9512 |
+| py-sim-highdim | regression | 250 | 0.9812 | 0.9794 | 0.9790 | 0.8906 | 0.9592 |
+| py-sim-highdim | regression | 1000 | 0.9648 | 0.9486 | 0.9698 | 0.9476 | 0.9684 |
+| py-sim-linear | regression | 250 | 0.9452 | 0.9460 | 0.9468 | 0.9142 | 0.9512 |
 | py-sim-linear | regression | 1000 | 0.9480 | 0.9492 | 0.9508 | 0.9472 | 0.9602 |
 | py-sim-sparse | regression | 250 | 0.9636 | 0.9510 | 0.9600 | 0.9348 | 0.9706 |
 | py-sim-sparse | regression | 1000 | 0.9478 | 0.9490 | 0.9492 | 0.9700 | 0.9824 |
