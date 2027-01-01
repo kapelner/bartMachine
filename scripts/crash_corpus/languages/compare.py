@@ -20,6 +20,8 @@ KNOWN = [
 def known(language, case, step, text):
     if language == "stata" and step == "fit" and text.startswith("Stata cannot hold"):  # names, empty strings and numbers that no Stata data set has
         return True
+    if language == "octave" and case[0] in ("odd_levels", "rpart_car90"):  # data sets with a level that is the empty string
+        return True
     return any(case[0] == data_set and model.match(case[1]) and step == at for data_set, model, at, _ in KNOWN)
 
 
@@ -144,7 +146,8 @@ for argument in sys.argv[3:]:
             details.append(f"| {step} | {kind} | {len(found)} | {found[0][2][:300].replace('|', '/')} | {some(c[0] for _, c, _ in found)} | {some(c[1] for _, c, _ in found)} | "
                            f"{some(str(n) for n, _, _ in found)} |")
 if KNOWN:
-    details += ["", "## Differences that are meant", "", "- Stata: data that no Stata data set can hold (the message begins \"Stata cannot hold\")"] + [f"- {data_set}, {model.pattern}: {why}" for data_set, model, _, why in KNOWN]
+    details += ["", "## Differences that are meant", "", "- Octave (MATLAB): an empty string is a missing value, as documented, so odd_levels and rpart_car90, which have it as a level, give another model",
+                "- Stata: data that no Stata data set can hold (the message begins \"Stata cannot hold\")"] + [f"- {data_set}, {model.pattern}: {why}" for data_set, model, _, why in KNOWN]
 with open(report, "w", encoding="utf-8") as f:
     f.write("\n".join(lines + details) + "\n")
 print("\n".join(lines))

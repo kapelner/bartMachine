@@ -21,7 +21,8 @@ compiler, which takes a few minutes. Erlang/OTP 27 or later.
 ## Data
 
 A table is a list of `{Name, Values}`, or a map from names to values; names are binaries or atoms. A column of numbers is numbers; a column of
-binaries or atoms is a factor, whose levels are sorted by their bytes. The atoms `nan`, `nil`, `undefined` and `null` are missing values.
+binaries or atoms is a factor, whose levels are sorted by their bytes. The atoms `nan`, `nil`, `undefined` and `null` are missing values, `infinity` and
+`neg_infinity` numbers.
 
 The data of this guide are 200 rows made without a random number generator. The response depends on `x1` and `x2` together, on `x3` in a curve and
 on the region; `x4` has no effect.

@@ -13,6 +13,8 @@
 * `bart_machine_bcf()` refuses a covariate named `propensity`, the name of the column it adds, and says so if a factor has `NA` as a level.
 * `bart_machine_save()` of a model with `missing_indicators = TRUE` but without `use_missing_data = TRUE` writes the same bytes as the other languages do (the predictions were the same before).
 * Ruby: `linear_covariates` may be a single name, as in R. It was a `NoMethodError`.
+* Erlang: `infinity` and `neg_infinity` are numbers in a column of a table (a column with them was refused), and a column in which every value is missing is a column
+  of numbers in training data, and what it was in training in new data, for every kind of model (`bart_machine_extended/3` and `bart_machine_ordinal/4` refused it).
 
 ## FINISHED: Tests
 - [x] **The crash corpus** (`scripts/crash_corpus/`, `.github/workflows/crash-corpus.yml`): 26 kinds of model on 68 awkward data sets, generated and real, with every pair of 18 options, weekly. Its
