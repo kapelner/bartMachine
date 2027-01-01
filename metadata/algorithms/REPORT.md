@@ -8,20 +8,20 @@ The findings come from research agents that read papers and documentation. **The
 
 | Problem | Methods in use | Last researched | Findings | Without a decision |
 |---|---|---|---|---|
-| [Evaluating many small trees on many rows](#forest-prediction) | Block evaluation with masks, Block evaluation with ranked splits, Walking the tree | 2026-12-17 | 3 | 0 |
+| [Evaluating many small trees on many rows](#forest-prediction) | Block evaluation with masks, One tree per run of equal trees, Block evaluation with ranked splits, Walking the tree | 2026-12-17 | 3 | 0 |
 | [Counts and weights from the kept trees](#forest-summaries) | Pairs of predictors on a path, Weights from shared leaves, Split counts per predictor | 2026-12-17 | 2 | 0 |
-| [Choosing hyperparameters by refitting](#hyperparameter-tuning) | Grid search with cross-validation | 2026-12-17 | 3 | 0 |
+| [Choosing hyperparameters by refitting](#hyperparameter-tuning) | Grid search with cross-validation, Random search, successive halving and Bayesian optimization | 2026-12-17 | 3 | 0 |
 | [Residual variance of a linear regression](#least-squares-variance) | Householder QR, column by column | 2026-12-17 | 5 | 0 |
 | [Convergence diagnostics of chains](#mcmc-diagnostics) | Geweke's z with an autoregressive spectrum, Effective sample size by Geyer's sequences, Rank-normalized split R-hat | 2026-12-17 | 3 | 0 |
 | [Residuals, partitions and sums of a node](#node-statistics) | Partition without branches, Running sum of fits, Sums through lists of records | 2026-12-17 | 5 | 0 |
 | [Parallel chains and refits](#parallel-scheduling) | Dynamic queue of jobs on threads | 2026-12-17 | 2 | 0 |
-| [Partial dependence of tree ensembles](#partial-dependence) | Partial dependence by repeated prediction | 2026-12-17 | 1 | 0 |
+| [Partial dependence of tree ensembles](#partial-dependence) | Partial dependence by repeated prediction, Partial dependence in one pass per tree | 2026-12-17 | 1 | 0 |
 | [Variable selection and tests with a permutation null](#permutation-selection) | Permutation null of inclusion proportions, Permutation tests of fit, Cutoffs from the null distribution | 2026-12-17 | 4 | 0 |
-| [Quantiles of posterior and predictive draws](#posterior-intervals) | Quantiles of simulated predictions, Quantiles by selection | 2026-12-17 | 3 | 0 |
+| [Quantiles of posterior and predictive draws](#posterior-intervals) | Quantile of a normal mixture by root finding, Quantiles of simulated predictions, Quantiles by selection | 2026-12-17 | 3 | 0 |
 | [Uniform, normal and gamma random numbers](#random-numbers) | Fisher-Yates shuffle, Marsaglia-Tsang gamma draws, xoshiro256++, Ziggurat normals | 2026-12-17 | 3 | 0 |
 | [Normal and chi-squared distribution functions](#special-functions) | Chi-squared quantile by Newton's method, Cody's normal distribution function, Rational normal quantile with Halley steps | 2026-12-17 | 3 | 0 |
 | [Candidate split rules of a node](#split-candidates) | Distinct values with a mark array, Rank coding of predictors, Cached lists of usable predictors, Uniform grid of cuts | 2026-12-17 | 6 | 0 |
-| [Posterior sampling for sums of trees](#tree-ensemble-mcmc) | Bayesian backfitting, Grow, prune and change proposals, Starting trees from the prior | 2026-12-17 | 5 | 0 |
+| [Posterior sampling for sums of trees](#tree-ensemble-mcmc) | Bayesian backfitting, Grow-from-root warm start, Gibbs step for the leaf variance, Grow, prune and change proposals, Starting trees from the prior, Gibbs step for the sparse Dirichlet split prior | 2026-12-17 | 5 | 0 |
 | [One-sided truncated normal draws](#truncated-normal) | Rejection sampling of a truncated normal | 2026-12-17 | 3 | 0 |
 
 ## Findings by problem
@@ -672,10 +672,29 @@ The findings come from research agents that read papers and documentation. **The
 ## Drift checks
 
 ### 1. Comparator versions
-_No changes._
+- Unpinned (run `--snapshot` after review): generics `0.1.4`, jsonlite `2.1.0`
 
 ### 2. Kernel drift since each row's `reviewed` date
-_No watched file changed._
+- **Row A** (Sampling the trees (Markov chain Monte Carlo)), reviewed 2026-12-17: 1 commit(s)
+  - `80bd947c 2026-12-27 The R package's folder is R/ instead of bartMachine/, and every reference to it`
+- **Row B** (Work per node and per record in a sweep), reviewed 2026-12-17: 1 commit(s)
+  - `80bd947c 2026-12-27 The R package's folder is R/ instead of bartMachine/, and every reference to it`
+- **Row C** (Random draws and special functions), reviewed 2026-12-17: 1 commit(s)
+  - `80bd947c 2026-12-27 The R package's folder is R/ instead of bartMachine/, and every reference to it`
+- **Row D** (Prediction from the kept trees), reviewed 2026-12-17: 1 commit(s)
+  - `80bd947c 2026-12-27 The R package's folder is R/ instead of bartMachine/, and every reference to it`
+- **Row E** (Posterior summaries and intervals), reviewed 2026-12-17: 1 commit(s)
+  - `80bd947c 2026-12-27 The R package's folder is R/ instead of bartMachine/, and every reference to it`
+- **Row F** (Convergence diagnostics), reviewed 2026-12-17: 1 commit(s)
+  - `80bd947c 2026-12-27 The R package's folder is R/ instead of bartMachine/, and every reference to it`
+- **Row G** (Least squares for the variance prior), reviewed 2026-12-17: 1 commit(s)
+  - `80bd947c 2026-12-27 The R package's folder is R/ instead of bartMachine/, and every reference to it`
+- **Row H** (Tuning, variable selection and tests by refitting), reviewed 2026-12-17: 1 commit(s)
+  - `80bd947c 2026-12-27 The R package's folder is R/ instead of bartMachine/, and every reference to it`
+- **Row I** (Threads), reviewed 2026-12-17: 1 commit(s)
+  - `80bd947c 2026-12-27 The R package's folder is R/ instead of bartMachine/, and every reference to it`
+- **Row J** (Encoding of the predictors), reviewed 2026-12-17: 1 commit(s)
+  - `80bd947c 2026-12-27 The R package's folder is R/ instead of bartMachine/, and every reference to it`
 
 #### Rows past the maximum review age (180 days)
 _None._
@@ -684,5 +703,60 @@ _None._
 _Every finding has a decision, and every one the roadmap cites exists._
 
 ### 4. Algorithm inventory
-`metadata/algorithms/algorithm_inventory.csv`: 88 entries, 45 references.
-_Complete and current._
+`metadata/algorithms/algorithm_inventory.csv`: 94 entries, 51 references.
+#### Source files neither inventoried nor exempt
+- `R/R/bart_package_bcf.R`
+- `R/R/bart_package_causal.R`
+- `R/R/bart_package_count.R`
+- `R/R/bart_package_heteroskedasticity.R`
+- `R/R/bart_package_hurdle.R`
+- `R/R/bart_package_independence.R`
+- `R/R/bart_package_mcp.R`
+- `R/R/bart_package_model_file.R`
+- `R/R/bart_package_model_file_additions.R`
+- `R/R/bart_package_multiclass.R`
+- `R/R/bart_package_ordinal.R`
+- `R/R/bart_package_quantile.R`
+- `R/R/bart_package_response_transform.R`
+- `R/R/bart_package_sampler_additions.R`
+- `R/R/bart_package_soft_splits.R`
+- `R/R/bart_package_survival.R`
+- `R/R/bart_package_tidy.R`
+- `R/R/bart_package_wrappers.R`
+- `R/src/bart_augment.cpp`
+- `R/src/bart_augment.h`
+- `R/src/bart_dpm.cpp`
+- `R/src/bart_dpm.h`
+- `R/src/bart_elementary.h`
+- `R/src/bart_gpu.cpp`
+- `R/src/bart_gpu.h`
+- `R/src/bart_gpu_api.h`
+- `R/src/bart_heteroskedasticity.cpp`
+- `R/src/bart_heteroskedasticity.h`
+- `R/src/bart_independence.cpp`
+- `R/src/bart_independence.h`
+- `R/src/bart_least_squares.h`
+- `R/src/bart_log_linear.cpp`
+- `R/src/bart_log_linear.h`
+- `R/src/bart_model_file.cpp`
+- `R/src/bart_model_file.h`
+- `R/src/bart_multiclass.cpp`
+- `R/src/bart_multiclass.h`
+- `R/src/bart_multinomial.cpp`
+- `R/src/bart_multinomial.h`
+- `R/src/bart_ordinal.cpp`
+- `R/src/bart_ordinal.h`
+- `R/src/bart_quantile.cpp`
+- `R/src/bart_quantile.h`
+- `R/src/bart_soft.cpp`
+- `R/src/bart_soft.h`
+- `R/src/bart_wrappers.cpp`
+- `R/src/bart_wrappers.h`
+- `R/src/bartmachine_build_flags.h`
+- `R/src/unity_01.cpp`
+- `R/src/unity_02.cpp`
+- `R/src/unity_03.cpp`
+#### Entries whose symbol is no longer in its file
+- line 67: `R/src/bart_math.cpp` `pnorm_cody`
+#### Entries with no reference URL
+- line 45: `R/src/bart_forest.cpp` `forest_of_mean`
