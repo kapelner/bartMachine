@@ -1123,7 +1123,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let (x_iris_test, species_test) = (iris_test.without(&["Species"]).table()?, iris_test.labels("Species"));
     let test_errors = |model: &bartmachine::MulticlassModel| -> bartmachine::Result<String> {
         let e = model.bart_predict_for_test_data(&x_iris_test, &species_test)?.errors;
-        Ok(rounded_table(3, &[], &[("error", &e["misclassified"].values), ("brier", &e["brier"].values), ("log_loss", &e["log_loss"].values)]))
+        Ok(format!("error {:.3}  brier {:.3}  log_loss {:.3}", e["misclassified"].values[0], e["brier"].values[0], e["log_loss"].values[0]))
     };
     println!("{}", test_errors(&mc_sequential)?);
     end_block(&[3929]);
@@ -1239,7 +1239,19 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let of_forest = |seed: i32, num_chains: usize| Options::for_bcf().num_threads(num_threads).seed(seed).num_chains(num_chains); // R's: more trees, a longer burn-in
     let x_causal = causal_data.without(&["z", "y"]).table()?;
     let bcf = of_forest(1, 4).bart_machine_bcf(&x_causal, &causal_data.numbers("z"), &causal_data.numbers("y"), &bartmachine::BcfOptions::new())?;
-    println!("{}", bcf.summary()?);
+    let summary = bcf.summary_values()?;
+    let (estimates, averaged) = (summary["estimates"].to_matrix(), &summary["num_averaged"].values);
+    println!("n = {} ({} treated), overlap rule \"sd\" flags {} units", averaged[0], averaged[1], summary["num_flagged"].values[0]);
+    println!(
+        "{}",
+        table_text(&names, &[
+            ("estimate", column(estimates.column(0), 3, false)),
+            ("sd", column(estimates.column(1), 5, false)),
+            ("lower_95", column(estimates.column(2), 3, false)),
+            ("upper_95", column(estimates.column(3), 3, false)),
+            ("n", averaged.iter().map(|a| format!("{a}")).collect()),
+        ])
+    );
     end_block(&[4252]);
 
     let bcf_data = read_csv(&data.join("bcf.csv"));

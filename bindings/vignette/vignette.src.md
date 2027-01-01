@@ -16867,7 +16867,7 @@ and the share of misclassified test rows, the multiclass Brier score and the log
 ```go
 printTestErrors := func(model *bartmachine.MulticlassModel) {
 	e := Must(model.BartPredictForTestData(ctx, irisTest.Without("Species").Table(), irisTest.Column("Species").Labels)).Errors
-	PrintRounded(3, []string{"error", "brier", "log_loss"}, nil, e.Values("misclassified"), e.Values("brier"), e.Values("log_loss"))
+	fmt.Printf("error %.3f  brier %.3f  log_loss %.3f\n", e.Values("misclassified")[0], e.Values("brier")[0], e.Values("log_loss")[0])
 }
 printTestErrors(mcSequential)
 ```
@@ -16880,7 +16880,7 @@ printTestErrors(mcSequential)
 let (x_iris_test, species_test) = (iris_test.without(&["Species"]).table()?, iris_test.labels("Species"));
 let test_errors = |model: &bartmachine::MulticlassModel| -> bartmachine::Result<String> {
     let e = model.bart_predict_for_test_data(&x_iris_test, &species_test)?.errors;
-    Ok(rounded_table(3, &[], &[("error", &e["misclassified"].values), ("brier", &e["brier"].values), ("log_loss", &e["log_loss"].values)]))
+    Ok(format!("error {:.3}  brier {:.3}  log_loss {:.3}", e["misclassified"].values[0], e["brier"].values[0], e["log_loss"].values[0]))
 };
 println!("{}", test_errors(&mc_sequential)?);
 ```
@@ -16929,7 +16929,7 @@ $printTestErrors($mcSequential);
 ```erlang
 PrintTestErrors = fun(Model) ->
     {ok, #{misclassified := Misclassified, brier := Brier, log_loss := LogLoss}} = bartmachine:bart_predict_for_test_data(Model, XIrisTest, SpeciesTest),
-    PrintRounded(3, ["error", "brier", "log_loss"], [], [[E] || E <- lists:flatten([Misclassified, Brier, LogLoss])])
+    io:format("error ~s  brier ~s  log_loss ~s~n", [Fixed(E, 3) || E <- lists:flatten([Misclassified, Brier, LogLoss])])
 end,
 PrintTestErrors(McSequential).
 ```
@@ -18709,7 +18709,12 @@ ofForest := func(seed int32, numChains int) *bartmachine.Options {
 	return o
 }
 bcf := Must(bartmachine.BartMachineBcf(ctx, causalData.Without("z", "y").Table(), causalData.Column("z").Numbers, causalData.Column("y").Numbers, ofForest(1, 4), nil))
-fmt.Println(Must(bcf.Summary()))
+bcfSummary := Must(bcf.SummaryValues())
+bcfEstimates, averaged := bcfSummary.Get("estimates").Matrix(), bcfSummary.Values("num_averaged")
+fmt.Printf("n = %g (%g treated), overlap rule \"sd\" flags %g units\n", averaged[0], averaged[1], bcfSummary.Values("num_flagged")[0])
+fmt.Println(TableText(estimands, NamedColumn{"estimate", RColumn(bcfEstimates.Col(0), 3, false)}, NamedColumn{"sd", RColumn(bcfEstimates.Col(1), 5, false)},
+	NamedColumn{"lower_95", RColumn(bcfEstimates.Col(2), 3, false)}, NamedColumn{"upper_95", RColumn(bcfEstimates.Col(3), 3, false)},
+	NamedColumn{"n", Format(averaged)}))
 ```
 <!-- output -->
 <!-- R: 4252 -->
@@ -18720,7 +18725,19 @@ fmt.Println(Must(bcf.Summary()))
 let of_forest = |seed: i32, num_chains: usize| Options::for_bcf().num_threads(num_threads).seed(seed).num_chains(num_chains); // R's: more trees, a longer burn-in
 let x_causal = causal_data.without(&["z", "y"]).table()?;
 let bcf = of_forest(1, 4).bart_machine_bcf(&x_causal, &causal_data.numbers("z"), &causal_data.numbers("y"), &bartmachine::BcfOptions::new())?;
-println!("{}", bcf.summary()?);
+let summary = bcf.summary_values()?;
+let (estimates, averaged) = (summary["estimates"].to_matrix(), &summary["num_averaged"].values);
+println!("n = {} ({} treated), overlap rule \"sd\" flags {} units", averaged[0], averaged[1], summary["num_flagged"].values[0]);
+println!(
+    "{}",
+    table_text(&names, &[
+        ("estimate", column(estimates.column(0), 3, false)),
+        ("sd", column(estimates.column(1), 5, false)),
+        ("lower_95", column(estimates.column(2), 3, false)),
+        ("upper_95", column(estimates.column(3), 3, false)),
+        ("n", averaged.iter().map(|a| format!("{a}")).collect()),
+    ])
+);
 ```
 <!-- output -->
 <!-- R: 4252 -->
@@ -18732,7 +18749,14 @@ println!("{}", bcf.summary()?);
 Frame causalAgain = Frame.read(data.resolve("causal.csv"));
 BcfModel bcf = Bart.bartMachineBcf(causalAgain.without("z", "y").table(), causalAgain.numbers("z"), causalAgain.numbers("y"),
         BcfModel.defaultOptions().toBuilder().numChains(4).seed(1).build(), BcfOptions.defaults(), run);
-System.out.println(bcf.summary());
+Matrix bcfEstimates = bcf.summaryValues().matrix("estimates");
+double[] averaged = bcf.summaryValues().get("num_averaged");
+System.out.printf("n = %d (%d treated), overlap rule \"sd\" flags %d units%n%n", (int) averaged[0], (int) averaged[1], (int) bcf.summaryValues().scalar("num_flagged"));
+System.out.println(" estimand estimate      sd lower_95 upper_95   n");
+for (int i = 0; i < 3; i++) {
+    System.out.printf("%9s %8s %7s %8s %8s %3d%n", List.of("ATE", "ATT", "ATC").get(i), Report.round(bcfEstimates.get(i, 0), 3),
+            Report.round(bcfEstimates.get(i, 1), 5), Report.round(bcfEstimates.get(i, 2), 3), Report.round(bcfEstimates.get(i, 3), 3), (int) averaged[i]);
+}
 ```
 <!-- output -->
 
@@ -18743,7 +18767,16 @@ System.out.println(bcf.summary());
 Frame causalAgain = Frame.Read(Path.Combine(data, "causal.csv"));
 BcfModel bcf = Bart.BartMachineBcf(causalAgain.Without("z", "y").Table(), causalAgain.Numbers("z"), causalAgain.Numbers("y"),
     BcfModel.DefaultOptions with { NumChains = 4, Seed = 1 }, numThreads: threads);
-Console.WriteLine(bcf.Summary());
+NamedArrays bcfSummary = bcf.SummaryValues();
+double[,] bcfEstimates = bcfSummary.Matrix("estimates");
+double[] averaged = bcfSummary.Vector("num_averaged");
+Console.WriteLine($"n = {averaged[0]} ({averaged[1]} treated), overlap rule \"sd\" flags {bcfSummary.Scalar("num_flagged")} units\n");
+Console.WriteLine(" estimand estimate      sd lower_95 upper_95   n");
+for (int i = 0; i < 3; i++)
+{
+    Console.WriteLine($"{estimands[i],9} {Report.Round(bcfEstimates[i, 0], 3),8} {Report.Round(bcfEstimates[i, 1], 5),7} {Report.Round(bcfEstimates[i, 2], 3),8} "
+        + $"{Report.Round(bcfEstimates[i, 3], 3),8} {averaged[i],3}");
+}
 ```
 <!-- output -->
 
@@ -18754,7 +18787,14 @@ Console.WriteLine(bcf.Summary());
 $causalAgain = Frame::read("$data/causal.csv");
 $bcf = Bart::bartMachineBcf($causalAgain->without('z', 'y')->table(), $causalAgain->numbers('z'), $causalAgain->numbers('y'),
     BcfModel::defaultOptions()->with(numChains: 4, seed: 1), null, $threads);
-echo $bcf->summary(), "\n";
+$bcfSummary = $bcf->summaryValues();
+[$bcfEstimates, $averaged] = [$bcfSummary['estimates'], $bcfSummary->values('num_averaged')];
+printf("n = %d (%d treated), overlap rule \"sd\" flags %d units\n\n", $averaged[0], $averaged[1], $bcfSummary->scalar('num_flagged'));
+echo " estimand estimate      sd lower_95 upper_95   n\n";
+foreach ($estimands as $i => $estimand) {
+    printf("%9s %8s %7s %8s %8s %3d\n", $estimand, Report::round($bcfEstimates->get($i, 0), 3), Report::round($bcfEstimates->get($i, 1), 5),
+        Report::round($bcfEstimates->get($i, 2), 3), Report::round($bcfEstimates->get($i, 3), 3), $averaged[$i]);
+}
 ```
 <!-- output -->
 
@@ -18762,7 +18802,12 @@ echo $bcf->summary(), "\n";
 <!-- only erlang -->
 ```erlang
 {ok, Bcf} = bartmachine:bart_machine_bcf(Without([<<"z">>, <<"y">>], CausalData), Column(<<"z">>, CausalData), Column(<<"y">>, CausalData), Options(1, 4, #{})),
-ok = bartmachine:print(Bcf).
+{ok, #{estimates := BcfEstimates, num_averaged := BcfAveraged, num_flagged := [BcfFlagged]}} = bartmachine:summary_values(Bcf),
+BcfColumn = fun(J, Digits) -> RColumn([lists:nth(J, Row) || Row <- BcfEstimates], Digits, decimals) end,
+io:format("n = ~s (~s treated), overlap rule \"sd\" flags ~s units~n~s~n",
+          [Integer(hd(BcfAveraged)), Integer(lists:nth(2, BcfAveraged)), Integer(BcfFlagged),
+           RTable(["ATE", "ATT", "ATC"], [{"estimate", BcfColumn(1, 3)}, {"sd", BcfColumn(2, 5)}, {"lower_95", BcfColumn(3, 3)},
+                                          {"upper_95", BcfColumn(4, 3)}, {"n", [Integer(A) || A <- BcfAveraged]}])]).
 ```
 <!-- output -->
 <!-- R: 4252 -->
@@ -18796,7 +18841,14 @@ var forestOptions = BcfModel.defaultOptions   // R's: more trees and a longer bu
 (forestOptions.numChains, forestOptions.seed) = (4, 1)
 let bcf = try Bart.bartMachineBcf(try causalAgain.without("z", "y").table(), treatment: causalAgain.numbers("z"), y: causalAgain.numbers("y"),
                                   options: forestOptions, run: run)
-print(try bcf.summary())
+let bcfSummary = try bcf.summaryValues()
+let bcfEstimates = try bcfSummary.matrix("estimates"), averaged = try bcfSummary.vector("num_averaged").map { Int($0) }
+print("n = \(averaged[0]) (\(averaged[1]) treated), overlap rule \"sd\" flags \(Int(try bcfSummary.scalar("num_flagged"))) units\n")
+print(" estimand estimate      sd lower_95 upper_95   n")
+for i in 0..<3 {
+    print(pad(estimands[i], 9), pad(Report.round(bcfEstimates[i, 0], 3), 8), pad(Report.round(bcfEstimates[i, 1], 5), 7),
+          pad(Report.round(bcfEstimates[i, 2], 3), 8), pad(Report.round(bcfEstimates[i, 3], 3), 8), pad(String(averaged[i]), 3))
+}
 ```
 <!-- output -->
 

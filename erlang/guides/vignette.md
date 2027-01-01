@@ -2649,7 +2649,7 @@ and the share of misclassified test rows, the multiclass Brier score and the log
 ```erlang
 PrintTestErrors = fun(Model) ->
     {ok, #{misclassified := Misclassified, brier := Brier, log_loss := LogLoss}} = bartmachine:bart_predict_for_test_data(Model, XIrisTest, SpeciesTest),
-    PrintRounded(3, ["error", "brier", "log_loss"], [], [[E] || E <- lists:flatten([Misclassified, Brier, LogLoss])])
+    io:format("error ~s  brier ~s  log_loss ~s~n", [Fixed(E, 3) || E <- lists:flatten([Misclassified, Brier, LogLoss])])
 end,
 PrintTestErrors(McSequential).
 ```
@@ -2917,7 +2917,12 @@ shrinks the effect toward homogeneity. The averages and the overlap flags are as
 
 ```erlang
 {ok, Bcf} = bartmachine:bart_machine_bcf(Without([<<"z">>, <<"y">>], CausalData), Column(<<"z">>, CausalData), Column(<<"y">>, CausalData), Options(1, 4, #{})),
-ok = bartmachine:print(Bcf).
+{ok, #{estimates := BcfEstimates, num_averaged := BcfAveraged, num_flagged := [BcfFlagged]}} = bartmachine:summary_values(Bcf),
+BcfColumn = fun(J, Digits) -> RColumn([lists:nth(J, Row) || Row <- BcfEstimates], Digits, decimals) end,
+io:format("n = ~s (~s treated), overlap rule \"sd\" flags ~s units~n~s~n",
+          [Integer(hd(BcfAveraged)), Integer(lists:nth(2, BcfAveraged)), Integer(BcfFlagged),
+           RTable(["ATE", "ATT", "ATC"], [{"estimate", BcfColumn(1, 3)}, {"sd", BcfColumn(2, 5)}, {"lower_95", BcfColumn(3, 3)},
+                                          {"upper_95", BcfColumn(4, 3)}, {"n", [Integer(A) || A <- BcfAveraged]}])]).
 ```
 <!-- R: 4252 -->
 

@@ -3093,7 +3093,14 @@ var forestOptions = BcfModel.defaultOptions   // R's: more trees and a longer bu
 (forestOptions.numChains, forestOptions.seed) = (4, 1)
 let bcf = try Bart.bartMachineBcf(try causalAgain.without("z", "y").table(), treatment: causalAgain.numbers("z"), y: causalAgain.numbers("y"),
                                   options: forestOptions, run: run)
-print(try bcf.summary())
+let bcfSummary = try bcf.summaryValues()
+let bcfEstimates = try bcfSummary.matrix("estimates"), averaged = try bcfSummary.vector("num_averaged").map { Int($0) }
+print("n = \(averaged[0]) (\(averaged[1]) treated), overlap rule \"sd\" flags \(Int(try bcfSummary.scalar("num_flagged"))) units\n")
+print(" estimand estimate      sd lower_95 upper_95   n")
+for i in 0..<3 {
+    print(pad(estimands[i], 9), pad(Report.round(bcfEstimates[i, 0], 3), 8), pad(Report.round(bcfEstimates[i, 1], 5), 7),
+          pad(Report.round(bcfEstimates[i, 2], 3), 8), pad(Report.round(bcfEstimates[i, 3], 3), 8), pad(String(averaged[i]), 3))
+}
 ```
 
 The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the

@@ -3116,7 +3116,7 @@ and the share of misclassified test rows, the multiclass Brier score and the log
 ```go
 printTestErrors := func(model *bartmachine.MulticlassModel) {
 	e := Must(model.BartPredictForTestData(ctx, irisTest.Without("Species").Table(), irisTest.Column("Species").Labels)).Errors
-	PrintRounded(3, []string{"error", "brier", "log_loss"}, nil, e.Values("misclassified"), e.Values("brier"), e.Values("log_loss"))
+	fmt.Printf("error %.3f  brier %.3f  log_loss %.3f\n", e.Values("misclassified")[0], e.Values("brier")[0], e.Values("log_loss")[0])
 }
 printTestErrors(mcSequential)
 ```
@@ -3422,7 +3422,12 @@ ofForest := func(seed int32, numChains int) *bartmachine.Options {
 	return o
 }
 bcf := Must(bartmachine.BartMachineBcf(ctx, causalData.Without("z", "y").Table(), causalData.Column("z").Numbers, causalData.Column("y").Numbers, ofForest(1, 4), nil))
-fmt.Println(Must(bcf.Summary()))
+bcfSummary := Must(bcf.SummaryValues())
+bcfEstimates, averaged := bcfSummary.Get("estimates").Matrix(), bcfSummary.Values("num_averaged")
+fmt.Printf("n = %g (%g treated), overlap rule \"sd\" flags %g units\n", averaged[0], averaged[1], bcfSummary.Values("num_flagged")[0])
+fmt.Println(TableText(estimands, NamedColumn{"estimate", RColumn(bcfEstimates.Col(0), 3, false)}, NamedColumn{"sd", RColumn(bcfEstimates.Col(1), 5, false)},
+	NamedColumn{"lower_95", RColumn(bcfEstimates.Col(2), 3, false)}, NamedColumn{"upper_95", RColumn(bcfEstimates.Col(3), 3, false)},
+	NamedColumn{"n", Format(averaged)}))
 ```
 <!-- R: 4252 -->
 

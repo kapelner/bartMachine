@@ -3187,7 +3187,16 @@ shrinks the effect toward homogeneity. The averages and the overlap flags are as
 Frame causalAgain = Frame.Read(Path.Combine(data, "causal.csv"));
 BcfModel bcf = Bart.BartMachineBcf(causalAgain.Without("z", "y").Table(), causalAgain.Numbers("z"), causalAgain.Numbers("y"),
     BcfModel.DefaultOptions with { NumChains = 4, Seed = 1 }, numThreads: threads);
-Console.WriteLine(bcf.Summary());
+NamedArrays bcfSummary = bcf.SummaryValues();
+double[,] bcfEstimates = bcfSummary.Matrix("estimates");
+double[] averaged = bcfSummary.Vector("num_averaged");
+Console.WriteLine($"n = {averaged[0]} ({averaged[1]} treated), overlap rule \"sd\" flags {bcfSummary.Scalar("num_flagged")} units\n");
+Console.WriteLine(" estimand estimate      sd lower_95 upper_95   n");
+for (int i = 0; i < 3; i++)
+{
+    Console.WriteLine($"{estimands[i],9} {Report.Round(bcfEstimates[i, 0], 3),8} {Report.Round(bcfEstimates[i, 1], 5),7} {Report.Round(bcfEstimates[i, 2], 3),8} "
+        + $"{Report.Round(bcfEstimates[i, 3], 3),8} {averaged[i],3}");
+}
 ```
 
 The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the

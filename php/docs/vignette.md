@@ -3208,7 +3208,14 @@ shrinks the effect toward homogeneity. The averages and the overlap flags are as
 $causalAgain = Frame::read("$data/causal.csv");
 $bcf = Bart::bartMachineBcf($causalAgain->without('z', 'y')->table(), $causalAgain->numbers('z'), $causalAgain->numbers('y'),
     BcfModel::defaultOptions()->with(numChains: 4, seed: 1), null, $threads);
-echo $bcf->summary(), "\n";
+$bcfSummary = $bcf->summaryValues();
+[$bcfEstimates, $averaged] = [$bcfSummary['estimates'], $bcfSummary->values('num_averaged')];
+printf("n = %d (%d treated), overlap rule \"sd\" flags %d units\n\n", $averaged[0], $averaged[1], $bcfSummary->scalar('num_flagged'));
+echo " estimand estimate      sd lower_95 upper_95   n\n";
+foreach ($estimands as $i => $estimand) {
+    printf("%9s %8s %7s %8s %8s %3d\n", $estimand, Report::round($bcfEstimates->get($i, 0), 3), Report::round($bcfEstimates->get($i, 1), 5),
+        Report::round($bcfEstimates->get($i, 2), 3), Report::round($bcfEstimates->get($i, 3), 3), $averaged[$i]);
+}
 ```
 
 The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the

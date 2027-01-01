@@ -3233,7 +3233,14 @@ shrinks the effect toward homogeneity. The averages and the overlap flags are as
 Frame causalAgain = Frame.read(data.resolve("causal.csv"));
 BcfModel bcf = Bart.bartMachineBcf(causalAgain.without("z", "y").table(), causalAgain.numbers("z"), causalAgain.numbers("y"),
         BcfModel.defaultOptions().toBuilder().numChains(4).seed(1).build(), BcfOptions.defaults(), run);
-System.out.println(bcf.summary());
+Matrix bcfEstimates = bcf.summaryValues().matrix("estimates");
+double[] averaged = bcf.summaryValues().get("num_averaged");
+System.out.printf("n = %d (%d treated), overlap rule \"sd\" flags %d units%n%n", (int) averaged[0], (int) averaged[1], (int) bcf.summaryValues().scalar("num_flagged"));
+System.out.println(" estimand estimate      sd lower_95 upper_95   n");
+for (int i = 0; i < 3; i++) {
+    System.out.printf("%9s %8s %7s %8s %8s %3d%n", List.of("ATE", "ATT", "ATC").get(i), Report.round(bcfEstimates.get(i, 0), 3),
+            Report.round(bcfEstimates.get(i, 1), 5), Report.round(bcfEstimates.get(i, 2), 3), Report.round(bcfEstimates.get(i, 3), 3), (int) averaged[i]);
+}
 ```
 
 The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the

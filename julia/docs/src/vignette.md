@@ -2328,7 +2328,7 @@ and the share of misclassified test rows, the multiclass Brier score and the log
 ```@example vignette
 function test_errors(model)
     r = bart_predict_for_test_data(model, X_iris_test, species_test)
-    return rounded_table(3, ["error" => [only(r.misclassified)], "brier" => [only(r.brier)], "log_loss" => [only(r.log_loss)]])
+    return @sprintf("error %.3f  brier %.3f  log_loss %.3f", only(r.misclassified), only(r.brier), only(r.log_loss))
 end
 text = test_errors(mc)
 println(text)
@@ -2561,7 +2561,11 @@ forest shrinks the effect toward homogeneity. The averages and the overlap flags
 
 ```@example vignette
 bcf = bart_machine_bcf((; causal_data.x1, causal_data.x2), causal_data.z, causal_data.y; seed = 1, num_chains = 4, num_threads)
-text = summary(bcf)
+s = summary_values(bcf)
+counts = integer.(vec(s.num_averaged))
+text = "n = $(counts[1]) ($(counts[2]) treated), overlap rule \"sd\" flags $(integer(s.num_flagged[1])) units\n" *
+       r_table(["ATE", "ATT", "ATC"], ["estimate" => r_column(s.estimates[:, 1], 3), "sd" => r_column(s.estimates[:, 2], 5),
+           "lower_95" => r_column(s.estimates[:, 3], 3), "upper_95" => r_column(s.estimates[:, 4], 3), "n" => counts])
 println(text)
 r_check(4252, text) # hide
 ```
