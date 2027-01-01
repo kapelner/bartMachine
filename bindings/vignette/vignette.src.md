@@ -13221,6 +13221,7 @@ let log_fit = of_log.bart_machine_extended(&x_growing, &growing.numbers("y_mult"
 let of_log_fit = log_fit.predict(&x_growing_test, 0.95, false)?;
 println!("{}", of_log_fit.names().collect::<Vec<_>>().join(" "));
 ```
+<!-- output -->
 
 <!-- end only -->
 <!-- only java -->
