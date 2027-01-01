@@ -1231,6 +1231,9 @@ let natural_values = natural.summary_values(0.5)?.values;
 let errors = [natural_values["rhat"].values[0], natural_values["sampling_error"].values[0]];
 println!("rhat {} sampling_error {}", power(errors[0]), power(errors[1]));
 ```
+```text
+rhat 1.009105e+00 sampling_error 7.623546e-06
+```
 <!-- R: 1553 -->
 
 [`BartMachineBuild::bart_machine_progress`] also returns these numbers. [`BartMachineBuild::bart_machine_watch`] plots the draws of $\sigma^2$ so far
@@ -1286,6 +1289,10 @@ let sigsq = natural.convergence()?;
 println!("draws  rhat  ess_bulk  rmse_train");
 println!(" {}  {:.2}   {:.2}       {:.3}", natural.num_samples(), sigsq.rhat, sigsq.ess_bulk, natural_values["rmse"].values[0]);
 ```
+```text
+draws  rhat  ess_bulk  rmse_train
+ 4000  1.00   1187.91       0.059
+```
 <!-- R: 1622 -->
 
 When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an $\hat{R}$ of 1.02 and an effective sample size of 314, and the
@@ -1296,6 +1303,9 @@ run with that many draws gives.
 ```rust
 let again = options.clone().num_samples(manual.num_samples()).thin(100).num_chains(manual.num_chains()).seed(1).bart_machine(&x, &y)?;
 println!("{}", again.predict(&x)? == manual.predict(&x)?);
+```
+```text
+true
 ```
 <!-- R: 1646 -->
 
@@ -2128,6 +2138,9 @@ let mixed = one_chain(1).bart_machine_extended(&clinics.without(&["y"]).table()?
 let linear_part = mixed.get_linear_part()?;
 println!("{}", r_vector(&quantiles(&linear_part["beta"].values, &[0.025, 0.5, 0.975])));
 ```
+```text
+2.822310 2.975146 3.119302
+```
 <!-- R: 2919 -->
 
 ```rust
@@ -2135,6 +2148,9 @@ let true_intercepts = read_csv(&data.join("random_intercepts_groups.csv")).numbe
 let intercept_draws = linear_part["random_intercepts"].to_matrix(); // a column per group
 let intercepts: Vec<f64> = (0..8).map(|g| bartmachine::mean(intercept_draws.column(g))).collect();
 println!("{}", round(correlation(&true_intercepts, &intercepts), 3));
+```
+```text
+1
 ```
 <!-- R: 2936 -->
 
@@ -2159,6 +2175,11 @@ let (of_aft, of_naive) = (aft.predict(&three_rows, 0.95, false)?, naive.predict(
 let at_x1: Vec<[f64; 2]> = (0..3).map(|i| [of_aft["mean"].values[i], of_naive[i]]).collect();
 println!("{}", rounded_table(2, &["aft", "naive"], &[("low", &at_x1[0]), ("middle", &at_x1[1]), ("high", &at_x1[2])]));
 ```
+```text
+                       low     middle       high
+aft                   1.11       2.03       2.80
+naive                 1.12       1.85       2.29
+```
 <!-- R: 2959 -->
 
 [`ExtendedModel::bart_machine_aft_survival`] gives the survival curves of such a model with the summaries of *Survival times*. In every posterior draw
@@ -2171,6 +2192,12 @@ let aft_curves = aft.bart_machine_aft_survival(&three_rows, &[5.0, 10.0, 20.0, 4
 let survival_at = |time: usize| (0..3).map(|i| aft_curves["survival_mean"].values[time + 4 * i]).collect::<Vec<f64>>(); // times x rows
 println!("{}", rounded_table(3, &[], &[("S(5)", &survival_at(0)), ("S(10)", &survival_at(1)), ("S(20)", &survival_at(2)), ("S(40)", &survival_at(3))]));
 ```
+```text
+      S(5)      S(10)      S(20)      S(40)
+     0.058      0.000      0.000      0.000
+     0.907      0.192      0.001      0.000
+     1.000      0.940      0.273      0.003
+```
 <!-- R: 2991 -->
 
 and the median survival times with their intervals:
@@ -2178,6 +2205,12 @@ and the median survival times with their intervals:
 ```rust
 let median = |end: &str| aft_curves[format!("median_{end}").as_str()].values.clone();
 println!("{}", rounded_table(6, &[], &[("estimate", &median("estimate")), ("lower", &median("lower")), ("upper", &median("upper"))]));
+```
+```text
+  estimate      lower      upper
+  3.049146   2.490416   3.664041
+  7.581713   6.354699   9.220342
+ 16.441463  13.348138  20.547744
 ```
 <!-- R: 3001 -->
 
@@ -2202,6 +2235,9 @@ let noisy_rows = Table::new().numbers("x1", vec![0.5; 3])?.numbers("x2", vec![0.
 let sd_hat = bartmachine::reduce(&noisy_model.bart_machine_get_sd_posterior(&noisy_rows)?, bartmachine::Over::Rows, true, false)?;
 println!("{}", column(&sd_hat, 2, false).join(" "));
 ```
+```text
+0.16 0.60 0.96
+```
 <!-- R: 3031 -->
 
 and the prediction intervals there:
@@ -2209,6 +2245,12 @@ and the prediction intervals there:
 ```rust
 let of_noisy = noisy_model.predict(&noisy_rows, 0.95, false)?;
 println!("{}", rounded_table(2, &[], &[("pi_lower", &of_noisy["prediction_lower"].values), ("pi_upper", &of_noisy["prediction_upper"].values)]));
+```
+```text
+  pi_lower   pi_upper
+      1.50       2.73
+      0.83       3.45
+      0.16       4.13
 ```
 <!-- R: 3044 -->
 
@@ -2246,6 +2288,9 @@ let het_test = het.predict(&x_growing_test, 0.95, false)?;
 let (plain_error, het_error) = (error_of_mean(&plain.predict(&x_growing_test)?), error_of_mean(&het_test["mean"].values));
 println!("plain {}, heteroskedastic {}", round(plain_error, 3), round(het_error, 3));
 ```
+```text
+plain 0.504, heteroskedastic 0.302
+```
 <!-- R: 3106 -->
 
 and its 95% prediction intervals hold near 95% of new responses wherever they are, while those of the model with one $\sigma^2$ hold all of them where
@@ -2264,6 +2309,11 @@ let coverage = |third: usize| {
 };
 println!("{}", rounded_table(3, &["plain", "heteroskedastic"], &[("low", &coverage(0)), ("middle", &coverage(1)), ("high", &coverage(2))]));
 ```
+```text
+                       low     middle       high
+plain                1.000      0.992      0.711
+heteroskedastic      0.946      0.973      0.906
+```
 <!-- R: 3121 -->
 
 **The tests on these data.** The three tests of [`Model::check_assumption_homoskedasticity`] are described, with their error rates, in *Constant
@@ -2273,6 +2323,12 @@ variance*. On the data of the example, all three reject constant variance, the B
 let all_three = bartmachine::HomoskedasticityOptions::new().seed(6);
 println!("{}", tests_table(&plain.check_assumption_homoskedasticity(&x_growing, &all_three)?));
 ```
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan    98.6986820   3 2.959951e-21  500
+           white    74.8543705   2 5.566471e-17  500
+            bart     0.5242429  NA 1.960784e-02  500
+```
 <!-- R: 3144 -->
 
 and with the same predictors and constant noise none does:
@@ -2280,6 +2336,12 @@ and with the same predictors and constant noise none does:
 ```rust
 let plain_flat = one_chain(6).bart_machine(&x_growing, &growing.numbers("y_flat"))?;
 println!("{}", tests_table(&plain_flat.check_assumption_homoskedasticity(&x_growing, &all_three)?));
+```
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan     1.1065051   3    0.7755040  500
+           white     2.0114700   2    0.3657757  500
+            bart     0.1661536  NA    0.5098039  500
 ```
 <!-- R: 3158 -->
 
@@ -2348,6 +2410,12 @@ let (at_q05, at_q95) = (q05.predict(&three_rows, 0.95, false)?, q95.predict(&thr
 let quantile_columns = [("q05", at_q05["mean"].values.as_slice()), ("true_q05", &truth(0.05)), ("q95", &at_q95["mean"].values), ("true_q95", &truth(0.95))];
 println!("{}", rounded_table(2, &[], &quantile_columns));
 ```
+```text
+       q05   true_q05        q95   true_q95
+      0.50       0.43       2.25       2.20
+      2.18       2.05       4.38       5.00
+      3.92       3.67       6.77       7.79
+```
 <!-- R: 3236 -->
 
 The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the lower
@@ -2359,6 +2427,9 @@ let y_skew_fresh = fresh.numbers("y_skew");
 let below = share((0..5000).map(|i| y_skew_fresh[i] < low_end["mean"].values[i]));
 let above = share((0..5000).map(|i| y_skew_fresh[i] > high_end["mean"].values[i]));
 println!("below {} above {}", round(below, 3), round(above, 3));
+```
+```text
+below 0.087 above 0.079
 ```
 <!-- R: 3260 -->
 
@@ -2386,6 +2457,14 @@ let band = density["intervals"].to_matrix();
 println!("{}", rounded_table(3, &[], &[("error", &errors_at), ("truth", &true_density), ("estimate", &density["density"].values), ("ci_lower", band.column(0)),
     ("ci_upper", band.column(1))]));
 ```
+```text
+     error      truth   estimate   ci_lower   ci_upper
+     -1.50      0.000      0.016      0.005      0.030
+     -0.75      0.779      0.594      0.506      0.691
+      0.00      0.368      0.404      0.308      0.512
+      1.00      0.135      0.126      0.092      0.159
+      3.00      0.018      0.019      0.011      0.027
+```
 <!-- R: 3286 -->
 
 We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
@@ -2399,6 +2478,11 @@ let y_exp_fresh = fresh.numbers("y_exp");
 let below = [share((0..5000).map(|i| y_exp_fresh[i] < shape_lower[i])), share((0..5000).map(|i| y_exp_fresh[i] < normal_ends[i].lower))];
 let above = [share((0..5000).map(|i| y_exp_fresh[i] > shape_upper[i])), share((0..5000).map(|i| y_exp_fresh[i] > normal_ends[i].upper))];
 println!("{}", rounded_table(3, &["any shape", "normal"], &[("below", &below), ("above", &above)]));
+```
+```text
+                     below      above
+any shape            0.008      0.020
+normal               0.000      0.046
 ```
 <!-- R: 3304 -->
 
@@ -2426,10 +2510,19 @@ for (name, result) in [("y_hat", "mean"), ("ci_lower", "lower"), ("ci_upper", "u
 }
 println!("{}", rounded_table(2, &[], &count_columns));
 ```
+```text
+     truth      y_hat   ci_lower   ci_upper   pi_lower   pi_upper  prob_zero
+      3.00       3.10       2.17       4.15          0         10       0.15
+      4.48       4.77       3.46       6.13          0         15       0.08
+     26.74      37.74      24.28      54.91          4        109       0.00
+```
 <!-- R: 3333 -->
 
 ```rust
 println!("{}", column(&quantiles(&visit_model.summary_values()?["dispersion"].values, &[0.025, 0.5, 0.975]), 2, false).join(" "));
+```
+```text
+1.85 2.18 2.55
 ```
 <!-- R: 3349 -->
 
@@ -2835,6 +2928,12 @@ let class_labels = mc_sequential.class_labels();
 let by_class: Vec<(&str, &[f64])> = (0..3).map(|k| (class_labels[k].as_str(), of_three.column(k))).collect();
 println!("{}", rounded_table(3, &[], &by_class));
 ```
+```text
+    setosa versicolor  virginica
+     0.965      0.033      0.002
+     0.026      0.907      0.066
+     0.007      0.113      0.880
+```
 <!-- R: 3915 -->
 
 and the share of misclassified test rows, the multiclass Brier score and the log loss:
@@ -2846,6 +2945,9 @@ let test_errors = |model: &bartmachine::MulticlassModel| -> bartmachine::Result<
     Ok(format!("error {:.3}  brier {:.3}  log_loss {:.3}", e["misclassified"].values[0], e["brier"].values[0], e["log_loss"].values[0]))
 };
 println!("{}", test_errors(&mc_sequential)?);
+```
+```text
+error 0.040  brier 0.065  log_loss 0.158
 ```
 <!-- R: 3929 -->
 
@@ -2865,6 +2967,9 @@ alike and needs no integration. On the same split:
 ```rust
 let log_linear = bartmachine::MulticlassOptions::new().multiclass_method(bartmachine::MulticlassMethod::Logit);
 println!("{}", test_errors(&one_chain(1).bart_machine_multiclass(&x_iris, &species, &log_linear)?)?);
+```
+```text
+error 0.040  brier 0.059  log_loss 0.135
 ```
 <!-- R: 3964 -->
 
@@ -2887,6 +2992,13 @@ let iris_stats = one_chain(1).bart_machine_multiclass_cv(&x_iris, &species, &by_
 let iris_columns = [("k", "k"), ("num_trees", "num_trees"), ("brier", "brier_score"), ("log_loss", "log_loss")].map(|(name, of)| (name, iris_stats[of].values.as_slice()));
 println!("{}", rounded_table(3, &[], &iris_columns));
 ```
+```text
+         k  num_trees      brier   log_loss
+         1         20      0.091      0.173
+         1         50      0.093      0.178
+         2         20      0.103      0.221
+         2         50      0.115      0.242
+```
 <!-- R: 3995 -->
 
 The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
@@ -2901,6 +3013,12 @@ let averages: Vec<Vec<f64>> = (0..3).map(|class| (0..3).map(|value| average(valu
 let by_class: Vec<(&str, &[f64])> = (0..3).map(|k| (class_labels[k].as_str(), averages[k].as_slice())).collect();
 println!("{}", rounded_table(3, &[], &by_class));
 ```
+```text
+    setosa versicolor  virginica
+     0.501      0.355      0.143
+     0.259      0.495      0.245
+     0.168      0.168      0.664
+```
 <!-- R: 4008 -->
 
 And the $p$-value of the test of the petal width:
@@ -2908,6 +3026,9 @@ And the $p$-value of the test of the petal width:
 ```rust
 let width = one_chain(1).cov_importance_test_multiclass(&x_iris, &species, &by_default, &["Petal.Width"], 20)?;
 println!("{}", r7(width.p_value));
+```
+```text
+0.04761905
 ```
 <!-- R: 4021 -->
 
@@ -2938,6 +3059,11 @@ let level_probs = ordinal.predict(&low_and_high, 0.95, false)?["class_probs"].to
 let by_level: Vec<(&str, &[f64])> = (0..4).map(|k| (levels[k], level_probs.column(k))).collect();
 println!("{}", rounded_table(3, &[], &by_level));
 ```
+```text
+      poor       fair       good  excellent
+      0.44      0.364      0.166      0.030
+      0.01      0.082      0.290      0.618
+```
 <!-- R: 4060 -->
 
 The posterior means of the cutpoints, which [`ExtendedModel::get_cutpoints`] gives:
@@ -2945,6 +3071,9 @@ The posterior means of the cutpoints, which [`ExtendedModel::get_cutpoints`] giv
 ```rust
 let cutpoints = bartmachine::reduce(&ordinal.get_cutpoints()?, bartmachine::Over::Columns, true, false)?;
 println!("{}", column(&cutpoints, 2, false).join(" "));
+```
+```text
+0.00 1.05 2.12
 ```
 <!-- R: 4075 -->
 
@@ -3159,6 +3288,13 @@ println!(
     ])
 );
 ```
+```text
+n = 500 (263 treated), overlap rule "sd" flags 33 units
+           estimate        sd  lower_95  upper_95         n
+      ATE     1.283   0.09757     1.094     1.473       500
+      ATT     1.302   0.10416     1.094     1.506       263
+      ATC     1.261   0.11016     1.054     1.480       237
+```
 <!-- R: 4252 -->
 
 The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the
@@ -3171,6 +3307,9 @@ let x_bcf = bcf_data.without(&["propensity", "z", "y"]).table()?;
 let forest = of_forest(5, 1).bart_machine_bcf(&x_bcf, &bcf_data.numbers("z"), &bcf_data.numbers("y"), &known)?;
 println!("{}", column(&quantiles(&forest.summary_values()?["ate_draws"].values, &[0.025, 0.5, 0.975]), 2, false).join(" "));
 ```
+```text
+1.87 1.96 2.05
+```
 <!-- R: 4284 -->
 
 [`BcfModel::bcf_effects`] gives the effects at new rows:
@@ -3178,6 +3317,9 @@ println!("{}", column(&quantiles(&forest.summary_values()?["ate_draws"].values, 
 ```rust
 let two_rows = Table::new().numbers("x1", vec![0.5; 2])?.numbers("x2", vec![0.1, 0.9])?;
 println!("{}", column(&forest.bcf_effects(&two_rows, Some(&[0.5, 0.5]), 0.95)?["cate_mean"].values, 2, false).join(" "));
+```
+```text
+1.00 2.75
 ```
 <!-- R: 4299 -->
 
