@@ -19,4 +19,3 @@
 - New item under "The MCP server without R or a clone of the repository", no version planned: "- [ ] Fits in the background in the MCP servers. A client that stops waiting for a long call loses the model, as a server answers when a fit
   is done. Wanted: an option of the fit tools that returns a `build_id` at once, and a tool that tells the progress, stops the build or turns it into a `model_id`. R and Python have it from the package (`wait = FALSE`); the
   JavaScript server runs WebAssembly on one thread, so it would need a worker for the engine, without the draws made before a stop."
-- New item: "- [ ] The recipes of the 13 other languages (`skills/bartmachine/references/`) run only with `scripts/dev/run test-lang LANG`, not on GitHub: `languages.yml` does not run them, `R-tests.yml -f checks=skill-recipes` only R's."
