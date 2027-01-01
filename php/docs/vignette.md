@@ -2811,7 +2811,7 @@ bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.2 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+built in 0.3 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 sampling error of the mean prediction: 0.00018 of the variance of y (4 chains)
@@ -3377,6 +3377,9 @@ foreach ($estimands as $i => $estimand) {
 n = 500 (263 treated), overlap rule "sd" flags 33 units
 
  estimand estimate      sd lower_95 upper_95   n
+      ATE    1.283 0.09757    1.094    1.473 500
+      ATT    1.302 0.10416    1.094    1.506 263
+      ATC    1.261 0.11016    1.054     1.48 237
 ```
 
 The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the
