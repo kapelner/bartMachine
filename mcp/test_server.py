@@ -109,6 +109,10 @@ with tempfile.TemporaryDirectory() as d:
         check(not err and err2 and "allow_rds" in msg, "an RDS file is refused without allow_rds")
         err, loaded_rds = tool("load_model", path=rds, allow_rds=True)
         check(not err and loaded_rds["training_rmse"] == fit["training_rmse"], "an RDS file loads with allow_rds")
+        count = tool("fit_count", data=[{"x": i % 7, "y": i % 3} for i in range(40)], response="y", num_trees=5, num_burn_in=20, num_samples=20)[1]
+        tool("save_model", model_id=count["model_id"], path=rds, format="rds")
+        err, loaded_count = tool("load_model", path=rds, allow_rds=True)
+        check(not err and loaded_count["kind"] == "count", "the RDS file of a count model loads")
     else:
         only_in_r("save_model", "RDS files", model_id=fit["model_id"], path=rds, format="rds")
         with open(rds, "wb") as f:
@@ -343,6 +347,13 @@ check(err, "censored_column and upper_column together are an error")
 err, vf = tool("fit_model", data=regression, response="y", heteroskedastic=True, **SMALL)
 err2, p = tool("predict", model_id=vf["model_id"], data=regression[:5], intervals="prediction")
 check(not err and not err2 and all(q["pi_lower"] < q["prediction"] < q["pi_upper"] for q in p["predictions"]), "heteroskedastic noise")
+err, narrow = tool("fit_model", data=regression, response="y", heteroskedastic=True, variance_prior_sd=0.3, **SMALL)
+err2, msg = tool("fit_model", data=regression, response="y", variance_prior_sd=0.3, **SMALL)
+err3, msg3 = tool("cross_validate", data=regression, response="y", k_folds=2, num_trees=10, variance_prior_sd=0.3)
+check(not err and narrow["training_rmse"] != vf["training_rmse"] and err2 and err3 and "needs heteroskedastic" in msg and "needs heteroskedastic" in msg3,
+      "the prior of the heteroskedastic noise")
+err, tuned = tool("fit_model", data=regression, response="y", heteroskedastic=True, tune=True, k_folds=2, **SMALL)
+check(not err and tuned["num_trees"] == SMALL["num_trees"], "tune of a model with heteroskedastic noise")
 err, ea = tool("error_assumptions", model_id=vf["model_id"])
 err2, msg = tool("check_assumption_homoskedasticity", model_id=vf["model_id"])
 check(not err and 0 <= ea["normality_pval"] <= 1 and err2 and "heteroskedastic" in msg, "which checks a model with heteroskedastic noise has")
