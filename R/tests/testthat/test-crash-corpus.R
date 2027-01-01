@@ -84,6 +84,20 @@ test_that("a response whose variance is no number is refused", {
 	expect_true(all(is.finite(get_sigsqs(fit_cc(X_cc, y_cc * 1e140), verbose = FALSE))))
 })
 
+test_that("a log-linear model whose prior is so wide that its rates are no numbers is refused", {
+	expect_error(fit_cc(X_cc, X_cc$g, multiclass_method = "logit", k = 0.01), "neither tiny nor huge")
+	expect_false(anyNA(predict(fit_cc(X_cc, X_cc$g, multiclass_method = "logit", k = 0.1), X_cc, verbose = FALSE)))
+})
+
+test_that("plots of columns that share a name, and the test of too few residuals", {
+	grDevices::pdf(NULL)
+	on.exit(grDevices::dev.off())
+	m = fit_cc(cbind(X_cc, g_a = runif(n_cc)), y_cc)
+	expect_no_error(capture.output(investigate_var_importance(m, num_replicates = 1, num_trees = 5, verbose = FALSE)))
+	expect_no_error(capture.output(interaction_investigator(m, num_replicates = 1, num_trees = 5, verbose = FALSE)))
+	expect_error(check_assumption_error_normality(fit_cc(X_cc[1:2, ], c(0, 1))), "at least 3 residuals")
+})
+
 test_that("a missing text is predicted the same whichever rows come with it, also by a saved model", {
 	X = data.frame(x1 = X_cc$x1, t = replace(as.character(X_cc$g), 1:15, NA))
 	m = fit_cc(X, y_cc, use_missing_data = TRUE)

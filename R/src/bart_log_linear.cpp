@@ -250,8 +250,8 @@ void set_rate_leaves(LogLinearModel& m, double prior_sd) {
 
 RateLeafPrior rate_leaf_prior(double sd, int num_trees) {
   const double variance = sd * sd / num_trees;
-  if (!(sd > 0 && variance > 1e-12 && variance < 1e6)) {
-    throw std::invalid_argument("the prior standard deviation of a log-linear model must be positive and neither tiny nor huge");
+  if (!(sd > 0 && variance > 1e-12 && sd <= 100)) {  // above it exp(f) is soon no number any more
+    throw std::invalid_argument("the prior standard deviation of a log-linear model must be positive and neither tiny nor huge (at most 100): k is too small or too large");
   }
   // trigamma falls from inf to 0, and lies between 1 / x and 1 / x + 1 / x^2
   double low = 1 / variance, high = 0.5 / variance + std::sqrt(0.25 / (variance * variance) + 1 / variance);

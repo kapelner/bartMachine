@@ -23,7 +23,7 @@ test_that("missing covariates are imputed from the other covariates, never from 
 	expect_lt(mean(abs(filled$x3[!observed] - X_im$x3[!observed])), 0.15) #x3 is x1 with little noise; its mean absolute deviation is about 0.25
 	expect_gt(mean(filled$g[30:40] == X_im$g[30:40]), 0.7) #g is made of x1
 	# by the model that the documentation promises
-	by_hand = bartMachine(with_missing[observed, -4], X_im$x3[observed], use_missing_data = TRUE, seed = 4, num_chains = 1, verbose = FALSE)
+	by_hand = bartMachine(with_missing[observed, -4], X_im$x3[observed], num_samples = 250, use_missing_data = TRUE, seed = 4, num_chains = 1, verbose = FALSE)
 	expect_identical(filled$x3[!observed], predict(by_hand, with_missing[!observed, -4], verbose = FALSE))
 	# the same imputations with another response and the other treatment
 	other = do.call(bart_machine_bcf, c(list(X = with_missing, treatment = 1 - z_im, y = rev(y_im)^3, num_effect_trees = 5, verbose = FALSE), few))

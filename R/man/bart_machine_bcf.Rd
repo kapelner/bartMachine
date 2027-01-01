@@ -50,7 +50,7 @@ new data keep the name.}
 \item{num_burn_in, num_samples, q, nu, num_chains, seed, verbose, keep_leaf_y_avg}{As in \code{\link{build_bart_machine}}.}
 
 \item{impute}{If \code{TRUE} (the default), missing values of a covariate are imputed: each covariate that has some is predicted from the other covariates by a
-\code{\link{bartMachine}} model of the rows that have it, a number by its posterior mean and a factor by its most probable level (among its 10 most frequent levels). Never from the treatment or the
+\code{\link{bartMachine}} model (of 250 samples) of the rows that have it, a number by its posterior mean and a factor by its most probable level (among its 10 most frequent levels). Never from the treatment or the
 response, which would bias the effects. These models also impute new data. The uncertainty of the imputed values is not part of that of the effects.
 If \code{FALSE}, missing values are an error. The models are in the object, not in the file of \code{\link{bart_machine_save}}: a model read from it needs new data
 without missing values. (\code{\link{bart_machine_causal}} with its default method can also let the trees use the missing values: \code{use_missing_data = TRUE}.)}

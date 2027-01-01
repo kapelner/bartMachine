@@ -17,3 +17,5 @@
 * Columns of `X` without a name are refused: such models could not be saved or analysed.
 * `plot_convergence_diagnostics()` works without burn-in, `check_extrapolation()` for a model without splits, `check_posterior_predictive()` for a model of one draw, and models with a factor of which every
   value is missing can be exported. `cov_importance_test()` and `check_assumption_error_normality()` say that they need `run_in_sample = TRUE`.
+* A log-linear model (`multiclass_method = "logit"`, `bart_machine_count()`) whose prior standard deviation is above 100 (a tiny `k`) is refused: its probabilities were `NaN`. In all languages.
+* `investigate_var_importance()` and `interaction_investigator()` plot columns of the model matrix that share a name.

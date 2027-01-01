@@ -3953,6 +3953,7 @@ class Imputer {
   static bool missing(const Column& c, int i) { return c.numbers != nullptr ? std::isnan(c.numbers[i]) : c.codes[i] < 0; }
 
   static constexpr std::size_t MOST_LEVELS = 10;
+  static constexpr int SAMPLES = 250;  // enough for a posterior mean
 
   OfColumn model_of(const Table& data, std::size_t j, std::vector<int> given, const FitOptions& causal) const {
     const Column& c = data.columns[j];
@@ -4020,6 +4021,7 @@ class Imputer {
       others.table.columns.push_back(std::move(other));
     }
     const auto with_defaults = [&](FitOptions& o) {
+      o.num_samples = SAMPLES;
       o.use_missing_data = true;
       o.has_seed = causal.has_seed;
       o.seed = causal.seed;
