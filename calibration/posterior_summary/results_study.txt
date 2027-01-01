@@ -75,7 +75,7 @@ auction              0
 cars                 0
 concrete             0
 cps88                0
-cpu                 NA
+cpu                  0
 fps                  0
 health               0
 kings                0
@@ -160,7 +160,7 @@ auction           0.0230
 cars              0.0000
 concrete          0.0000
 cps88             0.0000
-cpu                   NA
+cpu               0.0000
 fps               0.0015
 health            0.0005
 kings             0.0000

@@ -3,7 +3,7 @@
 **Recommendation: the median for `response_transform = "log"` with `heteroskedastic = TRUE`; the mean, the default, otherwise.** With a varying noise a few extreme draws made the mean useless on 3 of 11 real data sets, which the median of the same draws was not.
 The mode is as safe from such draws, but it is noisier and had a higher RMSE than the median in 21 of 28 cases. `predict()` warns where a few draws rule the mean. This is the evidence for `summarize_posterior_via` (2.4.0).
 
-GitHub run 53127255017 (commit d4e9885c, whose seeded results are those of the branch's end). Every number below is from the files `results_*.txt` of that run, except those marked "computed from `study.rds`" (not kept here; `study.R` writes it again).
+GitHub run 53130820198 (commit cf6cfc8d of the branch `summarize-posterior-via` with a temporary workflow); run 53127255017 gave the same numbers, but for times. Every number below is from the files `results_*.txt` of that run, except those marked "computed from `study.rds`" (not kept here; `study.R` writes it again).
 
 ## Why the mean fails
 A model of log(y) predicts E(y | x) = exp(f(x) + s^2(x) / 2), a draw D of it for every draw of f and s^2. The leaves of the variance trees have inverse gamma priors, and so the posterior of s^2(x) has a polynomial tail. The expectation of exp(s^2(x) / 2) is then infinite:
@@ -41,8 +41,8 @@ the median, the mode (the peak of a Gaussian kernel density), the geometric mean
   The warning is not about that; `bart_machine_convergence_diagnostics()` is.
 
 ## How the mode is estimated (`mode.R`, `results_mode.txt`)
-The half-sample mode and the peak of a kernel density, on six problems with the three kinds of model, 3 splits. The kernel had the lower RMSE, or the same to three digits, in 14 of 15 cases (fps with a varying noise: 0.261 against 0.236), and it moved less between two pairs of chains in 12 of 15. It took 0.112 s
-for 300 rows in R against 0.035 s. The engine has the kernel: bandwidth 0.9 min(sd, IQR / 1.34) S^(-1/5), 512 points (`R/src/bart_summaries.cpp`).
+The half-sample mode and the peak of a kernel density, on six problems with the three kinds of model, 3 splits. The kernel had the lower RMSE, or the same to three digits, in 14 of 15 cases (fps with a varying noise: 0.261 against 0.236), and it moved less between two pairs of chains in 12 of 15. It took 0.113 s
+for 300 rows in R against 0.036 s. The engine has the kernel: bandwidth 0.9 min(sd, IQR / 1.34) S^(-1/5), 512 points (`R/src/bart_summaries.cpp`).
 
 ## How the check behind the warning was chosen (`warning.R`, `results_warning.txt`)
 A 95% credible interval per row would need a sort. The effective number of draws, (sum of D)^2 / sum of D^2, needs one pass: it is S if all draws are equal and 1 if one of them is everything. A row is *bad* here if its mean is more than twice its median. 7 problems, 2 splits each, a varying noise, 184 bad rows:
@@ -53,11 +53,10 @@ A 95% credible interval per row would need a sort. The effective number of draws
 | **effective number below 10% of the draws** | 222 | **169 of 184** |
 | effective number below 25% of the draws | 294 | 180 of 184 |
 
-10% was taken: it finds more of the bad rows than the largest draw, and on concrete and sim_const no check flagged a row. The 53 flagged rows that are not bad still have a mean that rests on a few draws. The count took at most 1 ms of a `predict()` of 47 to 88 ms.
+10% was taken: it finds more of the bad rows than the largest draw, and on concrete and sim_const no check flagged a row. The 53 flagged rows that are not bad still have a mean that rests on a few draws. The count took at most 1 ms of a `predict()` of 42 to 88 ms.
 
 ## Limits
 - The defaults, 4 chains of 250 kept draws, one size of data. By the argument above more draws do not help the mean (not tried): the longer the chain, the more extreme the largest draw.
 - "Bad" is a convention, and the warning misses rows whose mean is only moderately too large. It looks at models of log(y) only.
 - The RMSE favors the mean by design. With absolute errors the median would look better.
-- The share of warned rows of cpu is NA in `results_study.txt`: `study.R` then took another warning, of factor levels that the rows to fit did not have, for this one (since fixed).
 - 5 splits; differences of a percent or two between summaries are within what the splits vary. The random splits of cpu leave 53 rows to predict.

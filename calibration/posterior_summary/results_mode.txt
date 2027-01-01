@@ -55,4 +55,4 @@ y superconductivity             0.647  0.582 0.505  0.484
 
 seconds for 300 rows, in R
 half_sample      kernel        mean      median 
-      0.035       0.112       0.004       0.012 
+      0.036       0.113       0.004       0.012 
