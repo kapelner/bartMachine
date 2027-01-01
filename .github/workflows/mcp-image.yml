@@ -1,6 +1,6 @@
 # Builds the bartMachine MCP server image (mcp/Dockerfile) and smoke-tests it, on releases and by hand. It pushes it to
 # ghcr.io/kapelner/bartmachine-mcp, tagged with the version in mcp/server.json and "latest", only when run by hand with push = true:
-# the image is published once 2.3.0 is released (ROADMAP.md, "CRAN release of 2.3.0 or later"), not before. After it, make the package
+# the image is published once 2.4.0 is released (ROADMAP.md, "Release 2.4.0"), not before. After it, make the package
 # public on GitHub and publish server.json to the MCP registry (mcp/README.md, "Publishing").
 on:
   workflow_dispatch:

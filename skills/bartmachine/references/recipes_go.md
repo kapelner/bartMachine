@@ -1,4 +1,4 @@
-# bartMachine recipes in Go (the module `github.com/kapelner/bartMachine/go/v2`, 2.3.0)
+# bartMachine recipes in Go (the module `github.com/kapelner/bartMachine/go/v2`, 2.4.0)
 
 The module runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model files are
 those of R's `bart_machine_save()`. Names follow `bindings/LANGUAGES.md`: R's statistical names as fields of `Options`, and `NumThreads` there
@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/kapelner/bartMachine/go/v2"
 )
@@ -343,4 +344,27 @@ assumptions.Propensity = "model"
 ofEffects := must(causal.CheckCausalAssumptions(ctx, all, assumptions))
 fmt.Println(ofEffects) // overlap, balance, sensitivity to an unobserved confounder
 check(calibration.Figure != nil && ofEffects.Figures.Balance != nil) // R's plots, as Figure
+```
+
+## 16. Building in the background: progress, and stopping early
+
+For a fit of minutes or hours: `BartMachineNoWait` gives a build at once, threads of the engine work on it, and your program goes on. The model is the one that waiting
+gives. After `BartMachineStop` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and `BartMachineWait` fails.
+The other functions that build a model have such a function too. Here 1,000,000 draws are asked for, and the build is stopped once there are 1,000.
+
+```go
+many := *opts
+many.NumSamples = 1_000_000
+build := must(bartmachine.BartMachineNoWait(train, yTrain, &many))
+for must(build.BartMachineProgressWith(false)).NumSamplesCompleted < 1000 { // false: without the convergence, which takes longer
+	time.Sleep(10 * time.Millisecond) // or other work
+}
+fmt.Println(build) // how far it is, as text
+soFar := must(build.BartMachineProgress()) // also TimeRemainingEstimate (minutes), Convergence (R-hat so far), Done
+fmt.Println(soFar.Progress, soFar.SamplingError)
+if err := build.BartMachineStop(); err != nil { // enough; leave it out for all draws
+	log.Fatal(err)
+}
+early := must(build.BartMachineWait(ctx)) // waits for the end, and gives the model
+check(early.NumSamples() > 0 && early.NumSamples() < many.NumSamples && len(must(early.Predict(ctx, test))) == len(yTest))
 ```

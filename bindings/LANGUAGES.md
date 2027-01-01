@@ -524,6 +524,6 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 
 ## For agents without a language
 
-The MCP servers (`mcp/README.md`) give assistants that don't write code fits, predictions with intervals, causal, survival and hurdle models, tests and
-diagnostics as tools. There are three, with the same tools and model files: in R, with the R package (`Rscript -e "bartMachine::mcp_serve()"`), in Python
+The MCP servers (`mcp/README.md`) give assistants that don't write code fits, predictions with intervals, causal, survival, hurdle and count models,
+checks, tests and diagnostics as tools. There are three, with the same tools and model files: in R, with the R package (`Rscript -e "bartMachine::mcp_serve()"`), in Python
 (`uvx bartmachine-mcp`) and in JavaScript (`npx -y bartmachine-mcp`), the last two once they are published. What each server offers is in `mcp/README.md`.

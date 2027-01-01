@@ -1,4 +1,4 @@
-# bartMachine recipes in Java (`io.github.kapelner:bartmachine`, 2.3.0)
+# bartMachine recipes in Java (`io.github.kapelner:bartmachine`, 2.4.0)
 
 The Java package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model
 files are those of R's `bart_machine_save()`. Names follow `bindings/LANGUAGES.md`: R's names of functions and arguments in
@@ -267,4 +267,25 @@ ModelCheck ownStatistic = model.checkPosteriorPredictive(train,
 System.out.println(ownStatistic.table().texts("statistic") + " " + Arrays.toString(ownStatistic.table().numbers("p_value")));
 Boolean[] far = model.checkExtrapolation(train, test).table().truths("flagged");                 // rows unlike the training data
 assert far.length == test.rows();
+```
+
+## 16. Building in the background: progress, and stopping early
+
+For a fit of minutes or hours: `Bart.bartMachineNoWait` gives a build at once, threads of the engine work on it, and your program goes on. The model is the one that waiting
+gives. After `bartMachineStop` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and `bartMachineWait` fails.
+The other functions that build a model have such a method too. Here 1,000,000 draws are asked for, and the build is stopped once there are 1,000.
+
+```java
+try (BartMachineBuild<BartModel> inBackground = Bart.bartMachineNoWait(train, yTrain, options.toBuilder().numSamples(1_000_000).build(), run)) {
+    while (inBackground.bartMachineProgress(false).numSamplesCompleted() < 1000) {               // false: without the convergence, which takes longer
+        Thread.sleep(10);                                                                        // or other work
+    }
+    System.out.println(inBackground);                                                            // how far it is, as text
+    BuildProgress soFar = inBackground.bartMachineProgress();                                    // also timeRemainingEstimate() (minutes), convergence(), done()
+    System.out.println(soFar.progress() + " " + soFar.samplingError());
+    inBackground.bartMachineStop();                                                              // enough; leave it out for all draws
+    try (BartModel early = inBackground.bartMachineWait()) {                                     // waits for the end, and gives the model
+        assert early.numDraws() > 0 && early.numDraws() < 1_000_000 && early.predict(test).length == test.rows();
+    }
+}
 ```

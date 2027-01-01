@@ -1,4 +1,4 @@
-# bartMachine recipes in Ruby (the gem `bartmachine`, 2.3.0)
+# bartMachine recipes in Ruby (the gem `bartmachine`, 2.4.0)
 
 The gem runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model files are
 those of R's `bart_machine_save()`. The functions and their arguments have R's names (`bindings/LANGUAGES.md`),
@@ -218,4 +218,21 @@ claims = Array.new(n) { |i| (years[i] * Math.exp(x["x1"][i] + x["x2"][i]) + rng.
 counts = BartMachine.bart_machine_count(x_train, claims[0...150], exposure: years[0...150], family: "negative_binomial", seed: 1)
 prediction = counts.predict(x_test, exposure: 10)                                # of a new count over 10 years: mean, lower, upper, pi_lower, ...
 check.call(prediction["mean"].zip(prediction["pi_upper"]).all? { |mean, upper| mean <= upper })
+```
+
+## 15. Building in the background: progress, and stopping early
+
+For a fit of minutes or hours: `wait: false` gives a build at once, threads of the engine work on it, and your program goes on. The model is the one that waiting
+gives. After `bart_machine_stop` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and `bart_machine_wait` fails.
+The other functions that build a model have it too. Here 1,000,000 draws are asked for, and the build is stopped once there are 1,000.
+
+```ruby
+build = BartMachine.bart_machine(x_train, y_train, num_samples: 1_000_000, num_chains: 2, seed: 1, num_threads: 2, wait: false)
+sleep 0.01 while build.bart_machine_progress(convergence: false).num_samples_completed < 1000    # or other work; without the convergence, which takes longer
+puts build                                                                # how far it is, as text
+so_far = build.bart_machine_progress                                      # also time_remaining_estimate (minutes), convergence (R-hat so far), done
+puts "#{so_far.progress} #{so_far.sampling_error}"
+build.bart_machine_stop                                                   # enough; leave it out for all draws
+early = build.bart_machine_wait                                           # waits for the end, and gives the model
+check.call(early.num_samples.between?(1, 999_999) && early.predict(x_test).length == y_test.length)
 ```

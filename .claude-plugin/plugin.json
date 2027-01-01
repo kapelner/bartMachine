@@ -1,7 +1,7 @@
 {
   "name": "bartmachine",
-  "version": "0.3.0",
-  "description": "Bayesian additive regression trees (BART) with bartMachine: a skill with tested recipes for R, Python, Julia and JavaScript code, and an MCP server to fit and predict (also causal, survival, hurdle and count models) without writing R.",
+  "version": "0.4.0",
+  "description": "Bayesian additive regression trees (BART) with bartMachine: a skill with tested recipes for R, Python, Julia, JavaScript, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift and Stata, and an MCP server to fit, predict and check models without writing code. Regression, classification, causal effects, survival, counts, quantiles and amounts with many zeros, with intervals.",
   "author": { "name": "Adam Kapelner" },
   "homepage": "https://kapelner.github.io/bartMachine/",
   "repository": "https://github.com/kapelner/bartMachine",

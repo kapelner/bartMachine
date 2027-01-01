@@ -1,12 +1,12 @@
 {
   "name": "bartmachine",
   "owner": { "name": "Adam Kapelner" },
-  "metadata": { "description": "bartMachine for AI agents: Bayesian additive regression trees in R" },
+  "metadata": { "description": "bartMachine for AI agents: Bayesian additive regression trees in R and 13 other languages" },
   "plugins": [
     {
       "name": "bartmachine",
       "source": "./",
-      "description": "BART with uncertainty: regression, classification, causal effects, survival, hurdle and count models; a skill with tested recipes in R, Python, Julia and JavaScript (and the names of 13 languages) and an MCP server (needs R and bartMachine >= 2.3.0).",
+      "description": "BART with uncertainty: regression, classification, causal effects, survival, counts, quantiles and amounts with many zeros, with intervals; checks of a fitted model and long fits in the background. A skill with tested recipes for R, Python, Julia, JavaScript, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift and Stata, and an MCP server (needs R, bartMachine >= 2.4.0 and jsonlite).",
       "category": "data-science"
     }
   ]

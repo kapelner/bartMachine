@@ -1,7 +1,7 @@
 [
 {
  "name": "fit_model",
- "description": "Fit a BART model (bartMachine) for regression or classification. Returns a model_id for the other tools and a summary (training fit, sigma). Character or boolean columns become factors; a response with two values gives a classification model, with more values a multiclass model (see multiclass_method), and with ordered_levels an ordinal model. Also: censored regression (e.g. of log survival times; then predict with times gives survival curves), heteroskedastic noise, a linear part, random intercepts and, for a positive right-skewed response, models of log(y) that predict y (response_transform), or of a quantile of y instead of its mean (quantile). For causal effects, survival and zero-inflated responses use fit_causal, fit_survival, fit_recurrent, fit_hurdle and fit_count.",
+ "description": "Fit a BART model (bartMachine) for regression or classification. Returns a model_id for the other tools and a summary (training fit, sigma). Character or boolean columns become factors; a response with two values gives a classification model, with more values a multiclass model (see multiclass_method), and with ordered_levels an ordinal model. Also: censored regression (e.g. of log survival times; then predict with times gives survival curves), heteroskedastic noise, a linear part, random intercepts, models of log(y) for a positive right-skewed response (response_transform), errors that are not normal (nonparametric_errors) and models of a quantile of y instead of its mean (quantile). For other questions: fit_causal (the effect of a treatment), fit_survival and fit_recurrent (times to events), fit_count (counts), fit_hurdle (amounts with many zeros).",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -85,7 +85,11 @@
    },
    "heteroskedastic": {
     "type": "boolean",
-    "description": "Regression: the noise variance varies with the predictors (a second forest)."
+    "description": "Regression: the noise variance varies with the predictors (a second forest), so the prediction intervals are wider where the noise is larger. To see whether it helps, compare log_density of cross_validate with and without it."
+   },
+   "variance_prior_sd": {
+    "type": "number",
+    "description": "With heteroskedastic: how much the noise may vary a priori, from 0.01 to 10 (default 1.5). Its standard deviation is within a factor of exp(variance_prior_sd) of the overall one with a probability of about 95%. Try 0.75 if a small group of rows with responses far from the rest is predicted badly."
    },
    "nonparametric_errors": {
     "type": "boolean",
@@ -124,7 +128,7 @@
    },
    "tune": {
     "type": "boolean",
-    "description": "Choose k, nu/q and the number of trees by cross-validation, also for multiclass and ordinal models; slower. Leave out k, nu and q then. With response_transform log the errors that choose are those of log(y)."
+    "description": "Choose k, nu/q and the number of trees by cross-validation, also for multiclass and ordinal models; slower. Leave out k, nu and q then. With response_transform log the errors that choose are those of log(y). Of the additions to the trees of a regression it takes only heteroskedastic."
    },
    "k_folds": {
     "type": "integer",
@@ -851,7 +855,7 @@
 },
 {
  "name": "summarize_model",
- "description": "Everything about a model in one answer: its kind, settings, training fit (or causal estimates, event counts, ...), for a plain model the numbers of its summary by name and the share of the splits on each predictor, and the printed summary as text.",
+ "description": "Everything about a model in one answer: its kind, settings, training fit (or causal estimates, event counts, ...), for a plain model the numbers of its summary by name and the share of the splits on each predictor, and the printed summary as text. summary has sampling_error for two chains or more: the variance of the mean prediction between runs, as a share of the variance of the response; more samples or chains lower it.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -1530,6 +1534,10 @@
    "heteroskedastic": {
     "type": "boolean",
     "description": "Regression: cross-validates the model with heteroskedastic noise of fit_model. The RMSE hardly tells it from others: compare log_density."
+   },
+   "variance_prior_sd": {
+    "type": "number",
+    "description": "With heteroskedastic: as in fit_model (default 1.5)."
    },
    "log_density": {
     "type": "boolean",

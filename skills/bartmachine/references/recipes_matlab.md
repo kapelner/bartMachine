@@ -1,4 +1,4 @@
-# bartMachine recipes in MATLAB and Octave (the `bartmachine` toolbox, 2.3.0)
+# bartMachine recipes in MATLAB and Octave (the `bartmachine` toolbox, 2.4.0)
 
 The toolbox runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model files are
 those of R's `bart_machine_save()`. Names follow `bindings/LANGUAGES.md`: R's names in PascalCase as pairs of a name and a value (`'NumTrees'`,
@@ -239,4 +239,24 @@ new = checkExtrapolation(model, Xtr, Xte, 'Plot', false);                    % n
 assert(numel(new.Table.flagged) == numel(test))
 disp(checkCausalAssumptions(causal, X, 'Seed', 1, 'Plot', false))            % overlap, balance, sensitivity
 disp(checkSurvivalPredictions(survival, X, 'Seed', 1, 'Plot', false))
+```
+
+## 16. Building in the background: progress, and stopping early
+
+For a fit of minutes or hours: `'Wait', false` gives a build at once, threads of the engine work on it, and your program goes on. The model is the one that waiting
+gives. After `bartMachineStop` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and `bartMachineWait` fails.
+The other functions that build a model have it too. Here 1,000,000 draws are asked for, and the build is stopped once there are 1,000.
+
+```matlab
+build = bartmachine.bartMachine(Xtr, y(train), 'NumSamples', 1000000, 'NumChains', 2, 'Seed', 1, 'NumThreads', 2, 'Wait', false);
+p = bartMachineProgress(build, 'Convergence', false);                        % without the convergence, which takes longer
+while p.NumSamplesCompleted < 1000
+    pause(0.01);                                                             % or other work
+    p = bartMachineProgress(build, 'Convergence', false);
+end
+p = bartMachineProgress(build);                                              % also TimeRemainingEstimate (minutes), Convergence (R-hat so far), Done
+fprintf('%.4f done, sampling error %.4f\n', p.Progress, p.SamplingError);
+bartMachineStop(build);                                                      % enough; leave it out for all draws
+early = bartMachineWait(build);                                              % waits for the end, and gives the model
+assert(early.NumSamples > 0 && early.NumSamples < 1000000 && numel(predict(early, Xte)) == numel(test))
 ```
