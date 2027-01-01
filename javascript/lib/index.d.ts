@@ -92,8 +92,11 @@ export interface ModelOptions {
   useMissingData?: boolean | null;
   /** With `useMissingData`, also add a feature that says where each feature is missing */
   missingIndicators?: boolean | null;
-  /** The estimate for the prior of sigma^2: "mse" of a linear regression, or "var", the variance of y */
-  sSqY?: "mse" | "var" | null;
+  /**
+   * The estimate for the prior of sigma^2: "mse" of a linear regression ("var" if that leaves fewer than a fifth of the rows as degrees of freedom),
+   * "mse_df", its squared residuals divided by the degrees of freedom, or "var", the variance of y
+   */
+  sSqY?: "mse" | "mse_df" | "var" | null;
   /**
    * "log": a regression of log(y), y above 0, whose predictions, intervals and errors of {@link kFoldCv} are on the scale of y. For {@link bartMachine},
    * {@link bartMachineExtended}, {@link bartMachineCV} and {@link kFoldCv}; an error elsewhere. "none" (the default): a model of y

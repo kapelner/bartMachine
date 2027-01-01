@@ -3,11 +3,14 @@ namespace BartMachine;
 /// <summary>From what the rough estimate of the error variance is computed, on which its prior is based.</summary>
 public enum VarianceEstimate
 {
-    /// <summary>The residuals of a linear regression.</summary>
+    /// <summary>The mean squared residual of a linear regression or, if that leaves fewer than a fifth of the rows as degrees of freedom, the variance of the response.</summary>
     Ols = 0,
 
     /// <summary>The variance of the response.</summary>
     Variance = 1,
+
+    /// <summary>The squared residuals of a linear regression divided by its degrees of freedom.</summary>
+    OlsDf = 2,
 }
 
 /// <summary>What a regression models (R's response_transform).</summary>

@@ -412,23 +412,35 @@ std::vector<double> transformed(const std::vector<double>& y, double lowest, dou
   return out;
 }
 
+// Whether the residuals of a regression on so many records tell the variance of the errors. They get smaller with every coefficient, down to 0 with as many
+// as records, so unless they are divided by the degrees of freedom, those must be at least a fifth of the records.
+bool regression_tells_variance(PriorVariance::From from, int num_records, int design_rank) {
+  const int left = num_records - design_rank;
+  return left > 0 && (from == PriorVariance::From::ols_df || 5LL * left >= num_records);
+}
+
+bool is_regression(PriorVariance::From from) { return from == PriorVariance::From::ols || from == PriorVariance::From::ols_df; }
+
 }  // namespace
 
 VarianceEstimator::VarianceEstimator(const PriorVariance& prior, const Columns& x, const std::vector<int>& without, int num_threads) : prior_(prior) {
-  if (prior.from == PriorVariance::From::ols && x.p < x.n) {
+  if (is_regression(prior.from) && x.p < x.n) {
     design_ = std::make_shared<const LeastSquares>(x, prior.impute, without, num_threads);
   }
 }
 
 double VarianceEstimator::estimate(const std::vector<double>& y) const {
-  return estimate_by(y, 0, [this](const std::vector<double>& y_trans) { return design_->residual_squares(y_trans); });
+  return estimate_by(y, [this](const std::vector<double>& y_trans, int& rank) {
+    rank = design_->design_rank();
+    return design_->residual_squares(y_trans);
+  });
 }
 
 double VarianceEstimator::estimate_with(const Columns& x, const std::vector<int>& columns, const std::vector<double>& y) const {
-  return estimate_by(y, static_cast<int>(columns.size()), [&](const std::vector<double>& y_trans) { return design_->residual_squares_with(x, columns, y_trans); });
+  return estimate_by(y, [&](const std::vector<double>& y_trans, int& rank) { return design_->residual_squares_with(x, columns, y_trans, &rank); });
 }
 
-double VarianceEstimator::estimate_by(const std::vector<double>& y, int more_columns, const std::function<double(const std::vector<double>&)>& residual_squares) const {
+double VarianceEstimator::estimate_by(const std::vector<double>& y, const std::function<double(const std::vector<double>&, int&)>& residual_squares) const {
   const double lowest = *std::min_element(y.begin(), y.end());
   const double range = *std::max_element(y.begin(), y.end()) - lowest;
   if (prior_.from == PriorVariance::From::given) {
@@ -443,12 +455,13 @@ double VarianceEstimator::estimate_by(const std::vector<double>& y, int more_col
     throw std::invalid_argument("The data does not have enough full records to estimate a naive prediction error. Please rerun with "
                                 "\"impute_for_lm\" set to true.");
   }
-  // a regression with as many coefficients as records fits them exactly, whatever the noise is
-  if (static_cast<int>(num) <= design_->design_rank() + more_columns) {
+  int rank = 0;
+  const double squares = residual_squares(y_trans, rank);
+  if (!regression_tells_variance(prior_.from, static_cast<int>(num), rank)) {
     return sample_variance(y_trans.data(), static_cast<int>(y.size()));
   }
-  // the variance of the residuals, whose mean is 0, with lm's divisor
-  return residual_squares(y_trans) / (static_cast<double>(num) - 1);
+  // ols: the variance of the residuals, whose mean is 0
+  return squares / (static_cast<double>(num) - (prior_.from == PriorVariance::From::ols_df ? rank : 1));
 }
 
 double PriorVariance::estimate(const Columns& x, const std::vector<double>& y, int num_threads) const {
@@ -542,11 +555,11 @@ void run_builds(int num_builds, int num_chains, int num_threads, const std::stri
       num_chains);
 }
 
-double largest_residual(const Columns& x, const std::vector<double>& y, bool impute, bool variance_only) {
+double largest_residual(const Columns& x, const std::vector<double>& y, bool impute, PriorVariance::From s_sq_y) {
   std::vector<double> residuals;
-  if (!variance_only && x.p < x.n) {
+  if (is_regression(s_sq_y) && x.p < x.n) {
     const LeastSquares design(x, impute);
-    if (static_cast<int>(design.rows().size()) > design.design_rank()) {  // else it fits exactly
+    if (regression_tells_variance(s_sq_y, static_cast<int>(design.rows().size()), design.design_rank())) {
       residuals = design.residuals(y);
     }
   }

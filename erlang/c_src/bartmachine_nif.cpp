@@ -290,10 +290,10 @@ struct Options {
         !get_number(env, steps[1], &o.mh_prob_steps[1]) || !get_number(env, steps[2], &o.mh_prob_steps[2])) {
       return false;
     }
-    if (!get("s_sq_y") || !(is_atom(env, value, "ols") || is_atom(env, value, "variance"))) {
+    if (!get("s_sq_y") || !(is_atom(env, value, "ols") || is_atom(env, value, "ols_df") || is_atom(env, value, "variance"))) {
       return false;
     }
-    o.s_sq_y = is_atom(env, value, "variance") ? BART_VARIANCE : BART_OLS;
+    o.s_sq_y = is_atom(env, value, "variance") ? BART_VARIANCE : is_atom(env, value, "ols_df") ? BART_OLS_DF : BART_OLS;
     if (!get("sig_sq_est") || !(is_atom(env, value, "undefined") || get_number(env, value, &o.sig_sq_est))) {
       return false;
     }
@@ -529,7 +529,7 @@ ERL_NIF_TERM options_map(ErlNifEnv* env, const bart_options& o) {
   put("factor_orders", enif_make_int(env, o.factor_orders));
   put("use_missing_data", flag(o.use_missing_data));
   put("missing_indicators", flag(o.missing_indicators));
-  put("s_sq_y", atom(env, o.s_sq_y == BART_VARIANCE ? "variance" : "ols"));
+  put("s_sq_y", atom(env, o.s_sq_y == BART_VARIANCE ? "variance" : o.s_sq_y == BART_OLS_DF ? "ols_df" : "ols"));
   put("sig_sq_est", o.sig_sq_est == o.sig_sq_est ? enif_make_double(env, o.sig_sq_est) : atom(env, "undefined"));
   put("seed", o.has_seed != 0 ? enif_make_int(env, o.seed) : atom(env, "undefined"));
   return map;

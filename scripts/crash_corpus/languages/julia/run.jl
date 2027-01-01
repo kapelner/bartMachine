@@ -78,7 +78,7 @@ function fit_case(case, X, num_threads)
     for (key, value) in a
         value isa String && !(key in COLUMNS) && (a[key] = Symbol(value))
     end
-    haskey(a, :s_sq_y) && (a[:s_sq_y] = Dict(:var => :variance, :mse => :ols)[a[:s_sq_y]])  # the package's names of R's
+    haskey(a, :s_sq_y) && (a[:s_sq_y] = Dict(:var => :variance, :mse => :ols, :mse_df => :ols_df)[a[:s_sq_y]])  # the package's names of R's
     given = Any[pop!(a, key) for key in get(FIRST_ARGUMENTS, name, (:y,))]
     name == "bart_machine" && haskey(case[:classes], :y) && (a[:target] = case[:classes][:y][1])  # R predicts the probability of the first level
     name == "bart_machine_ordinal" && push!(given, case[:classes][:y])

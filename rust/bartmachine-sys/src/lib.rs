@@ -26,6 +26,8 @@ pub const BART_INTERRUPTED: bart_status = 3;
 pub const BART_OLS: i32 = 0;
 /// for `s_sq_y`
 pub const BART_VARIANCE: i32 = 1;
+/// for `s_sq_y`
+pub const BART_OLS_DF: i32 = 2;
 
 /// for `response_transform`
 pub const BART_TRANSFORM_NONE: i32 = 0;

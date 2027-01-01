@@ -15,7 +15,7 @@ OPTIONS <- list(
   dispersed_starts = list(NULL, TRUE),
   num_warm_start = list(NULL, 5L),
   change_any_node = list(NULL, TRUE),
-  s_sq_y = list(NULL, "var"),
+  s_sq_y = list(NULL, "var", "mse_df"),
   mem_cache_for_speed = list(NULL, FALSE),
   flush_indices_to_save_RAM = list(NULL, FALSE),
   use_xoshiro = list(NULL, TRUE),

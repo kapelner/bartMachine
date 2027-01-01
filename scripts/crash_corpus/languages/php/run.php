@@ -115,7 +115,7 @@ function fit(object $c, DataTable $x, int $threads): object
         $a[lcfirst(str_replace('_', '', ucwords($name, '_')))] = $value;
     }
     if (isset($a['sSqY'])) {
-        $a['varianceEstimate'] = ['mse' => VarianceEstimate::Ols, 'var' => VarianceEstimate::Variance][$a['sSqY']];
+        $a['varianceEstimate'] = ['mse' => VarianceEstimate::Ols, 'mse_df' => VarianceEstimate::OlsDf, 'var' => VarianceEstimate::Variance][$a['sSqY']];
     }
     if (isset($a['responseTransform'])) {
         $a['responseTransform'] = ['none' => ResponseTransform::None, 'log' => ResponseTransform::Log][$a['responseTransform']];

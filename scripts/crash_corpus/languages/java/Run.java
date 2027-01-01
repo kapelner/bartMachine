@@ -173,7 +173,7 @@ public class Run {
                 case "cov_prior_vec" -> o.covPriorVec(numbers(v));
                 case "sig_sq_est" -> o.sigSqEst(number(v[0]));
                 case "keep_leaf_y_avg" -> o.keepLeafYAvg(flag);
-                case "s_sq_y" -> o.varianceEstimate(one(BartOptions.VarianceEstimate.class, Map.of("mse", "ols", "var", "variance").getOrDefault(v[0], v[0])));
+                case "s_sq_y" -> o.varianceEstimate(one(BartOptions.VarianceEstimate.class, Map.of("mse", "ols", "mse_df", "ols_df", "var", "variance").getOrDefault(v[0], v[0])));
                 case "response_transform" -> o.responseTransform(one(BartOptions.ResponseTransform.class, v[0]));
                 case "heteroskedastic" -> e.heteroskedastic(flag);
                 case "linear_covariates" -> e.linearCovariates(v);

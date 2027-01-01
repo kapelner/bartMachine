@@ -111,7 +111,7 @@ its mean, such as 0.5 for the median, for `bart_machine/3`, `bart_machine_extend
 it; not to be confused with `q`), `nonparametric_errors` (`true`: the errors of a regression are a Dirichlet-process mixture of normals, estimated with the
 trees, instead of normal; for `bart_machine/3` and `bart_machine_extended/3`, with `linear_covariates` or without; the other functions refuse it), `error_prior`
 (`undefined`, or with `nonparametric_errors` a map of any of the parts of its prior: `nu` (10; above 2), `q` (0.95), `mean_scale` (10), `max_clusters` (a tenth of the
-number of rows, rounded down, at least 2), `power` (0.5), `concentration` (sampled unless it is given)), `s_sq_y` (`ols` or `variance`), `sig_sq_est` (`undefined`: computed), `seed` (`undefined`: a different model every time),
+number of rows, rounded down, at least 2), `power` (0.5), `concentration` (sampled unless it is given)), `s_sq_y` (`ols`: the mean squared residual of a linear regression or, if that leaves fewer than a fifth of the rows as degrees of freedom, the variance of the response; `ols_df`: the squared residuals of a linear regression divided by its degrees of freedom; `variance`: the variance of the response), `sig_sq_est` (`undefined`: computed), `seed` (`undefined`: a different model every time),
 `cov_prior_vec` (`undefined`, or a weight per column), `interaction_constraints` (groups of names of columns, or numbers from 1, that may interact; `[]`: all may) and
 `num_threads` (the threads of the engine; by default the logical processors). The names are those of the R package bartMachine, whose help says
 what each does.

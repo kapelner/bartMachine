@@ -24,8 +24,11 @@
   covariate has its name.
 * `nonparametric_errors = TRUE` with both `s_sq_y = "var"` and `sig_sq_est`: the other languages gave another model than R, as they forgot the first.
 * JavaScript: a number given as `covPriorVec` or `mhProbSteps` is refused. It was ignored.
-* **Prediction intervals were far too narrow if the predictors, as columns of the model matrix, were one fewer than the rows** (and in other cases in which a linear regression on them fits the response
-  exactly): the estimate of the error variance from that regression was 0. The variance of the response is used then, as with more predictors than rows. Seeded results change in these cases only. In all languages.
+* **Prediction intervals were too narrow if there were almost as many predictors, as columns of the model matrix, as rows**, and far too narrow with one fewer: the estimate of the error variance from a linear
+  regression on them was too small, or 0. With the default `s_sq_y = "mse"`, the variance of the response is used now if the regression leaves fewer than a fifth of the rows as degrees of freedom, as it has
+  always been with more predictors than rows. Seeded results change in these cases only. In all languages.
+* `s_sq_y = "mse_df"` is new: the squared residuals of that regression divided by its degrees of freedom, the textbook estimate (`"mse"` divides by the number of rows minus 1). In all languages
+  (`ols_df` or `OlsDf` where the package has names of its own, `BART_OLS_DF` in C).
 * Causal forests (`bart_machine_bcf()`, `bart_machine_causal(method = "bcf")`) whose propensity scores are estimated: the training rows given as new data could get other effects than the fit, as their
   scores were computed in two ways that differ in the last bits. They are computed in one way now, so seeded results change a little. In all languages.
 * Predictions from a `data.table` that was changed in place (`set()`, `:=`) were those from before the change; a model fitted to one changed with it.

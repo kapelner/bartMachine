@@ -146,6 +146,27 @@ TEST_CASE("the residual variance of a regression") {
   CHECK(rule.estimate(one, {0, 1, 2, 5}) == 4.0 / 25);
   rule.from = bart::PriorVariance::From::variance;
   CHECK(rule.estimate(one, {0, 1, 1, 0}) == Catch::Approx(1.0 / 3));
+  rule.from = bart::PriorVariance::From::ols_df;  // squares of 4 residuals of 0.5 over 4 - 2
+  CHECK(rule.estimate(one, {0, 1, 1, 0}) == Catch::Approx(0.5));
+  // 6 records: 1 degree of freedom is fewer than a fifth of them. The third predictor is the sum of the first two, so it costs none
+  const bart::Predictors tall(std::vector<double>{1, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0, 3, 1, 1, 0, 0, 0, 5, 0, 0, 1, 0, 0, 4, 0, 0, 0, 1, 0, 7}, 6, 5);
+  const std::vector<double> y = {0, 1, 0.5, 0.25, 0.75, 0.1};
+  double mean = 0, total = 0;
+  for (double v : y) {
+    mean += v / 6;
+  }
+  for (double v : y) {
+    total += (v - mean) * (v - mean);
+  }
+  const double squares = bart::LeastSquares(tall, false).residual_squares(y);
+  REQUIRE(squares > 1e-6);
+  REQUIRE(bart::LeastSquares(tall, false).design_rank() == 5);
+  CHECK(rule.estimate(tall, y) == Catch::Approx(squares));
+  // the same whether the columns are in the design from the start or come later, as in permutation tests
+  CHECK(bart::VarianceEstimator(rule, tall, {2, 3}).estimate_with(tall, {2, 3}, y) == Catch::Approx(squares));
+  rule.from = bart::PriorVariance::From::ols;
+  CHECK(rule.estimate(tall, y) == Catch::Approx(total / 5));
+  CHECK(bart::VarianceEstimator(rule, tall, {2, 3}).estimate_with(tall, {2, 3}, y) == Catch::Approx(total / 5));
 }
 
 TEST_CASE("errors and interrupts stop all jobs and name the one that failed") {

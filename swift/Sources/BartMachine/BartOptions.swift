@@ -13,10 +13,12 @@ import Foundation
 public struct BartOptions: Sendable {
     /// From what the rough estimate of the error variance is computed, on which its prior is based.
     public enum VarianceEstimate: Int32, Sendable {
-        /// The residuals of a linear regression.
+        /// The mean squared residual of a linear regression or, if that leaves fewer than a fifth of the rows as degrees of freedom, the variance of the response.
         case ols = 0
         /// The variance of the response.
         case variance = 1
+        /// The squared residuals of a linear regression divided by its degrees of freedom.
+        case olsDf = 2
     }
 
     /// What a regression is fitted to (R's `response_transform`).

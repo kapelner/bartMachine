@@ -226,7 +226,7 @@ static ISavedModel Fit(Case c, BartData x, int threads)
             case "cov_prior_vec": o = o with { CovPriorVec = Numbers(v) }; break;
             case "sig_sq_est": o = o with { SigSqEst = Number(v[0]) }; break;
             case "keep_leaf_y_avg": o = o with { KeepLeafYAvg = flag }; break;
-            case "s_sq_y": o = o with { VarianceEstimate = One<VarianceEstimate>(v[0] switch { "mse" => "ols", "var" => "variance", _ => v[0] }) }; break;
+            case "s_sq_y": o = o with { VarianceEstimate = One<VarianceEstimate>(v[0] switch { "mse" => "ols", "mse_df" => "olsdf", "var" => "variance", _ => v[0] }) }; break;
             case "response_transform": o = o with { ResponseTransform = One<ResponseTransform>(v[0]) }; break;
             case "heteroskedastic": e = e with { Heteroskedastic = flag }; break;
             case "linear_covariates": e = e with { LinearCovariates = v }; break;

@@ -187,7 +187,7 @@ run <- function(case) {
   list(text = text, expected = c(expected, "end"))
 }
 
-DATASETS_HERE <- lapply(DATASETS[setdiff(names(DATASETS), NOT_FOR_LANGUAGES)], identity)
+DATASETS_HERE <- lapply(DATASETS[setdiff(names(DATASETS), c(NOT_FOR_LANGUAGES, names(LARGE)))], identity)
 chosen <- function(name, all) { v <- option(name); if (is.null(v)) all else intersect(all, strsplit(v, ",")[[1]]) }
 DATASETS_HERE <- DATASETS_HERE[chosen("datasets", names(DATASETS_HERE))]
 for (i in seq_along(DATASETS_HERE)) {

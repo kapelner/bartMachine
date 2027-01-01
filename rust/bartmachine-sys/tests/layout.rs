@@ -107,7 +107,7 @@ fn structs_and_functions_are_those_of_the_header() {
         "kinds {BART_KIND_REGRESSION} {BART_KIND_CLASSIFICATION} {BART_KIND_CAUSAL} {BART_KIND_SURVIVAL} {BART_KIND_COMPETING_RISKS} {BART_KIND_RECURRENT} \
          {BART_KIND_HURDLE} {BART_PROPENSITY_NONE} {BART_PROPENSITY_ESTIMATED} {BART_PROPENSITY_GIVEN} {BART_KIND_COUNT}"
     ));
-    of_rust.push(format!("codes {BART_OK} {BART_INVALID} {BART_FAILED} {BART_INTERRUPTED} {BART_OLS} {BART_VARIANCE}"));
+    of_rust.push(format!("codes {BART_OK} {BART_INVALID} {BART_FAILED} {BART_INTERRUPTED} {BART_OLS} {BART_VARIANCE} {BART_OLS_DF}"));
     assert_eq!(of_c.lines().collect::<Vec<_>>(), of_rust);
 }
 

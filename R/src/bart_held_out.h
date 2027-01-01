@@ -38,7 +38,6 @@ struct HeldOutData {
   std::shared_ptr<const Predictors> x;  // with their values
   std::vector<double> y;                // as modelled
   PriorVariance prior_variance;
-  bool variance_only = false;           // nonparametric errors: see largest_residual
   Augmentation parts;                   // as given to build_augmented_model
   bool log_response = false;            // y is the logarithm of the response
   double soft_bandwidth = NaN;          // of a model with soft splits (SoftSettings::bandwidth_mean); NaN: hard ones

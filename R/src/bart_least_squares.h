@@ -27,8 +27,8 @@ class LeastSquares {
   // Costs O(n p^2).
   std::vector<double> leverages() const;
   // The same with more columns in the design: predictors of x, which has the records of the first one but perhaps other values in these columns (no
-  // value may be missing there unless impute). Costs O(n p) for each of them.
-  double residual_squares_with(const Columns& x, const std::vector<int>& columns, const std::vector<double>& y) const;
+  // value may be missing there unless impute). Costs O(n p) for each of them. with_rank, if given, becomes the design_rank() of the larger design.
+  double residual_squares_with(const Columns& x, const std::vector<int>& columns, const std::vector<double>& y, int* with_rank = nullptr) const;
 
  private:
   // Reflections I - 2 v v' / (v' v), one after the other, as one matrix I - V T V' (Schreiber & Van Loan 1989). Applied to several columns at once,

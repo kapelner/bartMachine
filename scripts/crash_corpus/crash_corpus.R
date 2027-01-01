@@ -4,7 +4,7 @@
 #
 #   Rscript scripts/crash_corpus/crash_corpus.R [options]      (with the bartMachine under test in R_LIBS)
 #     --seed N        the case set (default 1): the same seed gives the same cases, data and fits
-#     --datasets A,B  only these data sets; "generated" and "real" are all of a group (default: both)
+#     --datasets A,B  only these data sets; "generated", "real" and "large" are all of a group (default: the first two, or any with --case)
 #     --models A,B    only these models
 #     --shard I/K     only cases I, I + K, ... of the set
 #     --case N[,N]    only these cases of the set, by number, to repeat a failure
@@ -387,7 +387,8 @@ if (!is.null(option("from"))) {
   message("bartMachine ", utils::packageVersion("bartMachine"), " in ", dirname(find.package("bartMachine")))
   cases <- make_cases(SEED)
   wanted <- listed(option("datasets"))
-  wanted <- c(setdiff(wanted, c("generated", "real")), if ("generated" %in% wanted) names(GENERATED), if ("real" %in% wanted) names(REAL))
+  if (is.null(wanted) && is.null(option("case"))) wanted <- c("generated", "real")
+  wanted <- c(setdiff(wanted, c("generated", "real", "large")), if ("large" %in% wanted) names(LARGE), if ("generated" %in% wanted) names(GENERATED), if ("real" %in% wanted) names(REAL))
   only <- function(name, among, chosen) {
     if (length(unknown <- setdiff(chosen, among))) stop("unknown ", name, ": ", paste(unknown, collapse = ", "))
     if (length(chosen)) chosen else among

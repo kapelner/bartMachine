@@ -214,10 +214,8 @@ func fit(c *testCase, columns []column, numThreads int) (bart.AnyModel, error) {
 		case "use_missing_data":
 			o.UseMissingData = flag
 		case "s_sq_y":
-			o.SSqY, unknown = bart.Variance, v[0] != "var" && v[0] != "mse"
-			if v[0] == "mse" {
-				o.SSqY = bart.OLS
-			}
+			kind, known := map[string]bart.VarianceEstimate{"mse": bart.OLS, "mse_df": bart.OLSDf, "var": bart.Variance}[v[0]]
+			o.SSqY, unknown = kind, !known
 		case "response_transform":
 			o.ResponseTransform, unknown = bart.LogTransform, v[0] != "log"
 		case "censored":

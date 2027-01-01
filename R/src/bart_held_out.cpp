@@ -218,7 +218,7 @@ HeldOut held_out(const ModelSpec& spec, const HeldOutData& data, const HeldOutOp
       held_out_check(*std::max_element(t.y.begin(), t.y.end()) > *std::min_element(t.y.begin(), t.y.end()),
                      "the responses of the other folds are all equal, so there is nothing to model: use fewer or other folds");
       PriorVariance prior = data.prior_variance;
-      if (prior.from == PriorVariance::From::ols && wide) {
+      if (prior.from != PriorVariance::From::given && wide) {
         prior.from = PriorVariance::From::variance;
       }
       t.spec.settings.sample_var_y = VarianceEstimator(prior, *t.x).estimate(t.y);
@@ -244,7 +244,7 @@ HeldOut held_out(const ModelSpec& spec, const HeldOutData& data, const HeldOutOp
       }
     }
     if (data.parts.errors.on) {
-      t.parts.errors.largest_residual = largest_residual(*t.x, t.y, data.prior_variance.impute, data.variance_only || wide);
+      t.parts.errors.largest_residual = largest_residual(*t.x, t.y, data.prior_variance.impute, wide ? PriorVariance::From::variance : data.prior_variance.s_sq_y);
     }
     return t;
   };

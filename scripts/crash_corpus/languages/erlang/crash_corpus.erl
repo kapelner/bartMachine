@@ -72,6 +72,7 @@ print(Term) -> unicode:characters_to_binary(io_lib:format("~0tP", [Term, 30])).
 fit(#{function := Function, arguments := Given, levels := Levels}, X, Threads) ->
     A = maps:map(fun(s_sq_y, <<"var">>) -> variance;  % the package's names of R's
                     (s_sq_y, <<"mse">>) -> ols;
+                    (s_sq_y, <<"mse_df">>) -> ols_df;
                     (linear_covariates, V) when is_binary(V) -> [V];
                     (random_intercepts, V) -> V;
                     (_, V) when is_binary(V) -> binary_to_atom(V);  % a choice

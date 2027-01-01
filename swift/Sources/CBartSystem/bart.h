@@ -66,7 +66,9 @@ BART_API bart_status bart_table_add_factor(bart_table* table, const char* name, 
 
 /* ---- Options ----------------------------------------------------------------------------------------------------------------- */
 
-enum { BART_OLS = 0, BART_VARIANCE = 1 }; /* for s_sq_y */
+/* for s_sq_y: the mean squared residual of a linear regression, or the variance of the response if that leaves fewer than a fifth of the rows as degrees of
+ * freedom; the variance of the response; the squared residuals divided by the degrees of freedom */
+enum { BART_OLS = 0, BART_VARIANCE = 1, BART_OLS_DF = 2 };
 enum { BART_TRANSFORM_NONE = 0, BART_TRANSFORM_LOG = 1 }; /* for response_transform */
 
 /* The names are those of R's bartMachine(), whose help explains them. Always start from bart_options_default(&options, sizeof options): the
@@ -90,7 +92,7 @@ typedef struct {
   int32_t num_warm_start, factor_orders;
   int32_t use_missing_data;                   /* 0: missing values in the data are an error */
   int32_t missing_indicators;
-  int32_t s_sq_y;    /* BART_OLS or BART_VARIANCE */
+  int32_t s_sq_y;    /* BART_OLS, BART_VARIANCE or BART_OLS_DF */
   double sig_sq_est; /* NaN: estimated */
   int32_t has_seed, seed;
   const double* cov_prior_vec; /* a weight per column of the table, or NULL */

@@ -140,7 +140,7 @@ func fit(_ c: Case, _ x: DataTable, threads: Int) throws -> SavedModel {
         case "cov_prior_vec": o.covPriorVec = v.map(number)
         case "sig_sq_est": o.sigSqEst = number(v[0])
         case "keep_leaf_y_avg": o.keepLeafYAvg = flag
-        case "s_sq_y": o.varianceEstimate = try one(v, ["mse": .ols, "var": .variance])
+        case "s_sq_y": o.varianceEstimate = try one(v, ["mse": .ols, "mse_df": .olsDf, "var": .variance])
         case "response_transform": o.responseTransform = try one(v, ["log": .log, "none": .none])
         case "heteroskedastic": e.heteroskedastic = flag
         case "linear_covariates": e.linearCovariates = v

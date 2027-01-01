@@ -543,16 +543,16 @@ BEGIN_RCPP
 END_RCPP
 }
 // bart_largest_residual_cpp
-double bart_largest_residual_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, bool impute, bool variance_only);
-RcppExport SEXP _bartMachine_bart_largest_residual_cpp(SEXP xSEXP, SEXP ySEXP, SEXP imputeSEXP, SEXP variance_onlySEXP) {
+double bart_largest_residual_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, bool impute, std::string s_sq_y);
+RcppExport SEXP _bartMachine_bart_largest_residual_cpp(SEXP xSEXP, SEXP ySEXP, SEXP imputeSEXP, SEXP s_sq_ySEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
     Rcpp::traits::input_parameter< bool >::type impute(imputeSEXP);
-    Rcpp::traits::input_parameter< bool >::type variance_only(variance_onlySEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_largest_residual_cpp(x, y, impute, variance_only));
+    Rcpp::traits::input_parameter< std::string >::type s_sq_y(s_sq_ySEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_largest_residual_cpp(x, y, impute, s_sq_y));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1618,8 +1618,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // bart_held_out_cpp
-Rcpp::List bart_held_out_cpp(Rcpp::NumericMatrix x, std::vector<double> y, Rcpp::List settings, Rcpp::List prior, bool variance_only, Rcpp::List augment, bool log_response, double soft_bandwidth, std::vector<int> fold, int num_folds, int num_replicates, int seed, std::vector<double> times, bool log_time, int num_cores, bool verbose);
-RcppExport SEXP _bartMachine_bart_held_out_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP priorSEXP, SEXP variance_onlySEXP, SEXP augmentSEXP, SEXP log_responseSEXP, SEXP soft_bandwidthSEXP, SEXP foldSEXP, SEXP num_foldsSEXP, SEXP num_replicatesSEXP, SEXP seedSEXP, SEXP timesSEXP, SEXP log_timeSEXP, SEXP num_coresSEXP, SEXP verboseSEXP) {
+Rcpp::List bart_held_out_cpp(Rcpp::NumericMatrix x, std::vector<double> y, Rcpp::List settings, Rcpp::List prior, Rcpp::List augment, bool log_response, double soft_bandwidth, std::vector<int> fold, int num_folds, int num_replicates, int seed, std::vector<double> times, bool log_time, int num_cores, bool verbose);
+RcppExport SEXP _bartMachine_bart_held_out_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP priorSEXP, SEXP augmentSEXP, SEXP log_responseSEXP, SEXP soft_bandwidthSEXP, SEXP foldSEXP, SEXP num_foldsSEXP, SEXP num_replicatesSEXP, SEXP seedSEXP, SEXP timesSEXP, SEXP log_timeSEXP, SEXP num_coresSEXP, SEXP verboseSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -1627,7 +1627,6 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< std::vector<double> >::type y(ySEXP);
     Rcpp::traits::input_parameter< Rcpp::List >::type settings(settingsSEXP);
     Rcpp::traits::input_parameter< Rcpp::List >::type prior(priorSEXP);
-    Rcpp::traits::input_parameter< bool >::type variance_only(variance_onlySEXP);
     Rcpp::traits::input_parameter< Rcpp::List >::type augment(augmentSEXP);
     Rcpp::traits::input_parameter< bool >::type log_response(log_responseSEXP);
     Rcpp::traits::input_parameter< double >::type soft_bandwidth(soft_bandwidthSEXP);
@@ -1639,7 +1638,7 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< bool >::type log_time(log_timeSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
     Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_held_out_cpp(x, y, settings, prior, variance_only, augment, log_response, soft_bandwidth, fold, num_folds, num_replicates, seed, times, log_time, num_cores, verbose));
+    rcpp_result_gen = Rcpp::wrap(bart_held_out_cpp(x, y, settings, prior, augment, log_response, soft_bandwidth, fold, num_folds, num_replicates, seed, times, log_time, num_cores, verbose));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -2171,7 +2170,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_error_scores_cpp", (DL_FUNC) &_bartMachine_bart_error_scores_cpp, 5},
     {"_bartMachine_bart_count_scores_cpp", (DL_FUNC) &_bartMachine_bart_count_scores_cpp, 4},
     {"_bartMachine_bart_hurdle_scores_cpp", (DL_FUNC) &_bartMachine_bart_hurdle_scores_cpp, 8},
-    {"_bartMachine_bart_held_out_cpp", (DL_FUNC) &_bartMachine_bart_held_out_cpp, 16},
+    {"_bartMachine_bart_held_out_cpp", (DL_FUNC) &_bartMachine_bart_held_out_cpp, 15},
     {"_bartMachine_bart_multiclass_held_out_cpp", (DL_FUNC) &_bartMachine_bart_multiclass_held_out_cpp, 10},
     {"_bartMachine_bart_held_out_counts_cpp", (DL_FUNC) &_bartMachine_bart_held_out_counts_cpp, 14},
     {"_bartMachine_bart_held_out_hurdle_cpp", (DL_FUNC) &_bartMachine_bart_held_out_hurdle_cpp, 12},

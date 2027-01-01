@@ -26,7 +26,10 @@
 #' @param mh_prob_steps Vector of prior probabilities for proposing changes to the tree structures: (GROW, PRUNE, CHANGE)
 #' @param debug_log Ignored (with a warning when \code{TRUE}): the Java engine of 1.x wrote a log file with it.
 #' @param run_in_sample If TRUE, in-sample statistics such as \eqn{\hat{f}(x)}, Pseudo-\eqn{R^2}, and RMSE are computed. Setting this to FALSE when not needed can decrease computation time.
-#' @param s_sq_y If ``mse'', a data-based estimated of the error variance is computed as the MSE from ordinary least squares regression. If ``var''., the data-based estimate is computed as the variance of the response. Not used in classification.
+#' @param s_sq_y How the data-based estimate of the error variance, on which its prior is based, is computed. \code{"mse"} (the default): the mean squared residual of an ordinary least
+#'   squares regression on the predictors or, if that leaves fewer than a fifth of its rows as degrees of freedom, the variance of the response. With almost as many predictors (columns of the model matrix) as
+#'   rows, the residuals are small whatever the noise is, and prediction intervals would be too narrow. \code{"mse_df"}: the sum of the squared residuals divided by the degrees of freedom of the regression
+#'   (the textbook estimate), however few they are. \code{"var"}: the variance of the response, which the other two also use if there are as many predictors as rows or more. Not used in classification.
 #' @param sig_sq_est Pass in an estimate of the maximum sig_sq of the model, on the scale of the response (as the \code{sig_sq_est} of a built model is). It is then used instead of the estimate described in \code{s_sq_y} to set the prior on the error variance (before version 1.4.5 it was stored but not used). This is useful to cache somewhere and then pass in during cross-validation since the default method of estimation is a linear model. In large dimensions, linear model estimation is slow. Not used in classification.
 #' @param print_tree_illustrations If \code{TRUE}, the trees of every posterior sample are drawn side by side to a PNG file in the working
 #'   directory (\code{BART_sample_00001.png}, ...) after the model is built. This is slow; use it with few trees and samples.
@@ -331,7 +334,7 @@
 #'     (\code{sig_sq_est}) with probability \code{q}. The prior is tighter than that of normal errors (3 and 0.9), as several clusters can make up a wide distribution;
 #'     its median of \eqn{\sigma^2} is 0.42 times the estimate, instead of 0.25. \code{nu} must be above 2.
 #'   \item \code{mean_scale} (10), which sets \eqn{\kappa}: \eqn{\sqrt{\lambda / \kappa}}, the scale of the t distribution of \eqn{\mu}, is the largest absolute residual of
-#'     the linear regression on the predictors (of the mean if \code{s_sq_y = "var"} or there are not more records than predictors) divided by \code{mean_scale}.
+#'     the linear regression on the predictors (of the mean if \code{s_sq_y} leads to the variance of the response) divided by \code{mean_scale}.
 #'   \item \code{max_clusters} (a tenth of the number of records, rounded down, at least 2) and \code{power} (0.5): the prior of \eqn{\alpha} is proportional to
 #'     \eqn{(1 - (\alpha - \alpha_{min}) / (\alpha_{max} - \alpha_{min}))^{power}} on a grid of 100 values from \eqn{\alpha_{min}} to \eqn{\alpha_{max}}, with which about 1 and
 #'     about \code{max_clusters} clusters are the most likely number.
@@ -517,7 +520,7 @@ bartMachine = function(
     mh_prob_steps = c(2.5, 2.5, 4) / 9, #only the first two matter
     debug_log = FALSE,
     run_in_sample = TRUE,
-    s_sq_y = "mse", # "mse" or "var"
+    s_sq_y = "mse", # "mse", "mse_df" or "var"
 	sig_sq_est = NULL,
     print_tree_illustrations = FALSE, #POWER USERS ONLY
     cov_prior_vec = NULL,
@@ -577,7 +580,7 @@ bartMachine = function(
   assert_numeric(mh_prob_steps, len = 3, lower = .Machine$double.eps)
   assert_flag(debug_log)
   assert_flag(run_in_sample)
-  assert_choice(s_sq_y, c("mse", "var"))
+  assert_choice(s_sq_y, c("mse", "mse_df", "var"))
   assert_number(sig_sq_est, lower = .Machine$double.eps, finite = TRUE, null.ok = TRUE)
   assert_flag(print_tree_illustrations)
   assert_numeric(cov_prior_vec, lower = .Machine$double.eps, finite = TRUE, any.missing = FALSE, min.len = 1, null.ok = TRUE)

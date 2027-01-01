@@ -219,6 +219,34 @@ test_that("the noise is not taken for zero if a regression on the predictors fit
 	expect_equal(fit_cc(X, y_cc)$sig_sq_est, sum(residuals(lm(y_cc ~ a + b, X))^2) / (n_cc - 1), tolerance = 1e-10)
 })
 
+test_that("the estimate of sigma^2 is the variance of the response if the regression leaves few degrees of freedom, or divided by them", {
+	set.seed(4)
+	n = 30
+	X = as.data.frame(matrix(rnorm(n * 27), n))
+	y = X[[1]] + rnorm(n)
+	squares = function(p) sum(residuals(lm(y ~ ., X[1:p]))^2)
+	estimate = function(p, ...) fit_cc(X[1:p], y, ...)$sig_sq_est
+	expect_equal(estimate(23), squares(23) / (n - 1), tolerance = 1e-8) #6 degrees of freedom, a fifth of the rows
+	expect_equal(estimate(24), var(y), tolerance = 1e-8)
+	expect_equal(estimate(27), var(y), tolerance = 1e-8)
+	for (p in c(2, 23, 24, 27)){
+		expect_equal(estimate(p, s_sq_y = "mse_df"), squares(p) / (n - p - 1), tolerance = 1e-8, label = paste("the estimate with", p, "predictors"))
+	}
+	#a column that says nothing new costs no degree of freedom: one of the indicators of a factor
+	D = data.frame(a = X[[1]], g = factor(rep(c("u", "v", "w"), 10)))
+	expect_equal(fit_cc(D, y, s_sq_y = "mse_df")$sig_sq_est, summary(lm(y ~ a + g, D))$sigma^2, tolerance = 1e-8)
+	expect_equal(fit_cc(cbind(X[1:10], X[1:10]), y, s_sq_y = "mse_df")$sig_sq_est, squares(10) / (n - 11), tolerance = 1e-8)
+	#none left
+	more = cbind(X, z1 = rnorm(n), z2 = rnorm(n))
+	expect_equal(fit_cc(more, y, s_sq_y = "mse_df")$sig_sq_est, var(y), tolerance = 1e-8)
+	expect_error(fit_cc(X, y, s_sq_y = "df"), "s_sq_y")
+	#the scale of the means of nonparametric errors follows
+	largest = function(p, s_sq_y) bartMachine:::bart_largest_residual_cpp(as.matrix(X[1:p]), y, TRUE, s_sq_y) * diff(range(y))
+	of_regression = function(p) max(abs(residuals(lm(y ~ ., X[1:p]))))
+	of_mean = max(abs(y - mean(y)))
+	expect_equal(c(largest(23, "mse"), largest(24, "mse"), largest(24, "mse_df"), largest(23, "var")), c(of_regression(23), of_mean, of_regression(24), of_mean), tolerance = 1e-8)
+})
+
 test_that("a data.table that is changed in place changes neither the model nor a later prediction", {
 	skip_if_not_installed("data.table") #not a dependency, not even a suggested one
 	as_data_table = getExportedValue("data.table", "as.data.table")

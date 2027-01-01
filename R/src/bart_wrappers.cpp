@@ -194,7 +194,7 @@ PlannedModel plan_one(const Options& user, int p, int C, const ModelMatrix& m, s
   out.p = static_cast<int>(m.names.size());
   if (!classification) {
     PriorVariance prior = options.prior_variance;
-    if (prior.from == PriorVariance::From::ols && out.p >= m.n) {
+    if (prior.from != PriorVariance::From::given && out.p >= m.n) {
       prior.from = PriorVariance::From::variance;  // as bartMachine does when the linear model cannot be fitted
     }
     spec.settings.sample_var_y = prior.estimate(Columns(m.x.data(), m.n, out.p), y, num_threads);

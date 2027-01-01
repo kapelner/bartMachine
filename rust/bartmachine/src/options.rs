@@ -7,8 +7,10 @@ use bartmachine_sys as ffi;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum VarianceEstimate {
-    /// The mean squared error of ordinary least squares
+    /// The mean squared residual of a linear regression or, if that leaves fewer than a fifth of the rows as degrees of freedom, the variance of the response
     Ols,
+    /// The squared residuals of a linear regression divided by its degrees of freedom
+    OlsDf,
     /// The variance of the response
     Variance,
 }
@@ -208,7 +210,11 @@ impl Options {
             factor_orders: size(o.factor_orders),
             use_missing_data: o.use_missing_data != 0,
             missing_indicators: o.missing_indicators != 0,
-            s_sq_y: if o.s_sq_y == ffi::BART_VARIANCE { VarianceEstimate::Variance } else { VarianceEstimate::Ols },
+            s_sq_y: match o.s_sq_y {
+                ffi::BART_VARIANCE => VarianceEstimate::Variance,
+                ffi::BART_OLS_DF => VarianceEstimate::OlsDf,
+                _ => VarianceEstimate::Ols,
+            },
             sig_sq_est: Some(o.sig_sq_est).filter(|v| !v.is_nan()),
             seed: (o.has_seed != 0).then_some(o.seed),
             cov_prior_vec: None,
@@ -360,6 +366,7 @@ impl<'o> RawOptions<'o> {
         c.missing_indicators = o.missing_indicators.into();
         c.s_sq_y = match o.s_sq_y {
             VarianceEstimate::Ols => ffi::BART_OLS,
+            VarianceEstimate::OlsDf => ffi::BART_OLS_DF,
             VarianceEstimate::Variance => ffi::BART_VARIANCE,
         };
         if let Some(v) = o.sig_sq_est {

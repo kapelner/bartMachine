@@ -161,12 +161,11 @@ bart::FitOptions options(const bart_options* given, int num_columns) {
   out.factor_orders = o->factor_orders;
   out.use_missing_data = o->use_missing_data != 0;
   out.missing_indicators = o->missing_indicators != 0;
-  require(o->s_sq_y == BART_OLS || o->s_sq_y == BART_VARIANCE, "s_sq_y must be BART_OLS or BART_VARIANCE");
-  if (o->s_sq_y == BART_VARIANCE) {
-    out.prior_variance.from = bart::PriorVariance::From::variance;
-  }
+  require(o->s_sq_y == BART_OLS || o->s_sq_y == BART_OLS_DF || o->s_sq_y == BART_VARIANCE, "s_sq_y must be BART_OLS, BART_OLS_DF or BART_VARIANCE");
+  out.prior_variance.from = out.prior_variance.s_sq_y = o->s_sq_y == BART_VARIANCE ? bart::PriorVariance::From::variance
+                                                        : o->s_sq_y == BART_OLS_DF ? bart::PriorVariance::From::ols_df
+                                                                                   : bart::PriorVariance::From::ols;
   if (!std::isnan(o->sig_sq_est)) {
-    out.prior_variance.no_regression = out.prior_variance.from == bart::PriorVariance::From::variance;
     out.prior_variance.from = bart::PriorVariance::From::given;
     out.prior_variance.given = o->sig_sq_est;
   }

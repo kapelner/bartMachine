@@ -264,7 +264,7 @@ std::vector<double> LeastSquares::leverages() const {
 
 double LeastSquares::residual_squares(const std::vector<double>& y) const { return squares_without(y, {}); }
 
-double LeastSquares::residual_squares_with(const Columns& x, const std::vector<int>& columns, const std::vector<double>& y) const {
+double LeastSquares::residual_squares_with(const Columns& x, const std::vector<int>& columns, const std::vector<double>& y, int* with_rank) const {
   std::vector<int> present;
   for (int j : columns) {
     int num = 1;
@@ -277,6 +277,9 @@ double LeastSquares::residual_squares_with(const Columns& x, const std::vector<i
   }
   std::vector<Block> more;
   add(x, present, 1, more);
+  if (with_rank != nullptr) {
+    *with_rank = std::max(rank(blocks_), rank(more));
+  }
   return squares_without(y, more);
 }
 

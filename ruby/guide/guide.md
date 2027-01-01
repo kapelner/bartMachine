@@ -135,7 +135,7 @@ interaction_constraints: nil, quantile: nil
 | `factor_orders` | split a factor of many levels by so many random orders of its levels; 0: an indicator per level |
 | `use_missing_data` | let the trees send missing values left or right; without it they are an error |
 | `missing_indicators` | with `use_missing_data`, also add a feature that says where each feature is missing |
-| `s_sq_y` | the estimate for the prior of sigma^2: `"mse"` of a linear regression, or `"var"`, the variance of y |
+| `s_sq_y` | the estimate for the prior of sigma^2: `"mse"` of a linear regression (`"var"` if that leaves fewer than a fifth of the rows as degrees of freedom), `"mse_df"`, its squared residuals divided by the degrees of freedom, or `"var"`, the variance of y |
 | `response_transform` | `"none"`, or `"log"`: a regression of log(y), y above 0, whose predictions, intervals and errors of `k_fold_cv` are on the scale of y; for `bart_machine`, `bart_machine_extended`, `bart_machine_cv` and `k_fold_cv`, and an error elsewhere |
 | `quantile` | a probability strictly between 0 and 1: a regression of that quantile of y instead of its mean, such as 0.5 for the median (quantile BART); for `bart_machine`, `bart_machine_extended` and `k_fold_cv`, whose errors are then the check loss, and an error elsewhere. Not to be confused with `q` |
 | `nonparametric_errors` | `true`: the errors of a regression are a Dirichlet-process mixture of normals instead of normal; for `bart_machine` and `bart_machine_extended` |

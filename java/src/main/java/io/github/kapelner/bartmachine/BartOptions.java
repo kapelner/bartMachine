@@ -19,10 +19,12 @@ import java.util.OptionalInt;
 public final class BartOptions {
     /** From what the rough estimate of the error variance is computed, on which its prior is based. */
     public enum VarianceEstimate {
-        /** The residuals of a linear regression. */
+        /** The mean squared residual of a linear regression or, if that leaves fewer than a fifth of the rows as degrees of freedom, the variance of the response. */
         OLS,
         /** The variance of the response. */
-        VARIANCE
+        VARIANCE,
+        /** The squared residuals of a linear regression divided by its degrees of freedom. */
+        OLS_DF
     }
 
     /** What a regression models (R's {@code response_transform}). */

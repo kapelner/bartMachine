@@ -146,6 +146,7 @@ fn fit(case: &Case, x: &[Column], num_threads: usize) -> Result<AnyModel, Error>
             "sparse" => o = o.sparse(flag()),
             "use_missing_data" => o = o.use_missing_data(flag()),
             "s_sq_y" if v[0] == "var" => o = o.s_sq_y(VarianceEstimate::Variance),
+            "s_sq_y" if v[0] == "mse_df" => o = o.s_sq_y(VarianceEstimate::OlsDf),
             "s_sq_y" if v[0] == "mse" => o = o.s_sq_y(VarianceEstimate::Ols),
             "response_transform" if v[0] == "log" => o = o.response_transform(ResponseTransform::Log),
             "censored" => extended = extended.censored(v.iter().map(|c| c == "1").collect::<Vec<_>>()),

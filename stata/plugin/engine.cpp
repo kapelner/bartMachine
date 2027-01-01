@@ -90,10 +90,10 @@ EngineOptions::EngineOptions(const Json& given, const std::vector<std::string>& 
     } else if (reals.count(name) > 0) {
       *reals.at(name) = value.number();
     } else if (name == "s_sq_y") {
-      if (value.text() != "mse" && value.text() != "var") {
-        throw Fail(198, "bartmachine: s_sq_y must be \"mse\" or \"var\"");
+      if (value.text() != "mse" && value.text() != "mse_df" && value.text() != "var") {
+        throw Fail(198, "bartmachine: s_sq_y must be \"mse\", \"mse_df\" or \"var\"");
       }
-      o.s_sq_y = value.text() == "var" ? BART_VARIANCE : BART_OLS;
+      o.s_sq_y = value.text() == "var" ? BART_VARIANCE : value.text() == "mse_df" ? BART_OLS_DF : BART_OLS;
     } else if (name == "response_transform") {
       if (value.text() != "none" && value.text() != "log") {
         throw Fail(198, "bartmachine: response_transform must be \"none\" or \"log\"");

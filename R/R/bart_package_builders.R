@@ -16,7 +16,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		mh_prob_steps = c(2.5, 2.5, 4) / 9, #only the first two matter
 		debug_log = FALSE,
 		run_in_sample = TRUE,
-		s_sq_y = "mse", # "mse" or "var"
+		s_sq_y = "mse", # "mse", "mse_df" or "var"
 		sig_sq_est = NULL, #you can pass this in to speed things up if you have an idea about what you want to use a priori
 		print_tree_illustrations = FALSE, #POWER USERS ONLY
 		cov_prior_vec = NULL,
@@ -76,7 +76,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
   assert_numeric(mh_prob_steps, len = 3, lower = .Machine$double.eps)
   assert_flag(debug_log)
   assert_flag(run_in_sample)
-  assert_choice(s_sq_y, c("mse", "var"))
+  assert_choice(s_sq_y, c("mse", "mse_df", "var"))
   assert_number(sig_sq_est, lower = .Machine$double.eps, finite = TRUE, null.ok = TRUE)
   assert_flag(print_tree_illustrations)
   assert_numeric(cov_prior_vec, lower = .Machine$double.eps, finite = TRUE, any.missing = FALSE, min.len = 1, null.ok = TRUE)
@@ -427,7 +427,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 				attr(training_matrix, "linear") = linear_values
 			}
 			if (isTRUE(additions$nonparametric_errors)){ #the scale of the clusters' means, from the residuals of the regression behind sig_sq_est
-				additions$error_prior$largest_residual = bart_largest_residual_cpp(unname(training_matrix), as.double(y_remaining), impute_for_lm, s_sq_y == "var")
+				additions$error_prior$largest_residual = bart_largest_residual_cpp(unname(training_matrix), as.double(y_remaining), impute_for_lm, s_sq_y)
 			}
 			if (wait){
 				fit = bart_build_augmented_cpp(unname(training_matrix), as.double(y_remaining), engine_settings,
