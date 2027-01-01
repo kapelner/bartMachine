@@ -487,7 +487,7 @@ check(linear.PValue > 0 && linear.PValue <= 1)
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
 ```go
-draws := must(fit.BartMachineGetPosterior(ctx, test)) // rows x draws of f(x)
+draws := must(fitChains.BartMachineGetPosterior(ctx, test)) // rows x draws of f(x), of a model that is open: section 5
 difference, positive := draws.Row(0), 0
 for d, other := range draws.Row(1) {
 	difference[d] -= other
@@ -501,7 +501,7 @@ fmt.Println(difference[size/40], difference[size-1-size/40]) // a 95% credible i
 fmt.Println(float64(positive) / float64(size))               // the posterior probability that f(row 0) is the larger
 several := must(bartmachine.BartMachineArr(ctx, train, yTrain, opts, 3)) // 3 models of the same data: predictions that depend less on the seed
 averaged := must(bartmachine.PredictBartMachineArr(ctx, several, test)) // for intervals use NumChains = 4 instead: more draws of one model
-weights := must(fit.GetProjectionWeights(ctx, train, nil, table(150, 153))) // new rows x training rows: how much each training row counts in a prediction
+weights := must(fitChains.GetProjectionWeights(ctx, train, nil, table(150, 153))) // new rows x training rows: how much each training row counts in a prediction
 ofFirst := weights.Row(0)
 fmt.Println("row", slices.Index(ofFirst, slices.Max(ofFirst)), "is the training row that the first prediction leans on most")
 check(draws.Rows == 50 && len(averaged) == 50 && weights.Rows == 3 && weights.Cols == 150)
@@ -516,10 +516,10 @@ cannot be used, the CPU predicts and no error says so: look at the status.
 ```go
 check(bartmachine.SetBartMachineGpu("auto") == nil) // or "nvidia", "amd", "intel", "apple"; for all models of the process
 fmt.Println(must(bartmachine.BartMachineGpuDevices())) // the GPUs found: empty without the library
-yHatGpu := must(fit.Predict(ctx, test))
+yHatGpu := must(fitChains.Predict(ctx, test))
 fmt.Println(must(bartmachine.BartMachineGpuStatus())) // the GPU that the last prediction used, or "CPU" and why: no library, no GPU, too few rows ...
 check(bartmachine.SetBartMachineGpu("off") == nil) // the default
-for i, v := range must(fit.Predict(ctx, test)) {
+for i, v := range must(fitChains.Predict(ctx, test)) {
 	check(math.Abs(v-yHatGpu[i]) < 1e-4)
 }
 ```
