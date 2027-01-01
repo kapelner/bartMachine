@@ -207,7 +207,7 @@ stored_model = function(object){
 		fit = list(forest = object$fit$forest, kept_sigsqs = if (regression) as.double(object$fit$kept_sigsqs) else double(0),
 			num_chains = bart_machine_get_num_chains(object), seed = object$engine_settings$seed)
 		return(list(kind = MODEL_KINDS[[object$pred_type]], use_missing_data = isTRUE(object$use_missing_data),
-			missing_indicators = isTRUE(object$use_missing_data_dummies_as_covars), columns = stored_columns(object$X),
+			missing_indicators = isTRUE(object$use_missing_data) && isTRUE(object$use_missing_data_dummies_as_covars), columns = stored_columns(object$X),
 			forests = list(model = stored_forest(fit, object$training_data_features_with_missing_features)),
 			texts = if (!regression && !isTRUE(object$y_levels_unknown)) list(y_levels = as.character(object$y_levels))))
 	}
@@ -217,7 +217,7 @@ stored_model = function(object){
 	if (!inherits(object, c("bartMachineCausal", "bartMachineSurvival", "bartMachineHurdle", "bartMachineCount"))){
 		stop("bart_machine_save() takes models of bartMachine() and of the models built on the fits (bart_machine_causal(), ...).", call. = FALSE)
 	}
-	common = list(use_missing_data = isTRUE(object$settings$use_missing_data), missing_indicators = isTRUE(object$settings$missing_indicators),
+	common = list(use_missing_data = isTRUE(object$settings$use_missing_data), missing_indicators = isTRUE(object$settings$use_missing_data) && isTRUE(object$settings$missing_indicators), #as every language writes them: as they take effect
 		columns = stored_columns(object$X))
 	if (inherits(object, "bartMachineCausal")){
 		if (identical(object$method, "bcf")){
@@ -387,7 +387,7 @@ stored_multiclass = function(object){
 		seed = object$engine_settings$seed), features))
 	names(forests) = paste0("forest_", seq_along(forests))
 	list(kind = MODEL_KINDS[[paste0("multiclass_", object$multiclass_method)]], use_missing_data = isTRUE(object$use_missing_data),
-		missing_indicators = isTRUE(object$use_missing_data_dummies_as_covars), columns = stored_columns(object$X), forests = forests,
+		missing_indicators = isTRUE(object$use_missing_data) && isTRUE(object$use_missing_data_dummies_as_covars), columns = stored_columns(object$X), forests = forests,
 		numbers = c(list(forest_class = as.numeric(fit$forest_class), last_class = as.numeric(fit$last_class),
 				num_mc = as.numeric(if (is.null(object$probit_num_mc)) PROBIT_NUM_MC_DEFAULT else object$probit_num_mc)),
 			if (!is.null(fit$covariances)) list(covariances = as.numeric(fit$covariances))),

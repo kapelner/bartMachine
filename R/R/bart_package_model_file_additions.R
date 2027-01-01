@@ -62,7 +62,7 @@ stored_additions = function(object){
 		texts$group_levels = additions$group$levels
 	}
 	list(kind = MODEL_KINDS[[if (models_log_response(object)) "log_response" else augmented_kind_name(augmented)]], use_missing_data = isTRUE(object$use_missing_data),
-		missing_indicators = isTRUE(object$use_missing_data_dummies_as_covars), columns = stored_columns(object$X), forests = forests,
+		missing_indicators = isTRUE(object$use_missing_data) && isTRUE(object$use_missing_data_dummies_as_covars), columns = stored_columns(object$X), forests = forests,
 		numbers = c(augmented_numbers(augmented), list(num_variance_trees = as.numeric(additions$num_variance_trees),
 			prob_rule_class = if (is.null(object$prob_rule_class)) 0.5 else object$prob_rule_class,
 			censored = as.numeric(!is.null(additions$upper) || isTRUE(additions$censored))),

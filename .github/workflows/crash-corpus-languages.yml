@@ -1,0 +1,189 @@
+# The crash corpus in the 12 other languages and Python: R writes awkward data, every kind of model and its own results; every language runs all cases on its own package, and
+# every number must be R's to the last bit, every saved model R's bytes, and what R refuses refused (scripts/crash_corpus/languages/README.md). crash-corpus.yml does R alone, with
+# more checks. Never a required check: weekly with a new seed, and by hand:
+#   gh workflow run crash-corpus-languages.yml --ref BRANCH -f languages="ruby go" -f seed=3
+# A push of a crash-corpus branch runs the languages that the last line "languages: ..." of its commit message names, or all.
+name: crash-corpus-languages
+
+on:
+  schedule:
+    # Sundays, 05:41 UTC
+    - cron: '41 5 * * 0'
+  push:
+    branches: ['crash-corpus*']
+    paths:
+      - 'scripts/crash_corpus/languages/**'
+      - '.github/workflows/crash-corpus-languages.yml'
+  workflow_dispatch:
+    inputs:
+      languages:
+        description: 'all, or some of: python javascript ruby php julia octave erlang java csharp swift rust go stata'
+        default: all
+        type: string
+      seed:
+        description: 'Seed of the case set (empty: the number of the run)'
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crash-corpus-languages-${{ github.ref }}-${{ inputs.languages }}
+  cancel-in-progress: true
+
+env:
+  SEED: ${{ inputs.seed || github.run_number }}
+
+jobs:
+  corpus:
+    runs-on: ubuntu-latest
+    outputs:
+      languages: ${{ steps.languages.outputs.list }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: languages
+        env:
+          ASKED: ${{ inputs.languages || github.event_name == 'push' && github.event.head_commit.message || 'all' }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          [ "$EVENT" = push ] && ASKED=$(printf '%s\n' "$ASKED" | sed -n 's/^languages: *//p' | tail -1)
+          known="python javascript ruby php julia octave erlang java csharp swift rust go stata"
+          read -ra asked <<< "${ASKED//,/ }"
+          [ ${#asked[@]} -gt 0 ] && [ "${asked[*]}" != all ] || read -ra asked <<< "$known"
+          for l in "${asked[@]}"; do [[ " $known " == *" $l "* ]] || { echo "::error::no language $l: all, or some of $known"; exit 1; }; done
+          printf '%s\n' "${asked[@]}" | jq -R . | jq -sc . | sed 's/^/list=/' >> "$GITHUB_OUTPUT"
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          extra-packages: local::.
+          dependencies: '"hard"'
+      - name: The data, the cases and R's results
+        run: Rscript scripts/crash_corpus/languages/make_corpus.R corpus --seed "$SEED" --cores "$(nproc)"
+      - name: The headers that the engine needs (bindings/vendor.py), so that no other job needs R
+        run: |
+          python3 bindings/vendor.py "$RUNNER_TEMP/engine"
+          mkdir -p headers/eigen headers/boost headers/dqrng
+          cp -r "$RUNNER_TEMP/engine/include/Eigen" headers/eigen/
+          cp -r "$RUNNER_TEMP/engine/include/boost" headers/boost/
+          cp "$RUNNER_TEMP/engine/include/xoshiro.h" "$RUNNER_TEMP/engine/include/mystdint.h" headers/dqrng/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: corpus
+          path: |
+            corpus
+            headers
+
+  language:
+    needs: corpus
+    runs-on: ubuntu-latest
+    name: ${{ matrix.language }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJSON(needs.corpus.outputs.languages) }}
+    env:
+      DOTNET_NOLOGO: '1'
+      MAVEN_OPTS: --sun-misc-unsafe-memory-access=allow
+      MAKEFLAGS: -j4
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: corpus
+      - run: echo "BART_INCLUDE_DIRS=$PWD/headers/eigen;$PWD/headers/boost;$PWD/headers/dqrng" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - if: matrix.language == 'javascript'
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - if: matrix.language == 'ruby'
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+      - if: matrix.language == 'julia'
+        uses: julia-actions/setup-julia@v2
+        with:
+          version: '1'
+      - if: matrix.language == 'java'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - if: matrix.language == 'csharp'
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - if: matrix.language == 'rust'
+        uses: dtolnay/rust-toolchain@stable
+      - if: matrix.language == 'octave'
+        run: |
+          sudo apt-get update
+          dev=octave-dev; apt-cache show octave-dev > /dev/null 2>&1 || dev=liboctave-dev
+          sudo apt-get install -y --no-install-recommends octave "$dev"
+      - if: matrix.language == 'go'
+        uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+      - if: matrix.language == 'php'
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: ffi
+          tools: composer
+          coverage: none
+      - if: matrix.language == 'erlang'
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: '28'
+          rebar3-version: '3.25'
+      - name: Build the package and run the cases
+        run: bash "scripts/crash_corpus/languages/${{ matrix.language }}/ci.sh" corpus "${{ matrix.language }}.txt"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: results-${{ matrix.language }}
+          path: ${{ matrix.language }}.txt
+      - name: Compare with R
+        if: ${{ !cancelled() }}
+        run: python scripts/crash_corpus/languages/compare.py corpus report.md "${{ matrix.language }}=${{ matrix.language }}.txt"; s=$?; cat report.md; exit $s
+        shell: bash {0}
+
+  report:
+    needs: [corpus, language]
+    if: ${{ !cancelled() && needs.corpus.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: corpus
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: results-*
+          merge-multiple: true
+          path: results
+      - name: One report of all languages
+        env:
+          LANGUAGES: ${{ needs.corpus.outputs.languages }}
+        run: |
+          results=()
+          for l in $(jq -r '.[]' <<< "$LANGUAGES"); do results+=("$l=results/$l.txt"); done
+          python3 scripts/crash_corpus/languages/compare.py corpus report.md "${results[@]}"; s=$?
+          cat report.md >> "$GITHUB_STEP_SUMMARY"; exit $s
+        shell: bash {0}
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: crash-corpus-languages-report
+          path: report.md

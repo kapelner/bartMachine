@@ -85,15 +85,13 @@ test_that("a model without fitted trees fails with a helpful message", {
 
 # ---- preprocessing -------------------------------------------------------------------------------------------
 
-test_that("prediction fills in dummies for factor columns that are absent from new data", {
+test_that("new data without a factor column are refused, not predicted with zeros for its dummies", {
   set.seed(BART_TESTS$seed)
   n <- 40
   X <- data.frame(x1 = runif(n), f = factor(sample(c("a", "b"), n, replace = TRUE)))
   y <- X$x1 + (X$f == "a") + rnorm(n, sd = 0.1)
   m <- cov_fit(X, y)
-  pred <- predict(m, data.frame(x1 = c(0.1, 0.9)), verbose = FALSE)
-  expect_length(pred, 2)
-  expect_true(all(is.finite(pred)))
+  expect_error(predict(m, data.frame(x1 = c(0.1, 0.9)), verbose = FALSE), "it lacks f")
 })
 
 

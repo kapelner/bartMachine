@@ -11,7 +11,10 @@
 * `summary()` and `print()` work if the tests of the residuals cannot be done (fewer than 3 rows, or residuals that are all the same): their p-values are `NA`.
 * `calc_prediction_intervals()` of a model with `nonparametric_errors = TRUE` never ended if the range of the response was below about 1e-162. In all languages.
 * `bart_machine_bcf()` refuses a covariate named `propensity`, the name of the column it adds, and says so if a factor has `NA` as a level.
+* `bart_machine_save()` of a model with `missing_indicators = TRUE` but without `use_missing_data = TRUE` writes the same bytes as the other languages do (the predictions were the same before).
 
 ## FINISHED: Tests
 - [x] **The crash corpus** (`scripts/crash_corpus/`, `.github/workflows/crash-corpus.yml`): 26 kinds of model on 68 awkward data sets, generated and real, with every pair of 18 options, weekly. Its
       first full run (53032123981, 1,768 cases) found the bugs of `R/tests/testthat/test-crash-corpus.R`.
+- [x] **The crash corpus of the other languages** (`scripts/crash_corpus/languages/`, `.github/workflows/crash-corpus-languages.yml`): 24 kinds of model on 60 of the data sets in every language,
+      whose numbers and saved models must be R's to the last bit.
