@@ -73,12 +73,14 @@ void parallel_blocks(int num_blocks, int num_threads, MakeWorker make_worker) {
   std::atomic<bool> failed{false};
   std::vector<std::exception_ptr> errors(num_threads);
   // the work of one thread until all blocks are taken or the slice of time is over
-  const auto work_on_blocks = [&](int t, Clock::time_point end_of_slice) {
+  const auto work_on_blocks = [&](int t) {
     const bool was_in_block = in_block;
     in_block = true;
     try {
       auto work = make_worker();
-      while (!failed.load() && (!interruptible || Clock::now() < end_of_slice)) {
+      // the slice starts when the buffers are there, and has one block at least: they can take longer than a slice, and the blocks would never be done
+      const Clock::time_point end_of_slice = Clock::now() + SLICE;
+      for (bool first = true; !failed.load() && (first || !interruptible || Clock::now() < end_of_slice); first = false) {
         const int b = next.fetch_add(1);
         if (b >= num_blocks) {
           break;
@@ -92,15 +94,14 @@ void parallel_blocks(int num_blocks, int num_threads, MakeWorker make_worker) {
     in_block = was_in_block;
   };
   while (next.load() < num_blocks) {
-    const Clock::time_point end_of_slice = Clock::now() + SLICE;
     if (num_threads == 1) {
-      work_on_blocks(0, end_of_slice);
+      work_on_blocks(0);
     } else {
 #ifdef _OPENMP
 #pragma omp parallel for num_threads(num_threads) schedule(static, 1)
 #endif
       for (int t = 0; t < num_threads; t++) {
-        work_on_blocks(t, end_of_slice);
+        work_on_blocks(t);
       }
     }
     for (const std::exception_ptr& error : errors) {

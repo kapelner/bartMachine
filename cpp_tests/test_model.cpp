@@ -203,6 +203,24 @@ TEST_CASE("errors and interrupts stop all jobs and name the one that failed") {
   }
 }
 
+TEST_CASE("blocks get done although the buffers of a thread take longer than a slice of time") {
+  bart::interrupt_check = [] {};  // without it there are no slices
+  for (int threads : {1, 3}) {
+    std::vector<int> done(6, 0);
+    std::atomic<int> made{0};
+    const auto make_worker = [&] {
+      if (++made > 30) {
+        throw std::runtime_error("no block gets done");
+      }
+      std::this_thread::sleep_for(bart::SLICE + std::chrono::milliseconds(20));
+      return [&](int b) { done[b]++; };
+    };
+    CHECK_NOTHROW(bart::parallel_blocks(6, threads, make_worker));
+    CHECK(done == std::vector<int>(6, 1));
+  }
+  bart::interrupt_check = nullptr;
+}
+
 TEST_CASE("whole fits have the same bits on every platform") {
   // All draws of small fits, in one number. It was computed on x86-64 Linux; the workflow cpp-checks compares it on arm64 macOS too. A change of the sampler or
   // of its arithmetic changes it: put the new number here, and the change of seeded results into NEWS.md.
