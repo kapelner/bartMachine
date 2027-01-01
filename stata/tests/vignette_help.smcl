@@ -1690,6 +1690,13 @@ engine: a randomized, a confounded and a targeted treatment, 200 or 500 records,
 repository).{p_end}
 
 {pstd}
+Since version 2.4.0 there is a middle way for observational studies with many covariates of which few matter: with {cmd:sparse_covariates_only} the sparse
+prior is used for the covariates, while the treatment and the propensity score keep a fixed share of the splits. In simulations with a numeric
+response this lowered the RMSE of the average effect by 5 to 7% with 5 and 20 covariates and by about 20% with 100, at a similar coverage. It gained
+little in randomized trials with few covariates, next to nothing for binary responses, and nothing where half of the covariates matter, so it is off
+by default.{p_end}
+
+{pstd}
 {bf:Checking the assumptions.} An effect estimated from data that were not randomized rests on three things: units of both kinds that can be compared,
 covariates that the adjustment balances, and no unmeasured confounder. {cmd:check_causal_assumptions} looks at the first two, and says for the third,
 which no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of the average

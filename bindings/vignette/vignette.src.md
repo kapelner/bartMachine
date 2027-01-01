@@ -5697,7 +5697,7 @@ printf("rhat %.6e, sampling_error %.6e\n", $naturalValues->scalar('rhat'), $natu
 <!-- end only -->
 <!-- only erlang -->
 ```erlang
-{ok, #{rhat := NaturalRHat, sampling_error := NaturalError, rmse_train := NaturalRmse}} = bartmachine:summary_values(Natural),
+{ok, #{rhat := NaturalRHat, sampling_error := NaturalError, rmse := NaturalRmse}} = bartmachine:summary_values(Natural),
 io:format("rhat ~s sampling_error ~s~n", [float_to_list(V, [{scientific, 6}]) || V <- [NaturalRHat, NaturalError]]).
 ```
 <!-- output -->
@@ -6046,7 +6046,7 @@ The model that ended by itself has all 4,000 draws. Here are their number, the $
 ```go
 sigsq := Must(natural.Convergence())
 fmt.Println("draws  rhat  ess_bulk  rmse_train")
-fmt.Printf(" %d  %.2f   %.2f       %.3f\n", natural.NumSamples(), sigsq.RHat, sigsq.ESSBulk, naturalValues.Values("rmse_train")[0])
+fmt.Printf(" %d  %.2f   %.2f       %.3f\n", natural.NumSamples(), sigsq.RHat, sigsq.ESSBulk, naturalValues.Values("rmse")[0])
 ```
 <!-- output -->
 <!-- R: 1622 -->
@@ -6056,7 +6056,7 @@ fmt.Printf(" %d  %.2f   %.2f       %.3f\n", natural.NumSamples(), sigsq.RHat, si
 ```rust
 let sigsq = natural.convergence()?;
 println!("draws  rhat  ess_bulk  rmse_train");
-println!(" {}  {:.2}   {:.2}       {:.3}", natural.num_samples(), sigsq.rhat, sigsq.ess_bulk, natural_values["rmse_train"].values[0]);
+println!(" {}  {:.2}   {:.2}       {:.3}", natural.num_samples(), sigsq.rhat, sigsq.ess_bulk, natural_values["rmse"].values[0]);
 ```
 <!-- output -->
 <!-- R: 1622 -->
@@ -6067,7 +6067,7 @@ println!(" {}  {:.2}   {:.2}       {:.3}", natural.num_samples(), sigsq.rhat, si
 ```java
 Convergence sigsq = natural.convergence();
 System.out.println("draws rhat ess_bulk rmse_train");
-System.out.printf("%5d %.2f %8.2f %10.3f%n", natural.numDraws(), sigsq.rhat(), sigsq.essBulk(), naturalValues.scalar("rmse_train"));
+System.out.printf("%5d %.2f %8.2f %10.3f%n", natural.numDraws(), sigsq.rhat(), sigsq.essBulk(), naturalValues.scalar("rmse"));
 ```
 <!-- output -->
 
@@ -6077,7 +6077,7 @@ System.out.printf("%5d %.2f %8.2f %10.3f%n", natural.numDraws(), sigsq.rhat(), s
 ```csharp
 Convergence sigsq = natural.Convergence();
 Console.WriteLine("draws rhat ess_bulk rmse_train");
-Console.WriteLine($"{natural.NumDraws,5} {sigsq.Rhat:F2} {sigsq.EssBulk,8:F2} {naturalValues.Scalar("rmse_train"),10:F3}");
+Console.WriteLine($"{natural.NumDraws,5} {sigsq.Rhat:F2} {sigsq.EssBulk,8:F2} {naturalValues.Scalar("rmse"),10:F3}");
 ```
 <!-- output -->
 
@@ -6087,7 +6087,7 @@ Console.WriteLine($"{natural.NumDraws,5} {sigsq.Rhat:F2} {sigsq.EssBulk,8:F2} {n
 ```php
 $sigsq = $natural->convergence();
 echo "draws rhat ess_bulk rmse_train\n";
-printf("%5d %.2f %8.2f %10.3f\n", $natural->numDraws, $sigsq->rhat, $sigsq->essBulk, $naturalValues->scalar('rmse_train'));
+printf("%5d %.2f %8.2f %10.3f\n", $natural->numDraws, $sigsq->rhat, $sigsq->essBulk, $naturalValues->scalar('rmse'));
 ```
 <!-- output -->
 
@@ -6105,7 +6105,7 @@ io:format("draws  rhat ess_bulk rmse_train~n ~b  ~s  ~s      ~s~n", [NaturalSamp
 <!-- only ruby -->
 ```ruby
 sigsq = natural.convergence
-rmse_train = natural.summary_values["rmse_train"]
+rmse_train = natural.summary_values["rmse"]
 check(1622, natural: [natural.num_samples, sigsq.rhat, sigsq.ess_bulk, rmse_train])
 p [natural.num_samples, sigsq.rhat.round(2), sigsq.ess_bulk.round(2), rmse_train.round(3)]
 ```
@@ -6114,7 +6114,7 @@ p [natural.num_samples, sigsq.rhat.round(2), sigsq.ess_bulk.round(2), rmse_train
 <!-- only javascript -->
 ```js
 const naturalSigsq = natural.convergence();
-const naturalRmse = natural.summaryValues().rmse_train;
+const naturalRmse = natural.summaryValues().rmse;
 check(1622, { natural: [natural.numSamples, naturalSigsq.rhat, naturalSigsq.essBulk, naturalRmse] });
 console.log({ draws: natural.numSamples, rhat: round(naturalSigsq.rhat, 2), essBulk: round(naturalSigsq.essBulk, 2), rmseTrain: round(naturalRmse, 3) });
 ```
@@ -6125,7 +6125,7 @@ console.log({ draws: natural.numSamples, rhat: round(naturalSigsq.rhat, 2), essB
 ```swift
 let sigsq = try natural.convergence()
 print("draws rhat ess_bulk rmse_train")
-print(String(format: " %d %.2f  %.2f      %.3f", natural.numDraws, sigsq.rhat, sigsq.essBulk, try naturalValues.scalar("rmse_train")))
+print(String(format: " %d %.2f  %.2f      %.3f", natural.numDraws, sigsq.rhat, sigsq.essBulk, try naturalValues.scalar("rmse")))
 ```
 <!-- output -->
 
@@ -6133,7 +6133,7 @@ print(String(format: " %d %.2f  %.2f      %.3f", natural.numDraws, sigsq.rhat, s
 <!-- only python -->
 ```python
 sigsq = natural.convergence()
-rmse_train = natural.summary_values()["rmse_train"]
+rmse_train = natural.summary_values()["rmse"]
 check(1622, natural=[natural.num_samples, sigsq.rhat, sigsq.ess_bulk, rmse_train])
 natural.num_samples, round(sigsq.rhat, 2), round(sigsq.ess_bulk, 2), round(rmse_train, 3)
 ```
@@ -6143,8 +6143,8 @@ natural.num_samples, round(sigsq.rhat, 2), round(sigsq.ess_bulk, 2), round(rmse_
 <!-- only matlab -->
 ```matlab
 c = convergence(natural);
-fprintf('draws %d, rhat %.2f, ess_bulk %.2f, rmse_train %.3f\n', natural.NumSamples, c.Rhat, c.EssBulk, naturalValues.rmse_train);
-check(1622, 'natural', [natural.NumSamples, c.Rhat, c.EssBulk, naturalValues.rmse_train]);
+fprintf('draws %d, rhat %.2f, ess_bulk %.2f, rmse_train %.3f\n', natural.NumSamples, c.Rhat, c.EssBulk, naturalValues.rmse);
+check(1622, 'natural', [natural.NumSamples, c.Rhat, c.EssBulk, naturalValues.rmse]);
 ```
 <!-- R: 1622 -->
 
@@ -11868,8 +11868,8 @@ survival.each { |row| p row.map { |v| v.round(3) } }
 <!-- end only -->
 <!-- only javascript -->
 ```js
-const curves = await aft.bartMachineAftSurvival(grid, [5, 10, 20, 40]);
-const survivalByRow = [0, 1, 2].map((i) => curves.survival_mean.column(i));
+const aftCurves = await aft.bartMachineAftSurvival(grid, [5, 10, 20, 40]);
+const survivalByRow = [0, 1, 2].map((i) => aftCurves.survival_mean.column(i));
 check(2991, { survival: survivalByRow.flatMap((row) => [...row]) });
 console.log(survivalByRow.map((row) => round(row, 3)));
 ```
@@ -12809,8 +12809,8 @@ console.log({ plain: round(plainCoverage, 3), heteroskedastic: round(hetCoverage
 <!-- R: 3121 -->
 ```swift
 let noise = growingTest.numbers("x1").map { 0.05 + 2.5 * $0 * $0 }, yGrowingTest = growingTest.numbers("y")
-let cuts = Report.quantiles(noise, [1.0 / 3, 2.0 / 3])
-let thirds = (0..<3).map { third in noise.indices.filter { i in cuts.filter { noise[i] > $0 }.count == third } }   // low, middle and high noise
+let noiseCuts = Report.quantiles(noise, [1.0 / 3, 2.0 / 3])
+let thirds = (0..<3).map { third in noise.indices.filter { i in noiseCuts.filter { noise[i] > $0 }.count == third } }   // low, middle and high noise
 func coverage(_ ends: Intervals) -> String {
     rounded(3, thirds.map { third in share(third) { ends.lower[$0] <= yGrowingTest[$0] && yGrowingTest[$0] <= ends.upper[$0] } })
 }
@@ -13925,10 +13925,10 @@ visits := ReadCSV(filepath.Join(data, "visits.csv"))
 perHour := bartmachine.DefaultWrapperOptions()
 perHour.Family, perHour.Exposure = bartmachine.NegativeBinomial, visits.Column("hours").Numbers
 visitModel := Must(bartmachine.BartMachineCount(ctx, visits.Without("hours", "visits").Table(), visits.Column("visits").Numbers, options(13, 1), perHour))
-expected := Must(visitModel.PredictCount(ctx, threePoints, []float64{1, 1, 4}, 0.95, false))
+expectedVisits := Must(visitModel.PredictCount(ctx, threePoints, []float64{1, 1, 4}, 0.95, false))
 trueCounts := []float64{math.Exp(1.1), math.Exp(1.5), 4 * math.Exp(1.9)}
-PrintRounded(2, []string{"truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"}, nil, trueCounts, expected.Values("mean"),
-	expected.Values("lower"), expected.Values("upper"), expected.Values("pi_lower"), expected.Values("pi_upper"), expected.Values("prob_zero"))
+PrintRounded(2, []string{"truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"}, nil, trueCounts, expectedVisits.Values("mean"),
+	expectedVisits.Values("lower"), expectedVisits.Values("upper"), expectedVisits.Values("pi_lower"), expectedVisits.Values("pi_upper"), expectedVisits.Values("prob_zero"))
 ```
 <!-- output -->
 <!-- R: 3333 -->
@@ -13957,10 +13957,10 @@ println!("{}", rounded_table(2, &[], &count_columns));
 Frame visits = Frame.read(data.resolve("visits.csv"));
 WrapperOptions perHour = WrapperOptions.builder().family(WrapperOptions.CountFamily.NEGATIVE_BINOMIAL).exposure(visits.numbers("hours")).build();
 WrapperModel visitModel = Bart.bartMachineCount(visits.without("hours", "visits").table(), visits.numbers("visits"), oneChain.apply(13), perHour, run);
-Results expected = visitModel.predictCount(threeRows, new double[] {1, 1, 4}, 0.95, false, run);
+Results expectedVisits = visitModel.predictCount(threeRows, new double[] {1, 1, 4}, 0.95, false, run);
 double[] trueCounts = {Math.exp(1.1), Math.exp(1.5), 4 * Math.exp(1.9)};
-Rounded.print(2, List.of("truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"), List.of(), trueCounts, expected.get("mean"),
-        expected.get("lower"), expected.get("upper"), expected.get("pi_lower"), expected.get("pi_upper"), expected.get("prob_zero"));
+Rounded.print(2, List.of("truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"), List.of(), trueCounts, expectedVisits.get("mean"),
+        expectedVisits.get("lower"), expectedVisits.get("upper"), expectedVisits.get("pi_lower"), expectedVisits.get("pi_upper"), expectedVisits.get("prob_zero"));
 ```
 <!-- output -->
 
@@ -13971,10 +13971,10 @@ Rounded.print(2, List.of("truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "
 Frame visits = Frame.Read(Path.Combine(data, "visits.csv"));
 var perHour = new WrapperOptions { Family = CountFamily.NegativeBinomial, Exposure = visits.Numbers("hours") };
 WrapperModel visitModel = Bart.BartMachineCount(visits.Without("hours", "visits").Table(), visits.Numbers("visits"), OneChain(13), perHour, threads);
-NamedArrays expected = visitModel.PredictCount(threeRows, [1, 1, 4]);
+NamedArrays expectedVisits = visitModel.PredictCount(threeRows, [1, 1, 4]);
 double[] trueCounts = [Math.Exp(1.1), Math.Exp(1.5), 4 * Math.Exp(1.9)];
 Rounded.Print(2, ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"],
-    [trueCounts, .. new[] { "mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero" }.Select(expected.Vector)]);
+    [trueCounts, .. new[] { "mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero" }.Select(expectedVisits.Vector)]);
 ```
 <!-- output -->
 
@@ -14041,8 +14041,8 @@ var perHour = WrapperOptions()
 (perHour.family, perHour.exposure) = (.negativeBinomial, visits.numbers("hours"))
 let visitModel = try Bart.bartMachineCount(try visits.without("hours", "visits").table(), y: visits.numbers("visits"), options: chainOf(13),
                                            wrapperOptions: perHour, run: run)
-let expected = try visitModel.predictCount(threeRows, exposure: [1, 1, 4])
-let expectedColumns = try ["mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero"].map { try expected.vector($0) }
+let expectedVisits = try visitModel.predictCount(threeRows, exposure: [1, 1, 4])
+let expectedColumns = try ["mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero"].map { try expectedVisits.vector($0) }
 printRounded(2, ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"], [[exp(1.1), exp(1.5), 4 * exp(1.9)]] + expectedColumns)
 ```
 <!-- output -->
@@ -17406,8 +17406,8 @@ And the $p$-value of the test of the petal width:
 
 <!-- only go -->
 ```go
-width := Must(bartmachine.CovImportanceTestMulticlass(ctx, xIris, species, options(1, 1), nil, []string{"Petal.Width"}, 20))
-fmt.Println(R7(width.PValue))
+petalWidth := Must(bartmachine.CovImportanceTestMulticlass(ctx, xIris, species, options(1, 1), nil, []string{"Petal.Width"}, 20))
+fmt.Println(R7(petalWidth.PValue))
 ```
 <!-- output -->
 <!-- R: 4021 -->
@@ -18920,9 +18920,9 @@ p ate.map { |v| v.round(2) }
 ```js
 const bcfData = readCsv(`${DATA}/bcf.csv`);
 const forest = await bm.bartMachineBcf(without(bcfData, "propensity", "z", "y"), bcfData.z, bcfData.y, { propensity: bcfData.propensity, seed: 5, numChains: 1 });
-const ate = [0.025, 0.5, 0.975].map((p) => quantile([...forest.summaryValues().ate_draws], p));
-check(4284, { ate });
-console.log(round(ate, 2));
+const bcfAte = [0.025, 0.5, 0.975].map((p) => quantile([...forest.summaryValues().ate_draws], p));
+check(4284, { ate: bcfAte });
+console.log(round(bcfAte, 2));
 ```
 
 <!-- end only -->
@@ -19001,8 +19001,8 @@ println!("{}", column(&forest.bcf_effects(&two_rows, Some(&[0.5, 0.5]), 0.95)?["
 <!-- only java -->
 <!-- R: 4299 -->
 ```java
-DataTable twoRows = DataTable.builder().numbers("x1", new double[] {0.5, 0.5}).numbers("x2", new double[] {0.1, 0.9}).build();
-System.out.println(Rounded.vector(2, forest.bcfEffects(twoRows, new double[] {0.5, 0.5}, 0.95, run).get("cate_mean")));
+DataTable bcfRows = DataTable.builder().numbers("x1", new double[] {0.5, 0.5}).numbers("x2", new double[] {0.1, 0.9}).build();
+System.out.println(Rounded.vector(2, forest.bcfEffects(bcfRows, new double[] {0.5, 0.5}, 0.95, run).get("cate_mean")));
 ```
 <!-- output -->
 
@@ -19010,8 +19010,8 @@ System.out.println(Rounded.vector(2, forest.bcfEffects(twoRows, new double[] {0.
 <!-- only csharp -->
 <!-- R: 4299 -->
 ```csharp
-BartData twoRows = new() { { "x1", [0.5, 0.5] }, { "x2", [0.1, 0.9] } };
-Console.WriteLine(Rounded.Vector(2, forest.BcfEffects(twoRows, [0.5, 0.5]).Vector("cate_mean")));
+BartData bcfRows = new() { { "x1", [0.5, 0.5] }, { "x2", [0.1, 0.9] } };
+Console.WriteLine(Rounded.Vector(2, forest.BcfEffects(bcfRows, [0.5, 0.5]).Vector("cate_mean")));
 ```
 <!-- output -->
 
@@ -19054,7 +19054,7 @@ console.log(round(bcfAtNew.cate_mean, 2));
 <!-- R: 4299 -->
 ```swift
 let twoRows = try DataTable(rows: [[0.5, 0.1], [0.5, 0.9]], names: ["x1", "x2"])
-print(rounded(2, try forest.bcfEffects(twoRows, propensity: [0.5, 0.5]).vector("cate_mean")))
+print(rounded(2, try forest.bcfEffects(bcfRows, propensity: [0.5, 0.5]).vector("cate_mean")))
 ```
 <!-- output -->
 

@@ -1005,8 +1005,8 @@ the training data:
 
 ```matlab
 c = convergence(natural);
-fprintf('draws %d, rhat %.2f, ess_bulk %.2f, rmse_train %.3f\n', natural.NumSamples, c.Rhat, c.EssBulk, naturalValues.rmse_train);
-check(1622, 'natural', [natural.NumSamples, c.Rhat, c.EssBulk, naturalValues.rmse_train]);
+fprintf('draws %d, rhat %.2f, ess_bulk %.2f, rmse_train %.3f\n', natural.NumSamples, c.Rhat, c.EssBulk, naturalValues.rmse);
+check(1622, 'natural', [natural.NumSamples, c.Rhat, c.EssBulk, naturalValues.rmse]);
 ```
 <!-- R: 1622 -->
 

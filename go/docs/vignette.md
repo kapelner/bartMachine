@@ -1392,7 +1392,7 @@ the training data:
 ```go
 sigsq := Must(natural.Convergence())
 fmt.Println("draws  rhat  ess_bulk  rmse_train")
-fmt.Printf(" %d  %.2f   %.2f       %.3f\n", natural.NumSamples(), sigsq.RHat, sigsq.ESSBulk, naturalValues.Values("rmse_train")[0])
+fmt.Printf(" %d  %.2f   %.2f       %.3f\n", natural.NumSamples(), sigsq.RHat, sigsq.ESSBulk, naturalValues.Values("rmse")[0])
 ```
 <!-- R: 1622 -->
 
@@ -2659,10 +2659,10 @@ visits := ReadCSV(filepath.Join(data, "visits.csv"))
 perHour := bartmachine.DefaultWrapperOptions()
 perHour.Family, perHour.Exposure = bartmachine.NegativeBinomial, visits.Column("hours").Numbers
 visitModel := Must(bartmachine.BartMachineCount(ctx, visits.Without("hours", "visits").Table(), visits.Column("visits").Numbers, options(13, 1), perHour))
-expected := Must(visitModel.PredictCount(ctx, threePoints, []float64{1, 1, 4}, 0.95, false))
+expectedVisits := Must(visitModel.PredictCount(ctx, threePoints, []float64{1, 1, 4}, 0.95, false))
 trueCounts := []float64{math.Exp(1.1), math.Exp(1.5), 4 * math.Exp(1.9)}
-PrintRounded(2, []string{"truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"}, nil, trueCounts, expected.Values("mean"),
-	expected.Values("lower"), expected.Values("upper"), expected.Values("pi_lower"), expected.Values("pi_upper"), expected.Values("prob_zero"))
+PrintRounded(2, []string{"truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"}, nil, trueCounts, expectedVisits.Values("mean"),
+	expectedVisits.Values("lower"), expectedVisits.Values("upper"), expectedVisits.Values("pi_lower"), expectedVisits.Values("pi_upper"), expectedVisits.Values("prob_zero"))
 ```
 <!-- R: 3333 -->
 
@@ -3186,8 +3186,8 @@ PrintRounded(3, mcDefault.ClassLabels(), nil, averages...)
 And the $p$-value of the test of the petal width:
 
 ```go
-width := Must(bartmachine.CovImportanceTestMulticlass(ctx, xIris, species, options(1, 1), nil, []string{"Petal.Width"}, 20))
-fmt.Println(R7(width.PValue))
+petalWidth := Must(bartmachine.CovImportanceTestMulticlass(ctx, xIris, species, options(1, 1), nil, []string{"Petal.Width"}, 20))
+fmt.Println(R7(petalWidth.PValue))
 ```
 <!-- R: 4021 -->
 

@@ -1041,7 +1041,7 @@ the training data:
 
 ```python
 sigsq = natural.convergence()
-rmse_train = natural.summary_values()["rmse_train"]
+rmse_train = natural.summary_values()["rmse"]
 check(1622, natural=[natural.num_samples, sigsq.rhat, sigsq.ess_bulk, rmse_train])
 natural.num_samples, round(sigsq.rhat, 2), round(sigsq.ess_bulk, 2), round(rmse_train, 3)
 ```

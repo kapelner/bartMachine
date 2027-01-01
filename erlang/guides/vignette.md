@@ -1127,7 +1127,7 @@ last message above, the $\hat{R}$ of $f(\mathbf{x})$ and the sampling error are 
 is of at most 20,000 of its draws.)
 
 ```erlang
-{ok, #{rhat := NaturalRHat, sampling_error := NaturalError, rmse_train := NaturalRmse}} = bartmachine:summary_values(Natural),
+{ok, #{rhat := NaturalRHat, sampling_error := NaturalError, rmse := NaturalRmse}} = bartmachine:summary_values(Natural),
 io:format("rhat ~s sampling_error ~s~n", [float_to_list(V, [{scientific, 6}]) || V <- [NaturalRHat, NaturalError]]).
 ```
 <!-- R: 1553 -->

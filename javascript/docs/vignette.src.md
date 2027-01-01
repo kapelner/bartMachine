@@ -959,7 +959,7 @@ data:
 
 ```js
 const naturalSigsq = natural.convergence();
-const naturalRmse = natural.summaryValues().rmse_train;
+const naturalRmse = natural.summaryValues().rmse;
 check(1622, { natural: [natural.numSamples, naturalSigsq.rhat, naturalSigsq.essBulk, naturalRmse] });
 console.log({ draws: natural.numSamples, rhat: round(naturalSigsq.rhat, 2), essBulk: round(naturalSigsq.essBulk, 2), rmseTrain: round(naturalRmse, 3) });
 ```
@@ -1633,8 +1633,8 @@ of a draw is exp(f(x)), and the restricted mean survival time is the area under 
 probabilities of surviving 5, 10, 20 and 40 units of time, a row per new row:
 
 ```js
-const curves = await aft.bartMachineAftSurvival(grid, [5, 10, 20, 40]);
-const survivalByRow = [0, 1, 2].map((i) => curves.survival_mean.column(i));
+const aftCurves = await aft.bartMachineAftSurvival(grid, [5, 10, 20, 40]);
+const survivalByRow = [0, 1, 2].map((i) => aftCurves.survival_mean.column(i));
 check(2991, { survival: survivalByRow.flatMap((row) => [...row]) });
 console.log(survivalByRow.map((row) => round(row, 3)));
 ```
@@ -2419,9 +2419,9 @@ average effect:
 ```js
 const bcfData = readCsv(`${DATA}/bcf.csv`);
 const forest = await bm.bartMachineBcf(without(bcfData, "propensity", "z", "y"), bcfData.z, bcfData.y, { propensity: bcfData.propensity, seed: 5, numChains: 1 });
-const ate = [0.025, 0.5, 0.975].map((p) => quantile([...forest.summaryValues().ate_draws], p));
-check(4284, { ate });
-console.log(round(ate, 2));
+const bcfAte = [0.025, 0.5, 0.975].map((p) => quantile([...forest.summaryValues().ate_draws], p));
+check(4284, { ate: bcfAte });
+console.log(round(bcfAte, 2));
 ```
 
 `bcfEffects` gives the effects at new rows:

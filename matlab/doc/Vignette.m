@@ -916,8 +916,8 @@ assert(manual.NumSamples > 0 && manual.NumSamples < 4000);
 % the training data:
 
 c = convergence(natural);
-fprintf('draws %d, rhat %.2f, ess_bulk %.2f, rmse_train %.3f\n', natural.NumSamples, c.Rhat, c.EssBulk, naturalValues.rmse_train);
-check(1622, 'natural', [natural.NumSamples, c.Rhat, c.EssBulk, naturalValues.rmse_train]);
+fprintf('draws %d, rhat %.2f, ess_bulk %.2f, rmse_train %.3f\n', natural.NumSamples, c.Rhat, c.EssBulk, naturalValues.rmse);
+check(1622, 'natural', [natural.NumSamples, c.Rhat, c.EssBulk, naturalValues.rmse]);
 
 %%
 % When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an $\hat{R}$ of 1.02 and an effective sample size of 314, and the
@@ -2124,6 +2124,12 @@ check(4153, 'tidy', reshape(estimates', 1, []));
 % that interval excludes 0 (for no effect, that is an error). Each row is an average over 12 settings of 100 simulated data sets, run in R on the same
 % engine: a randomized, a confounded and a targeted treatment, 200 or 500 records, 5 or 20 covariates (|calibration/causal/small_effects/| in the
 % repository).
+%
+% Since version 2.4.0 there is a middle way for observational studies with many covariates of which few matter: with |'SparseCovariatesOnly'| the sparse
+% prior is used for the covariates, while the treatment and the propensity score keep a fixed share of the splits. In simulations with a numeric
+% response this lowered the RMSE of the average effect by 5 to 7% with 5 and 20 covariates and by about 20% with 100, at a similar coverage. It gained
+% little in randomized trials with few covariates, next to nothing for binary responses, and nothing where half of the covariates matter, so it is off
+% by default.
 %
 % *Checking the assumptions.* An effect estimated from data that were not randomized rests on three things: units of both kinds that can be compared,
 % covariates that the adjustment balances, and no unmeasured confounder. |checkCausalAssumptions| looks at the first two, and says for the third, which

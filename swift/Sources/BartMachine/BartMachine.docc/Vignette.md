@@ -1210,7 +1210,7 @@ data:
 ```swift
 let sigsq = try natural.convergence()
 print("draws rhat ess_bulk rmse_train")
-print(String(format: " %d %.2f  %.2f      %.3f", natural.numDraws, sigsq.rhat, sigsq.essBulk, try naturalValues.scalar("rmse_train")))
+print(String(format: " %d %.2f  %.2f      %.3f", natural.numDraws, sigsq.rhat, sigsq.essBulk, try naturalValues.scalar("rmse")))
 ```
 
 When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an R̂ of 1.02 and an effective sample size of 314, and the same
@@ -2214,8 +2214,8 @@ noise is low and 0.711 where it is high (the three groups of new rows have the l
 <!-- R: 3121 -->
 ```swift
 let noise = growingTest.numbers("x1").map { 0.05 + 2.5 * $0 * $0 }, yGrowingTest = growingTest.numbers("y")
-let cuts = Report.quantiles(noise, [1.0 / 3, 2.0 / 3])
-let thirds = (0..<3).map { third in noise.indices.filter { i in cuts.filter { noise[i] > $0 }.count == third } }   // low, middle and high noise
+let noiseCuts = Report.quantiles(noise, [1.0 / 3, 2.0 / 3])
+let thirds = (0..<3).map { third in noise.indices.filter { i in noiseCuts.filter { noise[i] > $0 }.count == third } }   // low, middle and high noise
 func coverage(_ ends: Intervals) -> String {
     rounded(3, thirds.map { third in share(third) { ends.lower[$0] <= yGrowingTest[$0] && yGrowingTest[$0] <= ends.upper[$0] } })
 }
@@ -2376,8 +2376,8 @@ var perHour = WrapperOptions()
 (perHour.family, perHour.exposure) = (.negativeBinomial, visits.numbers("hours"))
 let visitModel = try Bart.bartMachineCount(try visits.without("hours", "visits").table(), y: visits.numbers("visits"), options: chainOf(13),
                                            wrapperOptions: perHour, run: run)
-let expected = try visitModel.predictCount(threeRows, exposure: [1, 1, 4])
-let expectedColumns = try ["mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero"].map { try expected.vector($0) }
+let expectedVisits = try visitModel.predictCount(threeRows, exposure: [1, 1, 4])
+let expectedColumns = try ["mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero"].map { try expectedVisits.vector($0) }
 printRounded(2, ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"], [[exp(1.1), exp(1.5), 4 * exp(1.9)]] + expectedColumns)
 ```
 
@@ -3115,7 +3115,7 @@ print(rounded(2, Report.quantiles(try forest.summaryValues().vector("ate_draws")
 <!-- R: 4299 -->
 ```swift
 let twoRows = try DataTable(rows: [[0.5, 0.1], [0.5, 0.9]], names: ["x1", "x2"])
-print(rounded(2, try forest.bcfEffects(twoRows, propensity: [0.5, 0.5]).vector("cate_mean")))
+print(rounded(2, try forest.bcfEffects(bcfRows, propensity: [0.5, 0.5]).vector("cate_mean")))
 ```
 
 The true average effect over the rows is about 2, and the true effects at the two new rows are 1.2 and 2.8.

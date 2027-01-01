@@ -958,7 +958,7 @@ data:
 
 ```ruby
 sigsq = natural.convergence
-rmse_train = natural.summary_values["rmse_train"]
+rmse_train = natural.summary_values["rmse"]
 check(1622, natural: [natural.num_samples, sigsq.rhat, sigsq.ess_bulk, rmse_train])
 p [natural.num_samples, sigsq.rhat.round(2), sigsq.ess_bulk.round(2), rmse_train.round(3)]
 ```

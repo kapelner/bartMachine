@@ -1346,7 +1346,7 @@ the training data:
 ```php
 $sigsq = $natural->convergence();
 echo "draws rhat ess_bulk rmse_train\n";
-printf("%5d %.2f %8.2f %10.3f\n", $natural->numDraws, $sigsq->rhat, $sigsq->essBulk, $naturalValues->scalar('rmse_train'));
+printf("%5d %.2f %8.2f %10.3f\n", $natural->numDraws, $sigsq->rhat, $sigsq->essBulk, $naturalValues->scalar('rmse'));
 ```
 
 When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an $\hat{R}$ of 1.02 and an effective sample size of 314, and the

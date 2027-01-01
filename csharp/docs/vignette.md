@@ -1317,7 +1317,7 @@ the training data:
 ```csharp
 Convergence sigsq = natural.Convergence();
 Console.WriteLine("draws rhat ess_bulk rmse_train");
-Console.WriteLine($"{natural.NumDraws,5} {sigsq.Rhat:F2} {sigsq.EssBulk,8:F2} {naturalValues.Scalar("rmse_train"),10:F3}");
+Console.WriteLine($"{natural.NumDraws,5} {sigsq.Rhat:F2} {sigsq.EssBulk,8:F2} {naturalValues.Scalar("rmse"),10:F3}");
 ```
 
 When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an $\hat{R}$ of 1.02 and an effective sample size of 314, and the
@@ -2456,10 +2456,10 @@ $\exp(1 + x_1)$ per hour and $\kappa = 2$; the predictions are for 1, 1 and 4 ho
 Frame visits = Frame.Read(Path.Combine(data, "visits.csv"));
 var perHour = new WrapperOptions { Family = CountFamily.NegativeBinomial, Exposure = visits.Numbers("hours") };
 WrapperModel visitModel = Bart.BartMachineCount(visits.Without("hours", "visits").Table(), visits.Numbers("visits"), OneChain(13), perHour, threads);
-NamedArrays expected = visitModel.PredictCount(threeRows, [1, 1, 4]);
+NamedArrays expectedVisits = visitModel.PredictCount(threeRows, [1, 1, 4]);
 double[] trueCounts = [Math.Exp(1.1), Math.Exp(1.5), 4 * Math.Exp(1.9)];
 Rounded.Print(2, ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"],
-    [trueCounts, .. new[] { "mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero" }.Select(expected.Vector)]);
+    [trueCounts, .. new[] { "mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero" }.Select(expectedVisits.Vector)]);
 ```
 
 <!-- R: 3349 -->
@@ -3205,8 +3205,8 @@ Console.WriteLine(Rounded.Vector(2, Report.Quantiles(forest.SummaryValues().Vect
 
 <!-- R: 4299 -->
 ```csharp
-BartData twoRows = new() { { "x1", [0.5, 0.5] }, { "x2", [0.1, 0.9] } };
-Console.WriteLine(Rounded.Vector(2, forest.BcfEffects(twoRows, [0.5, 0.5]).Vector("cate_mean")));
+BartData bcfRows = new() { { "x1", [0.5, 0.5] }, { "x2", [0.1, 0.9] } };
+Console.WriteLine(Rounded.Vector(2, forest.BcfEffects(bcfRows, [0.5, 0.5]).Vector("cate_mean")));
 ```
 
 The true average effect over the rows is about 2, and the true effects at the two new rows are 1.2 and 2.8.

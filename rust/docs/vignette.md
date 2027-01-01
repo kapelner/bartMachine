@@ -1284,7 +1284,7 @@ the training data:
 ```rust
 let sigsq = natural.convergence()?;
 println!("draws  rhat  ess_bulk  rmse_train");
-println!(" {}  {:.2}   {:.2}       {:.3}", natural.num_samples(), sigsq.rhat, sigsq.ess_bulk, natural_values["rmse_train"].values[0]);
+println!(" {}  {:.2}   {:.2}       {:.3}", natural.num_samples(), sigsq.rhat, sigsq.ess_bulk, natural_values["rmse"].values[0]);
 ```
 <!-- R: 1622 -->
 

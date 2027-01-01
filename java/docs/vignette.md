@@ -1321,7 +1321,7 @@ the training data:
 ```java
 Convergence sigsq = natural.convergence();
 System.out.println("draws rhat ess_bulk rmse_train");
-System.out.printf("%5d %.2f %8.2f %10.3f%n", natural.numDraws(), sigsq.rhat(), sigsq.essBulk(), naturalValues.scalar("rmse_train"));
+System.out.printf("%5d %.2f %8.2f %10.3f%n", natural.numDraws(), sigsq.rhat(), sigsq.essBulk(), naturalValues.scalar("rmse"));
 ```
 
 When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an $\hat{R}$ of 1.02 and an effective sample size of 314, and the
@@ -2504,10 +2504,10 @@ $\exp(1 + x_1)$ per hour and $\kappa = 2$; the predictions are for 1, 1 and 4 ho
 Frame visits = Frame.read(data.resolve("visits.csv"));
 WrapperOptions perHour = WrapperOptions.builder().family(WrapperOptions.CountFamily.NEGATIVE_BINOMIAL).exposure(visits.numbers("hours")).build();
 WrapperModel visitModel = Bart.bartMachineCount(visits.without("hours", "visits").table(), visits.numbers("visits"), oneChain.apply(13), perHour, run);
-Results expected = visitModel.predictCount(threeRows, new double[] {1, 1, 4}, 0.95, false, run);
+Results expectedVisits = visitModel.predictCount(threeRows, new double[] {1, 1, 4}, 0.95, false, run);
 double[] trueCounts = {Math.exp(1.1), Math.exp(1.5), 4 * Math.exp(1.9)};
-Rounded.print(2, List.of("truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"), List.of(), trueCounts, expected.get("mean"),
-        expected.get("lower"), expected.get("upper"), expected.get("pi_lower"), expected.get("pi_upper"), expected.get("prob_zero"));
+Rounded.print(2, List.of("truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"), List.of(), trueCounts, expectedVisits.get("mean"),
+        expectedVisits.get("lower"), expectedVisits.get("upper"), expectedVisits.get("pi_lower"), expectedVisits.get("pi_upper"), expectedVisits.get("prob_zero"));
 ```
 
 <!-- R: 3349 -->
@@ -3253,8 +3253,8 @@ System.out.println(Rounded.vector(2, Quantiles.of(forest.summaryValues().get("at
 
 <!-- R: 4299 -->
 ```java
-DataTable twoRows = DataTable.builder().numbers("x1", new double[] {0.5, 0.5}).numbers("x2", new double[] {0.1, 0.9}).build();
-System.out.println(Rounded.vector(2, forest.bcfEffects(twoRows, new double[] {0.5, 0.5}, 0.95, run).get("cate_mean")));
+DataTable bcfRows = DataTable.builder().numbers("x1", new double[] {0.5, 0.5}).numbers("x2", new double[] {0.1, 0.9}).build();
+System.out.println(Rounded.vector(2, forest.bcfEffects(bcfRows, new double[] {0.5, 0.5}, 0.95, run).get("cate_mean")));
 ```
 
 The true average effect over the rows is about 2, and the true effects at the two new rows are 1.2 and 2.8.
