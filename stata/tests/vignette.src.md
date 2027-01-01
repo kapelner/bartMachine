@@ -2350,13 +2350,13 @@ sort ate
 display "0.025 quantile: " %4.2f ate[25] + 0.975 * (ate[26] - ate[25])
 display "median:         " %4.2f (ate[500] + ate[501]) / 2
 display "0.975 quantile: " %4.2f ate[975] + 0.025 * (ate[976] - ate[975])
-restore
 ```
 <!-- R: 4284 -->
 
 `predict, cate` gives the effects at new rows:
 
 ```stata
+restore
 drop if _n > 2
 replace x1 = 0.5
 replace x2 = cond(_n == 1, 0.1, 0.9)
