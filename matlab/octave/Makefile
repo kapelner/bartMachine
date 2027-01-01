@@ -7,7 +7,7 @@ TARGET := ../inst/+bartmachine/+internal/bartmex.mex
 all: $(TARGET)
 
 $(TARGET): $(SOURCES)
-	CXXFLAGS="$$($(MKOCTFILE) -p CXXFLAGS) -O3 -std=gnu++17 -fopenmp -DNDEBUG -DEIGEN_NO_DEBUG -Wno-ignored-attributes" \
+	CXXFLAGS="$$($(MKOCTFILE) -p CXXFLAGS) -O3 -std=gnu++17 -fopenmp -DNDEBUG" \
 	LDFLAGS="$$($(MKOCTFILE) -p LDFLAGS) -fopenmp" \
 	$(MKOCTFILE) --mex -DBART_OCTAVE -DBART_VERSION_NUMBER=$(VERSION) -Iengine/cpp -Iengine/src -Iengine/include -o $(TARGET) $(SOURCES)
 

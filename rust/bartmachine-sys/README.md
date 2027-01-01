@@ -10,4 +10,4 @@ You need a C++17 compiler (GCC, Clang or MSVC) and nothing else. If it has OpenM
 
 In a checkout of the repository, first get the sources of the engine: `python3 bindings/vendor.py rust/bartmachine-sys/engine`.
 
-MIT license. The headers of Eigen (MPL 2.0) and Boost (BSL 1.0) in `engine/include` keep theirs; see `engine/LICENSES`.
+MIT license. The headers of Boost (BSL 1.0) in `engine/include` keep theirs; see `engine/LICENSES`.

@@ -5,7 +5,7 @@ CXX ?= c++
 UNAME := $(shell uname -s)
 
 # without -O3 the sampler is tens of times slower; results do not depend on the flags
-CXXFLAGS += -std=c++17 -O3 -DNDEBUG -fPIC -fvisibility=hidden -Wno-ignored-attributes
+CXXFLAGS += -std=c++17 -O3 -DNDEBUG -fPIC -fvisibility=hidden
 CPPFLAGS += -I$(ERTS_INCLUDE) -Iengine/c -Iengine/cpp -Iengine/src -isystem engine/include -I.
 ifeq ($(UNAME),Darwin)
   # Apple's compiler has no OpenMP: the engine then uses one thread, with the same results

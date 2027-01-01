@@ -3,7 +3,7 @@ require "rake/testtask"
 
 ENGINE = "ext/bartmachine/engine".freeze
 
-desc "Copy the engine from the repository (needs python3, g++ and R with RcppEigen, BH and dqrng)"
+desc "Copy the engine from the repository (needs python3, g++ and R with BH and dqrng)"
 task :vendor do
   sh "python3", "../bindings/vendor.py", ENGINE
 end

@@ -64,11 +64,11 @@ There is no registry to upload to and no account: a release is a **git tag** tha
 ### The one thing that is unusual: the engine's sources must be in the tagged commit
 
 `go get` downloads files and runs no script, and cgo compiles only the C/C++ files in the package directory. So a release commit must contain what
-`go/vendor_engine.py` makes and what ordinary branches ignore (`go/.gitignore`): `go/internal/engine/` (about 570 files, 6 MB: the engine, Eigen's and
+`go/vendor_engine.py` makes and what ordinary branches ignore (`go/.gitignore`): `go/internal/engine/` (about 360 files, 3.5 MB: the engine,
 Boost's headers, and a `stub.go` per directory so that `go mod vendor` of a user copies them), `go/zengine*.cpp` and `go/zengine.go`.
 These commits live on a branch of their own, never merged back.
 
-`go/vendor_engine.py` runs `bindings/vendor.py`, so it needs what that needs (R's RcppEigen, BH, dqrng, or `BART_INCLUDE_DIRS`); the workflow
+`go/vendor_engine.py` runs `bindings/vendor.py`, so it needs what that needs (R's BH, dqrng, or `BART_INCLUDE_DIRS`); the workflow
 installs those R packages. The reference tests are skipped outside the repository; in the script, the workflow and the worktree above they run.
 
 The alternative, a library found with pkg-config, was rejected as the default: no distribution packages `libbart`, so every user would have to build

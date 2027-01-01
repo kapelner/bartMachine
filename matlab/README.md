@@ -222,4 +222,4 @@ runs every test in MATLAB or Octave, the reference models of `../bindings/refere
 Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical Software*,
 70(4), 1-40. [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04)
 
-MIT license. The compiled engine contains parts of Eigen (MPL 2.0), Boost (BSL 1.0) and xoshiro (public domain): see `engine/LICENSES`.
+MIT license. The compiled engine contains parts of Boost (BSL 1.0) and xoshiro (public domain): see `engine/LICENSES`.

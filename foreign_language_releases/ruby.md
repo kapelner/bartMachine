@@ -73,7 +73,7 @@ and `extconf.rb`. Everything below was checked against the linked pages on 2026-
 ### What the script does, and what it leaves to you
 
 - It runs `python3 bindings/vendor.py ruby/ext/bartmachine/engine` (what `bundle exec rake vendor` does), which needs python3, g++ and R with
-  RcppEigen, BH and dqrng (or `BART_INCLUDE_DIRS`, see the top of `bindings/vendor.py`).
+  BH and dqrng (or `BART_INCLUDE_DIRS`, see the top of `bindings/vendor.py`).
 - It builds with `gem build bartmachine.gemspec --strict`, which turns the warnings of the gemspec check into errors
   ([command reference](https://guides.rubygems.org/command-reference/)). `bundle exec rake build` makes the same gem without `--strict`, as
   `pkg/bartmachine-X.Y.Z.gem`; either file can be pushed.

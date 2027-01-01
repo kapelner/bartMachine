@@ -2,7 +2,8 @@
 # servers build the library for every platform and make the package bartmachine_jll of it.
 #
 # Run with BinaryBuilder 0.6.6 on 2026-12-22 for x86_64-linux-gnu-cxx11, aarch64-apple-darwin and x86_64-w64-mingw32-cxx11 (README.md). Before the
-# pull request: put the hash of the released commit below (a commit of 2.3.0's development); ready_releases.sh julia makes a copy that has it.
+# pull request: put the hash of the released commit below (now a commit of 2.3.0's development, whose engine still needs Eigen_jll; 2.4.0's does not);
+# ready_releases.sh julia makes a copy that has it.
 using BinaryBuilder, Pkg
 
 name = "bartmachine"
@@ -25,7 +26,7 @@ cmake -S bartMachine/bindings/c -B build \
     -DCMAKE_INSTALL_PREFIX=${prefix} \
     -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TARGET_TOOLCHAIN} \
     -DCMAKE_BUILD_TYPE=Release \
-    "-DBART_INCLUDE_DIRS=${includedir}/eigen3;${includedir};${WORKSPACE}/srcdir/xoshiro"
+    "-DBART_INCLUDE_DIRS=${includedir};${WORKSPACE}/srcdir/xoshiro"
 cmake --build build --parallel ${nproc} --target bart
 rm -f build/libbart.dll.a   # MinGW's import library, which the glob below would install beside the DLL
 install -Dvm 755 build/libbart.${dlext}* -t ${libdir}
@@ -41,7 +42,6 @@ products = [
 ]
 
 dependencies = [
-    BuildDependency("Eigen_jll"),
     BuildDependency("boost_jll"),
     # OpenMP: GCC's library, and LLVM's where the compiler is clang
     Dependency(PackageSpec(name = "CompilerSupportLibraries_jll", uuid = "e66e0078-7015-5450-92f7-15fbd957f2ae"); platforms = filter(!Sys.isbsd, platforms)),
