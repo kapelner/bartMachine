@@ -413,6 +413,9 @@ typedef struct {
   const double* exposure;     /* NULL: 1 each; or a positive number per row, which multiplies the row's mean */
   double prior_sd;            /* the prior standard deviation of the logarithm of the rate; NaN: from the counts and k */
   double dispersion_prior[2]; /* negative binomial: kappa / (1 + kappa) ~ Beta(a, b): 5, 3 */
+  /* causal effects (since 2.4.0): 0 (default), or 1: the sparse prior for the covariates, in both models, but not for the treatment and the propensity
+   * score, which have the fixed share 1 / (number of covariates + 2) of the splits each. BART_INVALID with sparse = 0 or with added_weights */
+  int32_t sparse_covariates_only;
 } bart_wrapper_options;
 BART_API void bart_wrapper_options_default(bart_wrapper_options* options, size_t size);
 
@@ -597,7 +600,7 @@ BART_API bart_status bart_multiclass_summary(const bart_multiclass* model, char*
  * num_rows evenly spaced rows (R's unique(round(seq(1, n, length.out = min(num_rows, n)))); 0: f(x) is not checked), else num_rows row
  * numbers from 1. R's defaults: num_rows 50, rhat_threshold 1.01, geweke_frac1 0.1, geweke_frac2 0.5, geweke_z_threshold 1.96.
  * The results, one entry per quantity (Q in all, in the order sigma^2, k, number of leaves, then the rows): quantity (0 sigma^2, 1 k, 2 number
- * of leaves, 3 f(x)), row (from 1; NaN but for f(x)), rhat, ess_bulk, ess_tail, flag (1: rhat > rhat_threshold), geweke_z_max (the largest
+ * of leaves, 3 f(x), 5 tau^2), row (from 1; NaN but for f(x)), rhat, ess_bulk, ess_tail, flag (1: rhat > rhat_threshold), geweke_z_max (the largest
  * |z| over the chains), geweke_flag (1: geweke_z_max > geweke_z_threshold), geweke_z (Q x num_chains; NaN for a chain not used); and
  * max_rhat, converged (1, 0; NaN when no R-hat could be computed), num_chains, draws_per_chain, thin, draws_per_chain_f, chains_f (the
  * chains used for f(x), from 1), rows, rhat_threshold, geweke_frac (2 numbers), geweke_z_threshold, dispersed_starts, classification; and, only
@@ -912,7 +915,8 @@ BART_API bart_status bart_extended_predict(const bart_extended* model, const bar
                                            int32_t num_threads, bart_results** out);
 /* R's bart_machine_convergence_diagnostics() of the model: bart_convergence_diagnostics() with f(x) of the whole model, the linear part and the random
  * intercepts included, not of its trees alone (bart_extended_trees()): the latent mean of an ordinal model, on the logarithmic scale for a model of log(y),
- * on the probit scale for classification. training needs every column of the training data. The arguments and results are those of
+ * on the probit scale for classification. With random intercepts also the variance between the groups, tau^2 (quantity 5, after the number of leaves; its kept
+ * draws, in the chains used for f(x)). training needs every column of the training data. The arguments and results are those of
  * bart_convergence_diagnostics(), and log_response (1 or 0); bart_convergence_text() prints them. */
 BART_API bart_status bart_extended_convergence_diagnostics(const bart_extended* model, const bart_table* training, int32_t num_rows, const int32_t* rows,
                                                            double rhat_threshold, double geweke_frac1, double geweke_frac2, double geweke_z_threshold,
@@ -1173,10 +1177,12 @@ BART_API bart_status bart_plot_multiclass_permutation_test(double fit, const dou
 /* R's bartMachine(wait = FALSE), bart_machine_progress(), bart_machine_stop() and bart_machine_wait(). The functions that start a build take the arguments of bart_fit(),
  * bart_fit_extended() and bart_fit_ordinal(), check them (a wrong one is an error there), copy all of them, and return while a thread of the library's own builds the model:
  * the caller's memory, the table included, may be gone then. That thread calls nothing of the caller's, neither a function of bart_set_interrupt() nor a flag of
- * bart_set_stop(). With a seed the model is that of the function without _start, bit for bit. The other kinds of model cannot be built in the background.
+ * bart_set_stop(). With a seed the model is that of the function without _start, bit for bit.
  *
  * A stopped build is not given up, as a fit is that a progress function or a flag ends: its model has the draws that were made after the burn-in, the same number from
  * every chain (the last ones that are less than half as far as the furthest one are left out), and is the model that a run with its bart_num_samples() and chains gives.
+ * Of the kinds with several forests all have the same draws. Causal effects need the propensity scores, and the last model of a cross-validation its setting: after a
+ * stop before these are complete there is no model (an error of the function that takes it), later only the outcome model, or the last model, has fewer draws.
  *
  * A build may be used by several threads at once, but not in a fork of the process that began it (BART_FAILED). */
 typedef struct bart_build bart_build;
@@ -1187,6 +1193,33 @@ BART_API bart_status bart_fit_extended_start(const bart_table* data, const doubl
                                              const bart_extended_options* extended_options, int32_t num_threads, bart_build** out);
 BART_API bart_status bart_fit_ordinal_start(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels,
                                             const bart_options* options, const bart_extended_options* extended_options, int32_t num_threads, bart_build** out);
+/* Any other kind of model: the arguments of the function without _start */
+BART_API bart_status bart_fit_causal_start(const bart_table* covariates, const double* treatment, const double* y, const bart_options* options,
+                                           const bart_wrapper_options* wrapper_options, int32_t num_threads, bart_build** out);
+BART_API bart_status bart_fit_events_start(const bart_table* covariates, const double* time, const int32_t* event, const bart_options* options,
+                                           const bart_wrapper_options* wrapper_options, int32_t num_threads, bart_build** out);
+BART_API bart_status bart_fit_recurrent_start(const bart_table* covariates, const int32_t* offsets, const double* event_times, const double* end_time,
+                                              const bart_options* options, const bart_wrapper_options* wrapper_options, int32_t num_threads, bart_build** out);
+BART_API bart_status bart_fit_hurdle_start(const bart_table* covariates, const double* y, const bart_options* options,
+                                           const bart_wrapper_options* wrapper_options, int32_t num_threads, bart_build** out);
+BART_API bart_status bart_fit_count_start(const bart_table* covariates, const double* y, const bart_options* options,
+                                          const bart_wrapper_options* wrapper_options, int32_t num_threads, bart_build** out);
+BART_API bart_status bart_fit_bcf_start(const bart_table* covariates, const double* treatment, const double* y, const bart_options* options,
+                                        const bart_bcf_options* bcf_options, int32_t num_threads, bart_build** out);
+BART_API bart_status bart_fit_multiclass_start(const bart_table* data, const int32_t* y, const char* const* class_labels, int32_t num_classes,
+                                               const bart_options* options, const bart_multiclass_options* multiclass_options, int32_t num_threads, bart_build** out);
+/* R's bartMachineCV(wait = FALSE): cross-validates, chooses and builds the model. bart_build_stats() has what these functions without _start put in stats */
+BART_API bart_status bart_fit_cv_start(const bart_table* data, const double* y, const bart_options* options, const bart_cv_options* cv_options, int32_t num_threads,
+                                       bart_build** out);
+BART_API bart_status bart_fit_extended_cv_start(const bart_table* data, const double* y, const bart_options* options, const bart_cv_options* cv_options,
+                                                int32_t num_threads, bart_build** out);
+BART_API bart_status bart_fit_regression_cv_start(const bart_table* data, const double* y, const bart_options* options, const bart_extended_options* extended_options,
+                                                  const bart_cv_options* cv_options, int32_t num_threads, bart_build** out);
+BART_API bart_status bart_fit_ordinal_cv_start(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels, const bart_options* options,
+                                               const bart_extended_options* extended_options, const bart_cv_options* cv_options, int32_t num_threads, bart_build** out);
+BART_API bart_status bart_fit_multiclass_cv_start(const bart_table* data, const int32_t* y, const char* const* class_labels, int32_t num_classes,
+                                                  const bart_options* options, const bart_multiclass_options* multiclass_options, const bart_cv_options* cv_options,
+                                                  int32_t num_threads, bart_build** out);
 /* Frees the build and gives it up if it still runs. It returns at once, so that a garbage collector may call it: the thread ends by itself, within about 0.1 seconds or an
  * iteration of the sampler, and the end of the program waits for it. Models taken from the build stay. */
 BART_API void bart_build_free(bart_build* build);
@@ -1194,9 +1227,30 @@ BART_API void bart_build_free(bart_build* build);
 /* How far it is, a named number each, as R's bart_machine_progress(): iterations (num_chains of them: what every chain has done, burn-in included), num_iterations (what each
  * will do), num_samples_completed (the draws after the burn-in so far, of all chains), num_samples (asked for), progress (the share of the iterations that is done), done (1
  * once nothing runs any more), stopped (1 if bart_build_stop() ended it), failed (1 if it ended by an error, which bart_build_model() gives), time_elapsed_in_min and
- * time_remaining_estimate (minutes; NaN before the first iteration, after a stop and when done). Later versions may add names: read them by name. */
+ * time_remaining_estimate (minutes; NaN before the first iteration, after a stop and when done). Later versions may add names: read them by name.
+ * Several models that belong together (propensity scores and outcome; the types of event; the two parts of a hurdle model; the binary models of the sequential multiclass
+ * method): iterations is num_chains x models, num_iterations has a number per model, models are their names (texts), num_samples_completed counts the draws that all of
+ * them have (for causal effects those of the outcome) and progress is about the share of the work. A cross-validation: cross_validated, about the share of it that is
+ * done; iterations and num_samples_completed are then those of the model after it. */
 BART_API bart_status bart_build_progress(const bart_build* build, bart_results** out);
-/* What R prints of it: one or two lines and, with whole 1 (R's print()), one before them that says what this is. progress: of bart_build_progress(). buffer,
+/* bart_build_progress() with the convergence of the draws after the burn-in so far, R's bart_machine_progress(convergence = TRUE), its default. It can take a second or two
+ * when there are many draws: not for a loop that only looks whether the build is done. The builds of bart_fit_start(), bart_fit_extended_start() and bart_fit_ordinal_start()
+ * have these names too, the others, as in R, not: convergence_quantity (texts: "f(x)" and, if the model has a single one, "sigma^2") and for each of them convergence_rhat,
+ * convergence_ess_bulk and convergence_ess_tail (NaN: not known); convergence_num_rows (of the training data, for f(x)), convergence_num_chains and
+ * convergence_num_draws_per_chain (what was compared), convergence_every (if more than 1, only 1 of every so many of these draws was used) and convergence_reason (a text: why
+ * the numbers are not known, "" if they are). Not for ordinal models: sampling_error, that of the mean prediction as a share of the variance of y (NaN: not known) and
+ * sampling_error_reason (a text, likewise). */
+BART_API bart_status bart_build_progress_convergence(const bart_build* build, bart_results** out);
+/* bart_build_progress_convergence() with the draws of every iteration of every chain so far, burn-in included, R's bart_machine_progress(draws = TRUE) (added in 2.4.0). For
+ * the builds that have the convergence, also these names, arrays of one length with chain after chain: draws_chain (from 1), draws_iteration (from 0, the start of the chain),
+ * draws_sigsq (only if the model has a single sigma^2) and draws_num_leaves (of all trees); and draws_num_burn_in, one number. Looking changes nothing of the model. */
+BART_API bart_status bart_build_progress_draws(const bart_build* build, bart_results** out);
+/* R's plot of bart_machine_watch(), of the results of bart_build_progress_draws() (added in 2.4.0): sigma^2 by iteration, or the number of leaves if there is no single
+ * sigma^2, a line per chain. *out is NULL with BART_OK if no chain has begun yet: there is nothing to draw. BART_INVALID, with R's message, for a kind of model that does not
+ * show its draws while it is built. To watch a build: these two calls, then bart_build_wait() with the delay, until a look had done = 1. */
+BART_API bart_status bart_plot_build(const bart_results* progress, bart_figure** out);
+/* What R prints of it: one or two lines, those of the convergence if progress has it and, with whole 1 (R's print()), one before them that says what this is. progress:
+ * of bart_build_progress() or bart_build_progress_convergence(). buffer,
  * size: as bart_figure_json() */
 BART_API bart_status bart_build_text(const bart_results* progress, int32_t whole, char* buffer, size_t* size);
 /* Asks the chains to end early, and returns at once. was_running (may be NULL): 0 if there was nothing to stop, as the build had ended */
@@ -1206,10 +1260,18 @@ BART_API const char* bart_build_stop_text(int32_t was_running); /* what R prints
  * bart_set_interrupt() or bart_set_stop() of the calling thread ends the waiting with BART_INTERRUPTED; the build goes on. */
 BART_API bart_status bart_build_wait(const bart_build* build, double seconds, int32_t* done);
 /* The model of a build that is done, to be freed as any other; every call gives the same one. BART_FAILED if the build is not done, if it failed, and if it was stopped
- * before the burn-in was over, as there are no draws then. bart_build_model() is for bart_fit_start(), bart_build_extended() for the other two. */
+ * before there was a model (bart_last_error() is R's message). Each kind has its function, that of another kind is BART_INVALID. bart_build_kind(): which one it is,
+ * BART_OF_MODEL, BART_OF_EXTENDED, BART_OF_MULTICLASS, BART_OF_WRAPPER or BART_OF_BCF; -1 for bart_fit_regression_cv_start() until it has chosen between the first two, and
+ * for NULL. bart_build_is_extended(): whether it is BART_OF_EXTENDED. */
+BART_API int32_t bart_build_kind(const bart_build* build);
 BART_API int32_t bart_build_is_extended(const bart_build* build);
 BART_API bart_status bart_build_model(const bart_build* build, bart_model** out);
 BART_API bart_status bart_build_extended(const bart_build* build, bart_extended** out);
+BART_API bart_status bart_build_multiclass(const bart_build* build, bart_multiclass** out);
+BART_API bart_status bart_build_wrapper(const bart_build* build, bart_wrapper** out);
+BART_API bart_status bart_build_bcf(const bart_build* build, bart_bcf** out);
+/* The statistics of the cross-validation of a build that is done, complete also after a stop; none (no names) for a build without one. Errors as bart_build_model() */
+BART_API bart_status bart_build_stats(const bart_build* build, bart_results** out);
 
 /* ---- Checks of fitted models (added in 2.4.0): R's check_calibration(), log_predictive_density(), check_posterior_predictive(), check_survival_predictions(),
  * check_causal_assumptions(), check_systematic_error_regions() and check_extrapolation(). bindings/CONTRACT.md, "The checks of models", says what a language makes of them.

@@ -14,6 +14,7 @@ from numpy.typing import NDArray
 
 from . import _core
 from . import plots as _plots
+from ._background import BartMachineBuild, refuse_in_background
 from ._checks import summary_values_of
 from ._data import _missing, new_table, training_table
 from ._model import (
@@ -368,8 +369,9 @@ def bart_machine_multiclass(
     num_threads: int | None = None,
     progress: Progress | None = None,
     verbose: bool = False,
+    wait: bool = True,
     **options: Unpack[Options],
-) -> MulticlassModel:
+) -> Any:
     """A model of three or more classes (R: ``bartMachine()`` with a factor of more than two levels). :func:`bartmachine.bart_machine` calls it when y has
     more than two classes.
 
@@ -385,9 +387,13 @@ def bart_machine_multiclass(
     :param phi_scale: see ``gamma_variance``.
     :param num_mc: the probit method: the normal vectors that simulate the probabilities of a prediction.
     :param verbose: print what R's ``bartMachine(verbose = TRUE)`` prints when it starts to build the model.
+    :param wait: as for :func:`bartmachine.bart_machine`: False returns a :class:`bartmachine.BartMachineBuild` at once.
     :param options: those of :func:`bartmachine.bart_machine` (:class:`bartmachine.Options`), for every forest."""
+    refuse_in_background(wait, progress)
     problem = _MulticlassProblem(X, y, multiclass_method=multiclass_method, class_order=class_order, reference_class=reference_class, gamma_variance=gamma_variance,
                                  phi_df=phi_df, phi_scale=phi_scale, num_mc=num_mc, **options)
     if verbose:
         _say(_core.multiclass_fit_messages(len(problem.labels), problem.options, problem.multiclass))
+    if not wait:
+        return BartMachineBuild(_core.ModelBuild.fit_multiclass(*problem.args, _threads(num_threads)), lambda core: MulticlassModel(core, problem.labels))
     return MulticlassModel(_core.Multiclass.fit(*problem.args, _threads(num_threads), progress), problem.labels)

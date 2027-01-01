@@ -10,6 +10,11 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x86-64. Nothing h
 
 ## Run, and passed
 
+**Every kind of model in the background (2026-12-31).** Only the background tests (`BackgroundTest,BackgroundKindsTest`), from a copy of the package on branch `background-models-java-csharp`: 14 tests, 0 failures (JDK 25, two threads). The whole
+suite was not run. New: `BackgroundKindsTest.java`. Models of three classes (four methods), survival, competing risks, recurrent events, hurdle, counts, causal effects and Bayesian causal forests have the bytes and
+`fit_results()` of the fit that waits, with one and two chains, and stopped ones those of a shorter run; the three messages of a stop that is too early; the progress of several forests; the convergence so far;
+cross-validations of every kind, also stopped; builds that nothing refers to, freed by the garbage collector while they run.
+
 **The checks of fitted models (2026-12-30).** `scripts/dev/run test-lang java` on branch `diagnostics-typed`: **ok**, 187 tests, 0 failures, and the program of
 `skills/bartmachine/references/recipes_java.md` ran to its end. New: `ModelChecksTest.java` compares the seven checks with `bindings/reference/diagnostics` (what R gives), every number
 with `==`, and R's texts and refusals: calibration and log predictive density of 19 models at the folds and at new data, posterior predictive checks with R's statistics and with the user's own

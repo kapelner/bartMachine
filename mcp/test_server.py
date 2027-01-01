@@ -372,10 +372,10 @@ check(err and "g" in msg, "new data without the column of the groups are an erro
 for parts in (dict(linear_covariates=["x2"]), dict(random_intercepts="g"), dict(linear_covariates=["x2"], random_intercepts="g")):
     with_parts = tool("fit_model", data=regression, response="y", num_chains=2, **parts, **SMALL)[1]["model_id"]
     err, d = tool("convergence_diagnostics", model_id=with_parts)
-    check(not err and d["num_chains"] == 2 and [q["quantity"] for q in d["diagnostics"]][:3] == ["sigsq", "num_leaves", "f(x_1)"]
-          and d["max_rhat"] >= max(q["rhat"] for q in d["diagnostics"]), f"convergence_diagnostics with {' and '.join(parts)}")
+    check(not err and d["num_chains"] == 2 and [q["quantity"] for q in d["diagnostics"]][:4 if "random_intercepts" in parts else 3]
+          == ["sigsq", "num_leaves"] + ["tau_sq"] * ("random_intercepts" in parts) + ["f(x_1)"] and d["max_rhat"] >= max(q["rhat"] for q in d["diagnostics"]), f"convergence_diagnostics with {' and '.join(parts)}")
     err, s = tool("summarize_model", model_id=with_parts)
-    check(not err and s["summary"]["rhat_of"] == "f(x)" and max(q["rhat"] for q in d["diagnostics"][2:]) <= s["summary"]["rhat"] <= d["max_rhat"],
+    check(not err and s["summary"]["rhat_of"] == "f(x)" and max(q["rhat"] for q in d["diagnostics"] if q["quantity"].startswith("f(x")) <= s["summary"]["rhat"] <= d["max_rhat"],
           f"the rhat of summarize_model is of the whole f(x) with {' and '.join(parts)}")
 err, p = tool("fit_model", data=[dict(r, g=i % 12) for i, r in enumerate(regression)], response="y", random_intercepts="g", **SMALL)
 err2, q = tool("predict", model_id=p["model_id"], data=[dict(regression[0], g=11), dict(regression[0], g=99)])

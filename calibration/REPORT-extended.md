@@ -239,6 +239,9 @@ Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachin
 
 ### sim-grouped
 
+Note of 2026-12-31: these fits have the inverse gamma prior of the variance between groups that 2.4.0 replaced. It is why the interval of tau^2 covers too little here (`tau_sq_covered_bartmachine`); with the
+half-Cauchy prior of 2.4.0 it covers 0.925 at n = 500 and 0.945 at n = 2,000 (200 replicates) (`calibration/sampler_additions/group_variance/`).
+
 | setting | n | metric | mean | se | reps |
 |---|---|---|---|---|---|
 | random-intercepts-20-groups | 500 | b_cor_bartmachine | 0.973 | 0.001 | 100 |

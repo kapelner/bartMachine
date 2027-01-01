@@ -34,6 +34,7 @@ report what fails, and what works, at
 {synopt:{opt verbose}}say, as R, that the propensity scores are estimated, if they are{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
 {synopt:{opt nolog}}do not show the progress{p_end}
+{synopt:{opt nowait}}return at once and build the model in the background; {cmd:bart_machine_wait} then posts it: see {help bart_machine##background:help bart_machine}; not with {opt generate()}{p_end}
 {synopt:{it:engine options}}those of {helpb bart_machine} ({opt num_trees(#)}, {opt num_burn_in(#)}, {opt num_samples(#)}, {opt seed(#)}, ...), for the forest mu. Their defaults are R's of this model: num_trees(200), num_burn_in(500) and num_samples(1000){p_end}
 {synoptline}
 {p 4 6 2}
@@ -89,6 +90,7 @@ average effects. {helpb bart_machine_save} writes the file that R and the other 
 {synopt:{cmd:e(indepvars)}}the covariates{p_end}
 {synopt:{cmd:e(factorvars)}}the covariates that are factors{p_end}
 {synopt:{cmd:e(model_name)}}the name of the model{p_end}
+{synopt:{cmd:e(has_esample)}}0 after {cmd:bart_machine_wait}, which stores the same but {cmd:e(sample)}; else not there{p_end}
 {synopt:{cmd:e(engine_version)}}the version of the engine{p_end}
 {synopt:{cmd:e(title)}}the title{p_end}
 {synopt:{cmd:e(predict)}}{cmd:bartmachine_p}{p_end}

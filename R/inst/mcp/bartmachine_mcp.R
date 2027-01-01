@@ -515,7 +515,10 @@ TOOLS <- list(
       method = list(type = "string", enum = list("s_learner", "bcf"), description = "Default s_learner."),
       propensity = list(type = "boolean", description = "Estimate the propensity score and add it as a covariate (default true)."),
       event_level = list(type = "string", description = "Binary outcome: the value whose probability the effects are on (default: the second in sorted order, or true)."),
-      exclude_flagged = list(type = "boolean", description = "Leave the units without common support out of the averages (default false).")
+      exclude_flagged = list(type = "boolean", description = "Leave the units without common support out of the averages (default false)."),
+      sparse_covariates_only = list(type = "boolean", description = paste("The sparse prior for the covariates but not for the treatment and the propensity score, which have",
+        "a fixed share of the splits (default false). For observational studies with a numeric response",
+        "and many covariates of which few matter; not for bcf, nor with sparse false."))
     ), conf_prop, CAUSAL_OPTIONS),
     run = function(a) {
       df <- as_frame(a$data, a$data_csv_path)
@@ -524,7 +527,7 @@ TOOLS <- list(
       X <- predictor_frame(df, a$predictors, c(a$response, a$treatment))
       if (anyNA(y) || anyNA(z)) stop("the response and the treatment must have no missing values: drop those rows first")
       args <- c(list(X = X, treatment = z, y = y, conf_level = a$conf_level %||% 0.95), bart_args(a))
-      for (opt in c("method", "propensity", "event_level", "exclude_flagged")) if (!is.null(a[[opt]])) args[[opt]] <- a[[opt]]
+      for (opt in c("method", "propensity", "event_level", "exclude_flagged", "sparse_covariates_only")) if (!is.null(a[[opt]])) args[[opt]] <- a[[opt]]
       new_model(quietly(do.call(bart_machine_causal, args)))
     }),
 

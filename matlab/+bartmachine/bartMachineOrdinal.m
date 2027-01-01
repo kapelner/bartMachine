@@ -10,11 +10,7 @@ function model = bartMachineOrdinal(X, y, varargin)
 %
 %   See also bartmachine.ExtendedModel, bartmachine.bartMachineExtended, bartmachine.bartMachineMulticlass.
 [columns, codes, levels, engine, o, call] = bartmachine.internal.ordinalProblem(X, y, varargin, struct('PrintTreeIllustrations', false, 'Wait', true));
-wait = bartmachine.internal.waitOption(call);
+bartmachine.internal.waitOption(call);
 if call.Verbose, bartmachine.internal.printText(bartmachine.internal.bartmex('xfit_messages', columns, engine, o, true, '1', false)); end
-if wait
-    model = bartmachine.internal.completeModel(true, bartmachine.internal.bartmex('xfit_ordinal', columns, codes, engine, o), levels, call);
-else
-    model = bartmachine.BartMachineBuild(bartmachine.internal.bartmex('kxfit_ordinal', columns, codes, engine, o), true, levels, call);
-end
+model = bartmachine.internal.newModel('xfit_ordinal', @(id) bartmachine.internal.completeModel(true, id, levels, call), call, columns, codes, engine, o);
 end

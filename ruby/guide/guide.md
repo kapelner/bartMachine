@@ -777,11 +777,11 @@ p mixed.predict(rows.call(pupils, test)).keys
 ```
 
 ```
-slope of x4: 10.25
-intercept of school a: -2.83
-intercept of school b: -0.12
-intercept of school c: 1.61
-intercept of school d: 4.12
+slope of x4: 10.49
+intercept of school a: -3.83
+intercept of school b: -1.34
+intercept of school c: 0.39
+intercept of school d: 3.02
 ["mean", "lower", "upper", "prediction_lower", "prediction_upper", "sd_mean"]
 ```
 

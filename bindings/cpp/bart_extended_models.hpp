@@ -237,6 +237,11 @@ class BcfModel {
   struct Data;
 
  private:
+  friend class ModelBuild;  // bart_build.hpp
+  // fit(), followed by a ModelBuild (progress is not used then) or not (null)
+  static BcfModel build(const Table& covariates, const double* treatment, const double* y, const BcfFitOptions& options, int num_threads,
+                        const ShareDone& progress, const internal::Followed* followed);
+
   explicit BcfModel(std::shared_ptr<const Data> data) : data_(std::move(data)) {}
   std::shared_ptr<const Data> data_;
 };

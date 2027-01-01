@@ -64,7 +64,7 @@ from ._wrappers import (
     bart_machine_survival,
 )
 from ._extended import BcfModel, ExtendedModel, bart_machine_bcf, bart_machine_extended, bart_machine_ordinal
-from ._background import BartMachineBuild, BuildProgress
+from ._background import BartMachineBuild, BuildConvergence, BuildProgress
 from ._checks import AssumptionCheck
 from ._model_checks import ModelCheck
 from ._multiclass import MulticlassImportance, MulticlassModel, bart_machine_multiclass
@@ -109,6 +109,7 @@ __all__ = [
     "AssumptionCheck",
     "BartMachine",
     "BartMachineBuild",
+    "BuildConvergence",
     "BuildProgress",
     "BcfModel",
     "CausalModel",

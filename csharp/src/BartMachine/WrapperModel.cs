@@ -173,10 +173,15 @@ public sealed unsafe class WrapperModel : ISavedModel
         return at >= 0 ? numTrees[at] : throw new ArgumentException($"the model has no forest \"{role}\"; it has {string.Join(", ", roles)}", nameof(role));
     }
 
+    /// <summary>A call of a function of the engine that fits a model or, in the background, starts a build of it: result gets either.</summary>
     private delegate int FitCall(Native.TableHandle table, Native.Options* options, Native.WrapperOptions* wrapperOptions,
         delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* result);
 
-    private static WrapperModel Fit(BartData covariates, int numValues, BartOptions? options, WrapperOptions? wrapperOptions, IProgress<double>? progress,
+    private static BartMachineBuild<WrapperModel> Building(nint build, bool verbose) =>
+        new(build, verbose, done => new WrapperModel(Builds.Take(result => Native.bart_build_wrapper(done, result))));
+
+    /// <summary>The engine's model or its build.</summary>
+    private static nint Make(BartData covariates, int numValues, BartOptions? options, WrapperOptions? wrapperOptions, IProgress<double>? progress,
         CancellationToken cancellationToken, IReadOnlyList<string> added, FitCall call)
     {
         ArgumentNullException.ThrowIfNull(covariates);
@@ -196,12 +201,21 @@ public sealed unsafe class WrapperModel : ISavedModel
                 return status;
             });
         })));
-        return new WrapperModel(handle);
+        return handle;
     }
 
     /// <summary><see cref="Bart.BartMachineCausal"/>.</summary>
     internal static WrapperModel FitCausal(BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y, BartOptions? options = null,
-        WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
+        WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
+        new(MakeCausal(false, covariates, treatment, y, options, wrapperOptions, numThreads, progress, cancellationToken));
+
+    /// <summary><see cref="Bart.BartMachineCausalNoWait"/>.</summary>
+    internal static BartMachineBuild<WrapperModel> StartCausal(BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y,
+        BartOptions? options, WrapperOptions? wrapperOptions, int numThreads, bool verbose) =>
+        Building(MakeCausal(true, covariates, treatment, y, options, wrapperOptions, numThreads, null, default), verbose);
+
+    private static nint MakeCausal(bool start, BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y,
+        BartOptions? options, WrapperOptions? wrapperOptions, int numThreads, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         double[] z = treatment.ToArray(), response = y.ToArray();
         if (z.Length != response.Length)
@@ -209,38 +223,57 @@ public sealed unsafe class WrapperModel : ISavedModel
             throw new ArgumentException($"the treatment has {z.Length} values, the response {response.Length}");
         }
         string[] added = (wrapperOptions ?? new WrapperOptions()).Propensity == Propensity.None ? ["treatment"] : ["treatment", "propensity_score"];
-        return Fit(covariates, response.Length, options, wrapperOptions, progress, cancellationToken, added, (table, o, w, p, user, result) =>
+        return Make(covariates, response.Length, options, wrapperOptions, progress, cancellationToken, added, (table, o, w, p, user, result) =>
         {
             fixed (double* zs = z, ys = response)
             {
-                return Native.bart_fit_causal(table, zs, ys, o, w, Bart.Threads(numThreads), p, user, result);
+                return start ? Native.bart_fit_causal_start(table, zs, ys, o, w, Bart.Threads(numThreads), result)
+                    : Native.bart_fit_causal(table, zs, ys, o, w, Bart.Threads(numThreads), p, user, result);
             }
         });
     }
 
     /// <summary><see cref="Bart.BartMachineSurvival"/>.</summary>
     internal static WrapperModel FitSurvival(BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events, BartOptions? options = null,
-        WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
+        WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
+        new(MakeSurvival(false, covariates, time, events, options, wrapperOptions, numThreads, progress, cancellationToken));
+
+    /// <summary><see cref="Bart.BartMachineSurvivalNoWait"/>.</summary>
+    internal static BartMachineBuild<WrapperModel> StartSurvival(BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events,
+        BartOptions? options, WrapperOptions? wrapperOptions, int numThreads, bool verbose) =>
+        Building(MakeSurvival(true, covariates, time, events, options, wrapperOptions, numThreads, null, default), verbose);
+
+    private static nint MakeSurvival(bool start, BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events,
+        BartOptions? options, WrapperOptions? wrapperOptions, int numThreads, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         if (events.Any(e => e is not (0 or 1)))
         {
             throw new ArgumentException("the events of survival are 0 (censored) or 1; use BartMachineCompetingRisks() for more types", nameof(events));
         }
-        return FitEvents(covariates, time, events, options, wrapperOptions, numThreads, progress, cancellationToken);
+        return MakeEvents(start, covariates, time, events, options, wrapperOptions, numThreads, progress, cancellationToken);
     }
 
     /// <summary><see cref="Bart.BartMachineCompetingRisks"/>.</summary>
     internal static WrapperModel FitCompetingRisks(BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events, BartOptions? options = null,
-        WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
+        WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
+        new(MakeCompetingRisks(false, covariates, time, events, options, wrapperOptions, numThreads, progress, cancellationToken));
+
+    /// <summary><see cref="Bart.BartMachineCompetingRisksNoWait"/>.</summary>
+    internal static BartMachineBuild<WrapperModel> StartCompetingRisks(BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events,
+        BartOptions? options, WrapperOptions? wrapperOptions, int numThreads, bool verbose) =>
+        Building(MakeCompetingRisks(true, covariates, time, events, options, wrapperOptions, numThreads, null, default), verbose);
+
+    private static nint MakeCompetingRisks(bool start, BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events,
+        BartOptions? options, WrapperOptions? wrapperOptions, int numThreads, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         if (events.Count == 0 || events.Max() < 2)
         {
             throw new ArgumentException("competing risks need at least two types of event (codes 1, 2, ...); use BartMachineSurvival() for one", nameof(events));
         }
-        return FitEvents(covariates, time, events, options, wrapperOptions, numThreads, progress, cancellationToken);
+        return MakeEvents(start, covariates, time, events, options, wrapperOptions, numThreads, progress, cancellationToken);
     }
 
-    private static WrapperModel FitEvents(BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events, BartOptions? options,
+    private static nint MakeEvents(bool start, BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events, BartOptions? options,
         WrapperOptions? wrapperOptions, int numThreads, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         double[] t = time.ToArray();
@@ -249,12 +282,13 @@ public sealed unsafe class WrapperModel : ISavedModel
         {
             throw new ArgumentException($"the times have {t.Length} values, the events {e.Length}");
         }
-        return Fit(covariates, t.Length, options, wrapperOptions, progress, cancellationToken, ["time"], (table, o, w, p, user, result) =>
+        return Make(covariates, t.Length, options, wrapperOptions, progress, cancellationToken, ["time"], (table, o, w, p, user, result) =>
         {
             fixed (double* ts = t)
             fixed (int* es = e)
             {
-                return Native.bart_fit_events(table, ts, es, o, w, Bart.Threads(numThreads), p, user, result);
+                return start ? Native.bart_fit_events_start(table, ts, es, o, w, Bart.Threads(numThreads), result)
+                    : Native.bart_fit_events(table, ts, es, o, w, Bart.Threads(numThreads), p, user, result);
             }
         });
     }
@@ -262,7 +296,16 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <summary><see cref="Bart.BartMachineRecurrent"/>.</summary>
     internal static WrapperModel FitRecurrent(BartData covariates, IReadOnlyList<IReadOnlyList<double>> eventTimes, IReadOnlyList<double> endTime,
         BartOptions? options = null, WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null,
-        CancellationToken cancellationToken = default, bool verbose = false)
+        CancellationToken cancellationToken = default, bool verbose = false) =>
+        new(MakeRecurrent(false, covariates, eventTimes, endTime, options, wrapperOptions, numThreads, progress, cancellationToken));
+
+    /// <summary><see cref="Bart.BartMachineRecurrentNoWait"/>.</summary>
+    internal static BartMachineBuild<WrapperModel> StartRecurrent(BartData covariates, IReadOnlyList<IReadOnlyList<double>> eventTimes, IReadOnlyList<double> endTime,
+        BartOptions? options, WrapperOptions? wrapperOptions, int numThreads, bool verbose) =>
+        Building(MakeRecurrent(true, covariates, eventTimes, endTime, options, wrapperOptions, numThreads, null, default), verbose);
+
+    private static nint MakeRecurrent(bool start, BartData covariates, IReadOnlyList<IReadOnlyList<double>> eventTimes, IReadOnlyList<double> endTime,
+        BartOptions? options, WrapperOptions? wrapperOptions, int numThreads, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         (int[] offsets, double[] flat) = Histories(eventTimes);
         double[] end = endTime.ToArray();
@@ -270,45 +313,66 @@ public sealed unsafe class WrapperModel : ISavedModel
         {
             throw new ArgumentException($"there are {eventTimes.Count} histories and {end.Length} end times");
         }
-        return Fit(covariates, end.Length, options, wrapperOptions, progress, cancellationToken, ["time", "num_previous", "time_since"],
+        return Make(covariates, end.Length, options, wrapperOptions, progress, cancellationToken, ["time", "num_previous", "time_since"],
             (table, o, w, p, user, result) =>
             {
                 fixed (int* first = offsets)
                 fixed (double* times = flat, ends = end)
                 {
-                    return Native.bart_fit_recurrent(table, first, times, ends, o, w, Bart.Threads(numThreads), p, user, result);
+                    return start ? Native.bart_fit_recurrent_start(table, first, times, ends, o, w, Bart.Threads(numThreads), result)
+                        : Native.bart_fit_recurrent(table, first, times, ends, o, w, Bart.Threads(numThreads), p, user, result);
                 }
             });
     }
 
     /// <summary><see cref="Bart.BartMachineHurdle"/>.</summary>
     internal static WrapperModel FitHurdle(BartData covariates, IReadOnlyList<double> y, BartOptions? options = null, WrapperOptions? wrapperOptions = null,
-        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
+        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
+        new(MakeHurdle(false, covariates, y, options, wrapperOptions, numThreads, progress, cancellationToken));
+
+    /// <summary><see cref="Bart.BartMachineHurdleNoWait"/>.</summary>
+    internal static BartMachineBuild<WrapperModel> StartHurdle(BartData covariates, IReadOnlyList<double> y,
+        BartOptions? options, WrapperOptions? wrapperOptions, int numThreads, bool verbose) =>
+        Building(MakeHurdle(true, covariates, y, options, wrapperOptions, numThreads, null, default), verbose);
+
+    private static nint MakeHurdle(bool start, BartData covariates, IReadOnlyList<double> y,
+        BartOptions? options, WrapperOptions? wrapperOptions, int numThreads, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         double[] response = y.ToArray();
-        return Fit(covariates, response.Length, options, wrapperOptions, progress, cancellationToken, [], (table, o, w, p, user, result) =>
+        return Make(covariates, response.Length, options, wrapperOptions, progress, cancellationToken, [], (table, o, w, p, user, result) =>
         {
             fixed (double* ys = response)
             {
-                return Native.bart_fit_hurdle(table, ys, o, w, Bart.Threads(numThreads), p, user, result);
+                return start ? Native.bart_fit_hurdle_start(table, ys, o, w, Bart.Threads(numThreads), result)
+                    : Native.bart_fit_hurdle(table, ys, o, w, Bart.Threads(numThreads), p, user, result);
             }
         });
     }
 
     /// <summary><see cref="Bart.BartMachineCount"/>.</summary>
     internal static WrapperModel FitCount(BartData covariates, IReadOnlyList<double> y, BartOptions? options = null, WrapperOptions? wrapperOptions = null,
-        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default) =>
+        new(MakeCount(false, covariates, y, options, wrapperOptions, numThreads, progress, cancellationToken));
+
+    /// <summary><see cref="Bart.BartMachineCountNoWait"/>.</summary>
+    internal static BartMachineBuild<WrapperModel> StartCount(BartData covariates, IReadOnlyList<double> y,
+        BartOptions? options, WrapperOptions? wrapperOptions, int numThreads, bool verbose) =>
+        Building(MakeCount(true, covariates, y, options, wrapperOptions, numThreads, null, default), verbose);
+
+    private static nint MakeCount(bool start, BartData covariates, IReadOnlyList<double> y,
+        BartOptions? options, WrapperOptions? wrapperOptions, int numThreads, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         double[] response = y.ToArray();
         if (wrapperOptions?.Exposure is { } exposure && exposure.Count != response.Length)
         {
             throw new ArgumentException($"the exposure has {exposure.Count} values, the response {response.Length}");
         }
-        return Fit(covariates, response.Length, options, wrapperOptions, progress, cancellationToken, [], (table, o, w, p, user, result) =>
+        return Make(covariates, response.Length, options, wrapperOptions, progress, cancellationToken, [], (table, o, w, p, user, result) =>
         {
             fixed (double* ys = response)
             {
-                return Native.bart_fit_count(table, ys, o, w, Bart.Threads(numThreads), p, user, result);
+                return start ? Native.bart_fit_count_start(table, ys, o, w, Bart.Threads(numThreads), result)
+                    : Native.bart_fit_count(table, ys, o, w, Bart.Threads(numThreads), p, user, result);
             }
         });
     }

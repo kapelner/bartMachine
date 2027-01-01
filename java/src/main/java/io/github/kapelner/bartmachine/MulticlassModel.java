@@ -130,17 +130,48 @@ public final class MulticlassModel implements SavedModel {
 
     /** {@link Bart#bartMachineMulticlass}. */
     static MulticlassModel fit(DataTable data, Response response, BartOptions options, MulticlassOptions multiclassOptions, RunOptions run) {
-        MulticlassModel[] result = new MulticlassModel[1];
+        return new MulticlassModel(fitOrStart(data, response, options, multiclassOptions, run, false));
+    }
+
+    /** {@link Bart#bartMachineMulticlassNoWait}. */
+    static BartMachineBuild<MulticlassModel> start(DataTable data, Response response, BartOptions options, MulticlassOptions multiclassOptions, RunOptions run) {
+        run.refuseProgress();
+        return new BartMachineBuild<>(fitOrStart(data, response, options, multiclassOptions, run, true), run.verbose(), MulticlassModel::ofBuild);
+    }
+
+    private static MulticlassModel ofBuild(MemorySegment done) {
+        return new MulticlassModel(BartModel.modelOf(done, Native.BUILD_MULTICLASS));
+    }
+
+    /** The engine's model or, with start, its build. */
+    private static MemorySegment fitOrStart(DataTable data, Response response, BartOptions options, MulticlassOptions multiclassOptions, RunOptions run, boolean start) {
+        MemorySegment[] made = new MemorySegment[1];
         build(data, response, options, multiclassOptions, run, (table, codes, labels, k, o, m, progress, stub, arena) -> {
             if (run.verbose()) {
                 Native.message((buffer, size) -> (int) Native.MULTICLASS_FIT_MESSAGES.invokeExact(k, m, buffer, size));
             }
             MemorySegment out = arena.allocate(ADDRESS);
-            Native.call(() -> (int) Native.FIT_MULTICLASS.invokeExact(table, codes, labels, k, o, m, run.numThreads(), stub, MemorySegment.NULL, out),
-                    progress);
-            result[0] = new MulticlassModel(out.get(ADDRESS, 0));
+            Native.call(() -> start ? (int) Native.FIT_MULTICLASS_START.invokeExact(table, codes, labels, k, o, m, run.numThreads(), out)
+                    : (int) Native.FIT_MULTICLASS.invokeExact(table, codes, labels, k, o, m, run.numThreads(), stub, MemorySegment.NULL, out), progress);
+            made[0] = out.get(ADDRESS, 0);
         });
-        return result[0];
+        return made[0];
+    }
+
+    /** {@link Bart#bartMachineMulticlassCVNoWait}. */
+    static BartMachineBuild<CvFit<MulticlassModel>> startCv(DataTable data, Response response, BartOptions options, MulticlassOptions multiclassOptions,
+            CvOptions cvOptions, RunOptions run) {
+        run.refuseProgress();
+        MemorySegment[] made = new MemorySegment[1];
+        build(data, response, options, multiclassOptions, run, (table, codes, labels, k, o, m, progress, stub, arena) -> {
+            MemorySegment cv = cvOptions.forCall(data.rows(), arena);
+            made[0] = BartMachineBuild.start(arena, out -> (int) Native.FIT_MULTICLASS_CV_START.invokeExact(table, codes, labels, k, o, m, cv, run.numThreads(), out));
+        });
+        BartMachineBuild.printCrossValidates(run);
+        return new BartMachineBuild<>(made[0], run.verbose(), done -> {
+            Results stats = BartMachineBuild.stats(done);
+            return CvFit.of(ofBuild(done), stats);
+        });
     }
 
     /** {@link Bart#bartMachineMulticlassCV}. */

@@ -50,6 +50,16 @@ if (exists("bart_machine_causal")) { # 2.3.0: the models built on the fits; spar
   res$hurdle <- predict(wrapper(bart_machine_hurdle, X, pmax(0, y - 5)), X)$summary
   res$bcf <- wrapper(bart_machine_bcf, X, z, y, verbose = FALSE)$ate_draws
 }
+if ("random_intercepts" %in% names(formals(build_bart_machine))) { # 2.3.0: random intercepts, for the three kinds of response that can have them
+  grouped <- function(name, y) {
+    m <- fit(X, y, random_intercepts = "x4", num_chains = 2, num_samples = 200)
+    res[[paste0(name, "_draws")]] <<- get_linear_part(m)
+    res[[paste0(name, "_predictions")]] <<- if (is.ordered(y)) predict(m, X, type = "prob") else predict(m, X)
+  }
+  grouped("groups_regression", y)
+  grouped("groups_classification", y_class)
+  grouped("groups_ordinal", cut(y, quantile(y, 0:4 / 4), include.lowest = TRUE, ordered_result = TRUE))
+}
 if ("soft_splits" %in% names(formals(bartMachine))) { # 2.4.0: the samplers with several forests, the soft trees and cross-validation
   y_three <- cut(y, quantile(y, 0:3 / 3), labels = c("low", "mid", "high"), include.lowest = TRUE)
   three <- factor(as.character(y_three))

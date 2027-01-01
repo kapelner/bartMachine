@@ -163,7 +163,7 @@ module BartMachine
     #   side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
     #   there are as many files as samples: use it with few trees and samples. Not for more than two classes, as in R.
     # @param wait [Boolean] false returns a {BartMachineBuild} at once, while the model is built in the background: its bart_machine_progress tells how far it is,
-    #   bart_machine_stop ends it early and bart_machine_wait returns the model. Not for more than two classes that have no order, and without progress.
+    #   bart_machine_stop ends it early and bart_machine_wait returns the model. Without progress.
     # @param options see {default_options}. With `seed` and `num_chains` the model is the same on every machine and for any number of threads.
     # @return [Model, MulticlassModel, ExtendedModel, BartMachineBuild] a {MulticlassModel} if y has more than two classes (as {bart_machine_multiclass}, whose options it then takes);
     #   an {ExtendedModel} of log(y) with `response_transform: "log"`, of a quantile of y with `quantile`, and one with `nonparametric_errors: true`
@@ -171,10 +171,8 @@ module BartMachine
                      wait: true, **options)
       refuse_in_background(wait, progress)
       if multiclass?(y, classification, positive_class)
-        raise ArgumentError, "wait = FALSE does not go with a response of more than two unordered classes." unless wait
-
         refuse_illustrations if print_tree_illustrations
-        return bart_machine_multiclass(x, y, num_threads: num_threads, progress: progress, verbose: verbose, **options)
+        return bart_machine_multiclass(x, y, num_threads: num_threads, progress: progress, verbose: verbose, wait: wait, **options)
       end
 
       if of_log?(options) || !options[:quantile].nil? || options[:nonparametric_errors]

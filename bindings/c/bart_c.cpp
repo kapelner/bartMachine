@@ -479,7 +479,9 @@ std::vector<bart::AssumptionTest> tests_given(const int32_t* tests, int32_t num_
 
 }  // namespace
 
-extern "C" {
+// The functions of the interface have the C linkage that bart.h gives them. There must be no extern "C" { } around their definitions: it would also hold for the
+// functions of this file between them, which throw, and MSVC (/EHsc) takes it that a function with C linkage never does. It then leaves out the catch
+// of guarded() around their calls, and a wrong argument ends the program.
 
 const char* bart_last_error(void) { return last_error.c_str(); }
 
@@ -960,8 +962,6 @@ bart_status bart_select_variables_with_cutoffs(const bart_table* data, const dou
   });
 }
 
-}  // extern "C"
-
 namespace {
 
 template <class F>
@@ -994,8 +994,6 @@ const bart::plot::Figure& figure_of(const bart_figure* f) {
 }
 
 }  // namespace
-
-extern "C" {
 
 void bart_figure_free(bart_figure* figure) { delete figure; }
 
@@ -1188,27 +1186,40 @@ void bart_wrapper_options_default(bart_wrapper_options* o, size_t size) {
   }
 }
 
+static bart::CausalFitOptions causal_options(const bart::Table& t, const bart_options* o, const bart_wrapper_options* wo) {
+  const bart_wrapper_options w = wrapper_given(wo);
+  auto options = wrapper_fit_options<bart::CausalFitOptions>(o, w, static_cast<int>(t.columns.size()));
+  options.binary = w.binary != 0;
+  require(w.propensity >= 0 && w.propensity <= 2, "propensity must be BART_PROPENSITY_NONE, _ESTIMATED or _GIVEN");
+  options.propensity = static_cast<bart::Propensity>(w.propensity);
+  if (w.propensity == BART_PROPENSITY_GIVEN) {
+    require(w.propensity_scores != nullptr, "the propensity scores are missing");
+    options.propensity_scores.assign(w.propensity_scores, w.propensity_scores + t.num_rows);
+  }
+  options.overlap_chisq = w.overlap_chisq != 0;
+  options.overlap_cut = w.overlap_cut;
+  options.exclude_flagged = w.exclude_flagged != 0;
+  options.event_level = w.event_level != nullptr ? w.event_level : "";
+  options.sparse_covariates_only = w.sparse_covariates_only != 0;
+  return options;
+}
+
 bart_status bart_fit_causal(const bart_table* covariates, const double* treatment, const double* y, const bart_options* o,
                             const bart_wrapper_options* wo, int32_t num_threads, bart_progress progress, void* user, bart_wrapper** out) {
   return guarded([&] {
     require(out != nullptr, "there is nowhere to put the model");
     *out = nullptr;
     const bart::Table& t = table(covariates);
-    const bart_wrapper_options w = wrapper_given(wo);
-    auto options = wrapper_fit_options<bart::CausalFitOptions>(o, w, static_cast<int>(t.columns.size()));
-    options.binary = w.binary != 0;
-    require(w.propensity >= 0 && w.propensity <= 2, "propensity must be BART_PROPENSITY_NONE, _ESTIMATED or _GIVEN");
-    options.propensity = static_cast<bart::Propensity>(w.propensity);
-    if (w.propensity == BART_PROPENSITY_GIVEN) {
-      require(w.propensity_scores != nullptr, "the propensity scores are missing");
-      options.propensity_scores.assign(w.propensity_scores, w.propensity_scores + t.num_rows);
-    }
-    options.overlap_chisq = w.overlap_chisq != 0;
-    options.overlap_cut = w.overlap_cut;
-    options.exclude_flagged = w.exclude_flagged != 0;
-    options.event_level = w.event_level != nullptr ? w.event_level : "";
+    const auto options = causal_options(t, o, wo);
     *out = new bart_wrapper{bart::WrapperModel::fit_causal(t, treatment, y, options, num_threads, share_done(progress, user))};
   });
+}
+
+static bart::EventFitOptions event_options(const bart::Table& t, const bart_options* o, const bart_wrapper_options* wo) {
+  const bart_wrapper_options w = wrapper_given(wo);
+  auto options = wrapper_fit_options<bart::EventFitOptions>(o, w, static_cast<int>(t.columns.size()));
+  options.num_time_points = w.num_time_points;
+  return options;
 }
 
 bart_status bart_fit_events(const bart_table* covariates, const double* time, const int32_t* event, const bart_options* o,
@@ -1217,9 +1228,7 @@ bart_status bart_fit_events(const bart_table* covariates, const double* time, co
     require(out != nullptr, "there is nowhere to put the model");
     *out = nullptr;
     const bart::Table& t = table(covariates);
-    const bart_wrapper_options w = wrapper_given(wo);
-    auto options = wrapper_fit_options<bart::EventFitOptions>(o, w, static_cast<int>(t.columns.size()));
-    options.num_time_points = w.num_time_points;
+    const auto options = event_options(t, o, wo);
     *out = new bart_wrapper{bart::WrapperModel::fit_events(t, time, event, options, num_threads, share_done(progress, user))};
   });
 }
@@ -1231,9 +1240,7 @@ bart_status bart_fit_recurrent(const bart_table* covariates, const int32_t* offs
     require(out != nullptr, "there is nowhere to put the model");
     *out = nullptr;
     const bart::Table& t = table(covariates);
-    const bart_wrapper_options w = wrapper_given(wo);
-    auto options = wrapper_fit_options<bart::EventFitOptions>(o, w, static_cast<int>(t.columns.size()));
-    options.num_time_points = w.num_time_points;
+    const auto options = event_options(t, o, wo);
     bart::EventHistories h;
     h.offsets = offsets;
     h.event_times = event_times;
@@ -1242,17 +1249,35 @@ bart_status bart_fit_recurrent(const bart_table* covariates, const int32_t* offs
   });
 }
 
+static bart::HurdleFitOptions hurdle_options(const bart::Table& t, const bart_options* o, const bart_wrapper_options* wo) {
+  const bart_wrapper_options w = wrapper_given(wo);
+  auto options = wrapper_fit_options<bart::HurdleFitOptions>(o, w, static_cast<int>(t.columns.size()));
+  options.log_transform = w.log_transform != 0;
+  return options;
+}
+
 bart_status bart_fit_hurdle(const bart_table* covariates, const double* y, const bart_options* o, const bart_wrapper_options* wo,
                             int32_t num_threads, bart_progress progress, void* user, bart_wrapper** out) {
   return guarded([&] {
     require(out != nullptr, "there is nowhere to put the model");
     *out = nullptr;
     const bart::Table& t = table(covariates);
-    const bart_wrapper_options w = wrapper_given(wo);
-    auto options = wrapper_fit_options<bart::HurdleFitOptions>(o, w, static_cast<int>(t.columns.size()));
-    options.log_transform = w.log_transform != 0;
+    const auto options = hurdle_options(t, o, wo);
     *out = new bart_wrapper{bart::WrapperModel::fit_hurdle(t, y, options, num_threads, share_done(progress, user))};
   });
+}
+
+static bart::CountFitOptions count_options(const bart::Table& t, const bart_options* o, const bart_wrapper_options* wo) {
+  const bart_wrapper_options w = wrapper_given(wo);
+  auto options = wrapper_fit_options<bart::CountFitOptions>(o, w, static_cast<int>(t.columns.size()));
+  options.negative_binomial = w.negative_binomial != 0;
+  if (w.exposure != nullptr) {
+    options.exposure.assign(w.exposure, w.exposure + t.num_rows);
+  }
+  options.prior_sd = w.prior_sd;
+  options.dispersion_prior_a = w.dispersion_prior[0];
+  options.dispersion_prior_b = w.dispersion_prior[1];
+  return options;
 }
 
 bart_status bart_fit_count(const bart_table* covariates, const double* y, const bart_options* o, const bart_wrapper_options* wo, int32_t num_threads,
@@ -1261,15 +1286,7 @@ bart_status bart_fit_count(const bart_table* covariates, const double* y, const 
     require(out != nullptr, "there is nowhere to put the model");
     *out = nullptr;
     const bart::Table& t = table(covariates);
-    const bart_wrapper_options w = wrapper_given(wo);
-    auto options = wrapper_fit_options<bart::CountFitOptions>(o, w, static_cast<int>(t.columns.size()));
-    options.negative_binomial = w.negative_binomial != 0;
-    if (w.exposure != nullptr) {
-      options.exposure.assign(w.exposure, w.exposure + t.num_rows);
-    }
-    options.prior_sd = w.prior_sd;
-    options.dispersion_prior_a = w.dispersion_prior[0];
-    options.dispersion_prior_b = w.dispersion_prior[1];
+    const auto options = count_options(t, o, wo);
     *out = new bart_wrapper{bart::WrapperModel::fit_count(t, y, options, num_threads, share_done(progress, user))};
   });
 }
@@ -2225,6 +2242,14 @@ bart_status bart_ordinal_k_fold_cv(const bart_table* data, const int32_t* level,
   });
 }
 
+static bart::CvOptions ordinal_cv_given(const bart_cv_options* cv_options, int num_rows) {
+  bart::CvOptions cv = cv_given(cv_options, num_rows);
+  if (cv_options == nullptr) {
+    cv.loss = bart::CvLoss::ranked_probability_score;
+  }
+  return cv;
+}
+
 bart_status bart_fit_ordinal_cv(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels, const bart_options* o,
                                 const bart_extended_options* eo, const bart_cv_options* cv_options, int32_t num_threads, bart_progress progress, void* user,
                                 bart_extended** out, bart_results** stats) {
@@ -2233,10 +2258,7 @@ bart_status bart_fit_ordinal_cv(const bart_table* data, const int32_t* level, co
     require(out != nullptr, "there is nowhere to put the model");
     *out = nullptr;
     const OrdinalGiven g(data, labels, num_labels, o, eo);
-    bart::CvOptions cv = cv_given(cv_options, g.data.num_rows);
-    if (cv_options == nullptr) {
-      cv.loss = bart::CvLoss::ranked_probability_score;
-    }
+    const bart::CvOptions cv = ordinal_cv_given(cv_options, g.data.num_rows);
     bart::OrdinalCvModel m = bart::fit_ordinal_cv(g.data, level, g.options, cv, num_threads, share_done(progress, user));
     auto model = std::make_unique<bart_extended>(bart_extended{std::move(m.model)});
     if (stats != nullptr) {
@@ -2397,31 +2419,36 @@ void bart_bcf_options_default(bart_options* o, size_t options_size, bart_bcf_opt
   }
 }
 
+static bart::BcfFitOptions bcf_given(const bart::Table& t, const bart_options* o, const bart_bcf_options* bo) {
+  bart_bcf_options b;
+  bart_bcf_options_default(nullptr, 0, &b, sizeof b);
+  if (bo != nullptr) {
+    require(bo->size >= FIRST_SIZE_OF_BCF_OPTIONS && bo->size <= 100000, "the options of the causal forest were not made by bart_bcf_options_default()");
+    std::memcpy(&b, bo, std::min(bo->size, sizeof b));
+  }
+  bart::BcfFitOptions f;
+  static_cast<bart::FitOptions&>(f) = options(o, static_cast<int>(t.columns.size()));
+  f.num_effect_trees = b.num_effect_trees;
+  f.effect_alpha = b.effect_alpha;
+  f.effect_beta = b.effect_beta;
+  f.effect_k = b.effect_k;
+  if (b.propensity_scores != nullptr) {
+    f.propensity_scores.assign(b.propensity_scores, b.propensity_scores + std::max(0, t.num_rows));
+  }
+  f.overlap_chisq = b.overlap_chisq != 0;
+  f.overlap_cut = b.overlap_cut;
+  f.exclude_flagged = b.exclude_flagged != 0;
+  f.conf_level = b.conf_level;
+  return f;
+}
+
 bart_status bart_fit_bcf(const bart_table* covariates, const double* treatment, const double* y, const bart_options* o, const bart_bcf_options* bo,
                          int32_t num_threads, bart_progress progress, void* user, bart_bcf** out) {
   return guarded([&] {
     require(out != nullptr, "there is nowhere to put the model");
     *out = nullptr;
     const bart::Table& t = table(covariates);
-    bart_bcf_options b;
-    bart_bcf_options_default(nullptr, 0, &b, sizeof b);
-    if (bo != nullptr) {
-      require(bo->size >= FIRST_SIZE_OF_BCF_OPTIONS && bo->size <= 100000, "the options of the causal forest were not made by bart_bcf_options_default()");
-      std::memcpy(&b, bo, std::min(bo->size, sizeof b));
-    }
-    bart::BcfFitOptions f;
-    static_cast<bart::FitOptions&>(f) = options(o, static_cast<int>(t.columns.size()));
-    f.num_effect_trees = b.num_effect_trees;
-    f.effect_alpha = b.effect_alpha;
-    f.effect_beta = b.effect_beta;
-    f.effect_k = b.effect_k;
-    if (b.propensity_scores != nullptr) {
-      f.propensity_scores.assign(b.propensity_scores, b.propensity_scores + std::max(0, t.num_rows));
-    }
-    f.overlap_chisq = b.overlap_chisq != 0;
-    f.overlap_cut = b.overlap_cut;
-    f.exclude_flagged = b.exclude_flagged != 0;
-    f.conf_level = b.conf_level;
+    const bart::BcfFitOptions f = bcf_given(t, o, bo);
     *out = new bart_bcf{bart::BcfModel::fit(t, treatment, y, f, num_threads, share_done(progress, user))};
   });
 }
@@ -2755,6 +2782,94 @@ bart_status bart_fit_ordinal_start(const bart_table* data, const int32_t* level,
   });
 }
 
+// Starts a build with start(table), which returns a bart::ModelBuild
+static bart_status started(const bart_table* data, bart_build** out, const std::function<bart::ModelBuild(const bart::Table&)>& start) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the build");
+    *out = nullptr;
+    *out = new bart_build{start(table(data))};
+  });
+}
+
+bart_status bart_fit_causal_start(const bart_table* covariates, const double* treatment, const double* y, const bart_options* o, const bart_wrapper_options* wo,
+                                  int32_t num_threads, bart_build** out) {
+  return started(covariates, out, [&](const bart::Table& t) { return bart::ModelBuild::fit_causal(t, treatment, y, causal_options(t, o, wo), num_threads); });
+}
+
+bart_status bart_fit_events_start(const bart_table* covariates, const double* time, const int32_t* event, const bart_options* o, const bart_wrapper_options* wo,
+                                  int32_t num_threads, bart_build** out) {
+  return started(covariates, out, [&](const bart::Table& t) { return bart::ModelBuild::fit_events(t, time, event, event_options(t, o, wo), num_threads); });
+}
+
+bart_status bart_fit_hurdle_start(const bart_table* covariates, const double* y, const bart_options* o, const bart_wrapper_options* wo,
+                                  int32_t num_threads, bart_build** out) {
+  return started(covariates, out, [&](const bart::Table& t) { return bart::ModelBuild::fit_hurdle(t, y, hurdle_options(t, o, wo), num_threads); });
+}
+
+bart_status bart_fit_count_start(const bart_table* covariates, const double* y, const bart_options* o, const bart_wrapper_options* wo,
+                                 int32_t num_threads, bart_build** out) {
+  return started(covariates, out, [&](const bart::Table& t) { return bart::ModelBuild::fit_count(t, y, count_options(t, o, wo), num_threads); });
+}
+
+bart_status bart_fit_recurrent_start(const bart_table* covariates, const int32_t* offsets, const double* event_times, const double* end_time, const bart_options* o,
+                                     const bart_wrapper_options* wo, int32_t num_threads, bart_build** out) {
+  return started(covariates, out, [&](const bart::Table& t) {
+    return bart::ModelBuild::fit_recurrent(t, {offsets, event_times, end_time}, event_options(t, o, wo), num_threads);
+  });
+}
+
+bart_status bart_fit_bcf_start(const bart_table* covariates, const double* treatment, const double* y, const bart_options* o, const bart_bcf_options* bo,
+                               int32_t num_threads, bart_build** out) {
+  return started(covariates, out, [&](const bart::Table& t) { return bart::ModelBuild::fit_bcf(t, treatment, y, bcf_given(t, o, bo), num_threads); });
+}
+
+bart_status bart_fit_multiclass_start(const bart_table* data, const int32_t* y, const char* const* class_labels, int32_t num_classes, const bart_options* o,
+                                      const bart_multiclass_options* mo, int32_t num_threads, bart_build** out) {
+  return started(data, out, [&](const bart::Table& t) {
+    return bart::ModelBuild::fit_multiclass(t, y, labels_of(class_labels, num_classes), multiclass_given(o, mo, static_cast<int>(t.columns.size())), num_threads);
+  });
+}
+
+bart_status bart_fit_cv_start(const bart_table* data, const double* y, const bart_options* o, const bart_cv_options* cv_options, int32_t num_threads,
+                              bart_build** out) {
+  return started(data, out, [&](const bart::Table& t) {
+    return bart::ModelBuild::fit_cv(t, y, options(o, static_cast<int>(t.columns.size())), cv_given(cv_options, t.num_rows), num_threads);
+  });
+}
+
+bart_status bart_fit_extended_cv_start(const bart_table* data, const double* y, const bart_options* o, const bart_cv_options* cv_options, int32_t num_threads,
+                                       bart_build** out) {
+  return started(data, out, [&](const bart::Table& t) {
+    bart::ExtendedFitOptions given;
+    static_cast<bart::FitOptions&>(given) = options(o, static_cast<int>(t.columns.size()));
+    require(given.log_response, "none of the parts that are cross-validated is used: this is for response_transform = \"log\"");
+    return bart::ModelBuild::fit_regression_cv(t, y, given, cv_given(cv_options, t.num_rows), num_threads);
+  });
+}
+
+bart_status bart_fit_regression_cv_start(const bart_table* data, const double* y, const bart_options* o, const bart_extended_options* eo,
+                                         const bart_cv_options* cv_options, int32_t num_threads, bart_build** out) {
+  return started(data, out, [&](const bart::Table& t) {
+    return bart::ModelBuild::fit_regression_cv(t, y, extended_given(o, eo, nullptr, 2, t), cv_given(cv_options, t.num_rows), num_threads);
+  });
+}
+
+bart_status bart_fit_ordinal_cv_start(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels, const bart_options* o,
+                                      const bart_extended_options* eo, const bart_cv_options* cv_options, int32_t num_threads, bart_build** out) {
+  return started(data, out, [&](const bart::Table& t) {
+    const OrdinalGiven g(data, labels, num_labels, o, eo);
+    return bart::ModelBuild::fit_ordinal_cv(t, level, g.options, ordinal_cv_given(cv_options, t.num_rows), num_threads);
+  });
+}
+
+bart_status bart_fit_multiclass_cv_start(const bart_table* data, const int32_t* y, const char* const* class_labels, int32_t num_classes, const bart_options* o,
+                                         const bart_multiclass_options* mo, const bart_cv_options* cv_options, int32_t num_threads, bart_build** out) {
+  return started(data, out, [&](const bart::Table& t) {
+    return bart::ModelBuild::fit_multiclass_cv(t, y, labels_of(class_labels, num_classes), multiclass_given(o, mo, static_cast<int>(t.columns.size())),
+                                               cv_given(cv_options, t.num_rows), num_threads);
+  });
+}
+
 void bart_build_free(bart_build* build) { delete build; }
 
 static const bart::ModelBuild& checked_build(const bart_build* build) {
@@ -2767,6 +2882,34 @@ bart_status bart_build_progress(const bart_build* build, bart_results** out) {
     clear(out);
     require(out != nullptr, "there is nowhere to put the progress");
     put_results(checked_build(build).progress(), out);
+  });
+}
+
+bart_status bart_build_progress_convergence(const bart_build* build, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    require(out != nullptr, "there is nowhere to put the progress");
+    put_results(checked_build(build).progress(true), out);
+  });
+}
+
+bart_status bart_build_progress_draws(const bart_build* build, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    require(out != nullptr, "there is nowhere to put the progress");
+    put_results(checked_build(build).progress(true, true), out);
+  });
+}
+
+bart_status bart_plot_build(const bart_results* progress, bart_figure** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the figure");
+    *out = nullptr;
+    require(progress != nullptr, "there is no progress");
+    bart::plot::Figure figure = bart::plot::build_draws(progress->results);
+    if (!figure.panels.empty()) {
+      *out = new bart_figure{std::move(figure)};
+    }
   });
 }
 
@@ -2797,6 +2940,7 @@ bart_status bart_build_wait(const bart_build* build, double seconds, int32_t* do
   });
 }
 
+int32_t bart_build_kind(const bart_build* build) { return build != nullptr ? static_cast<int32_t>(build->build.kind()) : -1; }
 int32_t bart_build_is_extended(const bart_build* build) { return build != nullptr && build->build.is_extended() ? 1 : 0; }
 
 bart_status bart_build_model(const bart_build* build, bart_model** out) {
@@ -2812,6 +2956,38 @@ bart_status bart_build_extended(const bart_build* build, bart_extended** out) {
     require(out != nullptr, "there is nowhere to put the model");
     *out = nullptr;
     *out = new bart_extended{checked_build(build).extended_model()};
+  });
+}
+
+bart_status bart_build_multiclass(const bart_build* build, bart_multiclass** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the model");
+    *out = nullptr;
+    *out = new bart_multiclass{checked_build(build).multiclass_model()};
+  });
+}
+
+bart_status bart_build_wrapper(const bart_build* build, bart_wrapper** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the model");
+    *out = nullptr;
+    *out = new bart_wrapper{checked_build(build).wrapper_model()};
+  });
+}
+
+bart_status bart_build_bcf(const bart_build* build, bart_bcf** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the model");
+    *out = nullptr;
+    *out = new bart_bcf{checked_build(build).bcf_model()};
+  });
+}
+
+bart_status bart_build_stats(const bart_build* build, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    require(out != nullptr, "there is nowhere to put the statistics");
+    put_results(checked_build(build).stats(), out);
   });
 }
 
@@ -2844,8 +3020,6 @@ void bart_check_options_default(bart_check_options* o, size_t size) {
     std::memcpy(o, &all, all.size);
   }
 }
-
-}  // extern "C"
 
 namespace {
 
@@ -2934,8 +3108,6 @@ const bart::Results& check_given(const bart_results* check) {
 
 }  // namespace
 
-extern "C" {
-
 bart_status bart_check_calibration(int32_t type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads, bart_progress progress,
                                    void* user, bart_results** out) {
   return checked_model(bart::check_calibration, type, model, training, options, num_threads, progress, user, out);
@@ -2988,8 +3160,6 @@ int32_t bart_num_check_figures(const bart_results* check) {
 bart_status bart_plot_check(const bart_results* check, int32_t which, bart_figure** out) {
   return make_figure(out, [&] { return bart::check_figure(check_given(check), which); });
 }
-
-}  // extern "C"
 
 #ifdef _WIN32
 // Last in this file, since the macros of windows.h get in the way of C++

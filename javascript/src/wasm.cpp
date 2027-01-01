@@ -558,6 +558,7 @@ O wrapper_options_of(const val& given, const val& wrapper) {
     take("overlap_cut", o.overlap_cut);
     take("exclude_flagged", o.exclude_flagged);
     take("event_level", o.event_level);
+    take("sparse_covariates_only", o.sparse_covariates_only);
   }
   if constexpr (std::is_same_v<O, bart::EventFitOptions>) {
     take("num_time_points", o.num_time_points);
@@ -589,6 +590,7 @@ val default_wrapper_options() {
   out.set("overlap_cut", c.overlap_cut);
   out.set("exclude_flagged", c.exclude_flagged);
   out.set("event_level", c.event_level);
+  out.set("sparse_covariates_only", c.sparse_covariates_only);
   out.set("num_time_points", e.num_time_points);
   out.set("log_transform", h.log_transform);
   const bart::CountFitOptions n;

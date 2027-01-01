@@ -181,3 +181,97 @@ func TestBackgroundContextsAndClosing(t *testing.T) {
 		}
 	}
 }
+
+func watched[M marshaler](t *testing.T, name string, ofSigsq bool, b *BartMachineBuild[M], fit func() (M, error)) {
+	t.Helper()
+	var seen []*BuildProgress
+	last := must(b.BartMachineWatch(context.Background(), 100*time.Millisecond, func(now *BuildProgress) error { // the build may have ended before the first look
+		seen = append(seen, now)
+		return nil
+	}))(t)
+	if !last.Done || last.Failed || last.NumSamplesCompleted != 300 || len(seen) == 0 || seen[len(seen)-1] != last || last.Figure == nil {
+		t.Fatalf("%s: progress %+v of %d", name, last, len(seen))
+	}
+	d, n := last.Draws, 2*(last.NumIterations+1)
+	if len(d.Chain) != n || len(d.Iteration) != n || len(d.NumLeaves) != n || d.Chain[0] != 1 || d.Iteration[0] != 0 || d.Chain[n-1] != 2 || d.Iteration[n-1] != last.NumIterations {
+		t.Errorf("%s: %d draws of %d", name, len(d.Chain), n)
+	}
+	title := "Number of Leaves by MCMC Iteration"
+	if ofSigsq {
+		title = "Sigsq by MCMC Iteration"
+	}
+	if (d.Sigsq != nil) != ofSigsq || !strings.Contains(string(must(last.Figure.JSON())(t)), title) {
+		t.Errorf("%s: not of %s", name, title)
+	}
+	if png := must(last.Figure.PNG(400, 300, 1))(t); string(png[1:4]) != "PNG" {
+		t.Errorf("%s: no PNG file", name)
+	}
+	sameModel(t, name, must(b.BartMachineWait(context.Background()))(t), must(fit())(t))
+	if !must(b.BartMachineWatch(context.Background(), 5*time.Second, nil))(t).Done { // after the end: one look, whatever the delay
+		t.Errorf("%s: not done", name)
+	}
+}
+
+func TestBackgroundWatched(t *testing.T) {
+	ctx := context.Background()
+	x, y := backgroundData()
+	o := backgroundOptions(func(o *Options) { o.NumSamples = 300 })
+	noise := extendedWith(func(e *ExtendedOptions) { e.Heteroskedastic = true })
+	classes, levels, order := make([]string, len(y)), make([]string, len(y)), []string{"low", "mid", "high"}
+	for i, v := range y {
+		classes[i], levels[i] = "low", "mid"
+		if v > 4 {
+			classes[i] = "high"
+		}
+		if v < 3 {
+			levels[i] = "low"
+		} else if v >= 5 {
+			levels[i] = "high"
+		}
+	}
+	watched(t, "regression", true, must(BartMachineNoWait(x, Values(y), o))(t), func() (*Model, error) { return BartMachine(ctx, x, Values(y), o) })
+	watched(t, "classes", false, must(BartMachineNoWait(x, Classes(classes), o))(t), func() (*Model, error) { return BartMachine(ctx, x, Classes(classes), o) })
+	watched(t, "heteroskedastic", false, must(BartMachineExtendedNoWait(x, Values(y), o, noise))(t), func() (*ExtendedModel, error) { return BartMachineExtended(ctx, x, Values(y), o, noise) })
+	watched(t, "ordinal", false, must(BartMachineOrdinalNoWait(x, levels, order, o, nil))(t),
+		func() (*ExtendedModel, error) { return BartMachineOrdinal(ctx, x, levels, order, o, nil) })
+
+	b := must(BartMachineNoWait(x, Values(y), backgroundOptions(func(o *Options) { o.NumSamples = longRun })))(t)
+	untilSamples(t, b)
+	calls, enough := 0, errors.New("enough")
+	count := func(*BuildProgress) error {
+		if calls++; calls == 4 {
+			return enough
+		}
+		return nil
+	}
+	if now := must(b.BartMachineWatch(ctx, 0, count))(t); calls != 1 || now.Done || now.Convergence == nil || len(now.Draws.Chain) < 20 {
+		t.Errorf("one look: %d calls", calls)
+	}
+	if p := must(b.BartMachineProgress())(t); p.Draws != nil || p.Figure != nil {
+		t.Error("the progress has draws")
+	}
+	if now, err := b.BartMachineWatch(ctx, 100*time.Millisecond, count); err != enough || calls != 4 || now == nil {
+		t.Errorf("an error of the function: %v after %d calls", err, calls)
+	}
+	soon, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	if _, err := b.BartMachineWatch(soon, time.Minute, nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Error("the watching ended with", err)
+	}
+	if p := must(b.BartMachineProgress())(t); p.Done || p.Stopped {
+		t.Error("the build ended with the watching")
+	}
+	for _, wrong := range []time.Duration{-1, time.Millisecond} {
+		if _, err := b.BartMachineWatch(ctx, wrong, nil); err == nil || !strings.Contains(err.Error(), "delay") {
+			t.Error(wrong, err)
+		}
+	}
+	b.Close()
+	if _, err := b.BartMachineWatch(ctx, 0, nil); !errors.Is(err, ErrBuildClosed) {
+		t.Error("closed:", err)
+	}
+	several := must(BartMachineMulticlassNoWait(x, levels, backgroundOptions(nil), nil))(t)
+	if _, err := several.BartMachineWatch(ctx, 0, nil); err == nil || !strings.Contains(err.Error(), "There is nothing to plot: this kind of model does not show its draws while it is built.") {
+		t.Error("several forests:", err)
+	}
+}

@@ -259,6 +259,18 @@ public final class WrapperOptions {
         }
 
         /**
+         * Causal effects: the sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share 1 / (number of covariates + 2) of the splits each.
+         * For observational studies with a numeric response and many covariates of which few are expected to matter; it cannot be combined with {@code sparse(false)} or
+         * {@code addedWeights}.
+         *
+         * @param sparseCovariatesOnly whether to use it; not by default
+         * @return this builder
+         */
+        public Builder sparseCovariatesOnly(boolean sparseCovariatesOnly) {
+            return set("sparse_covariates_only", sparseCovariatesOnly ? 1 : 0);
+        }
+
+        /**
          * Causal effects: for display, the level of a binary response that is coded 1.
          *
          * @param level the level

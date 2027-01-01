@@ -10,7 +10,7 @@ bg_fit(; y = BG.y, o...) = bart_machine(BG.X, y; BG_OPTIONS..., o...)
 bg_extended(; o...) = bart_machine_extended(BG.X, BG.y; BG_OPTIONS..., o...)
 function until_samples(build, num = 5)
     give_up = time() + 60
-    while bart_machine_progress(build).num_samples_completed < num && time() < give_up
+    while bart_machine_progress(build; convergence = false).num_samples_completed < num && time() < give_up
         sleep(0.01)
     end
 end
@@ -83,11 +83,50 @@ end
         @test string(build) == "BartMachineBuild (closed)"
     end
     @test seconds < 60
-    @test_throws "unordered classes" bg_fit(; y = repeat(["a", "b", "c"], 40), wait = false)
     @test_throws "progress and stop" bg_fit(; wait = false, progress = _ -> true)
     @test_throws "progress and stop" bg_fit(; wait = false, stop = StopFlag())
-    @test_throws "wait" bart_machine_cv(BG.X, BG.y; wait = false)
     @test_throws "wait" k_fold_cv(BG.X, BG.y; wait = false)
     @test_throws ArgumentError bg_fit(; num_trees = 0, wait = false)  # at the start
     @test_throws "complete already" bart_machine_wait(bg_fit())
+end
+
+@testset "background: watching" begin
+    for (f, quantity) in ((bg_fit, :sigsq), ((; o...) -> bg_fit(; y = BG.binary, o...), :num_leaves), ((; o...) -> bg_extended(; heteroskedastic = true, o...), :num_leaves),
+            ((; o...) -> bart_machine_ordinal(BG.X, BG.levels, ["low", "mid", "high"]; BG_OPTIONS..., o...), :num_leaves))
+        build = f(; num_samples = 300, wait = false)
+        seen = []
+        last = bart_machine_watch(now -> push!(seen, now), build; time_delay_in_seconds = 0.1)  # the build may have ended before the first look
+        @test last.done && !last.failed && last.num_samples_completed == 300
+        @test !isempty(seen) && seen[end] === last && all(now -> now.figure isa BartMachine.Figure, seen)
+        @test keys(last.draws) == (quantity == :sigsq ? (:chain, :iteration, :sigsq, :num_leaves) : (:chain, :iteration, :num_leaves))
+        @test length(last.draws.chain) == 2 * (last.num_iterations + 1) && sort(unique(last.draws.chain)) == [1, 2]
+        panel = only(description(last.figure)["panels"])
+        @test panel["title"] == (quantity == :sigsq ? "Sigsq by MCMC Iteration" : "Number of Leaves by MCMC Iteration")
+        @test panel["layers"][1]["y"] == last.draws[quantity][last.draws.chain .== 1]
+        @test png_bytes(last.figure)[2:4] == b"PNG"
+        @test bytes(bart_machine_wait(build)) == bytes(f(; num_samples = 300))
+        @test bart_machine_watch(build).done  # after the end: one look, whatever the delay
+    end
+
+    build = bg_fit(; num_samples = BG_LONG, wait = false)
+    until_samples(build)
+    calls = Ref(0)
+    now = bart_machine_watch(_ -> (calls[] += 1), build; time_delay_in_seconds = nothing)
+    @test calls[] == 1 && !now.done && maximum(now.draws.iteration) >= 20 && now.convergence !== nothing
+    @test !haskey(bart_machine_progress(build), :draws)
+    @test occursin("draws after the burn-in", bg_printed(() -> bart_machine_watch(build; time_delay_in_seconds = nothing, verbose = true)))
+    bart_machine_watch(_ -> (calls[] += 1; calls[] < 4), build; time_delay_in_seconds = 0.1)  # false ends the watching
+    @test calls[] == 4
+    @test_throws "enough" bart_machine_watch(_ -> error("enough"), build)
+    @test !bart_machine_progress(build).done && !bart_machine_progress(build).stopped  # and not the build
+    close(build)
+    build = bg_fit(; wait = false)  # not the long one: after a stop the convergence is that of all its draws, which takes long
+    model = bart_machine_wait(build)
+    @test bart_machine_watch(build; time_delay_in_seconds = nothing).draws.sigsq == vec(sigsq_record(model))
+    for wrong in (0, 0.05, -1, Inf, NaN)
+        @test_throws "time_delay_in_seconds" bart_machine_watch(build; time_delay_in_seconds = wrong)
+    end
+    several = bg_fit(; y = BG.levels, wait = false)  # of several forests
+    @test_throws "There is nothing to plot: this kind of model does not show its draws while it is built." bart_machine_watch(several; time_delay_in_seconds = nothing)
+    @test_throws "complete already" bart_machine_watch(model)
 end

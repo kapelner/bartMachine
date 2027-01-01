@@ -47,6 +47,13 @@ impl Figure {
         NonNull::new(figure).map(Figure).ok_or_else(|| Error::Failed("the engine gave no figure".into()))
     }
 
+    /// `None` if the engine gives no figure, as there is nothing to draw
+    pub(crate) fn if_any(build: impl FnOnce(*mut *mut ffi::bart_figure) -> ffi::bart_status) -> Result<Option<Self>> {
+        let mut figure = std::ptr::null_mut();
+        check(build(&mut figure))?;
+        Ok(NonNull::new(figure).map(Figure))
+    }
+
     /// The pixels: `width * height` times red, green, blue and alpha, row by row from the top. `scale` enlarges text, marks and lines: 1, or 2 for
     /// screens of high density.
     pub fn render(&self, width: u32, height: u32, scale: f64) -> Result<Vec<u8>> {

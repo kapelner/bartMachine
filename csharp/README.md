@@ -73,18 +73,29 @@ label's probability. They compare models by the ranked probability score (`CvLos
 
 ## Building in the background
 
-R's `bartMachine(wait = FALSE)` is `Bart.BartMachineNoWait` (and `BartMachineExtendedNoWait`, `BartMachineOrdinalNoWait`), as it returns another type: a `BartMachineBuild`, at once, while
-threads of the engine build the model.
+R's `wait = FALSE` is a method of its own, as it returns another type: `Bart.BartMachineNoWait` returns a `BartMachineBuild` at once, while threads of the engine build the model.
+Every kind of model has one: `BartMachineExtendedNoWait`, `BartMachineOrdinalNoWait`, `BartMachineMulticlassNoWait`, `BartMachineCausalNoWait`, `BartMachineBcfNoWait`,
+`BartMachineSurvivalNoWait`, `BartMachineCompetingRisksNoWait`, `BartMachineRecurrentNoWait`, `BartMachineHurdleNoWait` and `BartMachineCountNoWait`, and the cross-validations
+`BartMachineCVNoWait`, `BartMachineMulticlassCVNoWait` and `BartMachineExtendedCVNoWait`, whose builds give a `CvFit`.
 
 ```csharp
 using var build = Bart.BartMachineNoWait(x, y, options);
 double share = build.BartMachineProgress().Progress;      // also NumSamplesCompleted, TimeRemainingEstimate; Console.WriteLine(build)
+build.BartMachineWatch(1, now => { now.Figure!.SavePng("build.png", 800, 550); return true; });   // plots of the draws until the build has ended, see below
 build.BartMachineStop();                                  // enough: use the draws that there are
 using BartModel model = build.BartMachineWait();          // its cancellation token ends the waiting, not the build
 ```
 
-A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
-`BartMachineWait` throws. Disposing of a build gives it up. Not for three or more unordered classes, cross-validation, causal forests and the models built on the fits.
+A stopped model has the draws made after the burn-in, the same number from every chain and in all of its forests: it is the model that a run with its samples and chains gives. Stopped in the
+burn-in, while the propensity scores of a causal model are estimated or during a cross-validation there is no model, and `BartMachineWait` throws. Disposing of a build gives it up.
+
+For plain, extended and ordinal models the progress also has `Convergence`, the split R-hat and the effective sample sizes of the draws so far, and `SamplingError`, that of the mean prediction.
+They can take a second or two when there are many draws: a loop that only looks whether the build is done calls `BartMachineProgress(false)`. For models with several forests `Models` names
+them and `IterationsByModel` has a column for each; `CrossValidated` is the share of a cross-validation that is done (null without one).
+
+`BartMachineWatch`, R's `bart_machine_watch()`, plots the draws of these models while they are made: sigma^2, or the number of leaves, of every chain by iteration. The function that it is given gets
+the plot, a `Figure`, with the progress and the draws, at every plot until the build has ended, or it returns `false`: to show it in a window or to write a file again and again. With `null`
+instead of the seconds between two plots there is one. It returns the last progress, with its `Figure` and `Draws`.
 
 ## Cross-validation as in R, and R's messages
 

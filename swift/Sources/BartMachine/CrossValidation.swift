@@ -397,14 +397,20 @@ extension Bart {
         guard extendedOptions?.heteroskedastic != true else { throw BartError.invalidArgument("heteroskedastic is for regression: it needs a numeric response") }
     }
 
-    /// `bartMachineCV()` of a regression whose models may be heteroskedastic: the model is a `BartModel` or an `ExtendedModel`.
-    static func regressionCrossValidated(_ data: DataTable, _ response: Response, _ options: BartOptions, _ extendedOptions: ExtendedOptions, _ cvOptions: CvOptions,
-                                         _ run: RunOptions) throws -> CvFit<SavedModel> {
+    /// Models that are all heteroskedastic, as the engine wants them: as a cross-validation that tries only these.
+    static func heteroskedasticAsTried(_ extendedOptions: ExtendedOptions, _ cvOptions: CvOptions) throws -> (ExtendedOptions, CvOptions) {
         var parts = extendedOptions, tries = cvOptions
         if parts.heteroskedastic {
             guard tries.heteroskedasticCvs == nil else { throw BartError.invalidArgument("give heteroskedasticCvs or heteroskedastic, not both") }
             (parts.heteroskedastic, tries.heteroskedasticCvs) = (false, [true])  // where the messages look for it too
         }
+        return (parts, tries)
+    }
+
+    /// `bartMachineCV()` of a regression whose models may be heteroskedastic: the model is a `BartModel` or an `ExtendedModel`.
+    static func regressionCrossValidated(_ data: DataTable, _ response: Response, _ options: BartOptions, _ extendedOptions: ExtendedOptions, _ cvOptions: CvOptions,
+                                         _ run: RunOptions) throws -> CvFit<SavedModel> {
+        let (parts, tries) = try heteroskedasticAsTried(extendedOptions, cvOptions)
         return try parts.withCOptions(y: response.values, rows: data.rowCount) { e in
             var isExtended = false
             let fit: CvFit<SavedModel> = try crossValidated(data, response, options, tries, run, fit: { table, y, o, cv, threads, progress, user, handle, stats in

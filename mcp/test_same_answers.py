@@ -88,6 +88,7 @@ FITS = {
     "multiclass, sequential": ("fit_model", dict(data=data("kind"), response="kind", num_chains=1, multiclass_method="sequential", class_order=["mid", "low", "top"])),
     "multiclass, logit": ("fit_model", dict(data=data("kind"), response="kind", num_chains=2, multiclass_method="logit")),
     "causal": ("fit_causal", dict(data=data("z", "y"), response="y", treatment="z", num_chains=1)),
+    "causal, sparse covariates": ("fit_causal", dict(data=data("z", "y"), response="y", treatment="z", num_chains=1, sparse_covariates_only=True)),
     "causal, binary": ("fit_causal", dict(data=data("z", "label"), response="label", treatment="z", num_chains=1, propensity=False, conf_level=0.9)),
     "survival": ("fit_survival", dict(data=data("time", "event"), time="time", event="event", num_chains=1)),
     "competing risks": ("fit_survival", dict(data=data("time", "cause"), time="time", event="cause", num_chains=1, num_time_points=5)),

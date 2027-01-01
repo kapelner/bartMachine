@@ -219,6 +219,41 @@ static void text_of(const bart_build* build, int32_t whole, char* text, size_t s
   bart_results_free(r);
 }
 
+/* One look of a watch: the progress with the draws so far, which are whole, and the figure of them (*drawn: 0 if no chain has begun). Whether the build is done */
+static int look(const bart_build* build, int kind, int num_burn_in, int* drawn) {
+  bart_results* r;
+  bart_figure* f;
+  OK(bart_build_progress_draws(build, &r));
+  const int32_t chain = bart_results_index(r, "draws_chain"), iteration = bart_results_index(r, "draws_iteration"), leaves = bart_results_index(r, "draws_num_leaves");
+  const int32_t sigsq = bart_results_index(r, "draws_sigsq"), burn_in = bart_results_index(r, "draws_num_burn_in");
+  CHECK(chain >= 0 && iteration >= 0 && leaves >= 0 && burn_in >= 0 && bart_results_values(r, burn_in)[0] == num_burn_in);
+  const int64_t n = bart_results_length(r, chain);
+  CHECK(bart_results_length(r, iteration) == n && bart_results_length(r, leaves) == n);
+  CHECK((sigsq >= 0) == (n > 0 && kind != CLASSES && kind != HETEROSKEDASTIC && kind != ORDINAL));
+  for (int64_t i = 0; i < n; i++) {
+    const double c = bart_results_values(r, chain)[i], t = bart_results_values(r, iteration)[i];
+    CHECK(i == 0 ? c >= 1 && t == 0 : (c == bart_results_values(r, chain)[i - 1] && t == bart_results_values(r, iteration)[i - 1] + 1) ||
+                                          (c > bart_results_values(r, chain)[i - 1] && t == 0));
+    CHECK(bart_results_values(r, leaves)[i] >= 10 && (sigsq < 0 || bart_results_values(r, sigsq)[i] > 0));
+  }
+  CHECK(bart_results_index(r, "convergence_quantity") >= 0);
+  OK(bart_plot_build(r, &f));
+  *drawn = f != NULL;
+  CHECK(*drawn == (n > 0));
+  if (f) {
+    size_t size = 0;
+    OK(bart_figure_json(f, NULL, &size));
+    char* json = malloc(size);
+    OK(bart_figure_json(f, json, &size));
+    CHECK(strstr(json, sigsq >= 0 ? "\"Sigsq by MCMC Iteration\"" : "\"Number of Leaves by MCMC Iteration\"") && strstr(json, "\"subtitle\":\"Split R-hat"));
+    free(json);
+    bart_figure_free(f);
+  }
+  const int done = bart_results_values(r, bart_results_index(r, "done"))[0] == 1;
+  bart_results_free(r);
+  return done;
+}
+
 int main(void) {
   char text[1000];
   int32_t was_running = -1;
@@ -247,12 +282,28 @@ int main(void) {
     same_and_free(kind, built, run(kind, settings(41, 2), NULL));
   }
 
+  /* watched until it is done: the model of a build that nobody watched */
+  for (int kind = 0; kind < NUM_KINDS; kind++) {
+    int drawn = 0;
+    run(kind, settings(300, 2), &build);
+    while (!look(build, kind, 20, &drawn)) {
+      OK(bart_build_wait(build, 0.002, NULL));
+    }
+    CHECK(drawn);
+    CHECK(look(build, kind, 20, &drawn) && drawn); /* also one look at a build that has ended */
+    same_and_free(kind, wait_for(build), run(kind, settings(300, 2), NULL));
+    bart_build_free(build);
+  }
+  CHECK(bart_build_progress_draws(NULL, NULL) == BART_INVALID && bart_plot_build(NULL, NULL) == BART_INVALID);
+
   /* a stopped model is that of a shorter run */
   for (int kind = 0; kind < NUM_KINDS; kind++) {
     bart_options o = settings(LONG_RUN, 1);
     o.thin = 1 + kind % 2;
     run(kind, o, &build);
     until_samples(build, 5);
+    int drawn = 0;
+    CHECK(!look(build, kind, 20, &drawn) && drawn);
     text_of(build, 1, text, sizeof text);
     CHECK(strstr(text, "A bartMachine model built in the background") == text && strstr(text, "Estimated time until completion"));
     CHECK(progress_of(build, "done") == 0 && progress_of(build, "progress") > 0 && progress_of(build, "progress") < 1);

@@ -2,6 +2,7 @@
 #include "bart_rng.h"
 
 #include "bart_elementary.h"
+#include "bart_math.h"
 
 #include <atomic>
 #include <chrono>
@@ -66,6 +67,37 @@ double Rng::ln_gamma(double shape) {
   const double g = std_gamma(shape + 1);
   const double u = uniform();
   return portable_log(g) + portable_log(u) / shape;
+}
+
+double Rng::poisson(double mean) {
+  if (!(mean > 0)) {
+    return 0;
+  }
+  if (mean < 10) {
+    const double u = uniform();
+    double probability = portable_exp(-mean), sum = probability, count = 0;
+    while (u > sum && count < 1000) {  // far beyond every quantile that a double can name
+      count++;
+      probability *= mean / count;
+      sum += probability;
+    }
+    return count;
+  }
+  const double ln_mean = portable_log(mean), b = 0.931 + 2.53 * std::sqrt(mean), a = -0.059 + 0.02483 * b;
+  const double ln_inverse_alpha = portable_log(1.1239 + 1.1328 / (b - 3.4)), v_r = 0.9277 - 3.6224 / (b - 2);
+  while (true) {
+    const double u = uniform() - 0.5, v = uniform(), us = 0.5 - std::fabs(u);
+    const double count = std::floor((2 * a / us + b) * u + mean + 0.43);
+    if (us >= 0.07 && v <= v_r) {
+      return count;
+    }
+    if (count < 0 || (us < 0.013 && v > us)) {
+      continue;
+    }
+    if (portable_log(v) + ln_inverse_alpha - portable_log(a / (us * us) + b) <= count * ln_mean - mean - log_gamma(count + 1)) {
+      return count;
+    }
+  }
 }
 
 double Rng::lower_truncated_gaussian(double a) {

@@ -41,6 +41,7 @@ itself ("argument y.train is missing").
 | dbarts::rbart_vi | 1.12 (0.06) | 0.740 | 0.852 (0.013) | 1.2 | 5 |
 
 Correlation of the estimated and true intercepts 0.977 (0.003); the 95% interval of tau^2 covered the true 1 in 9 of 10 replicates.
+(With more replicates it covered 0.78 to 0.80: the inverse gamma prior of 2.3.0 was the reason, and 2.4.0 has a half-Cauchy prior, `group_variance/`.)
 (rbart_vi's test predictions are taken from `yhat.test` with the groups of the test rows; its low coverage may reflect our use.)
 
 ## sim-aft (n = 500, log T = 1 + sin(pi x1 x2) + x3 + N(0, 0.25); rerun with the merged defaults, 2.3.0b)

@@ -692,16 +692,16 @@ R> k_fold_cv(X, y, k_folds = 10, seed = 1)
 \end{CodeInput}
 \begin{CodeOutput}
 $L1_err
-[1] 15.78809
+[1] 15.82445
 
 $L2_err
-[1] 2.656846
+[1] 2.639056
 
 $rmse
-[1] 0.1288615
+[1] 0.1284294
 
 $PseudoRsq
-[1] 0.9141678
+[1] 0.9147425
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -791,7 +791,7 @@ the out-of-sample error of every grid point is kept in the model's
 has more trees. It has better in-sample performance (L1 = 7.30, L2 = 0.56 and
 Pseudo-$R^2 = 0.982$) in comparison to the default model (output in
 this section, page~\pageref{code:default_bart_summary}) and slightly better
-out-of-sample performance (L1 = 15.12, L2 = 2.38 and
+out-of-sample performance (L1 = 15.10, L2 = 2.38 and
 Pseudo-$R^2 = 0.923$) than the default model above, when assessed via the
 code below. (This slightly favors the cross-validated model, as its
 hyperparameters were chosen on the same data.)
@@ -820,7 +820,7 @@ R> tapply(cv_stats[, "oos_error"], cv_stats[, "alpha"], min)
 \end{CodeInput}
 \begin{CodeOutput}
       0.5      0.95 
-0.1362750 0.1283312 
+0.1362750 0.1281597 
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -981,7 +981,7 @@ R> check_assumption_homoskedasticity(bart_machine_cv, seed = 1)
            test  statistic df    p_value   n
 1 breusch_pagan 45.5803200 33 0.07127775 160
 2         white  1.1537656  2 0.56164641 160
-3          bart  0.2003305 NA 0.49019608 160
+3          bart  0.1970375 NA 0.50980392 160
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1118,7 +1118,7 @@ R> check_assumption_independence(bart_machine_cv, groups = "body_style", seed = 
 \begin{CodeOutput}
          test structure    statistic df p_value   n
 1      groups    groups -0.000748279 NA   0.390 160
-2 bart_groups    groups  0.019265876 NA   0.575 160
+2 bart_groups    groups  0.018469780 NA   0.625 160
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1161,7 +1161,7 @@ R> round(c(plain = rmse(plain_s, X_students),
 \end{CodeInput}
 \begin{CodeOutput}
             plain random_intercepts 
-            2.616             1.234 
+            2.616             1.232 
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1502,25 +1502,25 @@ R> repeat {
 +  }
 \end{CodeInput}
 \begin{CodeOutput}
-961 / 4000 draws after the burn-in, 24.3% of the iterations in 2 seconds.
+833 / 4000 draws after the burn-in, 21.1% of the iterations in 2 seconds.
+Estimated time until completion: 8 seconds.
+Split R-hat (ESS): f(x) 1.036 (177), sigma^2 1.025 (269); 4 chains of 201 draws.
+Sampling error of the mean prediction: 0.000047 of the variance of y (4 chains).
+1645 / 4000 draws after the burn-in, 41.3% of the iterations in 4 seconds.
 Estimated time until completion: 6 seconds.
-Split R-hat (ESS): f(x) 1.027 (181), sigma^2 1.011 (308); 4 chains of 244 draws.
-Sampling error of the mean prediction: 0.00004 of the variance of y (4 chains).
-1969 / 4000 draws after the burn-in, 49.4% of the iterations in 4 seconds.
+Split R-hat (ESS): f(x) 1.014 (432), sigma^2 1.008 (678); 4 chains of 404 draws.
+Sampling error of the mean prediction: 0.000037 of the variance of y (4 chains).
+2520 / 4000 draws after the burn-in, 63.1% of the iterations in 6 seconds.
 Estimated time until completion: 4 seconds.
-Split R-hat (ESS): f(x) 1.011 (498), sigma^2 1.006 (666); 4 chains of 480 draws.
-Sampling error of the mean prediction: 0.000026 of the variance of y (4 chains).
-2808 / 4000 draws after the burn-in, 70.3% of the iterations in 6 seconds.
-Estimated time until completion: 3 seconds.
-Split R-hat (ESS): f(x) 1.007 (587), sigma^2 1.004 (720); 4 chains of 688 draws.
-Sampling error of the mean prediction: 0.000019 of the variance of y (4 chains).
-3394 / 4000 draws after the burn-in, 84.9% of the iterations in 8 seconds.
-Estimated time until completion: 1 seconds.
-Split R-hat (ESS): f(x) 1.006 (704), sigma^2 1.004 (895); 4 chains of 835 draws.
-Sampling error of the mean prediction: 0.000015 of the variance of y (4 chains).
+Split R-hat (ESS): f(x) 1.010 (643), sigma^2 1.008 (955); 4 chains of 623 draws.
+Sampling error of the mean prediction: 0.000017 of the variance of y (4 chains).
+3364 / 4000 draws after the burn-in, 84.2% of the iterations in 8 seconds.
+Estimated time until completion: 2 seconds.
+Split R-hat (ESS): f(x) 1.010 (786), sigma^2 1.005 (996); 4 chains of 831 draws.
+Sampling error of the mean prediction: 0.0000096 of the variance of y (4 chains).
 4000 / 4000 draws after the burn-in, 100% of the iterations in 10 seconds (done).
-Split R-hat (ESS): f(x) 1.004 (891), sigma^2 1.002 (1080); 4 chains of 1000 draws.
-Sampling error of the mean prediction: 0.000011 of the variance of y (4 chains).
+Split R-hat (ESS): f(x) 1.009 (867), sigma^2 1.005 (1188); 4 chains of 1000 draws.
+Sampling error of the mean prediction: 0.0000076 of the variance of y (4 chains).
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1550,7 +1550,7 @@ R> unlist(summary(natural, verbose = FALSE)[c("rhat", "sampling_error")])
 \end{CodeInput}
 \begin{CodeOutput}
           rhat sampling_error 
-  1.004165e+00   1.112519e-05 
+  1.009105e+00   7.623546e-06 
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1577,10 +1577,10 @@ R> bart_machine_stop(manual)
 R> manual <- bart_machine_wait(manual)
 \end{CodeInput}
 \begin{CodeOutput}
-634 / 4000 draws after the burn-in, 16.1% of the iterations in 2 seconds.
-Estimated time until completion: 11 seconds.
-Split R-hat (ESS): f(x) 1.025 (159), sigma^2 1.013 (276); 4 chains of 156 draws.
-Sampling error of the mean prediction: 0.000061 of the variance of y (4 chains).
+813 / 4000 draws after the burn-in, 20.6% of the iterations in 2 seconds.
+Estimated time until completion: 8 seconds.
+Split R-hat (ESS): f(x) 1.038 (178), sigma^2 1.026 (275); 4 chains of 198 draws.
+Sampling error of the mean prediction: 0.000049 of the variance of y (4 chains).
 Stopping: bart_machine_wait() returns the model with the draws that there are.
 \end{CodeOutput}
 \end{CodeChunk}
@@ -1604,12 +1604,12 @@ R> data.frame(model = c("natural end", "manual stop"),
 \end{CodeInput}
 \begin{CodeOutput}
         model draws rhat ess_bulk rmse_train
-1 natural end  4000 1.00  1080.22      0.059
-2 manual stop   680 1.01   294.91      0.059
+1 natural end  4000 1.00  1187.91      0.059
+2 manual stop   880 1.02   314.48      0.059
 \end{CodeOutput}
 \end{CodeChunk}
 %
-\noindent The one that we stopped has about a sixth of the draws, and the same error in the
+\noindent The one that we stopped has about a fifth of the draws, and the same error in the
 training data. Its effective sample size is smaller, so its intervals are a little less precise.
 
 How many draws there are at a manual stop depends on how fast the computer is and
@@ -1815,16 +1815,16 @@ R> check_calibration(bart_machine_cv, seed = 1)
 \end{CodeInput}
 \begin{CodeOutput}
       test  statistic df   p_value   n
-1 location  0.6240070 NA 0.5326230 160
-2   spread -0.7411229 NA 0.4586189 160
-3 skewness -1.0195363 NA 0.3079484 160
-4  omnibus  1.9781021  3 0.5769641 160
+1 location  0.6445189 NA 0.5192390 160
+2   spread -0.6759022 NA 0.4991028 160
+3 skewness -0.9290196 NA 0.3528789 160
+4  omnibus  1.7353259  3 0.6291088 160
 \end{CodeOutput}
 \end{CodeChunk}
 %
 \noindent The first three tests are the components of Neyman's smooth test \citep{Neyman1937}, standard normal if the model is right. \code{location} is positive if the
 responses are higher than predicted, \code{spread} is positive if the intervals are too narrow and negative if they are too wide, and \code{omnibus} is the sum of the
-three squares. None of them finds anything here: the 50\%, 80\% and 95\% intervals of the held-out rows contain 52.5\%, 81.2\% and 91.9\% of the prices.
+three squares. None of them finds anything here: the 50\%, 80\% and 95\% intervals of the held-out rows contain 53.1\%, 81.2\% and 91.9\% of the prices.
 
 The check does not depend on the kind of noise, so it also serves for the models of Sections~\ref{subsec:linear_part} to~\ref{subsec:log_response}, where a test of normal residuals does
 not apply, and for counts. We use counts to show a model that fails. \code{bart\_machine\_count} fits Poisson and negative binomial models with the log-linear BART of
@@ -2107,7 +2107,7 @@ recovers its information from \texttt{length}, \texttt{curb\_weight},
 Figure~\ref{fig:cov_test_body_style} shows the
 results of a test of the putatively most important categorical
 variable, \texttt{body style} (whose dummies are permuted together, to
-preserve the structure of the variable). Its effect is not significant either ($p = 0.52$).
+preserve the structure of the variable). Its effect is not significant either ($p = 0.53$).
 A test of ten of the most important variables together finds an effect
 ($p = 0.03$, Figure~\ref{fig:cov_test_top_10}), but not a strong one, although these
 variables clearly matter. The reason is the test statistic, the
@@ -2878,8 +2878,8 @@ Version 2.3.0 can add a linear part and random intercepts to the sum of
 trees, as \pkg{stan4bart} \citep{Dorie2022} does with Stan:
 $Y = X_{\mathrm{lin}}\beta + b_{g} + f(\x) + \mathcal{E}$, with
 $\beta \sim \mathcal{N}(0, \mathbf{I})$ on standardized covariates,
-$b_g \sim \mathcal{N}(0, \tau^2)$ and an inverse gamma prior on $\tau^2$.
-Each iteration adds two conjugate Gibbs steps after the trees, so no Stan
+$b_g \sim \mathcal{N}(0, \tau^2)$ and a half-Cauchy prior on $\tau$.
+Each iteration adds conjugate Gibbs steps after the trees, so no Stan
 is needed. The columns named in \code{linear\_covariates} and
 \code{random\_intercepts} are then not predictors of the trees, which keeps
 $\beta$ identified. Predictions, credible and prediction intervals include
@@ -2902,13 +2902,13 @@ R> quantile(lp$beta[, "x1"], c(0.025, 0.5, 0.975))
 \end{CodeInput}
 \begin{CodeOutput}
     2.5%      50%    97.5% 
-2.806565 2.961763 3.117467 
+2.822310 2.975146 3.119302 
 \end{CodeOutput}
 \begin{CodeInput}
 R> round(cor(b, colMeans(lp$random_intercepts)), 3)
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 0.999
+[1] 1
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -3754,9 +3754,9 @@ R> round(predict(mc, iris[-train, 1:4][c(1, 20, 40), ]), 3)
 \end{CodeInput}
 \begin{CodeOutput}
      setosa versicolor virginica
-[1,]  0.967      0.032     0.001
-[2,]  0.024      0.916     0.060
-[3,]  0.007      0.060     0.933
+[1,]  0.965      0.033     0.002
+[2,]  0.026      0.907     0.066
+[3,]  0.007      0.113     0.880
 \end{CodeOutput}
 \begin{CodeInput}
 R> test = bart_predict_for_test_data(mc, iris[-train, 1:4],
@@ -3766,12 +3766,12 @@ R> round(unlist(test[c("misclassification_error", "brier_score",
 \end{CodeInput}
 \begin{CodeOutput}
 misclassification_error             brier_score                log_loss 
-                  0.040                   0.059                   0.142 
+                  0.040                   0.065                   0.158 
 \end{CodeOutput}
 \end{CodeChunk}
 %
 With \code{multiclass\_method = "probit\_independent"} the same split gives
-misclassification 0.040, Brier score 0.068 and log loss 0.161, and with
+misclassification 0.040, Brier score 0.068 and log loss 0.166, and with
 \code{"probit"} 0.040, 0.058 and 0.131. The calibration study compares the methods in five simulations and on seven real data sets
 with 3 to 26 classes (Table~\ref{tab:results_multiclass}). In the simulations they are practically equally accurate. On most of the real data one of
 the two probit methods is the best of the three; \code{"sequential"} is on
@@ -3809,10 +3809,10 @@ R> round(cv$cv_stats[, c("k", "num_trees", "brier_score", "log_loss")], 3)
 \end{CodeInput}
 \begin{CodeOutput}
      k num_trees brier_score log_loss
-[1,] 1        20       0.091    0.176
-[2,] 1        50       0.093    0.181
-[3,] 2        50       0.113    0.239
-[4,] 2        20       0.114    0.235
+[1,] 1        20       0.091    0.173
+[2,] 1        50       0.093    0.178
+[3,] 2        20       0.103    0.221
+[4,] 2        50       0.115    0.242
 \end{CodeOutput}
 \begin{CodeInput}
 R> mc = bartMachine(iris[train, 1:4], iris$Species[train], seed = 1,
@@ -3823,9 +3823,9 @@ R> round(pd$bart_avg_predictions_by_quantile, 3)
 \end{CodeInput}
 \begin{CodeOutput}
      setosa versicolor virginica
-[1,]  0.378      0.421     0.201
-[2,]  0.323      0.475     0.202
-[3,]  0.276      0.142     0.582
+[1,]  0.501      0.355     0.143
+[2,]  0.259      0.495     0.245
+[3,]  0.168      0.168     0.664
 \end{CodeOutput}
 \begin{CodeInput}
 R> imp = cov_importance_test(mc, covariates = "Petal.Width",
@@ -4189,23 +4189,23 @@ Survival predictions of 227 subjects (164 events), out of fold (5 folds)
 
 summary:
              measure estimate lower upper
-         concordance   0.6180 0.567 0.669
-    integrated_brier   0.1751    NA    NA
+         concordance   0.6171 0.566 0.669
+    integrated_brier   0.1752    NA    NA
  integrated_brier_km   0.1841    NA    NA
-        scaled_brier   0.0491    NA    NA
+        scaled_brier   0.0483    NA    NA
 
 risk groups:
             group   n observed expected statistic p_value
- 1 (highest risk)  75       59     73.1   -1.7784  0.0753
-                2  76       62     48.4    2.0491  0.0405
-  3 (lowest risk)  76       43     42.9    0.0239  0.9809
-              all 227      164    164.4   -0.0331  0.9736
+ 1 (highest risk)  75       59     73.2   -1.7894  0.0735
+                2  76       61     49.2    1.7804  0.0750
+  3 (lowest risk)  76       44     41.9    0.3459  0.7294
+              all 227      164    164.2   -0.0188  0.9850
 \end{CodeOutput}
 \end{CodeChunk}
 %
 \noindent The concordance index \citep{Harrell1996} is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The Brier score, averaged over time and weighted for censoring
-\citep{Graf1999}, is 5\% lower than that of the Kaplan-Meier curve as everyone's prediction. So three covariates say something about survival in these data, but not much. The number of deaths is right on the whole, but the model separates the risk groups
-somewhat too much: fewer deaths than expected at the highest risk and more in the middle. A plot shows the predicted curves of the groups with their Kaplan-Meier curves. The function also takes regression models
+\citep{Graf1999}, is 5\% lower than that of the Kaplan-Meier curve as everyone's prediction. So three covariates say something about survival in these data, but not much. The number of deaths is right on the whole, but the model may separate the risk groups
+somewhat too much: fewer deaths than expected at the highest risk and more in the middle, neither significant at 5\%. A plot shows the predicted curves of the groups with their Kaplan-Meier curves. The function also takes regression models
 with right-censored times (Section~\ref{subsec:censoring}), but not competing risks or recurrent events.
 
 \subsection{Competing Risks and Recurrent Events}\label{subsec:competing_recurrent}
@@ -4271,9 +4271,9 @@ R> round(head(cbind(x = X$x, end_time, observed = lengths(event_times),
 \end{CodeInput}
 \begin{CodeOutput}
       x end_time observed estimate    sd lower upper
-1 0.168       23        1    0.828 0.161 0.499 1.133
-2 0.808       29        2    3.651 0.377 2.955 4.391
-3 0.385       42        1    2.121 0.393 1.281 2.857
+1 0.168       23        1    0.830 0.167 0.499 1.147
+2 0.808       29        2    3.667 0.376 2.955 4.438
+3 0.385       42        1    2.149 0.394 1.281 2.876
 \end{CodeOutput}
 \end{CodeChunk}
 

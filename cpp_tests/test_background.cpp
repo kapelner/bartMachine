@@ -73,7 +73,7 @@ struct StopAfter {
   int iterations;
   explicit StopAfter(int after) : iterations(after) {}
   void operator()(const std::vector<int>& progress) {
-    if (*std::max_element(progress.begin(), progress.end()) >= iterations) {
+    if (!progress.empty() && *std::max_element(progress.begin(), progress.end()) >= iterations) {
       stop.store(true);
     }
   }

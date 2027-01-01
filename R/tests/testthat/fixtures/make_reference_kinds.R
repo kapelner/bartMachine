@@ -4,7 +4,7 @@
 #   Rscript R/tests/testthat/fixtures/make_reference_kinds.R
 for (group in c("wrappers", "multiclass")){
   from = file.path("bindings", "reference", group)
-  to = file.path("bartMachine", "tests", "testthat", "fixtures", "reference_kinds", group)
+  to = file.path("R", "tests", "testthat", "fixtures", "reference_kinds", group)
   unlink(to, recursive = TRUE)
   dir.create(to, recursive = TRUE)
   for (file in list.files(from)){
@@ -18,4 +18,4 @@ for (group in c("wrappers", "multiclass")){
   }
 }
 # the .rds copies the tests read instead of the decimal text (make_exact_copies.R explains why)
-source(file.path("bartMachine", "tests", "testthat", "fixtures", "make_exact_copies.R"))
+source(file.path("R", "tests", "testthat", "fixtures", "make_exact_copies.R"))

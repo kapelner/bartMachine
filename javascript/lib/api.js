@@ -1076,7 +1076,7 @@ export function createApi(core, io) {
   // The options that the fits of these models take besides those of bartMachine(), by their names in JavaScript and in C
   const WRAPPER_OPTIONS = {
     binary: "binary", overlapCut: "overlap_cut", excludeFlagged: "exclude_flagged", eventLevel: "event_level", confLevel: "conf_level",
-    addedWeights: "added_weights", numTimePoints: "num_time_points", logTransform: "log_transform", priorSd: "prior_sd",
+    addedWeights: "added_weights", numTimePoints: "num_time_points", logTransform: "log_transform", priorSd: "prior_sd", sparseCovariatesOnly: "sparse_covariates_only",
   };
 
   // Results of the core, [name, dimensions, numbers] each, as an object: a Float64Array for a vector, a Matrix for a matrix.
@@ -1112,7 +1112,7 @@ export function createApi(core, io) {
     const clash = added.find((name) => names.includes(name));
     if (clash) throw invalid(`a covariate is called "${clash}", as a column that the model adds: rename it`);
     const special = ["propensity", "overlapRule", "family", "exposure", "dispersionPrior"];
-    const engine = engineOptions(options, [...names, ...added], [...Object.keys(WRAPPER_OPTIONS), ...special]);
+    const engine = engineOptions(options, [...names, ...added], [...Object.keys(WRAPPER_OPTIONS), ...special, "wait"]);
     const wrapper = {};
     for (const [name, key] of Object.entries(WRAPPER_OPTIONS)) {
       const value = options[name];
@@ -1315,7 +1315,8 @@ export function createApi(core, io) {
   const WRAPPER_CLASSES = { causal: CausalModel, survival: SurvivalModel, competing_risks: SurvivalModel, recurrent: RecurrentModel, hurdle: HurdleModel, count: CountModel };
 
   async function bartMachineCausal(x, treatment, y, options = {}) {
-    const p = wrapperProblem(x, options, ["binary", "propensity", "overlapRule", "overlapCut", "excludeFlagged", "eventLevel", "confLevel", "addedWeights"],
+    waits(options);
+    const p = wrapperProblem(x, options, ["binary", "propensity", "overlapRule", "overlapCut", "excludeFlagged", "eventLevel", "confLevel", "addedWeights", "sparseCovariatesOnly"],
       options.propensity === false ? ["treatment"] : ["treatment", "propensity_score"]);
     const { propensity, overlapRule } = options;
     if (overlapRule !== undefined && overlapRule !== null) {
@@ -1328,10 +1329,12 @@ export function createApi(core, io) {
       p.wrapper.propensity_scores = vector("propensity", propensity, p.rows);
     }
     const z = vector("treatment", treatment, p.rows), response = vector("y", y, p.rows);
-    return new CausalModel(await run(options, (report) => core.fit_causal(p.table, p.rows, z, response, p.engine, p.wrapper, p.threads, report)));
+    const args = [p.table, p.rows, z, response, p.engine, p.wrapper, p.threads];
+    return fitOrStart(options, (report) => core.fit_causal(...args, report), () => core.start_causal(...args), (model) => new CausalModel(model));
   }
 
   async function fitEvents(x, time, event, options, competing) {
+    waits(options);
     const p = wrapperProblem(x, options, ["numTimePoints", "confLevel", "addedWeights"], ["time"]);
     const codes = Array.from(event ?? []);
     if (codes.length !== p.rows) throw invalid(`event must have a value per row of the data (${p.rows})`);
@@ -1339,25 +1342,31 @@ export function createApi(core, io) {
     if (!competing && !codes.every((c) => c === 0 || c === 1)) throw invalid("event must be 0 (censored) or 1: for more types of event, use bartMachineCompetingRisks");
     if (competing && Math.max(0, ...codes) < 2) throw invalid("competing risks need at least two types of event (codes 1 and 2): for one, use bartMachineSurvival");
     const t = vector("time", time, p.rows);
-    return new SurvivalModel(await run(options, (report) => core.fit_events(p.table, p.rows, t, Int32Array.from(codes), p.engine, p.wrapper, p.threads, report)));
+    const args = [p.table, p.rows, t, Int32Array.from(codes), p.engine, p.wrapper, p.threads];
+    return fitOrStart(options, (report) => core.fit_events(...args, report), () => core.start_events(...args), (model) => new SurvivalModel(model));
   }
 
   const bartMachineSurvival = (x, time, event, options = {}) => fitEvents(x, time, event, options, false);
   const bartMachineCompetingRisks = (x, time, event, options = {}) => fitEvents(x, time, event, options, true);
 
   async function bartMachineRecurrent(x, eventTimes, endTime, options = {}) {
+    waits(options);
     const p = wrapperProblem(x, options, ["numTimePoints", "confLevel", "addedWeights"], ["time", "num_previous", "time_since"]);
     const h = histories(eventTimes, endTime, p.rows);
-    return new RecurrentModel(await run(options, (report) => core.fit_recurrent(p.table, p.rows, ...h, p.engine, p.wrapper, p.threads, report)));
+    const args = [p.table, p.rows, ...h, p.engine, p.wrapper, p.threads];
+    return fitOrStart(options, (report) => core.fit_recurrent(...args, report), () => core.start_recurrent(...args), (model) => new RecurrentModel(model));
   }
 
   async function bartMachineHurdle(x, y, options = {}) {
+    waits(options);
     const p = wrapperProblem(x, options, ["logTransform", "confLevel"]);
     const response = vector("y", y, p.rows);
-    return new HurdleModel(await run(options, (report) => core.fit_hurdle(p.table, p.rows, response, p.engine, p.wrapper, p.threads, report)));
+    const args = [p.table, p.rows, response, p.engine, p.wrapper, p.threads];
+    return fitOrStart(options, (report) => core.fit_hurdle(...args, report), () => core.start_hurdle(...args), (model) => new HurdleModel(model));
   }
 
   async function bartMachineCount(x, y, options = {}) {
+    waits(options);
     const p = wrapperProblem(x, options, ["family", "exposure", "priorSd", "dispersionPrior", "confLevel"]);
     const family = options.family ?? "poisson";
     if (!COUNT_FAMILIES.includes(family)) throw invalid('family must be "poisson" or "negative_binomial"');
@@ -1368,7 +1377,8 @@ export function createApi(core, io) {
       [p.wrapper.dispersion_prior_a, p.wrapper.dispersion_prior_b] = vector("dispersionPrior (two positive numbers)", options.dispersionPrior, 2);
     }
     const response = vector("y", y, p.rows);
-    return new CountModel(await run(options, (report) => core.fit_count(p.table, p.rows, response, p.engine, p.wrapper, p.threads, report)));
+    const args = [p.table, p.rows, response, p.engine, p.wrapper, p.threads];
+    return fitOrStart(options, (report) => core.fit_count(...args, report), () => core.start_count(...args), (model) => new CountModel(model));
   }
 
   // ---- Classification with three or more classes
@@ -1580,9 +1590,10 @@ export function createApi(core, io) {
   }
 
   async function bartMachineMulticlass(x, y, options = {}) {
-    const p = multiclassProblem(x, y, options);
+    waits(options);
+    const p = multiclassProblem(x, y, options, ["wait"]);
     if (options.verbose) say(guardedCore(() => core.multiclass_fit_messages(p.labels.length, p.engine, p.multiclass)));
-    return new MulticlassModel(await run(options, (report) => core.fit_multiclass(...p.args, report)), p.labels);
+    return fitOrStart(options, (report) => core.fit_multiclass(...p.args, report), () => core.start_multiclass(...p.args), (model) => new MulticlassModel(model, p.labels));
   }
 
   // ---- Models whose sampler does more than the trees, and Bayesian causal forests
@@ -1818,26 +1829,59 @@ export function createApi(core, io) {
     return false;
   }
 
-  /** A model that is being built in the background, by wait: false of the functions that fit; bartMachineWait() gives the model */
+  /** A model that is being built in the background, by wait: false of the functions that build one; bartMachineWait() gives the model */
   class BartMachineBuild {
     #core;
     #complete;
     #model = null;
-    // complete makes the model of the core's, and is asked once
+    // complete(model of the core, build of the core) makes what bartMachineWait() gives, and is asked once
     constructor(coreBuild, complete) {
       this.#core = coreBuild;
       this.#complete = complete;
     }
-    // R's bart_machine_progress()
-    bartMachineProgress({ verbose = false } = {}) {
-      const now = guardedCore(() => this.#core.progress());
+    // R's bart_machine_progress(). The convergence is calculated here, on JavaScript's thread
+    bartMachineProgress({ verbose = false, convergence = true } = {}) {
+      const now = guardedCore(() => this.#core.progress(convergence));
       if (verbose) say(core.build_text(now, false));
-      const of = Object.fromEntries(now.map(([name, , values]) => [name, values])), remaining = of.time_remaining_estimate[0];
+      return BartMachineBuild.#progressOf(now);
+    }
+    static #progressOf(now) {
+      const of = Object.fromEntries(now.map(([name, , values]) => [name, values])), known = (value) => (value === undefined || Number.isNaN(value) ? null : value);
+      const { models = null } = of, single = (name) => of[`convergence_${name}`][0];
       return {
-        iterations: Array.from(of.iterations), numIterations: of.num_iterations[0], numSamplesCompleted: of.num_samples_completed[0], numSamples: of.num_samples[0],
+        iterations: models === null ? Array.from(of.iterations) : new Matrix(of.iterations, of.iterations.length / models.length, models.length),
+        numIterations: models === null ? of.num_iterations[0] : Array.from(of.num_iterations), numSamplesCompleted: of.num_samples_completed[0], numSamples: of.num_samples[0],
         progress: of.progress[0], done: of.done[0] !== 0, stopped: of.stopped[0] !== 0, failed: of.failed[0] !== 0, timeElapsedInMin: of.time_elapsed_in_min[0],
-        timeRemainingEstimate: Number.isNaN(remaining) ? null : remaining,
+        timeRemainingEstimate: known(of.time_remaining_estimate[0]), models, crossValidated: known(of.cross_validated?.[0]),
+        convergence: of.convergence_quantity === undefined ? null : {
+          diagnostics: { quantity: of.convergence_quantity, rhat: of.convergence_rhat, essBulk: of.convergence_ess_bulk, essTail: of.convergence_ess_tail },
+          numRows: single("num_rows"), numChains: single("num_chains"), numDrawsPerChain: single("num_draws_per_chain"), every: single("every"), reason: single("reason") || null,
+        },
+        samplingError: known(of.sampling_error?.[0]),
       };
+    }
+    // R's bart_machine_watch(). What takes time is done on a thread of Node's pool, and only while it looks
+    async bartMachineWatch({ timeDelayInSeconds = 5, onPlot = null, verbose = false, signal } = {}) {
+      if (timeDelayInSeconds !== null && !(typeof timeDelayInSeconds === "number" && timeDelayInSeconds >= 0.1 && timeDelayInSeconds < Infinity)) {
+        throw invalid("timeDelayInSeconds must be a number of at least 0.1, or null to plot once");
+      }
+      if (isGiven(onPlot) && typeof onPlot !== "function") throw new TypeError("onPlot must be a function");
+      for (;;) {
+        signal?.throwIfAborted();
+        const [seen, picture] = await run({}, () => this.#core.look());
+        signal?.throwIfAborted();
+        if (verbose) say(core.build_text(seen, false));
+        const of = Object.fromEntries(seen.map(([name, , values]) => [name, values]));
+        const draws = { chain: of.draws_chain, iteration: of.draws_iteration, ...(of.draws_sigsq && { sigsq: of.draws_sigsq }), numLeaves: of.draws_num_leaves };
+        const now = { ...BartMachineBuild.#progressOf(seen), draws, figure: picture && new Figure([picture]) };
+        const goOn = now.figure === null || (await onPlot?.(now)) !== false;
+        if (now.done || timeDelayInSeconds === null || !goOn) return now;
+        const until = performance.now() + 1000 * timeDelayInSeconds;
+        while (performance.now() < until && !this.bartMachineProgress({ convergence: false }).done) {
+          signal?.throwIfAborted();
+          await new Promise((resolve) => setTimeout(resolve, Math.min(20, Math.max(1, until - performance.now()))));
+        }
+      }
     }
     // R's bart_machine_stop(), which returns at once
     bartMachineStop({ verbose = false } = {}) {
@@ -1847,19 +1891,19 @@ export function createApi(core, io) {
     }
     // R's bart_machine_wait(). It asks now and then, so that neither JavaScript nor a thread of Node's pool waits
     async bartMachineWait({ signal } = {}) {
-      while (this.#model === null && !this.bartMachineProgress().done) {
+      while (this.#model === null && !this.bartMachineProgress({ convergence: false }).done) {
         signal?.throwIfAborted();
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
       signal?.throwIfAborted();
-      this.#model ??= this.#complete(guardedCore(() => this.#core.model()));
+      this.#model ??= this.#complete(guardedCore(() => this.#core.model()), this.#core);
       return this.#model;
     }
     free() {
       this.#core.free();
     }
     toString() {
-      return core.build_text(guardedCore(() => this.#core.progress()), true).trimEnd();
+      return core.build_text(guardedCore(() => this.#core.progress(true)), true).trimEnd();
     }
   }
 
@@ -2034,9 +2078,10 @@ export function createApi(core, io) {
 
   // R's bart_machine_bcf(): the options of bartMachine() are those of mu, whose defaults are the engine's for this model
   async function bartMachineBcf(x, treatment, y, options = {}) {
+    waits(options);
     const own = { numEffectTrees: "number", effectAlpha: "number", effectBeta: "number", effectK: "number", overlapCut: "number", excludeFlagged: "boolean", confLevel: "number" };
     const [table, rows] = trainingTable(x);
-    const engine = engineOptions(options, table.map((c) => c[0]), [...Object.keys(own), "propensity", "overlapRule"]);
+    const engine = engineOptions(options, table.map((c) => c[0]), [...Object.keys(own), "propensity", "overlapRule", "wait"]);
     const bcf = {};
     for (const [name, type] of Object.entries(own)) {
       if (!isGiven(options[name])) continue;
@@ -2047,7 +2092,8 @@ export function createApi(core, io) {
     if (isGiven(options.propensity)) bcf.propensity_scores = vector("propensity", options.propensity, rows);
     const z = vector("treatment", treatment, rows), response = vector("y", y, rows);
     if (options.verbose) say(guardedCore(() => core.bcf_fit_messages(engine, bcf)));
-    return new BcfModel(await run(options, (report) => core.fit_bcf(table, rows, z, response, engine, bcf, threads(options), report)));
+    const args = [table, rows, z, response, engine, bcf, threads(options)];
+    return fitOrStart(options, (report) => core.fit_bcf(...args, report), () => core.start_bcf(...args), (model) => new BcfModel(model));
   }
 
   function fromBytes(bytes, options = {}) {
@@ -2087,9 +2133,9 @@ export function createApi(core, io) {
 
   async function bartMachine(x, y, options = {}) {
     const several = multiclassLabels(y, options.classification, options.positiveClass), drawn = illustrationsAsked(options, several);
-    if (!waits(options) && several) throw invalid("wait = FALSE does not go with a response of more than two unordered classes.");
+    waits(options);
     if (several) {
-      const { classification, printTreeIllustrations, wait, ...rest } = options;
+      const { classification, printTreeIllustrations, ...rest } = options;
       return bartMachineMulticlass(x, y, rest);
     }
     refuseMulticlassOptions(options);
@@ -2246,6 +2292,7 @@ export function createApi(core, io) {
 
   // R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one
   async function bartMachineCV(x, y, options = {}) {
+    const inBackground = !waits(options);
     for (const [name, instead] of [["numTrees", "numTreesCvs"], ["k", "kCvs"], ["nu", "nuQCvs"], ["q", "nuQCvs"]]) {
       if (options[name] !== undefined && options[name] !== null) throw new TypeError(`${name} is chosen by the cross-validation: give its values as ${instead}`);
     }
@@ -2253,48 +2300,61 @@ export function createApi(core, io) {
     const { heteroskedastic: _, ...forest } = varianceForest(options);
     const cv = cvOptions(options, ordinal);
     const several = !ordinal && multiclassLabels(y, options.classification, options.positiveClass), drawn = illustrationsAsked(options, several);
-    let tried, fitted, make;
+    let tried, fitted, start, make; // make(model of the core, whether it is an extended one)
     if (ordinal) {
-      const p = ordinalProblem(x, y, options, [...CV_OPTIONS, "printTreeIllustrations"]);
+      const p = ordinalProblem(x, y, options, [...CV_OPTIONS, "printTreeIllustrations", "wait"]);
       tried = () => core.ordinal_cv_try_messages(p.engine, p.extended, cv);
       fitted = (report) => core.fit_ordinal_cv(...p.args, report, cv);
+      start = () => core.start_ordinal_cv(...p.args, cv);
       make = (model) => new ExtendedModel(model, p.levels, p.names);
     } else if (several) {
-      const p = multiclassProblem(x, y, options, [...CV_OPTIONS, "printTreeIllustrations"]);
+      const p = multiclassProblem(x, y, options, [...CV_OPTIONS, "printTreeIllustrations", "wait"]);
       tried = () => core.multiclass_cv_try_messages(p.engine, p.multiclass, cv);
       fitted = (report) => core.fit_multiclass_cv(...p.args, report, cv);
+      start = () => core.start_multiclass_cv(...p.args, cv);
       make = (model) => new MulticlassModel(model, p.labels);
     } else {
       refuseMulticlassOptions(options);
-      const p = problem(x, y, options, [...CV_OPTIONS, "printTreeIllustrations", ...ORDINAL_OPTIONS, ...Object.keys(MULTICLASS_OPTIONS)]);
+      const p = problem(x, y, options, [...CV_OPTIONS, "printTreeIllustrations", "wait", ...ORDINAL_OPTIONS, ...Object.keys(MULTICLASS_OPTIONS)]);
       tried = () => core.cv_try_messages(p.args[2], p.engine, cv);
       const prior = forest.variance_prior_sd !== undefined; // which the engine refuses without heteroskedastic models
       if (prior && p.classes !== null) throw invalid("variancePriorSd needs a numeric response");
       if (p.classes === null && (prior || cv.heteroskedastic_cvs?.includes(1))) { // the chosen model is then of one of two kinds
         fitted = (report) => core.fit_regression_cv(...p.args, report, forest, cv, p.whole);
+        start = () => core.start_regression_cv(...p.args, forest, cv);
         make = (model, extended) => (extended ? new ExtendedModel(model, null, p.names) : new BartMachine(model, null));
       } else if (options.responseTransform === "log") {
         fitted = (report) => core.fit_extended_cv(...p.args, report, cv);
+        start = () => core.start_regression_cv(...p.args, {}, cv);
         make = (model) => new ExtendedModel(model, null, p.names);
       } else {
         fitted = (report) => core.fit_cv(...p.args, report, cv, p.target, p.whole);
+        start = () => core.start_cv(...p.args, cv);
         make = (model) => new BartMachine(model, p.classes);
       }
+    }
+    const complete = async (coreModel, entries, extended) => {
+      const model = make(coreModel, extended);
+      if (drawn) await illustrate(model instanceof ExtendedModel ? model.trees() : model, options);
+      const [folds, all] = withoutFolds(entries);
+      const isTrial = ([name]) => name.startsWith("trial_");
+      const trials = Object.entries(all).filter(isTrial).map(([name, values]) => [name.slice("trial_".length), values]);
+      return {
+        model,
+        cvStats: Object.fromEntries(Object.entries(all).filter((entry) => !isTrial(entry))),
+        folds,
+        cvTrials: trials.length === 0 ? null : Object.fromEntries(trials),
+      };
+    };
+    if (inBackground) {
+      const build = await run({}, start);
+      if (options.verbose) say("bartMachine cross-validates in the background...");
+      return new BartMachineBuild(build, (coreModel, coreBuild) => complete(coreModel, coreBuild.stats(), coreBuild.is_extended()));
     }
     if (options.verbose) say(guardedCore(tried));
     const [coreModel, entries, said, extended] = await run(options, fitted);
     if (options.verbose) say(said);
-    const model = make(coreModel, extended);
-    if (drawn) await illustrate(model instanceof ExtendedModel ? model.trees() : model, options);
-    const [folds, all] = withoutFolds(entries);
-    const isTrial = ([name]) => name.startsWith("trial_");
-    const trials = Object.entries(all).filter(isTrial).map(([name, values]) => [name.slice("trial_".length), values]);
-    return {
-      model,
-      cvStats: Object.fromEntries(Object.entries(all).filter((entry) => !isTrial(entry))),
-      folds,
-      cvTrials: trials.length === 0 ? null : Object.fromEntries(trials),
-    };
+    return complete(coreModel, entries, extended);
   }
 
   async function covImportanceTest(x, y, options = {}) {

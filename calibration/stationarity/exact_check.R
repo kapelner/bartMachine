@@ -78,9 +78,16 @@ enumerate <- function(X, S, d, path, o) {
 
 # with the sparse prior: the expectation over the split probabilities s and their concentration of the product of s_j / sum(s of the predictors that can split the node) over the
 # rules of a tree ("j and these predictors"), by a large sample from the prior
-sparse_prior <- function(trees, p, draws = 6e6) {
+# fixed: NULL, or a number per predictor, positive for those exempt from the Dirichlet distribution, whose s_j it is. The others share the rest
+sparse_prior <- function(trees, p, draws = 6e6, fixed = NULL) {
+  under <- if (is.null(fixed)) seq_len(p) else which(fixed == 0); p <- length(under)
   set.seed(1); g <- seq_len(1000) / 1001; theta <- p * g / (1 - g); theta <- sample(theta, draws, TRUE, g^-0.5)
   ln <- matrix(log(rgamma(draws * p, theta / p + 1)) + log(runif(draws * p)) / (theta / p), draws)  # the logarithms, as the numbers can be as small as exp(-1000)
+  if (!is.null(fixed)) {
+    largest <- do.call(pmax, lapply(seq_len(p), function(j) ln[, j]))
+    ln <- ln - largest - log(rowSums(exp(ln - largest))) + log(1 - sum(fixed))
+    every <- matrix(rep(log(fixed), each = draws), draws); every[, under] <- ln; ln <- every; rm(every, largest)
+  }
   rules <- unique(unlist(lapply(trees, `[[`, "rules")))
   ratio <- vapply(rules, function(r) { v <- as.integer(strsplit(r, " ")[[1]]); 1 / rowSums(exp(ln[, v[-1], drop = FALSE] - ln[, v[1]])) }, numeric(draws))
   seen <- new.env()
@@ -98,14 +105,15 @@ cached <- function(f) { seen <- new.env(); function(leaves) { key <- paste(sort(
   if (is.null(seen[[key]])) seen[[key]] <- f(leaves); seen[[key]] } }
 X_LIN <- c(0.3, -0.1, 0.5, -0.4, 0.2, -0.5); V_LIN <- 0.5
 XS <- (X_LIN - mean(X_LIN)) / sd(X_LIN)  # the engine standardizes the linear covariates; the prior N(0, V_LIN) is on their coefficients
-GROUP <- c(0L, 0L, 1L, 1L, 2L, 2L); TAU_SHAPE <- 1.5; TAU_RATE <- 0.1
+GROUP <- c(0L, 0L, 1L, 1L, 2L, 2L); TAU_SCALE_SQ <- 0.1  # tau ~ half-Cauchy(0, sqrt(TAU_SCALE_SQ))
 linear_part <- list(augment = list(linear_x = matrix(X_LIN), linear_prior_var = V_LIN),
   exact = cached(function(leaves) over_sigsq(function(s2) ln_dmvnorm(y_trans, diag(s2, 6) + leaf_cov(leaves, SIGSQ_MU) + V_LIN * XS %o% XS))))
-random_intercepts <- list(augment = list(group = GROUP, num_groups = 3, group_var_shape = TAU_SHAPE, group_var_rate = TAU_RATE),
+tau_prior <- function(lt) exp(0.5 * lt - 0.5 * log(TAU_SCALE_SQ) - log(pi) - log1p(exp(lt) / TAU_SCALE_SQ))  # the density of log(tau^2)
+random_intercepts <- list(augment = list(group = GROUP, num_groups = 3, group_scale_sq = TAU_SCALE_SQ),
   exact = cached(function(leaves) { Z <- outer(GROUP, GROUP, "==") * 1
     integrate(Vectorize(function(lt) { t2 <- exp(lt)
       over_sigsq(function(s2) ln_dmvnorm(y_trans, diag(s2, 6) + leaf_cov(leaves, SIGSQ_MU) + t2 * Z)) *
-        exp(TAU_SHAPE * log(TAU_RATE) - lgamma(TAU_SHAPE) - TAU_SHAPE * lt - TAU_RATE / t2) }), -12, 6, rel.tol = 1e-7)$value }))
+        tau_prior(lt) }), -24, 10, rel.tol = 1e-7)$value }))
 CENSORED <- 2L  # its response is only known to be above y[2]
 censoring <- list(augment = list(upper = replace(y, CENSORED, Inf)),
   exact = cached(function(leaves) over_sigsq(function(s2) {
@@ -125,8 +133,8 @@ weighted_linear <- list(augment = c(linear_part$augment, list(weights = WEIGHTS)
 weighted_intercepts <- list(augment = c(random_intercepts$augment, list(weights = WEIGHTS)),
   exact = cached(function(leaves) { Z <- outer(GROUP, GROUP, "==") * 1
     integrate(Vectorize(function(lt) { t2 <- exp(lt)
-      over_sigsq(some_weighted(leaves, t2 * Z)) * exp(TAU_SHAPE * log(TAU_RATE) - lgamma(TAU_SHAPE) - TAU_SHAPE * lt - TAU_RATE / t2) }),
-      -12, 6, rel.tol = 1e-7)$value }))
+      over_sigsq(some_weighted(leaves, t2 * Z)) * tau_prior(lt) }),
+      -24, 10, rel.tol = 1e-7)$value }))
 weighted_censoring <- list(augment = list(upper = replace(y, c(CENSORED, which(WEIGHTS == 0)), Inf), weights = WEIGHTS),  # the record of weight 0 is censored too
   exact = cached(function(leaves) over_sigsq(function(s2) {
     c <- CENSORED; o <- setdiff(which(WEIGHTS > 0), c); Sig <- diag(ifelse(WEIGHTS > 0, s2 / WEIGHTS, 0)) + leaf_cov(leaves, SIGSQ_MU)
@@ -208,7 +216,7 @@ check <- function(name, o = list(), X = X0, settings = list(), mh = c(2.5, 2.5) 
   trees <- enumerate(X, seq_along(y), 0, integer(0), o)
   exact <- vapply(trees, function(t) t$w * (if (is.null(o$exact)) marginal_likelihood(t$leaves, o$leaf_var) else o$exact(t$leaves)), 0)
   names(exact) <- vapply(trees, `[[`, "", "key")
-  if (isTRUE(o$sparse)) exact <- exact * sparse_prior(trees, ncol(X))
+  if (isTRUE(o$sparse)) exact <- exact * sparse_prior(trees, ncol(X), fixed = o$fixed)
   # a predictor with nothing to split at (one distinct value and missing ones) counts as a predictor but gives no rule,
   # so the prior mass is below 1 only with missing data
   mass <- sum(vapply(trees, `[[`, 0, "w"))
@@ -220,6 +228,7 @@ check <- function(name, o = list(), X = X0, settings = list(), mh = c(2.5, 2.5) 
   s["interaction_groups"] <- list(if (!is.null(o$groups)) lapply(o$groups, function(g) g - 1L))
   if (!is.null(o$num_cuts)) s$num_cuts <- o$num_cuts
   if (isTRUE(o$sparse)) s$sparse <- TRUE
+  if (!is.null(o$fixed)) s$fixed_split_probs <- o$fixed
   if (!is.null(o$leaf_var)) s <- c(s, list(sample_k = TRUE, leaf_var_shape = o$leaf_var[1], leaf_var_rate = o$leaf_var[2]))
   s <- modifyList(s, as.list(o$settings))
   response <- if (is.null(o$y)) y else o$y
@@ -263,6 +272,7 @@ Xna <- X0; Xna[c(2, 5), 1] <- NA
 # often so many that it adds their expected numbers instead of drawing them. Both checks fail without these draws, and without the expected numbers alone. Two such predictors are no
 # check: by symmetry the frequencies stay right without the draws
 X3v <- cbind(c(0, 0, 0, 1, 1, 1), c(0, 1, 0, 1, 0, 1), c(0, 0, 1, 1, 1, 0))
+X4v <- cbind(X3v, c(0, 1, 1, 0, 0, 0))
 ok <- c(
   check("default"),
   check("unequal steps", mh = c(0.4, 0.2)),
@@ -286,6 +296,12 @@ ok <- c(
   check("sparse, change any node", X = X3, o = list(sparse = TRUE), settings = any_node),
   check("sparse, three two-valued predictors", X = X3v, o = list(sparse = TRUE)),
   check("sparse, two-valued predictors, change any node", X = X3v, o = list(sparse = TRUE), settings = any_node),
+  # predictors exempt from the sparse prior, as the treatment of a causal model can be
+  check("exempt from sparse: one of three", X = X3, o = list(sparse = TRUE, fixed = c(0, 0, 0.3))),
+  check("exempt from sparse: two of four, two-valued", X = X4v, o = list(sparse = TRUE, fixed = c(0.2, 0, 0, 0.1))),
+  check("exempt from sparse: one of four, two-valued", X = X4v, o = list(sparse = TRUE, fixed = c(0.3, 0, 0, 0))),
+  check("exempt from sparse: a large share", X = X4v, o = list(sparse = TRUE, fixed = c(0.9, 0, 0, 0)), settings = any_node),
+  check("exempt from sparse: constraints", X = X3, o = list(sparse = TRUE, fixed = c(0, 0.3, 0), groups = list(c(1, 2), c(1, 3)))),
   check("sampled k", o = list(leaf_var = c(3, 0.3))),  # rate 2 SIGSQ_MU: centred on k, the prior of classification since 2.3.0
   check("sampled k, a wide prior", o = list(leaf_var = c(1, 0.05))),
   check("linear part", o = linear_part),

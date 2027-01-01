@@ -147,18 +147,22 @@ With `'Levels'` (or an ordinal categorical) `kFoldCv`, `bartMachineCV`, `covImpo
 
 ## Building in the background
 
-With `'Wait', false`, R's `wait = FALSE`, `bartMachine`, `bartMachineExtended` and `bartMachineOrdinal` return a `bartmachine.BartMachineBuild` at once, while threads of the engine build the
-model:
+With `'Wait', false`, R's `wait = FALSE`, `bartMachine` and the other functions that build a model, `bartMachineCV` among them, return a `bartmachine.BartMachineBuild` at once, while threads
+of the engine build the model:
 
 ```matlab
 build = bartmachine.bartMachine(X, y, 'NumSamples', 100000, 'Seed', 1, 'NumChains', 4, 'Wait', false);
-p = bartMachineProgress(build);  p.Progress          % also NumSamplesCompleted, TimeRemainingEstimate; build shows R's text
+p = bartMachineProgress(build);  p.Progress          % also NumSamplesCompleted, TimeRemainingEstimate, Convergence, SamplingError; build shows R's text
+bartMachineWatch(build, 'TimeDelayInSeconds', 1);    % plots the draws of every chain in one window until they are done; Ctrl+C ends only the watching
 bartMachineStop(build);                              % enough: use the draws that there are
 model = bartMachineWait(build);
 ```
 
 A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
-`bartMachineWait` is an error. Clearing the build gives it up. Not for three or more unordered classes, cross-validation, causal forests and the models built on the fits.
+`bartMachineWait` is an error. The forests of several classes, types of event or parts of a hurdle model stop with the same draws. A causal model needs its propensity scores and `bartMachineCV`
+its choice of the setting: stopped before, there is no model; stopped later, only the outcome model or the last model has fewer draws. For `bartMachineCV`, `[model, cv] = bartMachineWait(build)`.
+Clearing the build gives it up. The convergence and the sampling error are those of the models of `bartMachine` (up to two classes), `bartMachineExtended` and `bartMachineOrdinal`; they can take
+a second or two, so a loop that polls asks with `'Convergence', false`. `bartMachineWatch`, R's `bart_machine_watch()`, is for the same models; with `'Once', true` it plots once.
 
 ## Tuning, selection and messages, as in R
 

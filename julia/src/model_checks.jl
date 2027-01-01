@@ -75,16 +75,6 @@ Base.getproperty(check::BartCheck, name::Symbol) = getproperty(getfield(check, :
 Base.setproperty!(::BartCheck, name::Symbol, _) = throw(ArgumentError("the results of a check cannot be changed: $name"))
 Base.propertynames(check::BartCheck) = keys(getfield(check, :parts))
 
-# One result: texts, or numbers as a vector or a matrix
-function check_part(r::Ptr{Cvoid}, i::Integer)
-    count = Int(ccall(sym(:bart_results_num_texts), Int64, (Ptr{Cvoid}, Int32), r, i))
-    count > 0 && return String[unsafe_string(ccall(sym(:bart_results_text), Cstring, (Ptr{Cvoid}, Int32, Int64), r, i, j)) for j in 0:(count - 1)]
-    n = Int(ccall(sym(:bart_results_length), Int64, (Ptr{Cvoid}, Int32), r, i))
-    v = n == 0 ? Float64[] : copy(unsafe_wrap(Array, ccall(sym(:bart_results_values), Ptr{Float64}, (Ptr{Cvoid}, Int32), r, i), n))
-    ccall(sym(:bart_results_num_dims), Int32, (Ptr{Cvoid}, Int32), r, i) == 2 || return v
-    return reshape(v, (Int(ccall(sym(:bart_results_dim), Int64, (Ptr{Cvoid}, Int32, Int32), r, i, d)) for d in 0:1)...)
-end
-
 const CHECK_COUNTS = (:n, :num_draws, :nearest, :folds, :region_of_record, :at_risk)
 const CHECK_SINGLE = (:check, :title, :conf_level, :threshold, :sd_y, :propensity_source, :estimand)
 
@@ -94,7 +84,7 @@ function check_parts(r::Ptr{Cvoid})
     names, tables = Symbol[], Dict{Symbol, Any}()
     for i in 0:(ccall(sym(:bart_results_count), Int32, (Ptr{Cvoid},), r) - 1)
         parts = Symbol.(split(unsafe_string(ccall(sym(:bart_results_name), Cstring, (Ptr{Cvoid}, Int32), r, i)), '.'; limit = 2))
-        value = check_part(r, i)
+        value = one_result(r, i)
         last(parts) in CHECK_COUNTS && (value = whole(value))
         first(parts) in names || push!(names, first(parts))
         if length(parts) == 2
