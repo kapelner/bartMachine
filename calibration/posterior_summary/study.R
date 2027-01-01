@@ -13,7 +13,8 @@ one <- function(id, d, rep) {
     m <- fit(s, rep, response_transform = "log", heteroskedastic = varying)
     num_warned <- 0
     p <- lapply(c(mean = "mean", median = "median", mode = "mode"), function(via) withCallingHandlers(predict(m, s$X_test, summarize_posterior_via = via), warning = function(w) {
-      num_warned <<- as.integer(sub("^The predictions of ([0-9]+) of .*", "\\1", conditionMessage(w)))
+      counted <- "^The predictions? of ([0-9]+) of .*"  # other warnings: of levels of a factor that the rows to fit do not have
+      if (grepl(counted, conditionMessage(w))) num_warned <<- as.integer(sub(counted, "\\1", conditionMessage(w)))
       invokeRestart("muffleWarning")
     }))
     draws <- bart_machine_get_posterior(m, s$X_test)$y_hat_posterior_samples

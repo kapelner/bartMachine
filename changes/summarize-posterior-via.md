@@ -4,7 +4,7 @@
 * `predict()`, `bart_predict_for_test_data()` and `k_fold_cv()` have an argument `summarize_posterior_via`, in R and the 13 other languages: the prediction of a regression is the `"mean"` of the posterior draws of a row (the default,
   which has not changed), their `"median"` or their `"mode"`, the peak of a Gaussian kernel density. The errors are those of these predictions. It is for every kind of regression: of a quantile the draws are those of the quantile, and of a
   model of `log(y)` those of E(y | x) on the scale of `y`. Models for classification, with several classes and with an ordinal response take only `"mean"`.
-* Use `summarize_posterior_via = "median"` for models with `response_transform = "log"` and `heteroskedastic = TRUE`. The posterior mean of such a model does not exist, and a few extreme draws can make the average of the draws far too large: on 3 of 10
+* Use `summarize_posterior_via = "median"` for models with `response_transform = "log"` and `heteroskedastic = TRUE`. The posterior mean of such a model does not exist, and a few extreme draws can make the average of the draws far too large: on 3 of 11
   real data sets it was useless. For any model of `log(y)`, `predict()`, `bart_predict_for_test_data()` and `k_fold_cv()` now warn if a few extreme draws rule the mean at some rows, and say at how many.
 
 ## FINISHED: 2.4.0: for CRAN and the registries of the other languages

@@ -1,4 +1,4 @@
-# The data of study.R, warning.R and mode.R: ten real data sets with a response above 0 (six of OpenML-CTR23, which are downloaded, and four of datasets/) and three simulated ones, whose
+# The data of study.R, warning.R and mode.R: twelve real data sets with a response above 0 (eight of OpenML-CTR23, which are downloaded, and four of datasets/, of which GitHub lacks boston) and three simulated ones, whose
 # E(y | x) is known. root: the repository. The definitions that read the real ones are those of ../run_study.R
 suppressPackageStartupMessages(library(bartMachine))
 options(bartMachine.verbose = FALSE, timeout = 300)

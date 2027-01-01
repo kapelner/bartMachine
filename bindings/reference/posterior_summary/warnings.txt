@@ -1,0 +1,2 @@
+The predictions of 7 of the 80 rows are posterior means that a few extreme draws rule, so they can be far too large. summarize_posterior_via = "median" gives the posterior medians, which such draws do not move.
+The predictions of 33 of the 80 rows are posterior means that a few extreme draws rule, so they can be far too large. summarize_posterior_via = "median" gives the posterior medians, which such draws do not move.
