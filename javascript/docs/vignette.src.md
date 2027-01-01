@@ -2236,7 +2236,8 @@ The average probability of each class over the training rows if the petal length
 const mcDefault = await bm.bartMachine(XIris, irisTrain.Species, { seed: 1, numChains: 1 });
 const petalLengths = [0.1, 0.5, 0.9].map((p) => quantile(XIris["Petal.Length"], p));
 const { averages: irisAverages } = await mcDefault.pdPlot(XIris, "Petal.Length", petalLengths, { plot: false });
-const averageByClass = range(0, 3).map((v) => range(0, 3).map((k) => mean(range(0, mcDefault.numSamples).map((d) => irisAverages.get(v, d, k)))));
+const draws3 = range(0, mcDefault.numSamples); // the averages are values x draws x classes, the first index fastest
+const averageByClass = range(0, 3).map((v) => range(0, 3).map((k) => mean(draws3.map((d) => irisAverages.data[v + 3 * (d + draws3.length * k)]))));
 check(4008, { pd: averageByClass.flat() });
 console.log(averageByClass.map((row) => round(row, 3)));
 ```

@@ -236,7 +236,8 @@ class Interpreter:
             self.say(f"Bayesian additive regression trees: regression{'':11s} Number of obs = {n}")
             self.say(f"Response: {e['depvar']}")
         self.say(f"Predictors: {e['indepvars']}")
-        self.say(f"Trees = {e['num_trees']:.0f}   draws = {e['num_samples']:.0f}   chains = {e['num_chains']:.0f}   burn-in = {e['num_burn_in']:.0f}")
+        self.say("   ".join(f"{label} = {number_text(e[name])}" for label, name in  # "." for what a model with three or more classes does not tell
+                            (("Trees", "num_trees"), ("draws", "num_samples"), ("chains", "num_chains"), ("burn-in", "num_burn_in"))))
         number = lambda name, digits: "     ." if e[name] is None else f"{e[name]:6.{digits}f}"  # noqa: E731  (few draws have none: missing in Stata)
         what = "Convergence (number of leaves):" if e["classification"] == 1 else "Convergence (sigma^2):"
         self.say(f"{what}  R-hat = {number('rhat', 3)}   ESS bulk = {number('ess_bulk', 0)}   ESS tail = {number('ess_tail', 0)}")
@@ -495,6 +496,8 @@ class Interpreter:
                 self.stored[name] = (copy.deepcopy(self.e), None if self.esample is None else self.esample.copy())
             else:
                 self.e, self.esample = copy.deepcopy(self.stored[name][0]), self.stored[name][1]
+                if self.esample is not None and len(self.esample) != s.obs:  # other data in memory now: Stata has no e(sample) of them
+                    self.esample = None
             return
         if command == "matrix":
             m = re.match(r"(\w+)\s*=\s*(\w+)\[1\.\.\., (\d+)\.\.(\d+)\]$", rest)
