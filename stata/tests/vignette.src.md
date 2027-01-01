@@ -490,14 +490,21 @@ keeps its level, and loses little power against the same test applied to the noi
 the repository). The t-test says nothing about the noise: the residuals of a BART model average almost exactly zero by construction, and it did not
 reject once in these 1,400 data sets. The table has the percentage of data sets in which the Shapiro-Wilk test rejected at the 5% level:
 
-<!-- smcl:     Noise                                                     Residuals, n = 200  Residuals, n = 500  The noise itself, n = 200  The noise itself, n = 500 -->
-<!-- smcl:     ------------------------------------------------------------------------------------------------------------------------------------------------------ -->
-<!-- smcl:     normal (should be about 5%)                               5.0                 6.0                 4.5                        6.0 -->
-<!-- smcl:     t, 5 degrees of freedom                                   69.0                95.0                80.0                       97.0 -->
-<!-- smcl:     t, 3 degrees of freedom                                   95.0                100.0               99.0                       100.0 -->
-<!-- smcl:     skewed (chi-squared with 4 degrees of freedom, centered)  100.0               100.0               100.0                      100.0 -->
-<!-- smcl:     5% of the records with 4 times the sd                     92.0                100.0               96.0                       100.0 -->
-<!-- smcl:     uniform                                                   98.0                100.0               100.0                      100.0 -->
+<!-- smcl:     Noise                   Residuals, n = 200  Residuals, n = 500  The noise itself, n =  The noise itself, n = -->
+<!-- smcl:                                                                     200                    500 -->
+<!-- smcl:     ------------------------------------------------------------------------------------------------------------ -->
+<!-- smcl:     normal (should be       5.0                 6.0                 4.5                    6.0 -->
+<!-- smcl:     about 5%) -->
+<!-- smcl:     t, 5 degrees of         69.0                95.0                80.0                   97.0 -->
+<!-- smcl:     freedom -->
+<!-- smcl:     t, 3 degrees of         95.0                100.0               99.0                   100.0 -->
+<!-- smcl:     freedom -->
+<!-- smcl:     skewed (chi-squared     100.0               100.0               100.0                  100.0 -->
+<!-- smcl:     with 4 degrees of -->
+<!-- smcl:     freedom, centered) -->
+<!-- smcl:     5% of the records with  92.0                100.0               96.0                   100.0 -->
+<!-- smcl:     4 times the sd -->
+<!-- smcl:     uniform                 98.0                100.0               100.0                  100.0 -->
 
 The mean of these data is 5x₁ + 3x₂ with x₁, x₂, x₃ uniform, the noise has variance 1, and the models have one chain. There were 200 data sets with
 normal noise and 100 with each other noise. The standard error is at most 1.7 points for normal noise and 4.6 otherwise.
@@ -651,15 +658,16 @@ a drift or a surface; bartMachine has no model of autocorrelated noise.
 
 This table has the percentage of data sets in which each test rejected at the 5% level in the study named above:
 
-<!-- smcl:     Structure    Test              Independent, n = 200  Independent, n = 500  Strong, n = 200  Strong, n = 500  Weak, n = 200  Weak, n = 500 -->
-<!-- smcl:     ----------------------------------------------------------------------------------------------------------------------------------------- -->
-<!-- smcl:     order        durbin_watson     4.5                   6.5                   100              100              72.6           98.6 -->
-<!-- smcl:     order        ljung_box         4.0                   5.5                   100              100              35.8           83.5 -->
-<!-- smcl:     order        bartₒrder         4.5                   4.5                   99               100              44.5           59.0 -->
-<!-- smcl:     groups       groups            4.0                   3.5                   97               100              32.0           63.3 -->
-<!-- smcl:     groups       bart_groups       4.5                   3.0                   94               100              28.3           55.1 -->
-<!-- smcl:     coordinates  moransᵢ           6.5                   2.5                   100              100              75.1           98.4 -->
-<!-- smcl:     coordinates  bart_coordinates  1.5                   5.0                   98               100              61.8           93.9 -->
+<!-- smcl:     Structure    Test              Independent,  Independent,  Strong, n =  Strong, n =  Weak, n =  Weak, n = -->
+<!-- smcl:                                    n = 200       n = 500       200          500          200        500 -->
+<!-- smcl:     --------------------------------------------------------------------------------------------------------- -->
+<!-- smcl:     order        durbin_watson     4.5           6.5           100          100          72.6       98.6 -->
+<!-- smcl:     order        ljung_box         4.0           5.5           100          100          35.8       83.5 -->
+<!-- smcl:     order        bartₒrder         4.5           4.5           99           100          44.5       59.0 -->
+<!-- smcl:     groups       groups            4.0           3.5           97           100          32.0       63.3 -->
+<!-- smcl:     groups       bart_groups       4.5           3.0           94           100          28.3       55.1 -->
+<!-- smcl:     coordinates  moransᵢ           6.5           2.5           100          100          75.1       98.4 -->
+<!-- smcl:     coordinates  bart_coordinates  1.5           5.0           98           100          61.8       93.9 -->
 
 Independent noise should give about 5 (200 data sets). Strong dependence (100 data sets) is an autocorrelation of 0.5, an intraclass correlation of
 0.2, and a spatial Gaussian process with half of the variance. Weak dependence (1,000 data sets) is 0.2, 0.05 and a fifth of the variance. The
@@ -2592,25 +2600,36 @@ In the tables, "repository" is the 28 data sets of the package's repository, a n
 of the noise is not constant, a single σ² cannot be right everywhere: the intervals are too wide where the noise is low and too narrow where it is
 high, although the average looks fine. `heteroskedastic = TRUE` repairs this (Table 10).
 
-<!-- smcl:                                  Sets  Prediction Median  Prediction Range  Credible Median  Credible Range  Convergence R̂  Convergence ESS  Convergence R̂ ≤ 1.1 -->
-<!-- smcl:     ------------------------------------------------------------------------------------------------------------------------------------------------------------ -->
+<!-- smcl:                    Sets  Prediction  Prediction  Credible  Credible   Convergence  Convergence  Convergence -->
+<!-- smcl:                          Median      Range       Median    Range      R̂            ESS          R̂ ≤ 1.1 -->
+<!-- smcl:     ------------------------------------------------------------------------------------------------------- -->
 <!-- smcl:     Regression, simulations -->
-<!-- smcl:     assumptions hold, n = 250    6     94.8               94.5–97.9         98.7             97.2–99.8       1.04           92               14 -->
-<!-- smcl:     assumptions hold, n = 1,000  6     95.1               94.5–95.7         98.9             98.5–99.6       1.16           20               0 -->
-<!-- smcl:     heavy-tailed noise           2     95.3               95.3–95.3         98.4             98.3–98.6       1.12           45               0 -->
-<!-- smcl:     unequal variance, n = 1,000  1     93.1                                 98.5                             1.16           20               0 -->
-<!-- smcl:     – least noisy third          1     99.9 -->
-<!-- smcl:     – middle noisy third         1     95.1 -->
-<!-- smcl:     – most noisy third           1     84.4 -->
+<!-- smcl:     assumptions    6     94.8        94.5–97.9   98.7      97.2–99.8  1.04         92           14 -->
+<!-- smcl:     hold, n = 250 -->
+<!-- smcl:     assumptions    6     95.1        94.5–95.7   98.9      98.5–99.6  1.16         20           0 -->
+<!-- smcl:     hold, n = -->
+<!-- smcl:     1,000 -->
+<!-- smcl:     heavy-tailed   2     95.3        95.3–95.3   98.4      98.3–98.6  1.12         45           0 -->
+<!-- smcl:     noise -->
+<!-- smcl:     unequal        1     93.1                    98.5                 1.16         20           0 -->
+<!-- smcl:     variance, n = -->
+<!-- smcl:     1,000 -->
+<!-- smcl:     – least noisy  1     99.9 -->
+<!-- smcl:     third -->
+<!-- smcl:     – middle       1     95.1 -->
+<!-- smcl:     noisy third -->
+<!-- smcl:     – most noisy   1     84.4 -->
+<!-- smcl:     third -->
 <!-- smcl:     Regression, real data -->
-<!-- smcl:     repository                   21    94.5               91.4–99.0                                          1.06           59               21 -->
-<!-- smcl:     OpenML-CTR23                 35    94.7               89.3–99.3                                          1.23           14               6 -->
+<!-- smcl:     repository     21    94.5        91.4–99.0                        1.06         59           21 -->
+<!-- smcl:     OpenML-CTR23   35    94.7        89.3–99.3                        1.23         14           6 -->
 <!-- smcl:     Two classes, simulations -->
-<!-- smcl:     balanced                     16                                         98.5             96.8–99.9       1.02           281              68 -->
-<!-- smcl:     about 7% positives           16                                         98.3             97.5–99.5       1.03           199              69 -->
+<!-- smcl:     balanced       16                            98.5      96.8–99.9  1.02         281          68 -->
+<!-- smcl:     about 7%       16                            98.3      97.5–99.5  1.03         199          69 -->
+<!-- smcl:     positives -->
 <!-- smcl:     Two classes, real data -->
-<!-- smcl:     repository                   7                                                                           1.19           19               14 -->
-<!-- smcl:     PMLB                         57                                                                          1.03           122              42 -->
+<!-- smcl:     repository     7                                                  1.19         19           14 -->
+<!-- smcl:     PMLB           57                                                 1.03         122          42 -->
 
 **Table 1.** Coverage of the 95% prediction intervals of y and credible intervals of f(x) or P(Y = 1 | x), in percent, and convergence, of bartMachine
 at its defaults with 200 trees. "Sets" are settings of the simulations, with 100 data sets each, or real data sets, with 10 folds each; the median and
@@ -2753,22 +2772,29 @@ simulations every method beat ranger, by little, and the intervals of the class 
 slowest method; `"sequential"` is the fastest. With `"sequential"` and the model of `BART::mbart`, the two packages had practically the same Brier
 scores.
 
-<!-- smcl:                            Classes  Brier score seq.  Brier score indep.  Brier score probit  Brier score ranger  Seconds per fit seq.  Seconds per fit indep.  Seconds per fit probit  Seconds per fit ranger -->
-<!-- smcl:     ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- -->
+<!-- smcl:                        Classes  Brier       Brier   Brier   Brier   Seconds  Seconds  Seconds  Seconds -->
+<!-- smcl:                                 score seq.  score   score   score   per fit  per fit  per fit  per fit -->
+<!-- smcl:                                             indep.  probit  ranger  seq.     indep.   probit   ranger -->
+<!-- smcl:     -------------------------------------------------------------------------------------------------- -->
 <!-- smcl:     Simulations, 100 data sets -->
-<!-- smcl:     independent utilities  3        0.557             0.559               0.557               0.564               0.6                   1.6                     0.7                     0.1 -->
-<!-- smcl:     correlated utilities   3        0.437             0.442               0.440               0.453               0.5                   1.4                     0.6                     0.1 -->
-<!-- smcl:     ordered classes        4        0.634             0.635               0.635               0.638               1.0                   2.3                     1.2                     0.1 -->
-<!-- smcl:     two rare classes       6        0.746             0.747               0.743               0.748               1.4                   3.7                     2.1                     0.1 -->
-<!-- smcl:     many classes           26       0.939             0.937                                   0.947               6.2                   17.0                                            0.2 -->
+<!-- smcl:     independent        3        0.557       0.559   0.557   0.564   0.6      1.6      0.7      0.1 -->
+<!-- smcl:     utilities -->
+<!-- smcl:     correlated         3        0.437       0.442   0.440   0.453   0.5      1.4      0.6      0.1 -->
+<!-- smcl:     utilities -->
+<!-- smcl:     ordered            4        0.634       0.635   0.635   0.638   1.0      2.3      1.2      0.1 -->
+<!-- smcl:     classes -->
+<!-- smcl:     two rare           6        0.746       0.747   0.743   0.748   1.4      3.7      2.1      0.1 -->
+<!-- smcl:     classes -->
+<!-- smcl:     many               26       0.939       0.937           0.947   6.2      17.0              0.2 -->
+<!-- smcl:     classes -->
 <!-- smcl:     Real data, 10-fold cross-validation -->
-<!-- smcl:     iris                   3        0.065             0.071               0.069               0.060               0.6                   0.9                     0.6                     0.0 -->
-<!-- smcl:     waveform               3        0.211             0.205               0.210               0.237               1.5                   3.3                     1.9                     0.3 -->
-<!-- smcl:     vehicle                4        0.308             0.310               0.278               0.294               1.0                   1.9                     1.2                     0.1 -->
-<!-- smcl:     glass                  6        0.436             0.423               0.388               0.347               0.7                   1.2                     0.9                     0.0 -->
-<!-- smcl:     wineᵣed                6        0.504             0.507               0.506               0.434               3.2                   6.2                     4.4                     0.2 -->
-<!-- smcl:     digitᵣec               10       0.088             0.085                                   0.121               4.8                   9.9                                             0.2 -->
-<!-- smcl:     letterrecognition      26       0.477             0.424                                   0.330               8.2                   20.4                                            0.2 -->
+<!-- smcl:     iris               3        0.065       0.071   0.069   0.060   0.6      0.9      0.6      0.0 -->
+<!-- smcl:     waveform           3        0.211       0.205   0.210   0.237   1.5      3.3      1.9      0.3 -->
+<!-- smcl:     vehicle            4        0.308       0.310   0.278   0.294   1.0      1.9      1.2      0.1 -->
+<!-- smcl:     glass              6        0.436       0.423   0.388   0.347   0.7      1.2      0.9      0.0 -->
+<!-- smcl:     wineᵣed            6        0.504       0.507   0.506   0.434   3.2      6.2      4.4      0.2 -->
+<!-- smcl:     digitᵣec           10       0.088       0.085           0.121   4.8      9.9               0.2 -->
+<!-- smcl:     letterrecognition  26       0.477       0.424           0.330   8.2      20.4              0.2 -->
 
 **Table 6.** Multiclass Brier score (the sum over the classes of the squared errors of the probabilities, averaged over the records) and seconds per
 fit with four chains, of `"sequential"` (seq.), `"probit_independent"` (indep., the default) and `"probit"` at bartMachine's defaults with 200 trees,
@@ -2801,7 +2827,7 @@ iterations of burn-in and 1,000 kept in each of four chains).
 <!-- smcl:     Each package -->
 <!-- smcl:     Coverage of f, credible             98.6%        98.4%        95.5%                  91.7% -->
 <!-- smcl:     Coverage of y, prediction           95.6%        95.4%        94.6%                  96.9% -->
-<!-- smcl:     Coverage of P(Y = 1 / x), credible  98.4%        98.4%        90.0%                  95.6% -->
+<!-- smcl:     Coverage of P(Y = 1 | x), credible  98.4%        98.4%        90.0%                  95.6% -->
 <!-- smcl:     R̂ of f(x), regression               1.23         1.22         1.13                   1.43 -->
 <!-- smcl:     Seconds per fit, n = 1,000          0.3          8.2          71.4                   9.9 -->
 <!-- smcl:     – compiled before                   0.3          2.7          73.6                   9.0 -->
@@ -2848,22 +2874,35 @@ the other packages: clearly better for heavily censored responses and with the v
 it was clearly more accurate than BART for survival, competing risks and recurrent events, also on the same 10 data sets. The comparisons with other
 packages rest on 10 data sets each.
 
-<!-- smcl:     Model              Estimated           Defaults RMSE  Defaults Cov.  Same model RMSE  Same model Cov.  Other package  Other package RMSE  Other package Cov. -->
-<!-- smcl:     ------------------------------------------------------------------------------------------------------------------------------------------------------------ -->
-<!-- smcl:     Causal, nonlinear  unit effects        0.346          97.8           0.329            97.6             bartCause      0.342               96.1 -->
-<!-- smcl:     Causal, targeted   unit effects        0.352          98.5           0.395            96.9             bartCause      0.395               94.8 -->
-<!-- smcl:     Causal, binary y   unit effects        0.091          96.2           0.101            96.2             bartCause      0.099               92.9 -->
-<!-- smcl:     Causal forest      unit effects        0.616          95.2           0.676            93.1             stochtree      0.715               87.2 -->
-<!-- smcl:     Survival           survival curve      0.085          97.5           0.097            99.0             BART           0.096               98.5 -->
-<!-- smcl:     Competing risks    incidence, cause 1  0.080          99.6           0.104            99.0             BART           0.102               99.2 -->
-<!-- smcl:     Recurrent events   intensity           0.025          99.6           0.039            99.1             BART           0.037               98.9 -->
-<!-- smcl:     Hurdle             mean of y           0.895          99.6 -->
-<!-- smcl:     Censored, 61%      f(x)                0.269          99.3           0.279            99.2             BART           1.404               56.0 -->
-<!-- smcl:     Censored, 14%      f(x)                0.194          99.4           0.184            99.6             BART           0.174               99.7 -->
-<!-- smcl:     Random intercepts  f(x) + b_g          0.565          98.3           0.653            98.2             dbarts         0.645               97.9 -->
-<!-- smcl:     Linear part        f(x)                0.204          99.4 -->
-<!-- smcl:     Heteroskedastic    f(x)                0.436          98.5           0.506            98.3             stochtree      0.563               94.8 -->
-<!-- smcl:     Ordinal, probit    probabilities       0.068          98.4 -->
+<!-- smcl:     Model            Estimated      Defaults  Defaults  Same model  Same model  Other      Other    Other -->
+<!-- smcl:                                     RMSE      Cov.      RMSE        Cov.        package    package  package -->
+<!-- smcl:                                                                                            RMSE     Cov. -->
+<!-- smcl:     ------------------------------------------------------------------------------------------------------- -->
+<!-- smcl:     Causal,          unit           0.346     97.8      0.329       97.6        bartCause  0.342    96.1 -->
+<!-- smcl:     nonlinear        effects -->
+<!-- smcl:     Causal,          unit           0.352     98.5      0.395       96.9        bartCause  0.395    94.8 -->
+<!-- smcl:     targeted         effects -->
+<!-- smcl:     Causal,          unit           0.091     96.2      0.101       96.2        bartCause  0.099    92.9 -->
+<!-- smcl:     binary y         effects -->
+<!-- smcl:     Causal           unit           0.616     95.2      0.676       93.1        stochtree  0.715    87.2 -->
+<!-- smcl:     forest           effects -->
+<!-- smcl:     Survival         survival       0.085     97.5      0.097       99.0        BART       0.096    98.5 -->
+<!-- smcl:                      curve -->
+<!-- smcl:     Competing        incidence,     0.080     99.6      0.104       99.0        BART       0.102    99.2 -->
+<!-- smcl:     risks            cause 1 -->
+<!-- smcl:     Recurrent        intensity      0.025     99.6      0.039       99.1        BART       0.037    98.9 -->
+<!-- smcl:     events -->
+<!-- smcl:     Hurdle           mean of y      0.895     99.6 -->
+<!-- smcl:     Censored,        f(x)           0.269     99.3      0.279       99.2        BART       1.404    56.0 -->
+<!-- smcl:     61% -->
+<!-- smcl:     Censored,        f(x)           0.194     99.4      0.184       99.6        BART       0.174    99.7 -->
+<!-- smcl:     14% -->
+<!-- smcl:     Random           f(x) + b_g     0.565     98.3      0.653       98.2        dbarts     0.645    97.9 -->
+<!-- smcl:     intercepts -->
+<!-- smcl:     Linear part      f(x)           0.204     99.4 -->
+<!-- smcl:     Heteroskedastic  f(x)           0.436     98.5      0.506       98.3        stochtree  0.563    94.8 -->
+<!-- smcl:     Ordinal,         probabilities  0.068     98.4 -->
+<!-- smcl:     probit -->
 
 **Table 8.** RMSE and coverage in percent of the 95% credible intervals, against the truth of simulations with n = 500 (survival and competing risks
 300; recurrent events 150 subjects). "Defaults": bartMachine with 200 trees and otherwise its defaults, 100 data sets. "Same model": with the model of
@@ -2877,30 +2916,47 @@ causal forest of grf, which is not a BART model, was strongly biased and its int
 more than that. The Bayesian causal forest (*Bayesian causal forests*) estimated the unit effects better than one forest with the treatment as a
 predictor, by most when the effect was the same for all units.
 
-<!-- smcl:     Simulation                 Method         Sets  Average effect Bias  Average effect Cov.  Average effect Width  Unit effects RMSE  Unit effects Cov. -->
-<!-- smcl:     ---------------------------------------------------------------------------------------------------------------------------------------------------- -->
+<!-- smcl:     Simulation    Method         Sets  Average        Average      Average       Unit effects   Unit effects -->
+<!-- smcl:                                        effect Bias    effect Cov.  effect Width  RMSE           Cov. -->
+<!-- smcl:     -------------------------------------------------------------------------------------------------------- -->
 <!-- smcl:     bartₘachine_causal and other packages, n = 500 -->
-<!-- smcl:     nonlinear                  bartMachine    100   -0.047 (0.010)       98                   0.47                  0.346 (0.006)      97.8 -->
-<!-- smcl:                                – same model   10    -0.043 (0.035)       90                   0.47                  0.329 (0.020)      97.6 -->
-<!-- smcl:                                bartCause      10    -0.032 (0.036)       90                   0.44                  0.342 (0.017)      96.1 -->
-<!-- smcl:                                grf            10    -0.011 (0.041)       90                   0.45                  0.420 (0.015)      70.8 -->
-<!-- smcl:     targeted selection         bartMachine    100   0.006 (0.014)        95                   0.57                  0.352 (0.008)      98.5 -->
-<!-- smcl:                                – same model   10    0.065 (0.045)        90                   0.55                  0.395 (0.031)      96.9 -->
-<!-- smcl:                                bartCause      10    -0.023 (0.044)       100                  0.55                  0.395 (0.028)      94.8 -->
-<!-- smcl:                                grf            10    0.418 (0.049)        10                   0.51                  0.555 (0.034)      60.9 -->
-<!-- smcl:     binary y                   bartMachine    100   -0.017 (0.004)       96                   0.17                  0.091 (0.002)      96.2 -->
-<!-- smcl:                                – same model   10    -0.054 (0.011)       80                   0.18                  0.101 (0.004)      96.2 -->
-<!-- smcl:                                bartCause      10    -0.048 (0.010)       100                  0.17                  0.099 (0.004)      92.9 -->
-<!-- smcl:                                grf            10    -0.040 (0.009)       90                   0.16                  0.106 (0.004)      76.2 -->
+<!-- smcl:     nonlinear     bartMachine    100   -0.047         98           0.47          0.346 (0.006)  97.8 -->
+<!-- smcl:                                        (0.010) -->
+<!-- smcl:                   – same model   10    -0.043         90           0.47          0.329 (0.020)  97.6 -->
+<!-- smcl:                                        (0.035) -->
+<!-- smcl:                   bartCause      10    -0.032         90           0.44          0.342 (0.017)  96.1 -->
+<!-- smcl:                                        (0.036) -->
+<!-- smcl:                   grf            10    -0.011         90           0.45          0.420 (0.015)  70.8 -->
+<!-- smcl:                                        (0.041) -->
+<!-- smcl:     targeted      bartMachine    100   0.006 (0.014)  95           0.57          0.352 (0.008)  98.5 -->
+<!-- smcl:     selection -->
+<!-- smcl:                   – same model   10    0.065 (0.045)  90           0.55          0.395 (0.031)  96.9 -->
+<!-- smcl:                   bartCause      10    -0.023         100          0.55          0.395 (0.028)  94.8 -->
+<!-- smcl:                                        (0.044) -->
+<!-- smcl:                   grf            10    0.418 (0.049)  10           0.51          0.555 (0.034)  60.9 -->
+<!-- smcl:     binary y      bartMachine    100   -0.017         96           0.17          0.091 (0.002)  96.2 -->
+<!-- smcl:                                        (0.004) -->
+<!-- smcl:                   – same model   10    -0.054         80           0.18          0.101 (0.004)  96.2 -->
+<!-- smcl:                                        (0.011) -->
+<!-- smcl:                   bartCause      10    -0.048         100          0.17          0.099 (0.004)  92.9 -->
+<!-- smcl:                                        (0.010) -->
+<!-- smcl:                   grf            10    -0.040         90           0.16          0.106 (0.004)  76.2 -->
+<!-- smcl:                                        (0.009) -->
 <!-- smcl:     Bayesian causal forest and one forest with the treatment as a predictor -->
-<!-- smcl:     same effect, n = 500       causal forest  100   0.003 (0.015)        93                   0.56                  0.279 (0.009)      99.2 -->
-<!-- smcl:                                one forest     100   0.022 (0.014)        99                   0.57                  0.412 (0.009)      99.3 -->
-<!-- smcl:     same effect, n = 2,000     causal forest  100   0.005 (0.006)        97                   0.26                  0.110 (0.004)      99.5 -->
-<!-- smcl:                                one forest     100   0.010 (0.006)        98                   0.27                  0.199 (0.005)      99.2 -->
-<!-- smcl:     varying effect, n = 500    causal forest  100   0.031 (0.015)        96                   0.60                  0.616 (0.011)      95.2 -->
-<!-- smcl:                                one forest     100   0.056 (0.015)        94                   0.60                  0.652 (0.010)      96.8 -->
-<!-- smcl:     varying effect, n = 2,000  causal forest  100   0.002 (0.006)        98                   0.26                  0.308 (0.004)      96.1 -->
-<!-- smcl:                                one forest     100   0.009 (0.006)        97                   0.27                  0.347 (0.004)      97.4 -->
+<!-- smcl:     same effect,  causal forest  100   0.003 (0.015)  93           0.56          0.279 (0.009)  99.2 -->
+<!-- smcl:     n = 500 -->
+<!-- smcl:                   one forest     100   0.022 (0.014)  99           0.57          0.412 (0.009)  99.3 -->
+<!-- smcl:     same effect,  causal forest  100   0.005 (0.006)  97           0.26          0.110 (0.004)  99.5 -->
+<!-- smcl:     n = 2,000 -->
+<!-- smcl:                   one forest     100   0.010 (0.006)  98           0.27          0.199 (0.005)  99.2 -->
+<!-- smcl:     varying       causal forest  100   0.031 (0.015)  96           0.60          0.616 (0.011)  95.2 -->
+<!-- smcl:     effect, n = -->
+<!-- smcl:     500 -->
+<!-- smcl:                   one forest     100   0.056 (0.015)  94           0.60          0.652 (0.010)  96.8 -->
+<!-- smcl:     varying       causal forest  100   0.002 (0.006)  98           0.26          0.308 (0.004)  96.1 -->
+<!-- smcl:     effect, n = -->
+<!-- smcl:     2,000 -->
+<!-- smcl:                   one forest     100   0.009 (0.006)  97           0.27          0.347 (0.004)  97.4 -->
 
 **Table 9.** Effects of a binary treatment: bias, coverage and mean width of the 95% interval of the average effect, and RMSE and coverage for the
 effects of the units, over the number of data sets in the column "Sets". The simulations of the two parts differ; those of the second have targeted
@@ -2921,39 +2977,43 @@ absolute error and narrower intervals.
 not: it is overestimated, and its interval misses the truth much too often, also with more records. Do not read τ² as an estimate of the between-group
 variance when there are few groups.
 
-<!-- smcl:     Data                   Model                      RMSE           Coverage f  Coverage y  Coverage y, noisiest  Width y -->
-<!-- smcl:     ---------------------------------------------------------------------------------------------------------------------- -->
+<!-- smcl:     Data                 Model              RMSE           Coverage f  Coverage y  Coverage y,  Width y -->
+<!-- smcl:                                                                                    noisiest -->
+<!-- smcl:     --------------------------------------------------------------------------------------------------- -->
 <!-- smcl:     Unequal variance -->
-<!-- smcl:     simulation, n = 500    one σ²                     0.569 (0.005)  98.2        92.6        80.6                  4.5 -->
-<!-- smcl:                            variance forest            0.436 (0.004)  98.5        95.5        94.5                  4.3 -->
-<!-- smcl:     simulation, n = 2,000  one σ²                     0.418 (0.004)  98.0        92.9        80.5                  4.3 -->
-<!-- smcl:                            variance forest            0.232 (0.001)  98.4        96.0        95.4                  3.9 -->
-<!-- smcl:     forestfires            one σ²                     65.7 (12.0)                95.0                              139.6 -->
-<!-- smcl:                            variance forest            47.3 (14.6)                91.3                              76.3 -->
+<!-- smcl:     simulation, n = 500  one σ²             0.569 (0.005)  98.2        92.6        80.6         4.5 -->
+<!-- smcl:                          variance forest    0.436 (0.004)  98.5        95.5        94.5         4.3 -->
+<!-- smcl:     simulation, n =      one σ²             0.418 (0.004)  98.0        92.9        80.5         4.3 -->
+<!-- smcl:     2,000 -->
+<!-- smcl:                          variance forest    0.232 (0.001)  98.4        96.0        95.4         3.9 -->
+<!-- smcl:     forestfires          one σ²             65.7 (12.0)                95.0                     139.6 -->
+<!-- smcl:                          variance forest    47.3 (14.6)                91.3                     76.3 -->
 <!-- smcl:     Equal variance, 300 predictors -->
-<!-- smcl:     simulation, n = 500    one σ²                     0.815 (0.010)  99.1        96.5        96.5                  5.7 -->
-<!-- smcl:                            variance forest            0.993 (0.011)  98.5        96.9        96.9                  6.4 -->
-<!-- smcl:     simulation, n = 2,000  one σ²                     0.393 (0.002)  98.9        95.6        95.6                  4.3 -->
-<!-- smcl:                            variance forest            0.399 (0.002)  98.8        96.0        96.0                  4.5 -->
+<!-- smcl:     simulation, n = 500  one σ²             0.815 (0.010)  99.1        96.5        96.5         5.7 -->
+<!-- smcl:                          variance forest    0.993 (0.011)  98.5        96.9        96.9         6.4 -->
+<!-- smcl:     simulation, n =      one σ²             0.393 (0.002)  98.9        95.6        95.6         4.3 -->
+<!-- smcl:     2,000 -->
+<!-- smcl:                          variance forest    0.399 (0.002)  98.8        96.0        96.0         4.5 -->
 <!-- smcl:     Censored responses, n = 500 -->
-<!-- smcl:     61% censored           ignored                    0.929 (0.006)  51.7        97.9                              4.3 -->
-<!-- smcl:                            modelled                   0.269 (0.004)  99.3        94.9                              2.2 -->
-<!-- smcl:     14% censored           ignored                    0.267 (0.004)  97.9        98.3                              2.7 -->
-<!-- smcl:                            modelled                   0.194 (0.003)  99.4        94.9                              2.1 -->
+<!-- smcl:     61% censored         ignored            0.929 (0.006)  51.7        97.9                     4.3 -->
+<!-- smcl:                          modelled           0.269 (0.004)  99.3        94.9                     2.2 -->
+<!-- smcl:     14% censored         ignored            0.267 (0.004)  97.9        98.3                     2.7 -->
+<!-- smcl:                          modelled           0.194 (0.003)  99.4        94.9                     2.1 -->
 <!-- smcl:     Many zeros -->
-<!-- smcl:     simulation, n = 500    plain model                1.466 (0.029)  98.3        94.6                              17.4 -->
-<!-- smcl:                            hurdle model               0.895 (0.014)  99.6        97.3                              13.4 -->
-<!-- smcl:     forest_fires           plain model                60.3 (13.2)                93.8                              128.3 -->
-<!-- smcl:                            plain model of log(1 + y)  45.8 (15.1)                94.6                              51.1 -->
-<!-- smcl:                            hurdle model               46.5 (14.6)                96.5                              96.3 -->
+<!-- smcl:     simulation, n = 500  plain model        1.466 (0.029)  98.3        94.6                     17.4 -->
+<!-- smcl:                          hurdle model       0.895 (0.014)  99.6        97.3                     13.4 -->
+<!-- smcl:     forest_fires         plain model        60.3 (13.2)                93.8                     128.3 -->
+<!-- smcl:                          plain model of     45.8 (15.1)                94.6                     51.1 -->
+<!-- smcl:                          log(1 + y) -->
+<!-- smcl:                          hurdle model       46.5 (14.6)                96.5                     96.3 -->
 <!-- smcl:     20 groups -->
-<!-- smcl:     n = 500                group as a factor          0.598 (0.004)  98.0        94.5                              4.5 -->
-<!-- smcl:                            random intercepts          0.565 (0.004)  98.3        94.4                              4.4 -->
-<!-- smcl:     n = 2,000              group as a factor          0.349 (0.002)  98.5        95.2                              4.2 -->
-<!-- smcl:                            random intercepts          0.345 (0.002)  98.5        95.0                              4.2 -->
+<!-- smcl:     n = 500              group as a factor  0.598 (0.004)  98.0        94.5                     4.5 -->
+<!-- smcl:                          random intercepts  0.565 (0.004)  98.3        94.4                     4.4 -->
+<!-- smcl:     n = 2,000            group as a factor  0.349 (0.002)  98.5        95.2                     4.2 -->
+<!-- smcl:                          random intercepts  0.345 (0.002)  98.5        95.0                     4.2 -->
 <!-- smcl:     Variance of the 20 intercepts, true value 1: posterior mean in place of the RMSE, and coverage -->
-<!-- smcl:     τ², n = 500            random intercepts          1.59 (0.04)    82.0 -->
-<!-- smcl:     τ², n = 2,000          random intercepts          1.60 (0.04)    77.0 -->
+<!-- smcl:     τ², n = 500          random intercepts  1.59 (0.04)    82.0 -->
+<!-- smcl:     τ², n = 2,000        random intercepts  1.60 (0.04)    77.0 -->
 
 **Table 10.** The additions of *Extensions of the model* and the hurdle model against bartMachine without them, all at the defaults with 200 trees.
 RMSE is that of f or the mean of y in the simulations and of y on the real data. Coverage is that of the 95% credible intervals of f and prediction
@@ -2964,16 +3024,17 @@ the rows, and the correlation of the estimated with the true intercepts is 0.973
 **Ordinal responses.** The link matters for the intervals (Table 11). With the link that generated the data they are conservative. With the other link
 they cover too little, worst in the outer levels, and more data make it worse. The log loss hardly tells the two links apart.
 
-<!-- smcl:     Link of the data    Link used  RMSE           Coverage All levels  Coverage Worst outer  Log loss       Seconds -->
-<!-- smcl:     --------------------------------------------------------------------------------------------------------------- -->
-<!-- smcl:     probit, n = 500     probit     0.068 (0.001)  98.4                 98.3                  1.172 (0.002)  0.4 -->
-<!-- smcl:                         cloglog    0.077 (0.001)  90.0                 75.0                  1.184 (0.002)  0.6 -->
-<!-- smcl:     probit, n = 2,000   probit     0.043 (0.000)  99.2                 99.1                  1.147 (0.002)  1.0 -->
-<!-- smcl:                         cloglog    0.055 (0.000)  85.6                 68.6                  1.164 (0.002)  1.8 -->
-<!-- smcl:     cloglog, n = 500    cloglog    0.067 (0.001)  97.9                 98.1                  1.167 (0.002)  0.6 -->
-<!-- smcl:                         probit     0.075 (0.001)  91.2                 79.7                  1.180 (0.002)  0.4 -->
-<!-- smcl:     cloglog, n = 2,000  cloglog    0.041 (0.000)  99.2                 99.1                  1.144 (0.002)  1.7 -->
-<!-- smcl:                         probit     0.054 (0.000)  86.1                 73.6                  1.159 (0.002)  1.0 -->
+<!-- smcl:     Link of the data    Link used  RMSE           Coverage All levels  Coverage Worst  Log loss       Seconds -->
+<!-- smcl:                                                                        outer -->
+<!-- smcl:     --------------------------------------------------------------------------------------------------------- -->
+<!-- smcl:     probit, n = 500     probit     0.068 (0.001)  98.4                 98.3            1.172 (0.002)  0.4 -->
+<!-- smcl:                         cloglog    0.077 (0.001)  90.0                 75.0            1.184 (0.002)  0.6 -->
+<!-- smcl:     probit, n = 2,000   probit     0.043 (0.000)  99.2                 99.1            1.147 (0.002)  1.0 -->
+<!-- smcl:                         cloglog    0.055 (0.000)  85.6                 68.6            1.164 (0.002)  1.8 -->
+<!-- smcl:     cloglog, n = 500    cloglog    0.067 (0.001)  97.9                 98.1            1.167 (0.002)  0.6 -->
+<!-- smcl:                         probit     0.075 (0.001)  91.2                 79.7            1.180 (0.002)  0.4 -->
+<!-- smcl:     cloglog, n = 2,000  cloglog    0.041 (0.000)  99.2                 99.1            1.144 (0.002)  1.7 -->
+<!-- smcl:                         probit     0.054 (0.000)  86.1                 73.6            1.159 (0.002)  1.0 -->
 
 **Table 11.** Ordinal responses with four levels: RMSE of the class probabilities, coverage of their 95% credible intervals over all levels and in the
 worse covered of the two outer levels, log loss and seconds per fit, over 100 data sets.
@@ -2998,17 +3059,38 @@ versions with each other:
   changed no more than by chance. The exact simulation-based calibration, run with the Java engine, therefore speaks for the model with the former
   defaults in the present one too. The main change since is that of the defaults in version 2.3.0 (Table 4).
 
-<!-- smcl:     Check                                      Compared                                 Size                                                           Result                                                                                    Engine -->
-<!-- smcl:     --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- -->
-<!-- smcl:     Exact posterior, one tree                  frequencies of the trees                 36 configurations, 16 or more chains of 200,000 draws or more  all agree                                                                                 2.3.0 -->
-<!-- smcl:     Exact posterior, two trees                 trees and σ²                             twice 16 chains of 200,000 draws                               agree; mean of σ² 0.06076 exactly, 0.06085 and 0.06072 in the chains                      2.2.0 -->
-<!-- smcl:     Exact posterior, three trees               trees and σ²                             three runs, the last of 32 chains of 400,000 draws             two of three within the limit; mean of σ² in the last 0.05853, 0.05851 exactly            2.2.0 -->
-<!-- smcl:     Exact posterior, multinomial probit        trees, class probabilities, covariances  chains of 100,000 draws                                        largest /z/ 2.78 (independent utilities) and 2.24 (correlated)                            2.3.0 -->
-<!-- smcl:     Simulation-based calibration, fixed prior  f(x)                                     1,500 data sets                                                coverage 94.8%; 19.9% of the ranks in the outer fifth (20% expected; standard error 0.2)  1.4.5 -->
-<!-- smcl:                                                σ²                                       1,500 data sets                                                coverage 94.5% (standard error 0.6)                                                       1.4.5 -->
-<!-- smcl:     The same, approximate                      f(x)                                     100 data sets                                                  23.1% of the ranks in the outer fifth (standard error 0.8)                                2.3.0 -->
-<!-- smcl:     Same random numbers                        trees and all numbers                    32 models                                                      same trees; largest relative difference 7 × 10⁻¹⁵                                         1.4.5, 2.0.0 -->
-<!-- smcl:     Same data                                  error, coverage, width, convergence      3,309 comparisons                                              3.8% with p < 0.05, 0.7% with p < 0.01                                                    1.4.5, 2.0.0 -->
+<!-- smcl:     Check                   Compared               Size                   Result                  Engine -->
+<!-- smcl:     ---------------------------------------------------------------------------------------------------------- -->
+<!-- smcl:     Exact posterior, one    frequencies of the     36 configurations, 16  all agree               2.3.0 -->
+<!-- smcl:     tree                    trees                  or more chains of -->
+<!-- smcl:                                                    200,000 draws or more -->
+<!-- smcl:     Exact posterior, two    trees and σ²           twice 16 chains of     agree; mean of σ²       2.2.0 -->
+<!-- smcl:     trees                                          200,000 draws          0.06076 exactly, -->
+<!-- smcl:                                                                           0.06085 and 0.06072 in -->
+<!-- smcl:                                                                           the chains -->
+<!-- smcl:     Exact posterior, three  trees and σ²           three runs, the last   two of three within     2.2.0 -->
+<!-- smcl:     trees                                          of 32 chains of        the limit; mean of σ² -->
+<!-- smcl:                                                    400,000 draws          in the last 0.05853, -->
+<!-- smcl:                                                                           0.05851 exactly -->
+<!-- smcl:     Exact posterior,        trees, class           chains of 100,000      largest |z| 2.78        2.3.0 -->
+<!-- smcl:     multinomial probit      probabilities,         draws                  (independent -->
+<!-- smcl:                             covariances                                   utilities) and 2.24 -->
+<!-- smcl:                                                                           (correlated) -->
+<!-- smcl:     Simulation-based        f(x)                   1,500 data sets        coverage 94.8%; 19.9%   1.4.5 -->
+<!-- smcl:     calibration, fixed                                                    of the ranks in the -->
+<!-- smcl:     prior                                                                 outer fifth (20% -->
+<!-- smcl:                                                                           expected; standard -->
+<!-- smcl:                                                                           error 0.2) -->
+<!-- smcl:                             σ²                     1,500 data sets        coverage 94.5%          1.4.5 -->
+<!-- smcl:                                                                           (standard error 0.6) -->
+<!-- smcl:     The same, approximate   f(x)                   100 data sets          23.1% of the ranks in   2.3.0 -->
+<!-- smcl:                                                                           the outer fifth -->
+<!-- smcl:                                                                           (standard error 0.8) -->
+<!-- smcl:     Same random numbers     trees and all numbers  32 models              same trees; largest     1.4.5, 2.0.0 -->
+<!-- smcl:                                                                           relative difference 7 -->
+<!-- smcl:                                                                           × 10⁻¹⁵ -->
+<!-- smcl:     Same data               error, coverage,       3,309 comparisons      3.8% with p < 0.05,     1.4.5, 2.0.0 -->
+<!-- smcl:                             width, convergence                            0.7% with p < 0.01 -->
 
 **Table 12.** Checks of the sampler, and of the engines against each other. "Engine" is the version checked, or the two compared; 1.4.5 has the Java
 engine and 2.0.0 the first C++ engine. The "outer fifth" is the lowest and the highest tenth of the ranks.
@@ -3024,38 +3106,55 @@ residuals, did not: one row of the table shows it on the same data, and is the r
 A nonlinear part half as large as the noise is always found with n = 500, but with n = 100 often missed unless it is quadratic, and one a quarter as
 large is often missed with n = 500 too.
 
-<!-- smcl:                                              Sets  Regression n = 250  Regression n = 500  Two classes n = 250  Two classes n = 500 -->
-<!-- smcl:     ------------------------------------------------------------------------------------------------------------------------------- -->
+<!-- smcl:                          Sets  Regression n = 250  Regression n = 500  Two classes n = 250  Two classes n = 500 -->
+<!-- smcl:     ----------------------------------------------------------------------------------------------------------- -->
 <!-- smcl:     covᵢmportanceₜest, no effect: should be at most about 5% -->
-<!-- smcl:     all predictors, response without signal  200   3.5                 3.0                 6.0                  3.0 -->
-<!-- smcl:     one useless predictor (x₆)               200   3.5                 4.5                 4.0                  4.0 -->
+<!-- smcl:     all predictors,      200   3.5                 3.0                 6.0                  3.0 -->
+<!-- smcl:     response without -->
+<!-- smcl:     signal -->
+<!-- smcl:     one useless          200   3.5                 4.5                 4.0                  4.0 -->
+<!-- smcl:     predictor (x₆) -->
 <!-- smcl:     covᵢmportanceₜest, an effect: should be high -->
-<!-- smcl:     all predictors                           50    100.0               100.0               98.0                 100.0 -->
-<!-- smcl:     a weak predictor (x₅)                    50    100.0               100.0               30.0                 66.0 -->
-<!-- smcl:     a strong predictor (x₁)                  50    100.0               100.0               78.0                 92.0 -->
+<!-- smcl:     all predictors       50    100.0               100.0               98.0                 100.0 -->
+<!-- smcl:     a weak predictor     50    100.0               100.0               30.0                 66.0 -->
+<!-- smcl:     (x₅) -->
+<!-- smcl:     a strong predictor   50    100.0               100.0               78.0                 92.0 -->
+<!-- smcl:     (x₁) -->
 <!-- smcl:     covᵢmportanceₜest, n = 250: multiclass, ordinal -->
-<!-- smcl:     all predictors, response without signal  100   3.0                 3.0 -->
-<!-- smcl:     one useless predictor (x₆)               100   3.0                 4.0 -->
-<!-- smcl:     all predictors                           25    100.0               100.0 -->
-<!-- smcl:     a weak predictor (x₅)                    25    68.0                76.0 -->
-<!-- smcl:     a strong predictor (x₁)                  25    100.0               100.0 -->
+<!-- smcl:     all predictors,      100   3.0                 3.0 -->
+<!-- smcl:     response without -->
+<!-- smcl:     signal -->
+<!-- smcl:     one useless          100   3.0                 4.0 -->
+<!-- smcl:     predictor (x₆) -->
+<!-- smcl:     all predictors       25    100.0               100.0 -->
+<!-- smcl:     a weak predictor     25    68.0                76.0 -->
+<!-- smcl:     (x₅) -->
+<!-- smcl:     a strong predictor   25    100.0               100.0 -->
+<!-- smcl:     (x₁) -->
 <!-- smcl:     linearityₜest (first column: n = 100), linear f: at most about 5% -->
-<!-- smcl:     equal variance                           200   3.5                 6.5 -->
-<!-- smcl:     equal variance, correlated predictors    200   5.0                 2.0 -->
-<!-- smcl:     unequal variance                         200   4.0                 6.0 -->
-<!-- smcl:     unequal variance, former test            200   1.0                 10.5 -->
+<!-- smcl:     equal variance       200   3.5                 6.5 -->
+<!-- smcl:     equal variance,      200   5.0                 2.0 -->
+<!-- smcl:     correlated -->
+<!-- smcl:     predictors -->
+<!-- smcl:     unequal variance     200   4.0                 6.0 -->
+<!-- smcl:     unequal variance,    200   1.0                 10.5 -->
+<!-- smcl:     former test -->
 <!-- smcl:     linearityₜest (first column: n = 100), nonlinear part 1/4 of the noise -->
-<!-- smcl:     quadratic                                100   25.0                65.0 -->
-<!-- smcl:     quadratic, correlated predictors         100   26.0                71.0 -->
-<!-- smcl:     interaction                              100   9.0                 62.0 -->
-<!-- smcl:     step                                     100   15.0                54.0 -->
-<!-- smcl:     Friedman's function                      100   16.0                62.0 -->
+<!-- smcl:     quadratic            100   25.0                65.0 -->
+<!-- smcl:     quadratic,           100   26.0                71.0 -->
+<!-- smcl:     correlated -->
+<!-- smcl:     predictors -->
+<!-- smcl:     interaction          100   9.0                 62.0 -->
+<!-- smcl:     step                 100   15.0                54.0 -->
+<!-- smcl:     Friedman's function  100   16.0                62.0 -->
 <!-- smcl:     linearityₜest (first column: n = 100), nonlinear part 1/2 of the noise -->
-<!-- smcl:     quadratic                                100   78.0                100.0 -->
-<!-- smcl:     quadratic, correlated predictors         100   81.0                100.0 -->
-<!-- smcl:     interaction                              100   40.0                100.0 -->
-<!-- smcl:     step                                     100   55.0                100.0 -->
-<!-- smcl:     Friedman's function                      100   44.0                100.0 -->
+<!-- smcl:     quadratic            100   78.0                100.0 -->
+<!-- smcl:     quadratic,           100   81.0                100.0 -->
+<!-- smcl:     correlated -->
+<!-- smcl:     predictors -->
+<!-- smcl:     interaction          100   40.0                100.0 -->
+<!-- smcl:     step                 100   55.0                100.0 -->
+<!-- smcl:     Friedman's function  100   44.0                100.0 -->
 
 **Table 13.** Percentage of data sets in which the tests rejected at the 5% level. `cov_importance_test`: Friedman's function with ten predictors, at
 the defaults. `linearity_test`: five predictors, at the defaults; the size of the nonlinear part is the standard deviation of what a linear model

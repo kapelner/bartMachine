@@ -53,7 +53,7 @@ def cell(tex):
     for _ in range(3):
         tex = re.sub(r"\\(?:pkg|proglang|texttt|code|textbf|emph|textit)\{((?:[^{}]|\{[^{}]*\})*)\}", r"\1", tex)
     tex = re.sub(r"\\qu\{([^{}]*)\}", r'"\1"', tex)
-    return tex.replace("\\_", "_").replace("\\%", "%").replace("{,}", ",").replace("--", "–").replace("~", " ").replace("|", "/").strip()
+    return tex.replace("\\_", "_").replace("\\%", "%").replace("{,}", ",").replace("--", "–").replace("~", " ").replace("|", "\\|").strip()
 
 
 def row(line):

@@ -4053,7 +4053,7 @@ iterations of burn-in and 1,000 kept in each of four chains).
 | **Each package** |  |  |  |  |
 | Coverage of f, credible | 98.6% | 98.4% | 95.5% | 91.7% |
 | Coverage of y, prediction | 95.6% | 95.4% | 94.6% | 96.9% |
-| Coverage of P(Y = 1 / x), credible | 98.4% | 98.4% | 90.0% | 95.6% |
+| Coverage of P(Y = 1 \| x), credible | 98.4% | 98.4% | 90.0% | 95.6% |
 | R̂ of f(x), regression | 1.23 | 1.22 | 1.13 | 1.43 |
 | Seconds per fit, n = 1,000 | 0.3 | 8.2 | 71.4 | 9.9 |
 | – compiled before | 0.3 | 2.7 | 73.6 | 9.0 |
@@ -4255,7 +4255,7 @@ versions with each other:
 | Exact posterior, one tree | frequencies of the trees | 36 configurations, 16 or more chains of 200,000 draws or more | all agree | 2.3.0 |
 | Exact posterior, two trees | trees and σ² | twice 16 chains of 200,000 draws | agree; mean of σ² 0.06076 exactly, 0.06085 and 0.06072 in the chains | 2.2.0 |
 | Exact posterior, three trees | trees and σ² | three runs, the last of 32 chains of 400,000 draws | two of three within the limit; mean of σ² in the last 0.05853, 0.05851 exactly | 2.2.0 |
-| Exact posterior, multinomial probit | trees, class probabilities, covariances | chains of 100,000 draws | largest /z/ 2.78 (independent utilities) and 2.24 (correlated) | 2.3.0 |
+| Exact posterior, multinomial probit | trees, class probabilities, covariances | chains of 100,000 draws | largest \|z\| 2.78 (independent utilities) and 2.24 (correlated) | 2.3.0 |
 | Simulation-based calibration, fixed prior | f(x) | 1,500 data sets | coverage 94.8%; 19.9% of the ranks in the outer fifth (20% expected; standard error 0.2) | 1.4.5 |
 |  | σ² | 1,500 data sets | coverage 94.5% (standard error 0.6) | 1.4.5 |
 | The same, approximate | f(x) | 100 data sets | 23.1% of the ranks in the outer fifth (standard error 0.8) | 2.3.0 |

@@ -551,14 +551,21 @@ check(921, 'table', tableRows([t.statistic, t.p_value, t.n]'));
 % the repository). The $t$-test says nothing about the noise: the residuals of a BART model average almost exactly zero by construction, and it did not
 % reject once in these 1,400 data sets. The table has the percentage of data sets in which the Shapiro-Wilk test rejected at the 5% level:
 %
-%   Noise                                                     Residuals, n = 200  Residuals, n = 500  The noise itself, n = 200  The noise itself, n = 500
-%   ------------------------------------------------------------------------------------------------------------------------------------------------------
-%   normal (should be about 5%)                               5.0                 6.0                 4.5                        6.0
-%   t, 5 degrees of freedom                                   69.0                95.0                80.0                       97.0
-%   t, 3 degrees of freedom                                   95.0                100.0               99.0                       100.0
-%   skewed (chi-squared with 4 degrees of freedom, centered)  100.0               100.0               100.0                      100.0
-%   5% of the records with 4 times the sd                     92.0                100.0               96.0                       100.0
-%   uniform                                                   98.0                100.0               100.0                      100.0
+%   Noise                   Residuals, n = 200  Residuals, n = 500  The noise itself, n =  The noise itself, n =
+%                                                                   200                    500
+%   ------------------------------------------------------------------------------------------------------------
+%   normal (should be       5.0                 6.0                 4.5                    6.0
+%   about 5%)
+%   t, 5 degrees of         69.0                95.0                80.0                   97.0
+%   freedom
+%   t, 3 degrees of         95.0                100.0               99.0                   100.0
+%   freedom
+%   skewed (chi-squared     100.0               100.0               100.0                  100.0
+%   with 4 degrees of
+%   freedom, centered)
+%   5% of the records with  92.0                100.0               96.0                   100.0
+%   4 times the sd
+%   uniform                 98.0                100.0               100.0                  100.0
 %
 % The mean of these data is $5x_1 + 3x_2$ with $x_1, x_2, x_3$ uniform, the noise has variance 1, and the models have one chain. There were 200 data
 % sets with normal noise and 100 with each other noise. The standard error is at most 1.7 points for normal noise and 4.6 otherwise.
@@ -705,15 +712,16 @@ check(1191, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
 %
 % This table has the percentage of data sets in which each test rejected at the 5% level in the study named above:
 %
-%   Structure    Test              Independent, n = 200  Independent, n = 500  Strong, n = 200  Strong, n = 500  Weak, n = 200  Weak, n = 500
-%   -----------------------------------------------------------------------------------------------------------------------------------------
-%   order        durbin_watson     4.5                   6.5                   100              100              72.6           98.6
-%   order        ljung_box         4.0                   5.5                   100              100              35.8           83.5
-%   order        bartₒrder         4.5                   4.5                   99               100              44.5           59.0
-%   groups       groups            4.0                   3.5                   97               100              32.0           63.3
-%   groups       bart_groups       4.5                   3.0                   94               100              28.3           55.1
-%   coordinates  moransᵢ           6.5                   2.5                   100              100              75.1           98.4
-%   coordinates  bart_coordinates  1.5                   5.0                   98               100              61.8           93.9
+%   Structure    Test              Independent,  Independent,  Strong, n =  Strong, n =  Weak, n =  Weak, n =
+%                                  n = 200       n = 500       200          500          200        500
+%   ---------------------------------------------------------------------------------------------------------
+%   order        durbin_watson     4.5           6.5           100          100          72.6       98.6
+%   order        ljung_box         4.0           5.5           100          100          35.8       83.5
+%   order        bartₒrder         4.5           4.5           99           100          44.5       59.0
+%   groups       groups            4.0           3.5           97           100          32.0       63.3
+%   groups       bart_groups       4.5           3.0           94           100          28.3       55.1
+%   coordinates  moransᵢ           6.5           2.5           100          100          75.1       98.4
+%   coordinates  bart_coordinates  1.5           5.0           98           100          61.8       93.9
 %
 % Independent noise should give about 5 (200 data sets). Strong dependence (100 data sets) is an autocorrelation of 0.5, an intraclass correlation of
 % 0.2, and a spatial Gaussian process with half of the variance. Weak dependence (1,000 data sets) is 0.2, 0.05 and a fifth of the variance. The
@@ -2417,25 +2425,36 @@ check(4551, 'range', [min(f.cate_mean), max(f.cate_mean)]);
 % When the variance of the noise is not constant, a single $\sigma^2$ cannot be right everywhere: the intervals are too wide where the noise is low and
 % too narrow where it is high, although the average looks fine. |heteroskedastic = TRUE| repairs this (Table 10).
 %
-%                                Sets  Prediction Median  Prediction Range  Credible Median  Credible Range  Convergence R̂  Convergence ESS  Convergence R̂ ≤ 1.1
-%   ------------------------------------------------------------------------------------------------------------------------------------------------------------
+%                  Sets  Prediction  Prediction  Credible  Credible   Convergence  Convergence  Convergence
+%                        Median      Range       Median    Range      R̂            ESS          R̂ ≤ 1.1
+%   -------------------------------------------------------------------------------------------------------
 %   Regression, simulations
-%   assumptions hold, n = 250    6     94.8               94.5–97.9         98.7             97.2–99.8       1.04           92               14
-%   assumptions hold, n = 1,000  6     95.1               94.5–95.7         98.9             98.5–99.6       1.16           20               0
-%   heavy-tailed noise           2     95.3               95.3–95.3         98.4             98.3–98.6       1.12           45               0
-%   unequal variance, n = 1,000  1     93.1                                 98.5                             1.16           20               0
-%   – least noisy third          1     99.9
-%   – middle noisy third         1     95.1
-%   – most noisy third           1     84.4
+%   assumptions    6     94.8        94.5–97.9   98.7      97.2–99.8  1.04         92           14
+%   hold, n = 250
+%   assumptions    6     95.1        94.5–95.7   98.9      98.5–99.6  1.16         20           0
+%   hold, n =
+%   1,000
+%   heavy-tailed   2     95.3        95.3–95.3   98.4      98.3–98.6  1.12         45           0
+%   noise
+%   unequal        1     93.1                    98.5                 1.16         20           0
+%   variance, n =
+%   1,000
+%   – least noisy  1     99.9
+%   third
+%   – middle       1     95.1
+%   noisy third
+%   – most noisy   1     84.4
+%   third
 %   Regression, real data
-%   repository                   21    94.5               91.4–99.0                                          1.06           59               21
-%   OpenML-CTR23                 35    94.7               89.3–99.3                                          1.23           14               6
+%   repository     21    94.5        91.4–99.0                        1.06         59           21
+%   OpenML-CTR23   35    94.7        89.3–99.3                        1.23         14           6
 %   Two classes, simulations
-%   balanced                     16                                         98.5             96.8–99.9       1.02           281              68
-%   about 7% positives           16                                         98.3             97.5–99.5       1.03           199              69
+%   balanced       16                            98.5      96.8–99.9  1.02         281          68
+%   about 7%       16                            98.3      97.5–99.5  1.03         199          69
+%   positives
 %   Two classes, real data
-%   repository                   7                                                                           1.19           19               14
-%   PMLB                         57                                                                          1.03           122              42
+%   repository     7                                                  1.19         19           14
+%   PMLB           57                                                 1.03         122          42
 %
 % *Table 1.* Coverage of the 95% prediction intervals of $y$ and credible intervals of $f(\mathbf{x})$ or $P(Y = 1 \mid \mathbf{x})$, in
 % percent, and convergence, of bartMachine at its defaults with 200 trees. "Sets" are settings of the simulations, with 100 data sets each, or real data
@@ -2579,22 +2598,29 @@ check(4551, 'range', [min(f.cate_mean), max(f.cate_mean)]);
 % slowest method; |"sequential"| is the fastest. With |"sequential"| and the model of |BART::mbart|, the two packages had practically the same Brier
 % scores.
 %
-%                          Classes  Brier score seq.  Brier score indep.  Brier score probit  Brier score ranger  Seconds per fit seq.  Seconds per fit indep.  Seconds per fit probit  Seconds per fit ranger
-%   ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+%                      Classes  Brier       Brier   Brier   Brier   Seconds  Seconds  Seconds  Seconds
+%                               score seq.  score   score   score   per fit  per fit  per fit  per fit
+%                                           indep.  probit  ranger  seq.     indep.   probit   ranger
+%   --------------------------------------------------------------------------------------------------
 %   Simulations, 100 data sets
-%   independent utilities  3        0.557             0.559               0.557               0.564               0.6                   1.6                     0.7                     0.1
-%   correlated utilities   3        0.437             0.442               0.440               0.453               0.5                   1.4                     0.6                     0.1
-%   ordered classes        4        0.634             0.635               0.635               0.638               1.0                   2.3                     1.2                     0.1
-%   two rare classes       6        0.746             0.747               0.743               0.748               1.4                   3.7                     2.1                     0.1
-%   many classes           26       0.939             0.937                                   0.947               6.2                   17.0                                            0.2
+%   independent        3        0.557       0.559   0.557   0.564   0.6      1.6      0.7      0.1
+%   utilities
+%   correlated         3        0.437       0.442   0.440   0.453   0.5      1.4      0.6      0.1
+%   utilities
+%   ordered            4        0.634       0.635   0.635   0.638   1.0      2.3      1.2      0.1
+%   classes
+%   two rare           6        0.746       0.747   0.743   0.748   1.4      3.7      2.1      0.1
+%   classes
+%   many               26       0.939       0.937           0.947   6.2      17.0              0.2
+%   classes
 %   Real data, 10-fold cross-validation
-%   iris                   3        0.065             0.071               0.069               0.060               0.6                   0.9                     0.6                     0.0
-%   waveform               3        0.211             0.205               0.210               0.237               1.5                   3.3                     1.9                     0.3
-%   vehicle                4        0.308             0.310               0.278               0.294               1.0                   1.9                     1.2                     0.1
-%   glass                  6        0.436             0.423               0.388               0.347               0.7                   1.2                     0.9                     0.0
-%   wineᵣed                6        0.504             0.507               0.506               0.434               3.2                   6.2                     4.4                     0.2
-%   digitᵣec               10       0.088             0.085                                   0.121               4.8                   9.9                                             0.2
-%   letterrecognition      26       0.477             0.424                                   0.330               8.2                   20.4                                            0.2
+%   iris               3        0.065       0.071   0.069   0.060   0.6      0.9      0.6      0.0
+%   waveform           3        0.211       0.205   0.210   0.237   1.5      3.3      1.9      0.3
+%   vehicle            4        0.308       0.310   0.278   0.294   1.0      1.9      1.2      0.1
+%   glass              6        0.436       0.423   0.388   0.347   0.7      1.2      0.9      0.0
+%   wineᵣed            6        0.504       0.507   0.506   0.434   3.2      6.2      4.4      0.2
+%   digitᵣec           10       0.088       0.085           0.121   4.8      9.9               0.2
+%   letterrecognition  26       0.477       0.424           0.330   8.2      20.4              0.2
 %
 % *Table 6.* Multiclass Brier score (the sum over the classes of the squared errors of the probabilities, averaged over the records) and seconds per
 % fit with four chains, of |"sequential"| (seq.), |"probit_independent"| (indep., the default) and |"probit"| at bartMachine's defaults with 200 trees,
@@ -2626,7 +2652,7 @@ check(4551, 'range', [min(f.cate_mean), max(f.cate_mean)]);
 %   Each package
 %   Coverage of f, credible             98.6%        98.4%        95.5%                  91.7%
 %   Coverage of y, prediction           95.6%        95.4%        94.6%                  96.9%
-%   Coverage of P(Y = 1 / x), credible  98.4%        98.4%        90.0%                  95.6%
+%   Coverage of P(Y = 1 | x), credible  98.4%        98.4%        90.0%                  95.6%
 %   R̂ of f(x), regression               1.23         1.22         1.13                   1.43
 %   Seconds per fit, n = 1,000          0.3          8.2          71.4                   9.9
 %   – compiled before                   0.3          2.7          73.6                   9.0
@@ -2672,22 +2698,35 @@ check(4551, 'range', [min(f.cate_mean), max(f.cate_mean)]);
 % it was clearly more accurate than BART for survival, competing risks and recurrent events, also on the same 10 data sets. The comparisons with other
 % packages rest on 10 data sets each.
 %
-%   Model              Estimated           Defaults RMSE  Defaults Cov.  Same model RMSE  Same model Cov.  Other package  Other package RMSE  Other package Cov.
-%   ------------------------------------------------------------------------------------------------------------------------------------------------------------
-%   Causal, nonlinear  unit effects        0.346          97.8           0.329            97.6             bartCause      0.342               96.1
-%   Causal, targeted   unit effects        0.352          98.5           0.395            96.9             bartCause      0.395               94.8
-%   Causal, binary y   unit effects        0.091          96.2           0.101            96.2             bartCause      0.099               92.9
-%   Causal forest      unit effects        0.616          95.2           0.676            93.1             stochtree      0.715               87.2
-%   Survival           survival curve      0.085          97.5           0.097            99.0             BART           0.096               98.5
-%   Competing risks    incidence, cause 1  0.080          99.6           0.104            99.0             BART           0.102               99.2
-%   Recurrent events   intensity           0.025          99.6           0.039            99.1             BART           0.037               98.9
-%   Hurdle             mean of y           0.895          99.6
-%   Censored, 61%      f(x)                0.269          99.3           0.279            99.2             BART           1.404               56.0
-%   Censored, 14%      f(x)                0.194          99.4           0.184            99.6             BART           0.174               99.7
-%   Random intercepts  f(x) + b_g          0.565          98.3           0.653            98.2             dbarts         0.645               97.9
-%   Linear part        f(x)                0.204          99.4
-%   Heteroskedastic    f(x)                0.436          98.5           0.506            98.3             stochtree      0.563               94.8
-%   Ordinal, probit    probabilities       0.068          98.4
+%   Model            Estimated      Defaults  Defaults  Same model  Same model  Other      Other    Other
+%                                   RMSE      Cov.      RMSE        Cov.        package    package  package
+%                                                                                          RMSE     Cov.
+%   -------------------------------------------------------------------------------------------------------
+%   Causal,          unit           0.346     97.8      0.329       97.6        bartCause  0.342    96.1
+%   nonlinear        effects
+%   Causal,          unit           0.352     98.5      0.395       96.9        bartCause  0.395    94.8
+%   targeted         effects
+%   Causal,          unit           0.091     96.2      0.101       96.2        bartCause  0.099    92.9
+%   binary y         effects
+%   Causal           unit           0.616     95.2      0.676       93.1        stochtree  0.715    87.2
+%   forest           effects
+%   Survival         survival       0.085     97.5      0.097       99.0        BART       0.096    98.5
+%                    curve
+%   Competing        incidence,     0.080     99.6      0.104       99.0        BART       0.102    99.2
+%   risks            cause 1
+%   Recurrent        intensity      0.025     99.6      0.039       99.1        BART       0.037    98.9
+%   events
+%   Hurdle           mean of y      0.895     99.6
+%   Censored,        f(x)           0.269     99.3      0.279       99.2        BART       1.404    56.0
+%   61%
+%   Censored,        f(x)           0.194     99.4      0.184       99.6        BART       0.174    99.7
+%   14%
+%   Random           f(x) + b_g     0.565     98.3      0.653       98.2        dbarts     0.645    97.9
+%   intercepts
+%   Linear part      f(x)           0.204     99.4
+%   Heteroskedastic  f(x)           0.436     98.5      0.506       98.3        stochtree  0.563    94.8
+%   Ordinal,         probabilities  0.068     98.4
+%   probit
 %
 % *Table 8.* RMSE and coverage in percent of the 95% credible intervals, against the truth of simulations with $n = 500$ (survival and competing risks
 % 300; recurrent events 150 subjects). "Defaults": bartMachine with 200 trees and otherwise its defaults, 100 data sets. "Same model": with the model of
@@ -2701,30 +2740,47 @@ check(4551, 'range', [min(f.cate_mean), max(f.cate_mean)]);
 % more than that. The Bayesian causal forest (_Bayesian causal forests_) estimated the unit effects better than one forest with the treatment as a
 % predictor, by most when the effect was the same for all units.
 %
-%   Simulation                 Method         Sets  Average effect Bias  Average effect Cov.  Average effect Width  Unit effects RMSE  Unit effects Cov.
-%   ----------------------------------------------------------------------------------------------------------------------------------------------------
+%   Simulation    Method         Sets  Average        Average      Average       Unit effects   Unit effects
+%                                      effect Bias    effect Cov.  effect Width  RMSE           Cov.
+%   --------------------------------------------------------------------------------------------------------
 %   bartₘachine_causal and other packages, n = 500
-%   nonlinear                  bartMachine    100   -0.047 (0.010)       98                   0.47                  0.346 (0.006)      97.8
-%                              – same model   10    -0.043 (0.035)       90                   0.47                  0.329 (0.020)      97.6
-%                              bartCause      10    -0.032 (0.036)       90                   0.44                  0.342 (0.017)      96.1
-%                              grf            10    -0.011 (0.041)       90                   0.45                  0.420 (0.015)      70.8
-%   targeted selection         bartMachine    100   0.006 (0.014)        95                   0.57                  0.352 (0.008)      98.5
-%                              – same model   10    0.065 (0.045)        90                   0.55                  0.395 (0.031)      96.9
-%                              bartCause      10    -0.023 (0.044)       100                  0.55                  0.395 (0.028)      94.8
-%                              grf            10    0.418 (0.049)        10                   0.51                  0.555 (0.034)      60.9
-%   binary y                   bartMachine    100   -0.017 (0.004)       96                   0.17                  0.091 (0.002)      96.2
-%                              – same model   10    -0.054 (0.011)       80                   0.18                  0.101 (0.004)      96.2
-%                              bartCause      10    -0.048 (0.010)       100                  0.17                  0.099 (0.004)      92.9
-%                              grf            10    -0.040 (0.009)       90                   0.16                  0.106 (0.004)      76.2
+%   nonlinear     bartMachine    100   -0.047         98           0.47          0.346 (0.006)  97.8
+%                                      (0.010)
+%                 – same model   10    -0.043         90           0.47          0.329 (0.020)  97.6
+%                                      (0.035)
+%                 bartCause      10    -0.032         90           0.44          0.342 (0.017)  96.1
+%                                      (0.036)
+%                 grf            10    -0.011         90           0.45          0.420 (0.015)  70.8
+%                                      (0.041)
+%   targeted      bartMachine    100   0.006 (0.014)  95           0.57          0.352 (0.008)  98.5
+%   selection
+%                 – same model   10    0.065 (0.045)  90           0.55          0.395 (0.031)  96.9
+%                 bartCause      10    -0.023         100          0.55          0.395 (0.028)  94.8
+%                                      (0.044)
+%                 grf            10    0.418 (0.049)  10           0.51          0.555 (0.034)  60.9
+%   binary y      bartMachine    100   -0.017         96           0.17          0.091 (0.002)  96.2
+%                                      (0.004)
+%                 – same model   10    -0.054         80           0.18          0.101 (0.004)  96.2
+%                                      (0.011)
+%                 bartCause      10    -0.048         100          0.17          0.099 (0.004)  92.9
+%                                      (0.010)
+%                 grf            10    -0.040         90           0.16          0.106 (0.004)  76.2
+%                                      (0.009)
 %   Bayesian causal forest and one forest with the treatment as a predictor
-%   same effect, n = 500       causal forest  100   0.003 (0.015)        93                   0.56                  0.279 (0.009)      99.2
-%                              one forest     100   0.022 (0.014)        99                   0.57                  0.412 (0.009)      99.3
-%   same effect, n = 2,000     causal forest  100   0.005 (0.006)        97                   0.26                  0.110 (0.004)      99.5
-%                              one forest     100   0.010 (0.006)        98                   0.27                  0.199 (0.005)      99.2
-%   varying effect, n = 500    causal forest  100   0.031 (0.015)        96                   0.60                  0.616 (0.011)      95.2
-%                              one forest     100   0.056 (0.015)        94                   0.60                  0.652 (0.010)      96.8
-%   varying effect, n = 2,000  causal forest  100   0.002 (0.006)        98                   0.26                  0.308 (0.004)      96.1
-%                              one forest     100   0.009 (0.006)        97                   0.27                  0.347 (0.004)      97.4
+%   same effect,  causal forest  100   0.003 (0.015)  93           0.56          0.279 (0.009)  99.2
+%   n = 500
+%                 one forest     100   0.022 (0.014)  99           0.57          0.412 (0.009)  99.3
+%   same effect,  causal forest  100   0.005 (0.006)  97           0.26          0.110 (0.004)  99.5
+%   n = 2,000
+%                 one forest     100   0.010 (0.006)  98           0.27          0.199 (0.005)  99.2
+%   varying       causal forest  100   0.031 (0.015)  96           0.60          0.616 (0.011)  95.2
+%   effect, n =
+%   500
+%                 one forest     100   0.056 (0.015)  94           0.60          0.652 (0.010)  96.8
+%   varying       causal forest  100   0.002 (0.006)  98           0.26          0.308 (0.004)  96.1
+%   effect, n =
+%   2,000
+%                 one forest     100   0.009 (0.006)  97           0.27          0.347 (0.004)  97.4
 %
 % *Table 9.* Effects of a binary treatment: bias, coverage and mean width of the 95% interval of the average effect, and RMSE and coverage for the
 % effects of the units, over the number of data sets in the column "Sets". The simulations of the two parts differ; those of the second have targeted
@@ -2745,39 +2801,43 @@ check(4551, 'range', [min(f.cate_mean), max(f.cate_mean)]);
 % not: it is overestimated, and its interval misses the truth much too often, also with more records. Do not read $\tau^2$ as an estimate of the
 % between-group variance when there are few groups.
 %
-%   Data                   Model                      RMSE           Coverage f  Coverage y  Coverage y, noisiest  Width y
-%   ----------------------------------------------------------------------------------------------------------------------
+%   Data                 Model              RMSE           Coverage f  Coverage y  Coverage y,  Width y
+%                                                                                  noisiest
+%   ---------------------------------------------------------------------------------------------------
 %   Unequal variance
-%   simulation, n = 500    one σ²                     0.569 (0.005)  98.2        92.6        80.6                  4.5
-%                          variance forest            0.436 (0.004)  98.5        95.5        94.5                  4.3
-%   simulation, n = 2,000  one σ²                     0.418 (0.004)  98.0        92.9        80.5                  4.3
-%                          variance forest            0.232 (0.001)  98.4        96.0        95.4                  3.9
-%   forestfires            one σ²                     65.7 (12.0)                95.0                              139.6
-%                          variance forest            47.3 (14.6)                91.3                              76.3
+%   simulation, n = 500  one σ²             0.569 (0.005)  98.2        92.6        80.6         4.5
+%                        variance forest    0.436 (0.004)  98.5        95.5        94.5         4.3
+%   simulation, n =      one σ²             0.418 (0.004)  98.0        92.9        80.5         4.3
+%   2,000
+%                        variance forest    0.232 (0.001)  98.4        96.0        95.4         3.9
+%   forestfires          one σ²             65.7 (12.0)                95.0                     139.6
+%                        variance forest    47.3 (14.6)                91.3                     76.3
 %   Equal variance, 300 predictors
-%   simulation, n = 500    one σ²                     0.815 (0.010)  99.1        96.5        96.5                  5.7
-%                          variance forest            0.993 (0.011)  98.5        96.9        96.9                  6.4
-%   simulation, n = 2,000  one σ²                     0.393 (0.002)  98.9        95.6        95.6                  4.3
-%                          variance forest            0.399 (0.002)  98.8        96.0        96.0                  4.5
+%   simulation, n = 500  one σ²             0.815 (0.010)  99.1        96.5        96.5         5.7
+%                        variance forest    0.993 (0.011)  98.5        96.9        96.9         6.4
+%   simulation, n =      one σ²             0.393 (0.002)  98.9        95.6        95.6         4.3
+%   2,000
+%                        variance forest    0.399 (0.002)  98.8        96.0        96.0         4.5
 %   Censored responses, n = 500
-%   61% censored           ignored                    0.929 (0.006)  51.7        97.9                              4.3
-%                          modelled                   0.269 (0.004)  99.3        94.9                              2.2
-%   14% censored           ignored                    0.267 (0.004)  97.9        98.3                              2.7
-%                          modelled                   0.194 (0.003)  99.4        94.9                              2.1
+%   61% censored         ignored            0.929 (0.006)  51.7        97.9                     4.3
+%                        modelled           0.269 (0.004)  99.3        94.9                     2.2
+%   14% censored         ignored            0.267 (0.004)  97.9        98.3                     2.7
+%                        modelled           0.194 (0.003)  99.4        94.9                     2.1
 %   Many zeros
-%   simulation, n = 500    plain model                1.466 (0.029)  98.3        94.6                              17.4
-%                          hurdle model               0.895 (0.014)  99.6        97.3                              13.4
-%   forest_fires           plain model                60.3 (13.2)                93.8                              128.3
-%                          plain model of log(1 + y)  45.8 (15.1)                94.6                              51.1
-%                          hurdle model               46.5 (14.6)                96.5                              96.3
+%   simulation, n = 500  plain model        1.466 (0.029)  98.3        94.6                     17.4
+%                        hurdle model       0.895 (0.014)  99.6        97.3                     13.4
+%   forest_fires         plain model        60.3 (13.2)                93.8                     128.3
+%                        plain model of     45.8 (15.1)                94.6                     51.1
+%                        log(1 + y)
+%                        hurdle model       46.5 (14.6)                96.5                     96.3
 %   20 groups
-%   n = 500                group as a factor          0.598 (0.004)  98.0        94.5                              4.5
-%                          random intercepts          0.565 (0.004)  98.3        94.4                              4.4
-%   n = 2,000              group as a factor          0.349 (0.002)  98.5        95.2                              4.2
-%                          random intercepts          0.345 (0.002)  98.5        95.0                              4.2
+%   n = 500              group as a factor  0.598 (0.004)  98.0        94.5                     4.5
+%                        random intercepts  0.565 (0.004)  98.3        94.4                     4.4
+%   n = 2,000            group as a factor  0.349 (0.002)  98.5        95.2                     4.2
+%                        random intercepts  0.345 (0.002)  98.5        95.0                     4.2
 %   Variance of the 20 intercepts, true value 1: posterior mean in place of the RMSE, and coverage
-%   τ², n = 500            random intercepts          1.59 (0.04)    82.0
-%   τ², n = 2,000          random intercepts          1.60 (0.04)    77.0
+%   τ², n = 500          random intercepts  1.59 (0.04)    82.0
+%   τ², n = 2,000        random intercepts  1.60 (0.04)    77.0
 %
 % *Table 10.* The additions of _Extensions of the model_ and the hurdle model against bartMachine without them, all at the defaults with 200 trees.
 % RMSE is that of $f$ or the mean of $y$ in the simulations and of $y$ on the real data. Coverage is that of the 95% credible intervals of $f$ and
@@ -2788,16 +2848,17 @@ check(4551, 'range', [min(f.cate_mean), max(f.cate_mean)]);
 % *Ordinal responses.* The link matters for the intervals (Table 11). With the link that generated the data they are conservative. With the other link
 % they cover too little, worst in the outer levels, and more data make it worse. The log loss hardly tells the two links apart.
 %
-%   Link of the data    Link used  RMSE           Coverage All levels  Coverage Worst outer  Log loss       Seconds
-%   ---------------------------------------------------------------------------------------------------------------
-%   probit, n = 500     probit     0.068 (0.001)  98.4                 98.3                  1.172 (0.002)  0.4
-%                       cloglog    0.077 (0.001)  90.0                 75.0                  1.184 (0.002)  0.6
-%   probit, n = 2,000   probit     0.043 (0.000)  99.2                 99.1                  1.147 (0.002)  1.0
-%                       cloglog    0.055 (0.000)  85.6                 68.6                  1.164 (0.002)  1.8
-%   cloglog, n = 500    cloglog    0.067 (0.001)  97.9                 98.1                  1.167 (0.002)  0.6
-%                       probit     0.075 (0.001)  91.2                 79.7                  1.180 (0.002)  0.4
-%   cloglog, n = 2,000  cloglog    0.041 (0.000)  99.2                 99.1                  1.144 (0.002)  1.7
-%                       probit     0.054 (0.000)  86.1                 73.6                  1.159 (0.002)  1.0
+%   Link of the data    Link used  RMSE           Coverage All levels  Coverage Worst  Log loss       Seconds
+%                                                                      outer
+%   ---------------------------------------------------------------------------------------------------------
+%   probit, n = 500     probit     0.068 (0.001)  98.4                 98.3            1.172 (0.002)  0.4
+%                       cloglog    0.077 (0.001)  90.0                 75.0            1.184 (0.002)  0.6
+%   probit, n = 2,000   probit     0.043 (0.000)  99.2                 99.1            1.147 (0.002)  1.0
+%                       cloglog    0.055 (0.000)  85.6                 68.6            1.164 (0.002)  1.8
+%   cloglog, n = 500    cloglog    0.067 (0.001)  97.9                 98.1            1.167 (0.002)  0.6
+%                       probit     0.075 (0.001)  91.2                 79.7            1.180 (0.002)  0.4
+%   cloglog, n = 2,000  cloglog    0.041 (0.000)  99.2                 99.1            1.144 (0.002)  1.7
+%                       probit     0.054 (0.000)  86.1                 73.6            1.159 (0.002)  1.0
 %
 % *Table 11.* Ordinal responses with four levels: RMSE of the class probabilities, coverage of their 95% credible intervals over all levels and in the
 % worse covered of the two outer levels, log loss and seconds per fit, over 100 data sets.
@@ -2812,17 +2873,38 @@ check(4551, 'range', [min(f.cate_mean), max(f.cate_mean)]);
 %
 % * *Versions.* The C++ engine reproduced the Java engine's trees when given its random numbers, and with its own the results of the calibration study changed no more than by chance. The exact simulation-based calibration, run with the Java engine, therefore speaks for the model with the former defaults in the present one too. The main change since is that of the defaults in version 2.3.0 (Table 4).
 %
-%   Check                                      Compared                                 Size                                                           Result                                                                                    Engine
-%   ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-%   Exact posterior, one tree                  frequencies of the trees                 36 configurations, 16 or more chains of 200,000 draws or more  all agree                                                                                 2.3.0
-%   Exact posterior, two trees                 trees and σ²                             twice 16 chains of 200,000 draws                               agree; mean of σ² 0.06076 exactly, 0.06085 and 0.06072 in the chains                      2.2.0
-%   Exact posterior, three trees               trees and σ²                             three runs, the last of 32 chains of 400,000 draws             two of three within the limit; mean of σ² in the last 0.05853, 0.05851 exactly            2.2.0
-%   Exact posterior, multinomial probit        trees, class probabilities, covariances  chains of 100,000 draws                                        largest /z/ 2.78 (independent utilities) and 2.24 (correlated)                            2.3.0
-%   Simulation-based calibration, fixed prior  f(x)                                     1,500 data sets                                                coverage 94.8%; 19.9% of the ranks in the outer fifth (20% expected; standard error 0.2)  1.4.5
-%                                              σ²                                       1,500 data sets                                                coverage 94.5% (standard error 0.6)                                                       1.4.5
-%   The same, approximate                      f(x)                                     100 data sets                                                  23.1% of the ranks in the outer fifth (standard error 0.8)                                2.3.0
-%   Same random numbers                        trees and all numbers                    32 models                                                      same trees; largest relative difference 7 × 10⁻¹⁵                                         1.4.5, 2.0.0
-%   Same data                                  error, coverage, width, convergence      3,309 comparisons                                              3.8% with p < 0.05, 0.7% with p < 0.01                                                    1.4.5, 2.0.0
+%   Check                   Compared               Size                   Result                  Engine
+%   ----------------------------------------------------------------------------------------------------------
+%   Exact posterior, one    frequencies of the     36 configurations, 16  all agree               2.3.0
+%   tree                    trees                  or more chains of
+%                                                  200,000 draws or more
+%   Exact posterior, two    trees and σ²           twice 16 chains of     agree; mean of σ²       2.2.0
+%   trees                                          200,000 draws          0.06076 exactly,
+%                                                                         0.06085 and 0.06072 in
+%                                                                         the chains
+%   Exact posterior, three  trees and σ²           three runs, the last   two of three within     2.2.0
+%   trees                                          of 32 chains of        the limit; mean of σ²
+%                                                  400,000 draws          in the last 0.05853,
+%                                                                         0.05851 exactly
+%   Exact posterior,        trees, class           chains of 100,000      largest |z| 2.78        2.3.0
+%   multinomial probit      probabilities,         draws                  (independent
+%                           covariances                                   utilities) and 2.24
+%                                                                         (correlated)
+%   Simulation-based        f(x)                   1,500 data sets        coverage 94.8%; 19.9%   1.4.5
+%   calibration, fixed                                                    of the ranks in the
+%   prior                                                                 outer fifth (20%
+%                                                                         expected; standard
+%                                                                         error 0.2)
+%                           σ²                     1,500 data sets        coverage 94.5%          1.4.5
+%                                                                         (standard error 0.6)
+%   The same, approximate   f(x)                   100 data sets          23.1% of the ranks in   2.3.0
+%                                                                         the outer fifth
+%                                                                         (standard error 0.8)
+%   Same random numbers     trees and all numbers  32 models              same trees; largest     1.4.5, 2.0.0
+%                                                                         relative difference 7
+%                                                                         × 10⁻¹⁵
+%   Same data               error, coverage,       3,309 comparisons      3.8% with p < 0.05,     1.4.5, 2.0.0
+%                           width, convergence                            0.7% with p < 0.01
 %
 % *Table 12.* Checks of the sampler, and of the engines against each other. "Engine" is the version checked, or the two compared; 1.4.5 has the Java
 % engine and 2.0.0 the first C++ engine. The "outer fifth" is the lowest and the highest tenth of the ranks.
@@ -2837,38 +2919,55 @@ check(4551, 'range', [min(f.cate_mean), max(f.cate_mean)]);
 % A nonlinear part half as large as the noise is always found with $n = 500$, but with $n = 100$ often missed unless it is quadratic, and one a quarter
 % as large is often missed with $n = 500$ too.
 %
-%                                            Sets  Regression n = 250  Regression n = 500  Two classes n = 250  Two classes n = 500
-%   -------------------------------------------------------------------------------------------------------------------------------
+%                        Sets  Regression n = 250  Regression n = 500  Two classes n = 250  Two classes n = 500
+%   -----------------------------------------------------------------------------------------------------------
 %   covᵢmportanceₜest, no effect: should be at most about 5%
-%   all predictors, response without signal  200   3.5                 3.0                 6.0                  3.0
-%   one useless predictor (x₆)               200   3.5                 4.5                 4.0                  4.0
+%   all predictors,      200   3.5                 3.0                 6.0                  3.0
+%   response without
+%   signal
+%   one useless          200   3.5                 4.5                 4.0                  4.0
+%   predictor (x₆)
 %   covᵢmportanceₜest, an effect: should be high
-%   all predictors                           50    100.0               100.0               98.0                 100.0
-%   a weak predictor (x₅)                    50    100.0               100.0               30.0                 66.0
-%   a strong predictor (x₁)                  50    100.0               100.0               78.0                 92.0
+%   all predictors       50    100.0               100.0               98.0                 100.0
+%   a weak predictor     50    100.0               100.0               30.0                 66.0
+%   (x₅)
+%   a strong predictor   50    100.0               100.0               78.0                 92.0
+%   (x₁)
 %   covᵢmportanceₜest, n = 250: multiclass, ordinal
-%   all predictors, response without signal  100   3.0                 3.0
-%   one useless predictor (x₆)               100   3.0                 4.0
-%   all predictors                           25    100.0               100.0
-%   a weak predictor (x₅)                    25    68.0                76.0
-%   a strong predictor (x₁)                  25    100.0               100.0
+%   all predictors,      100   3.0                 3.0
+%   response without
+%   signal
+%   one useless          100   3.0                 4.0
+%   predictor (x₆)
+%   all predictors       25    100.0               100.0
+%   a weak predictor     25    68.0                76.0
+%   (x₅)
+%   a strong predictor   25    100.0               100.0
+%   (x₁)
 %   linearityₜest (first column: n = 100), linear f: at most about 5%
-%   equal variance                           200   3.5                 6.5
-%   equal variance, correlated predictors    200   5.0                 2.0
-%   unequal variance                         200   4.0                 6.0
-%   unequal variance, former test            200   1.0                 10.5
+%   equal variance       200   3.5                 6.5
+%   equal variance,      200   5.0                 2.0
+%   correlated
+%   predictors
+%   unequal variance     200   4.0                 6.0
+%   unequal variance,    200   1.0                 10.5
+%   former test
 %   linearityₜest (first column: n = 100), nonlinear part 1/4 of the noise
-%   quadratic                                100   25.0                65.0
-%   quadratic, correlated predictors         100   26.0                71.0
-%   interaction                              100   9.0                 62.0
-%   step                                     100   15.0                54.0
-%   Friedman's function                      100   16.0                62.0
+%   quadratic            100   25.0                65.0
+%   quadratic,           100   26.0                71.0
+%   correlated
+%   predictors
+%   interaction          100   9.0                 62.0
+%   step                 100   15.0                54.0
+%   Friedman's function  100   16.0                62.0
 %   linearityₜest (first column: n = 100), nonlinear part 1/2 of the noise
-%   quadratic                                100   78.0                100.0
-%   quadratic, correlated predictors         100   81.0                100.0
-%   interaction                              100   40.0                100.0
-%   step                                     100   55.0                100.0
-%   Friedman's function                      100   44.0                100.0
+%   quadratic            100   78.0                100.0
+%   quadratic,           100   81.0                100.0
+%   correlated
+%   predictors
+%   interaction          100   40.0                100.0
+%   step                 100   55.0                100.0
+%   Friedman's function  100   44.0                100.0
 %
 % *Table 13.* Percentage of data sets in which the tests rejected at the 5% level. |cov_importance_test|: Friedman's function with ten predictors, at
 % the defaults. |linearity_test|: five predictors, at the defaults; the size of the nonlinear part is the standard deviation of what a linear model

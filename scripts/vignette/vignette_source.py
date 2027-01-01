@@ -35,6 +35,7 @@ import difflib
 import json
 import re
 import sys
+import textwrap
 import unicodedata
 from pathlib import Path
 
@@ -43,6 +44,7 @@ SOURCE = ROOT / "bindings" / "vignette" / "vignette.src.md"
 NAMES_FILE = ROOT / "bindings" / "vignette" / "vignette_names.json"  # {{name}} of the API, per language: written by split, read by assemble
 NAMES = {}
 WIDTH = 150
+TABLE_WIDTH = 110  # of a table written as text in columns
 
 # language: (its vignette, the fence of its code blocks, the values of {{name}}, options). The files of Ruby, JavaScript, Python, MATLAB and Stata
 # are the input of their own builders (which add the outputs, or make the notebook, Vignette.m or the help file); math "plain": inline $...$ becomes Unicode text, for documentation tools that show no formulas (YARD,
@@ -347,13 +349,25 @@ def smcl_escape(text):
 def table_as_text(rows, kind):
     """A pipe table as text in columns: a preformatted block (MATLAB) or SMCL lines (Stata)"""
     rows = [[re.sub(r"\*\*|`", "", c).strip() for c in re.split(r"(?<!\\)\|", r.strip()[1:-1])] for r in rows]
-    rows = [[tex_to_text(re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", c).replace("$", "")) for c in r] for r in rows]
+    rows = [[tex_to_text(re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", c).replace("$", "").replace("\\|", "|")) for c in r] for r in rows]
     del rows[1]
     heading = [sum(map(bool, r)) == 1 and bool(r[0]) for r in rows]  # a heading within the table runs over the columns
     display = lambda c: sum(not unicodedata.combining(ch) for ch in c)  # noqa: E731
-    widths = [max(display(r[j]) for r, h in zip(rows, heading) if not h) for j in range(len(rows[0]))]
-    lines = ["  ".join(c + " " * (w - display(c)) for c, w in zip(r, widths)).rstrip() if not h else r[0] for r, h in zip(rows, heading)]
-    lines.insert(1, "-" * max(map(display, lines)))
+    limit = max(display(c) for r in rows for c in r)
+    while True:  # narrower columns, whose cells take several lines, until the table fits
+        cells = [[textwrap.wrap(c, limit, break_long_words=False, break_on_hyphens=False) or [""] for c in r] for r in rows]
+        widths = [max(display(l) for r, h in zip(cells, heading) if not h for l in r[j]) for j in range(len(rows[0]))]
+        if sum(widths) + 2 * len(widths) <= TABLE_WIDTH or limit <= 8:
+            break
+        limit -= 1
+    lines = []
+    for r, h, whole in zip(cells, heading, rows):
+        if h:
+            lines.append(whole[0])
+        for k in range(0 if h else max(map(len, r))):
+            lines.append("  ".join(c + " " * (w - display(c)) for c, w in zip([l[k] if k < len(l) else "" for l in r], widths)).rstrip())
+        if r is cells[0]:
+            lines.append("-" * (sum(widths) + 2 * (len(widths) - 1)))
     if kind == "smcl":
         return [("line", "<!-- smcl:     " + smcl_escape(l) + " -->") for l in lines]
     return [("code", ("```", *lines, "```"))]
