@@ -68,3 +68,11 @@ test_that("check_assumption_homoskedasticity() refuses what it cannot test", {
 	expect_error(check_assumption_homoskedasticity(fit_fan, residuals = "out_of_fold", k_folds = 500), "k_folds must be at most")
 	expect_equal(attr(check_assumption_homoskedasticity(fit_fan, tests = "white"), "residuals"), fit_fan$y - fit_fan$y_hat)   #in-sample by default
 })
+
+test_that("sigma^2 of a heteroskedastic model is the constant that the help says, and what refuses such a model names the way out", {
+	hfit = do.call(bartMachine, c(list(X_het, y_fan), het_args, heteroskedastic = TRUE))
+	expect_equal(get_sigsqs(hfit), rep(diff(range(y_fan))^2, hfit$num_iterations_after_burn_in))
+	expect_error(investigate_var_importance(hfit, plot = FALSE), "without heteroskedastic = TRUE", fixed = TRUE)
+	expect_error(pd_plot(hfit, 1), "without heteroskedastic = TRUE", fixed = TRUE)
+	expect_error(pd_plot(do.call(bartMachine, c(list(X_het, y_fan), het_args, linear_covariates = names(X_het)[1])), 1), "nonparametric_errors = TRUE.$")
+})

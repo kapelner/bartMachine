@@ -932,7 +932,7 @@ def _numbers(x: Any, name: str) -> Floats:
 @dataclass(frozen=True)
 class CrossValidation:
     points: list[dict[str, float]]  #: the combinations of hyperparameters
-    #: rows x points: the predictions of models that did not see the row; ordinal: rows x levels x points, the probabilities of the levels (R's ``phat``)
+    #: rows x points: the predictions of models that did not see the row (of two classes: the probability of ``confusion_labels[0]``, by default the second in sorted order); ordinal: rows x levels x points, the probabilities of the levels (R's ``phat``)
     predictions: Floats
     folds: Ints  #: the fold of every row, from 0
     #: per point, by R's names: ``L1_err``, ``L2_err``, ``rmse``, ``PseudoRsq`` or, for classification, ``misclassification_error`` (rounded to 3
@@ -970,7 +970,7 @@ def k_fold_cv(
     """Out-of-fold predictions and their errors for every combination of values of hyperparameters (R's ``k_fold_cv()`` at each). As in R, the models
     of the folds of a regression have one chain unless ``num_chains`` is given. :func:`bart_machine_cv` also builds the model with the best setting.
 
-    :param grid: lists of values for any of ``k``, ``q``, ``nu``, ``alpha`` and ``num_trees``, whose every combination is a point (the first
+    :param grid: None: one point, the options as they are. Or lists of values for any of ``k``, ``q``, ``nu``, ``alpha`` and ``num_trees``, whose every combination is a point (the first
         name varies slowest), or a list of points, each a dict of such values (e.g. to pair ``nu`` and ``q``, as R's ``nu_q_cvs``); the others are as
         in the options.
     :param folds_vec: the fold, 0, ..., ``k_folds`` - 1, of every row; by default at random.
