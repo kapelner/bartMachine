@@ -633,6 +633,7 @@ split_Xy = function(Xy){
 	}
 	at = match("y", names(Xy), nomatch = ncol(Xy))
 	X = as.data.frame(Xy)[-at]
+	names(X) = names(Xy)[-at] #as they were: [ makes those that two columns share unique
 	unnamed = which(names(X) == "")
 	names(X)[unnamed] = paste0("V", unnamed)
 	list(X = X, y = as.data.frame(Xy)[[at]])

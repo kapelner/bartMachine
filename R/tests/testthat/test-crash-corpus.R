@@ -258,6 +258,11 @@ test_that("the response of Xy is the column named y, wherever it is", {
 	expect_identical(cv(cbind(y = y_cc, X_cc)), cv(cbind(X_cc, y = y_cc)))
 	expect_identical(cv(cbind(X_cc, yield = y_cc)), cv(cbind(X_cc, y = y_cc)))
 	expect_error(bartMachine(Xy = data.frame(y = y_cc), verbose = FALSE), "at least one predictor")
+	#two columns of a name keep it, as in X
+	twins = setNames(cbind(X_cc, X_cc$x1), c("x", "g", "x"))
+	m = bartMachine(Xy = cbind(data.frame(y = y_cc), twins), num_trees = 5, num_burn_in = 10, num_samples = 20, num_chains = 1, seed = 1, verbose = FALSE)
+	expect_identical(names(m$X), names(twins))
+	expect_length(predict(m, twins, verbose = FALSE), n_cc)
 })
 
 test_that("a data.table that is changed in place changes neither the model nor a later prediction", {
