@@ -32,6 +32,8 @@ work).
 |---|---|---|---|---|
 | 2.4.0 | CRAN release: the first 2.x version there (2.0.0 to 2.3.0 are not submitted), with notes to the maintainers; bartMachineJARs is archived afterwards | Yes | Days, plus two weeks of notice | Low |
 | 2.4.0 | First releases of the packages for the 13 other languages (not with 2.3.0, a release of the R package only; written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
+| 2.4.0 | `predict()` of a log response with a heteroskedastic model, whose mean can be astronomically large (below) | Yes | Not estimated | Low |
+| 2.4.0 | The vignettes of the 13 other languages on quantiles, errors of any shape and counts (below; under way) | Yes, no engine change | Days | Low |
 | 2.5.0 | GPU backend (in 2.3.0: FINISHED.md, 2.5.0), what is left: a run on an AMD GPU, publishing the prebuilt libraries; training only as a sampler of its own | Yes for prediction; training may need a depth limit and binned predictors | Days without training; training not estimated | Low without training |
 
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
@@ -46,22 +48,23 @@ split priors (`cov_prior_vec`).
 ## CRAN release of 2.4.0
 
 CRAN has 1.4.4, then gets 1.4.5, and 2.4.0 as the first 2.x version. Open are the steps that go outside the repository. 2.3.0 was released on GitHub on 2026-12-27
-(FINISHED.md, 2.3.0). R-universe builds from `master`, so its users have the development version now, and with it the changes that break bartMan and bartXViz:
+(FINISHED.md, 2.3.0). R-universe builds from `master`, so its users have the C++ engine now (as 2.3.1, a development version of December 2026), and with it the changes that break bartMan and bartXViz:
 the notes to their maintainers are the most urgent of these steps.
 
-The order (the maintainer's decisions of 2026-12-28 and 29): 1.4.5 goes to CRAN first, as users need its `bart_machine_export()` to convert their saved models. 2.4.0 follows when the model diagnostics are in all 14 languages.
+The order (the maintainer's decisions of 2026-12-28 and 29): 1.4.5 goes to CRAN first, as users need its `bart_machine_export()` to convert their saved models. 2.4.0 follows when the model diagnostics are in all 14 languages, which they are since 2026-12-30.
 
 - [ ] Submit 1.4.5 (the tag `v1.4.5`, the last version with the Java engine). It is ready (the maintainer, 2026-12-29); bartMachineJARs 1.2.4, which it needs, is on CRAN.
 - [ ] Once 1.4.5 is on CRAN: the README and the vignette send users who convert saved models to CRAN's 1.4.5 (then to its archive) instead of the tag on GitHub, and `R/cran-comments.md` compares 2.4.0 with 1.4.5.
 - [ ] win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
       come by e-mail to the maintainer).
-- [ ] Send the notes to the maintainers of the eight packages that use bartMachine, at least two weeks before the submission. Say in them that installing it from GitHub
-      needs `subdir = "R"` from 2.4.0 on, in case a package or its CI does that (not checked). They are updated to 2.3.0
-      (`metadata/maintainer_notes/`, not in the repository), with patches for bartMan, whose `extractTreeData()` calls the Java object of 1.x, and
+- [ ] Write the notes to the maintainers of the eight packages that use bartMachine anew for 2.4.0: they still speak of 2.3.0 and its branch, and compare with 1.4.4 in places
+      (`metadata/maintainer_notes/`, not in the repository). Say in them that installing bartMachine from GitHub needs `subdir = "R"` from 2.4.0 on, in case a package or its CI does that (not checked).
+- [ ] Send them, at least two weeks before the submission, with patches for bartMan, whose `extractTreeData()` calls the Java object of 1.x, and
       bartXViz, whose `barps()` reads the old names of the interval columns. Then put the date into `R/cran-comments.md`.
-- [ ] Repeat the reverse-dependency checks on the final release code if the R code or the engine changed since 6a0a6ba1 (2026-12-30, 1.4.5 against 2.4.0, all eight packages: only bartMan and bartXViz are affected,
-      as with 2.3.0), and `R CMD check` of the patched bartMan and bartXViz.
+- [ ] Repeat the reverse-dependency checks on the final release code, as the R code and the engine have changed since 6a0a6ba1 (2026-12-30, 1.4.5 against 2.4.0, all eight packages: only bartMan and bartXViz are affected,
+      as with 2.3.0; `revdep-check.yaml` runs them on GitHub), and `R CMD check` of the patched bartMan and bartXViz.
 - [ ] Fill in the TODOs of `R/cran-comments.md`, which presents 2.4.0 now (the date of the notes to the maintainers, the remote checks, the checks repeated on the final code), then submit.
+- [ ] Release 2.4.0 on GitHub: merge `v2.4.0` into `master` (from which the website and R-universe are built), the tag `v2.4.0` and the GitHub release with the NEWS section, as for 2.3.0.
 
 ## 2.4.0: the other languages
 
@@ -72,8 +75,8 @@ each needs from the maintainer (accounts, secrets, environments, the split repos
 `foreign_language_releases/` says how to release each language's package (one file per language). What it needs done once in the repository, before any first
 release, is here; accounts, tokens and the first uploads stay the maintainer's (2.4.0). Every workflow runs on pushes that touch its folder,
 `bindings/` or the engine, and the release workflows publish on their tags only (`<folder>-vX.Y.Z`). On pushes to the
-version branches they run as a rehearsal, without publishing. All pass on d0276498 (2026-12-28): the native libraries, Python, JavaScript, Java, C#, PHP, Swift,
-Go, MATLAB, Stata, the MCP servers and Julia's manual.
+version branches they run as a rehearsal, without publishing. The last run of each passed (2026-12-31 and 2027-01-01): the native libraries, Python, JavaScript, Java, C#, PHP, Swift,
+Go, MATLAB, Stata, the MCP servers and Julia's manual. Those of Ruby, Rust and Erlang run on their tags only, so they have not run on `v2.4.0`; `languages.yml` builds these packages.
 
 What is left for Julia is in `foreign_language_releases/julia.md`, "To do for the first release".
 
@@ -82,9 +85,10 @@ What is left for Julia is in `foreign_language_releases/julia.md`, "To do for th
 Every function of R's has its counterpart, under R's name, in the 13 languages, or a reason why not (`bindings/parity.csv`; FINISHED.md, 2.3.0 and 2.4.0). Quantile BART,
 nonparametric errors and the log-linear models, which R got last, are in every language since December 29, 2026.
 
-`scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
+`scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it. Nothing is missing now.
 
-
+- [ ] (2.4.0; under way on the branch `vignette-responses-languages`) The section of R's vignette on quantiles, errors of any shape and counts, and the example of `multiclass_method = "logit"`, in the vignettes of the 13 other languages.
+      With it, the responses that R draws with `rexp()` are rounded, as their last bit depends on how R was compiled, and with it the numbers of the quantile example.
 - [ ] (Optional, no version planned.) `check_survival_predictions()` for competing risks (a cause-specific Brier score and Aalen-Johansen curves).
 
 ### The MCP server without R or a clone of the repository
@@ -92,6 +96,11 @@ nonparametric errors and the log-linear models, which R got last, are in every l
 The MCP server is in the R package (`bartMachine::mcp_serve()`), and in Python and JavaScript (`mcp/python`, `mcp/javascript`), so MCP clients
 can have a one-line launch with nothing to set up (`uvx ...`, `npx ...`) once these are published (FINISHED.md, 2.3.0, "Agents").
 How to publish them, and what they still lack, is in `mcp_releases/mcp_r.md`, `mcp_python.md` and `mcp_javascript.md`.
+
+- [ ] (2.4.0) Raise the servers' version from 0.2.0 and name 2.4.0 instead of 2.3.0 in `mcp/` and `mcp_releases/`; then publish them, after `bartmachine` is on PyPI.
+- [ ] (2.4.0) Let agents without any knowledge of bartMachine try it in R, Python and one less common language, and with the MCP server alone (a causal and a survival model), from `llms.txt`, the recipes and the READMEs only;
+      repair what misleads them. No such trial is recorded.
+- [ ] (2.4.0) The Agent Skill: a recipe for a build in the background, in all 14 languages, and the description of the Claude Code plugin, which names four languages.
 
 ### First releases of the packages for the other languages
 
@@ -130,11 +139,14 @@ them is in `foreign_language_releases/`. Each uses the route of this table:
 - [ ] The first releases with 2.4.0, as `foreign_language_releases/` says: Python first, then by demand. PHP and Swift need split repositories, Julia a
       Yggdrasil pull request and a manual merge in the General registry (a package in a subfolder), Stata a beta from GitHub.
 - [ ] As each package is published, link its registry page in the vignette: its row of Table `tab:languages` in the introduction of
-      `bartMachine.Rnw` (now registry names only, "None is published yet"), as the introduction links CRAN for R; and the same in the
+      `bartMachine.Rnw` (now registry names only), as the introduction links CRAN for R; and the same in the
       README.
 - [ ] What could not be run here (each package's `TESTED.md` lists it): older versions of the languages (macOS and
       Windows run in `languages.yml` since run 50873878467), the browser page of the JavaScript package, Ctrl+C in MATLAB and Octave, drawing with Plots.jl in Julia, DocFX,
       phpDocumentor and ex_doc, PHP under a web server other than PHP's own.
+- [ ] Stata's `net install` takes at most 100 files, and with `bart_machine_watch.ado` the package installs exactly 100 (98 `f` lines, the licenses and the plugin). Before the next command: a second package
+      for the do-files and the vignette (3 files), or for a group of commands. `help bart_machine_gpu_status` and `help bart_machine_gpu_devices` find nothing now: they
+      are described in `help set_bart_machine_gpu`.
 - [ ] Once BartMachine.jl is in Julia's General registry: its model types in MLJ's model registry (`foreign_language_releases/julia.md`).
 
 ### After 2.4.0 is on CRAN: archive bartMachineJARs
@@ -182,9 +194,6 @@ serves all 14 languages, and models are still fitted on the CPU.
 - [ ] Publish the prebuilt GPU libraries (`gpu-libraries.yml`), once the engine of 2.4.0 is final: push the tag `gpu-v2.4.0`, which makes the draft release; run `test_gpu "[real]"` on the T2000
       with the draft's packages for Linux and Windows after `get_nvidia_files`; publish. The packages contain no file of NVIDIA's (FINISHED.md, 2.5.0). Name no download in the documents before that.
       Not run: a Mac that is not virtual.
-- [ ] Stata's `net install` takes at most 100 files, and with `bart_machine_watch.ado` the package installs exactly 100 (98 `f` lines, the licenses and the plugin). Before the next command: a second package
-      for the do-files and the vignette (3 files), or for a group of commands. `help bart_machine_gpu_status` and `help bart_machine_gpu_devices` find nothing now: they
-      are described in `help set_bart_machine_gpu`.
 
 #### Training on the GPU: only as a sampler of its own
 
