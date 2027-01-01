@@ -79,7 +79,7 @@ jobs:
           extra-packages: |
             any::bartMachineJARs
             any::bartMachine
-            any::${{ matrix.package }}
+            ${{ matrix.package == 'IntegratedLearner' && 'bioc' || 'any' }}::${{ matrix.package }}
 
       # and those in LinkingTo, which a binary does not need but its sources do
       - name: Suggested packages, as far as they can be had
