@@ -74,6 +74,95 @@ GENERATED <- list(
   row_names = function() { X <- plain_X(); rownames(X) <- paste("row", 60:1); with_X(X) }
 )
 
+# ---- more shapes, names, types and numbers ----
+
+column_of <- function(kind, n) switch(kind,
+  uniform = stats::runif(n), normal = stats::rnorm(n), skewed = exp(2 * stats::rnorm(n)), heavy = stats::rt(n, 1), count = stats::rpois(n, 2), binary = sample(0:1, n, TRUE),
+  constant = rep(3, n), almost_constant = replace(rep(0, n), sample(n, 1), 1), index = seq_len(n), reversed = rev(seq_len(n)) / n, periodic = sin(seq_len(n)),
+  ties = round(stats::rnorm(n)), large = stats::rnorm(n) * 1e12, small = stats::rnorm(n) * 1e-12, close = 1 + sample(8, n, TRUE) * .Machine$double.eps,
+  logical = sample(c(TRUE, FALSE), n, TRUE), text = sample(c("p", "q", "r"), n, TRUE), factor2 = factor(sample(c("no", "yes"), n, TRUE)),
+  factor5 = factor(sample(letters[1:5], n, TRUE), levels = letters[1:5]), factor_many = factor(sample(paste0("k", seq_len(max(2, n %/% 3))), n, TRUE)),
+  ordered = factor(sample(c("s", "m", "l"), n, TRUE), levels = c("s", "m", "l"), ordered = TRUE), rare_level = factor(replace(rep("usual", n), 1, "once")),
+  infinite = replace(stats::rnorm(n), sample(n, 1), Inf))
+COLUMN_KINDS <- c("uniform", "normal", "skewed", "heavy", "count", "binary", "constant", "almost_constant", "index", "reversed", "periodic", "ties", "large", "small", "close", "logical",
+  "text", "factor2", "factor5", "factor_many", "ordered", "rare_level", "infinite")
+
+# A data set of any shape: rows, columns of any kinds, missing values, duplicated rows and the response are all drawn, so that every seed has other ones
+random_data <- function() {
+  n <- sample(c(3, 4, 6, 10, 25, 60, 150, 400), 1)
+  p <- sample(c(1, 2, 3, 6, 15, 40), 1)
+  X <- as.data.frame(lapply(sample(COLUMN_KINDS, p, TRUE), column_of, n = n), col.names = paste0("v", seq_len(p)), stringsAsFactors = FALSE)
+  if (stats::runif(1) < 0.3) X <- X[sample(n, n, TRUE), , drop = FALSE]
+  y <- signal_of(X)
+  if (stats::runif(1) < 0.4) {
+    share <- sample(c(0.02, 0.3, 0.9), 1)
+    for (j in which(stats::runif(p) < 0.5)) X[stats::runif(n) < share, j] <- NA
+  }
+  y <- switch(sample(6, 1), y, exp(3 * y), round(2 * y), y * 1e6 - 1e7, stats::rnorm(n), replace(y, sample(n, 1), 50))
+  if (length(unique(y)) < 2) y[1] <- y[1] + 1
+  with_X(X, y)
+}
+
+GENERATED <- c(GENERATED, list(
+  one_row = function() with_X(plain_X(1), 1),
+  three_rows_hundred_columns = function() with_X(as.data.frame(matrix(stats::rnorm(300), 3))),
+  thousand_columns = function() with_X(as.data.frame(matrix(stats::rnorm(20 * 1000), 20))),
+  many_rows = function() with_X(plain_X(5000)),
+  square = function() with_X(as.data.frame(matrix(stats::rnorm(900), 30))),
+  only_factors = function() with_X(as.data.frame(lapply(stats::setNames(2:25, paste0("f", 2:25)), function(k) factor(sample(seq_len(k), 80, TRUE), levels = seq_len(k))))),
+  one_factor = function() with_X(plain_X()["g"]),
+  one_binary_column = function() with_X(data.frame(b = rep(0:1, 30))),
+  every_kind = function() with_X(as.data.frame(lapply(stats::setNames(nm = COLUMN_KINDS), column_of, n = 90), stringsAsFactors = FALSE)),
+  duplicated_rows_many = function() { X <- plain_X(8)[sample(8, 200, TRUE), ]; rownames(X) <- NULL; with_X(X) },
+  # names
+  long_names = function() { X <- plain_X(); names(X) <- paste0(strrep(c("a", "b", "c", "d"), 3000), 1:4); with_X(X) },
+  names_with_breaks = function() { X <- plain_X(); names(X) <- c("a\nb", "tab\there", "\U0001F600", "back\\slash%s"); with_X(X) },
+  empty_name = function() { X <- plain_X(); names(X)[1] <- ""; with_X(X) },
+  missing_name = function() { X <- plain_X(); names(X)[2] <- NA; with_X(X) },
+  names_by_case = function() { X <- plain_X(); names(X) <- c("v", "V", "X", "x"); with_X(X) },
+  names_like_features = function() plus(M_x2 = replace(stats::runif(60), 1:9, NA), x_time = stats::runif(60), g_order_1 = stats::runif(60), M_g_a = stats::runif(60)),
+  # levels
+  levels_by_case = function() plus(o = factor(sample(c("a", "A", "b", "B"), 60, TRUE))),
+  numeric_levels = function() plus(o = factor(sample(c("10", "9", "1e3", "0x1F", "-1"), 60, TRUE))),
+  long_levels = function() plus(o = factor(sample(paste0(strrep("z", 5000), 1:3), 60, TRUE))),
+  levels_with_breaks = function() plus(o = factor(sample(c("a\nb", "a\tb", "%d %s", "\U0001F600"), 60, TRUE))),
+  factor_all_missing = function() plus(o = factor(rep(NA, 60), levels = c("u", "v"))),
+  factor_one_observed = function() plus(o = factor(c("u", rep(NA, 59)))),
+  # types
+  complex_column = function() plus(z = complex(real = stats::runif(60), imaginary = 1)),
+  raw_column = function() plus(r = as.raw(sample(0:9, 60, TRUE))),
+  nested_data_frame = function() { X <- plain_X(); X$d <- data.frame(u = stats::runif(60), v = stats::runif(60)); with_X(X) },
+  factor_in_data_frame = function() { X <- plain_X(); X$d <- data.frame(u = stats::runif(60), f = factor(rep(c("s", "t"), 30))); with_X(X) },
+  one_column_matrix = function() { X <- plain_X(); X$s <- scale(X$x1); with_X(X) },
+  time_series_column = function() { X <- plain_X(); X$s <- stats::ts(stats::runif(60), start = 2000, frequency = 12); with_X(X) },
+  as_is_column = function() plus(i = I(stats::runif(60))),
+  classed_numbers = function() plus(k = structure(stats::runif(60), class = "my_number", units = "kg")),
+  named_column = function() { X <- plain_X(); X$m <- stats::setNames(stats::runif(60), paste0("r", 1:60)); with_X(X) },
+  time_as_list = function() { X <- plain_X(); X$t <- as.POSIXlt(as.POSIXct("2020-01-01", tz = "UTC") + 1:60); with_X(X) },
+  classed_data_frame = function() { X <- plain_X(); class(X) <- c("my_tbl", "data.frame"); with_X(X) },
+  # numbers
+  negative_zero = function() plus(z = rep(c(0, -0, 1), 20)),
+  adjacent_numbers = function() plus(a = 1 + (1:60) * .Machine$double.eps, b = 2^53 + 2 * (1:60)),
+  powers = function() plus(p = 10^seq(-300, 300, length.out = 60), q = -10^seq(300, -300, length.out = 60)),
+  all_infinite = function() plus(i = rep(c(Inf, -Inf), 30)),
+  infinite_and_missing = function() plus(i = rep(c(Inf, NA, -Inf, 1, NaN, 2), 10)),
+  # missing values
+  checkerboard = function() { X <- as.data.frame(matrix(stats::rnorm(600), 60)); X[(row(X) + col(X)) %% 2 == 0] <- NA; with_X(X) },
+  missing_is_the_signal = function() { X <- plain_X(); m <- rep(c(TRUE, FALSE), 30); X$x1[m] <- NA; with_X(X, m + stats::rnorm(60, 0, 0.1)) },
+  one_value_per_column = function() { X <- as.data.frame(matrix(NA_real_, 40, 6)); for (j in 1:6) X[j, j] <- j; with_X(X, stats::rnorm(40)) },
+  # the response
+  integer_response = function() with_X(plain_X(), sample(-5:5, 60, TRUE)),
+  negative_response = function() { X <- plain_X(); with_X(X, -exp(4 * signal_of(X))) },
+  mostly_zero_response = function() with_X(plain_X(200), replace(numeric(200), 1:10, stats::rexp(10))),
+  two_valued_response = function() with_X(plain_X(), rep(c(-1e-8, 1e8), 30)),
+  close_response = function() with_X(plain_X(), 1 + sample(10, 60, TRUE) * .Machine$double.eps),
+  largest_response = function() { X <- plain_X(); with_X(X, signal_of(X) * 1e140) },
+  smallest_response = function() { X <- plain_X(); with_X(X, signal_of(X) * 4.9e-322) },
+  sorted_response = function() { X <- plain_X(); o <- signal_of(X); with_X(X[order(o), ], sort(o)) },
+  named_response = function() { X <- plain_X(); with_X(X, stats::setNames(signal_of(X), paste0("n", 1:60))) },
+  matrix_response = function() { X <- plain_X(); with_X(X, matrix(signal_of(X))) }
+), stats::setNames(rep(list(random_data), 30), sprintf("random_%02d", 1:30)))
+
 # Real data that come with R and its recommended packages: package, data set, response. Capped at REAL_MAX_N rows
 REAL_MAX_N <- 300L
 REAL <- list(
@@ -82,7 +171,12 @@ REAL <- list(
   c("datasets", "sleep", "extra"), c("datasets", "mtcars", "mpg"), c("MASS", "Cars93", "Price"), c("MASS", "survey", "Pulse"),
   c("MASS", "Pima.tr2", "bmi"), c("MASS", "hills", "time"), c("MASS", "painters", "Colour"), c("survival", "lung", "time"), c("survival", "pbc", "bili"),
   c("survival", "retinopathy", "futime"), c("rpart", "car90", "Price"), c("rpart", "cu.summary", "Mileage"), c("rpart", "stagec", "pgtime"),
-  c("cluster", "plantTraits", "height"), c("nlme", "Orthodont", "distance"), c("boot", "melanoma", "thickness"))
+  c("cluster", "plantTraits", "height"), c("nlme", "Orthodont", "distance"), c("boot", "melanoma", "thickness"),
+  c("datasets", "iris", "Sepal.Length"), c("datasets", "swiss", "Fertility"), c("datasets", "quakes", "mag"), c("datasets", "warpbreaks", "breaks"), c("datasets", "ToothGrowth", "len"),
+  c("datasets", "stackloss", "stack.loss"), c("datasets", "Puromycin", "rate"), c("datasets", "Loblolly", "height"), c("MASS", "Boston", "medv"), c("MASS", "crabs", "CW"),
+  c("MASS", "birthwt", "bwt"), c("MASS", "mammals", "brain"), c("MASS", "cats", "Hwt"), c("MASS", "biopsy", "V1"), c("survival", "veteran", "time"), c("survival", "heart", "stop"),
+  c("survival", "mgus2", "hgb"), c("rpart", "kyphosis", "Age"), c("rpart", "solder.balance", "skips"), c("cluster", "flower", "V7"), c("cluster", "votes.repub", "X1976"), c("nlme", "Milk", "protein"),
+  c("lattice", "barley", "yield"), c("boot", "channing", "time"))
 names(REAL) <- vapply(REAL, function(d) paste0(d[1], "::", d[2]), "")
 
 read_real <- function(d) {

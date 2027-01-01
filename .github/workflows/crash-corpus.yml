@@ -10,7 +10,7 @@ on:
     # Sundays, 04:23 UTC
     - cron: '23 4 * * 0'
   push:
-    branches: [crash-corpus]
+    branches: ['crash-corpus*']
     paths:
       - 'scripts/crash_corpus/**'
       - '.github/workflows/crash-corpus.yml'
@@ -39,12 +39,12 @@ env:
 jobs:
   cases:
     runs-on: ubuntu-latest
-    name: cases (${{ matrix.shard }} of 4)
+    name: cases (${{ matrix.shard }} of 8)
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v7
       - uses: r-lib/actions/setup-r@v2
@@ -58,7 +58,7 @@ jobs:
           dependencies: '"hard"'
       - name: Run the cases
         run: |
-          Rscript scripts/crash_corpus/crash_corpus.R --seed "$SEED" --datasets "$DATASETS" --shard "${{ matrix.shard }}/4" --cores "$(nproc)" \
+          Rscript scripts/crash_corpus/crash_corpus.R --seed "$SEED" --datasets "$DATASETS" --shard "${{ matrix.shard }}/8" --cores "$(nproc)" \
             --out "crash-corpus-${{ matrix.shard }}.csv"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
