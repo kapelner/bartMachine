@@ -60,6 +60,10 @@ println(tuned.cv_stats)                                          # a table of th
 @assert num_trees(tuned.model) == tuned.cv_stats.num_trees[1]    # tuned.model is a model of all rows, like any other
 searched = bart_machine_cv(Xtr, y[train]; num_trees_cvs = [20, 50], k_cvs = [2, 5], k_folds = 3, search = :random, search_budget = 4, seed = 1)
 println(searched.cv_trials.oos_error)                            # also search = :halving or :bayesopt
+# choose by the whole predictive distribution, not by the mean alone: is the noise constant (heteroskedastic), and should k be drawn with the trees (sample_k)?
+by_density = bart_machine_cv(Xtr, y[train]; num_trees_cvs = [20], k_cvs = [2], nu_q_cvs = [(3, 0.9)], sample_k_cvs = [false, true],
+                             heteroskedastic_cvs = [false, true], loss_function = :log_density, k_folds = 3, seed = 1)
+println(by_density.cv_stats)                                     # for prediction intervals: its RMSE can be worse
 ```
 
 ## 4. Which predictors matter
@@ -135,6 +139,8 @@ causal = bart_machine_causal(X, z, y_obs; seed = 1, num_trees = 50)
 println(summary_values(causal).estimates)                      # ATE, ATT, ATC: estimate, sd, lower, upper, n
 effects = predict(causal, Xte)
 @assert length(effects.cate_mean) == length(test)
+# many covariates of which few matter, numeric response, not a randomized trial: the sparse prior, but not for the treatment
+println(summary_values(bart_machine_causal(X, z, y_obs; sparse_covariates_only = true, seed = 1, num_trees = 50)).estimates)
 ```
 
 ## 10. Survival, competing risks and recurrent events
@@ -171,16 +177,17 @@ grouped = bart_machine_extended(Xtr, y[train]; linear_covariates = ["x2"], rando
 println(vec(mean(get_linear_part(grouped).beta; dims = 1)))        # the coefficient of x2; also random_intercepts and tau_sq
 ep = extended_predictions(grouped, Xte)                        # mean, lower, upper, prediction_lower, prediction_upper, sd_mean
 @assert all(ep.prediction_lower .<= ep.lower)
-aft = bart_machine_extended(X, log.(obs_time); censored = event .== 0, seed = 1, num_trees = 50)      # an accelerated failure time model
+aft = bart_machine_extended(X, log.(obs_time); censored = event .== 0, seed = 1, num_trees = 50)      # an accelerated failure time model; y_upper for intervals
 @assert size(bart_machine_aft_survival(aft, Xte, [5, 10, 20]).survival_mean) == (3, length(test))
-noisy = bart_machine_extended(Xtr, y[train]; heteroskedastic = true, seed = 1, num_trees = 50)
+noisy = bart_machine_extended(Xtr, y[train]; heteroskedastic = true, seed = 1, num_trees = 50)   # variance_prior_sd = 0.75 (default 1.5) lets the noise vary less
 @assert size(bart_machine_get_sd_posterior(noisy, Xte), 1) == length(test)   # the draws of the standard deviation of the noise
 free = bart_machine(Xtr, y[train]; nonparametric_errors = true, seed = 1, num_trees = 50)    # errors of any distribution, the same at every x
 @assert length(get_error_density(free).density) == 201                       # their density at grid; the prediction intervals are of the same mixture
 ordered = bart_machine_ordinal(Xtr, level[train], ["low", "mid", "high"]; seed = 1, num_trees = 50)   # the levels from the lowest to the highest
 @assert all(isapprox.(sum(class_probabilities(ordered, Xte); dims = 2), 1)) && size(get_cutpoints(ordered), 2) == 2
 q90 = bart_machine(Xtr, y[train]; quantile = 0.9, seed = 1, num_trees = 50)      # the 0.9 quantile of y instead of its mean; k is 5 by default here
-@assert bart_predict_for_test_data(q90, Xte, y[test]).check_loss > 0             # instead of rmse; no prediction intervals
+@assert bart_predict_for_test_data(q90, Xte, y[test]).check_loss > 0             # instead of rmse; no prediction intervals:
+# models of two quantiles give an interval for a new y, but check its coverage on held-out rows: with few rows it can be well below
 ```
 
 ## 13. A Bayesian causal forest
@@ -237,4 +244,82 @@ println(so_far.progress, " ", so_far.sampling_error)
 bart_machine_stop(build)                                        # enough; leave it out for all draws
 early = bart_machine_wait(build)                                # waits for the end, and gives the model
 @assert 0 < num_samples(early) < 1_000_000 && length(predict(early, Xte)) == length(test)
+```
+
+## 17. Missing predictor values: no imputation needed
+
+Don't impute and don't drop rows: a split sends missing values to one side, or splits on whether a value is missing. Without `use_missing_data` a missing value is an error.
+`missing_indicators` adds a column per predictor with missing values, for when being missing may itself say something about the response.
+
+```julia
+holes = randperm(rng, n)[1:40]
+X_missing = merge(X, (; x1 = [i in holes ? missing : X.x1[i] for i in 1:n]))   # NaN is missing too; missing also in a factor
+fit_missing = bart_machine(rows(X_missing, train), y[train]; use_missing_data = true, missing_indicators = true, seed = 1, num_trees = 50)
+println(feature_names(fit_missing))                            # M_x1 is the indicator
+@assert all(isfinite, predict(fit_missing, rows(X_missing, test)))      # new data may have missing values too
+```
+
+## 18. A positive response with multiplicative effects: a model of its logarithm
+
+For prices, costs or durations, where effects and noise are percentages. `response_transform = :log` models `log(y)`, and predictions and intervals are of `y` itself: don't take
+`exp` of them, and don't model `log(y)` yourself and take `exp` of the prediction, which is no mean of `y`. Where effects add up it predicts worse, so compare.
+
+```julia
+price = exp.(1 .+ 2 .* X.x1 .+ X.x2 .+ 0.3 .* randn(rng, n))
+fit_log = bart_machine(Xtr, price[train]; response_transform = :log, seed = 1, num_trees = 50)
+of_price = extended_predictions(fit_log, Xte)                  # mean (of price, not of its logarithm), lower, upper, prediction_lower, prediction_upper, sd_mean
+@assert all(of_price.mean .> 0) && all(of_price.prediction_lower .> 0)
+for transform in (:log, :none)                                 # both errors are on the scale of price
+    println(transform, " ", k_fold_cv(X, price; k_folds = 3, response_transform = transform, seed = 1, num_trees = 50).rmse)
+end
+# avoid it together with heteroskedastic = true: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+```
+
+## 19. Interactions, constraints on them, and whether a linear model is enough
+
+Constraints and weights are for what you know before you see the data (an additive model, a predictor that must not interact), not for what a first fit suggested.
+
+```julia
+pairs = interaction_investigator(Xtr, y[train]; num_replicates = 3, seed = 1)
+_, top = findmax(replace(pairs.mean, NaN => -Inf))             # mean: features x features, the upper triangle
+println("split on together most often: ", pairs.features[top[1]], " ", pairs.features[top[2]])    # counts, no test; plot_interaction_investigator(pairs) draws them
+# x1 and x2 may interact, the others only add up; a group per column gives an additive model
+constrained = bart_machine(Xtr, y[train]; interaction_constraints = [["x1", "x2"], ["x3"], ["g"]], seed = 1, num_trees = 50)
+# prior weights of the predictors in the splits, one per column of the data; the dummies of a factor share its weight (in R: one per dummy). By
+# default the data change them (sparse = true); sparse = false keeps them as they are
+weighted = bart_machine(Xtr, y[train]; cov_prior_vec = [3, 3, 1, 1], sparse = false, seed = 1, num_trees = 50)
+println([bart_predict_for_test_data(m, Xte, y[test]).rmse for m in (constrained, weighted)])
+linear = linearity_test(Xtr, y[train]; num_permutations = 20, seed = 1)
+println(linear.p_value)                                        # small: y depends on X in a way that a linear model misses. Large: a linear model may do
+@assert 0 < linear.p_value <= 1
+```
+
+## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+
+The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
+
+```julia
+draws = bart_machine_get_posterior(model, Xte)                 # rows x draws of f(x)
+difference = draws[1, :] .- draws[2, :]
+println(quantile(difference, [0.025, 0.975]), " ", mean(difference .> 0))    # a credible interval of f(row 1) - f(row 2), and the posterior probability that it is positive
+several = bart_machine_arr(Xtr, y[train], 3; seed = 1, num_trees = 50)       # 3 models of the same data: predictions that depend less on the seed
+averaged = predict_bart_machine_arr(several, Xte)              # for intervals use num_chains = 4 instead: more draws of one model
+weights = get_projection_weights(model, Xtr, rows(Xte, 1:3))   # new rows x training rows: how much each training row counts in a prediction
+println(partialsortperm(weights[1, :], 1:5; rev = true))       # the training rows that the prediction of the first row leans on most
+@assert size(draws, 1) == length(averaged) == length(test) && size(weights) == (3, length(train))
+```
+
+## 21. Predicting on a GPU
+
+Only for predictions (also draws and credible intervals) of many rows: below 1,000 the CPU does it, and models are always fitted on the CPU. It needs a library that is not part of the
+package: `gpu/README.md` of the repository says how to build it, and the environment variable `BARTMACHINE_GPU_LIBRARY` is its path, set before the program starts. Whenever the GPU
+cannot be used, the CPU predicts and no error says so: look at the status.
+
+```julia
+set_bart_machine_gpu("auto")                                   # or "nvidia", "amd", "intel", "apple"; for all models of the process
+println(bart_machine_gpu_devices())                            # the GPUs found: empty without the library
+yhat_gpu = predict(model, Xte)
+println(bart_machine_gpu_status())                             # the GPU that the last prediction used, or "CPU" and why: no library, no GPU, too few rows ...
+set_bart_machine_gpu("off")                                    # the default
+@assert isapprox(yhat_gpu, predict(model, Xte); rtol = 1e-5)
 ```

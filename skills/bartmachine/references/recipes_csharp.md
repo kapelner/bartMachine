@@ -82,6 +82,14 @@ using (CvFit<BartModel> searched = Bart.BartMachineCV(train, yTrain, options, se
 {
     Console.WriteLine("tried k: " + string.Join(", ", searched.CvTrials!.Vector("k")));   // also CvSearch.Halving and CvSearch.Bayesopt
 }
+// choose by the whole predictive distribution, not by the mean alone: is the noise constant (heteroskedastic), and should k be drawn with the trees (sample_k)?
+var density = new CvOptions { NumTreesCvs = [20], KCvs = [2], NuQCvs = [(3, 0.9)], SampleKCvs = [false, true], HeteroskedasticCvs = [false, true],
+    LossFunction = CvLoss.LogDensity, KFolds = 3 };
+using (CvFit<BartModel> byDensity = Bart.BartMachineCV(train, yTrain, options, density, numThreads: 2))
+{
+    Console.WriteLine("heteroskedastic, best first: " + string.Join(", ", byDensity.CvStats.Vector("heteroskedastic")));  // for prediction intervals: its RMSE can be worse
+    Check((byDensity.Model is null) == (byDensity.Extended is not null));   // Model is null if a heteroskedastic model is chosen: then Extended is the model
+}
 ```
 
 ## 4. Which predictors matter
@@ -158,6 +166,9 @@ using WrapperModel causal = Bart.BartMachineCausal(x, z, yObserved, options, num
 Console.Write(causal.Summary());                                    // R's print(): ATE, ATT, ATC with intervals
 double[] cate = causal.PredictCausal(test).Vector("cate_mean");         // effects at new rows
 Check(cate.Length == test.Rows);
+// many covariates of which few matter, numeric response, not a randomized trial: the sparse prior, but not for the treatment
+using WrapperModel sparser = Bart.BartMachineCausal(x, z, yObserved, options, new WrapperOptions { SparseCovariatesOnly = true }, numThreads: 2);
+Console.Write(sparser.Summary());
 ```
 
 ## 10. Survival, competing risks and recurrent events
@@ -199,17 +210,21 @@ using ExtendedModel mixed = Bart.BartMachineExtended(train, yTrain, options, par
 NamedArrays at = mixed.Predict(test);                                   // mean, lower, upper, prediction_lower, prediction_upper, sd_mean
 double slope = Bart.ColumnMeans(mixed.GetLinearPart().Matrix("beta"))[0];  // of x3; random_intercepts are by mixed.Groups
 Console.WriteLine($"{string.Join(", ", mixed.Groups)}: {slope}; noise {at.Vector("sd_mean")[0]}");
-double[] logTime = time.Select(v => Math.Log(v)).ToArray();                     // right censored: an accelerated failure time model
+double[] logTime = time.Select(v => Math.Log(v)).ToArray();                     // right censored: an accelerated failure time model; YUpper for intervals
 var censoring = new ExtendedOptions { Censored = events.Select(e => e == 0).ToArray() };
 using ExtendedModel aft = Bart.BartMachineExtended(x, logTime, options, censoring, numThreads: 2);
 NamedArrays curves = aft.BartMachineAftSurvival(test, [5, 10, 20], logScale: true); // names as PredictSurvival
+var varying = new ExtendedOptions { Heteroskedastic = true };                   // VariancePriorSd = 0.75 (default 1.5) lets the noise vary less
+using ExtendedModel noisy = Bart.BartMachineExtended(train, yTrain, options, varying, numThreads: 2);
+Check(noisy.BartMachineGetSdPosterior(test).GetLength(0) == test.Rows);          // the draws of the noise's standard deviation at each row
 using ExtendedModel free = Bart.BartMachineExtended(train, yTrain, options with { NonparametricErrors = true }, new(), numThreads: 2);
 Check(free.GetErrorDensity().Vector("density").Length == 201);   // of errors of any distribution, the same at every x; the prediction intervals are of it too
 string[] ordered = x1[..150].Select(v => v < 1.0 / 3 ? "low" : v < 2.0 / 3 ? "mid" : "high").ToArray();
 using ExtendedModel ordinal = Bart.BartMachineOrdinal(train, ordered, ["low", "mid", "high"], options, numThreads: 2);
 Check(ordinal.PredictClass(test).Length == test.Rows && curves.Matrix("survival_mean").GetLength(0) == 3);   // also ordinal.GetCutpoints()
 using ExtendedModel q90 = Bart.BartMachineExtended(train, yTrain, options with { Quantile = 0.9 }, new ExtendedOptions(), numThreads: 2);  // not the mean of y; K is 5 by default here
-Check(q90.BartPredictForTestData(test, yTest).Errors.CheckLoss > 0);    // instead of the RMSE; no prediction intervals
+Check(q90.BartPredictForTestData(test, yTest).Errors.CheckLoss > 0);    // instead of the RMSE; no prediction intervals:
+// models of two quantiles give an interval for a new y, but check its coverage on held-out rows: with few rows it can be well below
 ```
 
 ## 13. Bayesian causal forests
@@ -270,4 +285,91 @@ using (var inBackground = Bart.BartMachineNoWait(train, yTrain, options with { N
     using BartModel early = inBackground.BartMachineWait();              // waits for the end, and gives the model
     Check(early.NumDraws > 0 && early.NumDraws < 1_000_000 && early.Predict(test).Length == test.Rows);
 }
+```
+
+## 17. Missing predictor values: no imputation needed
+
+Don't impute and don't drop rows: a split sends missing values to one side, or splits on whether a value is missing. Without `UseMissingData` a missing value is an error.
+`MissingIndicators` adds a column per predictor with missing values, for when being missing may itself say something about the response.
+
+```csharp
+double[] holed = x1.Select(v => rng.NextDouble() < 0.2 ? double.NaN : v).ToArray();        // NaN is missing; in a factor null
+BartData HoledRows(Range r) => new() { { "x1", holed[r] }, { "x2", x2[r] }, { "g", g[r] } };
+using BartModel ofMissing = Bart.BartMachine(HoledRows(..150), yTrain, options with { UseMissingData = true, MissingIndicators = true }, numThreads: 2);
+Console.WriteLine(string.Join(", ", ofMissing.FeatureNames));           // M_x1 is the indicator
+Check(ofMissing.Predict(HoledRows(150..)).All(double.IsFinite));        // new data may have missing values too
+```
+
+## 18. A positive response with multiplicative effects: a model of its logarithm
+
+For prices, costs or durations, where effects and noise are percentages. `ResponseTransform = ResponseTransform.Log` models `log(y)`, and predictions and intervals are of `y` itself: don't take
+`exp` of them, and don't model `log(y)` yourself and take `exp` of the prediction, which is no mean of `y`. Where effects add up it predicts worse, so compare.
+
+```csharp
+double[] price = Enumerable.Range(0, n).Select(i => Math.Exp(1 + 2 * x1[i] + x2[i] + 0.3 * Normal())).ToArray();
+BartOptions ofLog = options with { ResponseTransform = ResponseTransform.Log };
+using ExtendedModel logModel = Bart.BartMachineExtended(train, price[..150], ofLog, new ExtendedOptions(), numThreads: 2);
+NamedArrays ofPrice = logModel.Predict(test);                           // mean (of price, not of its logarithm), lower, upper, prediction_lower, ...
+Check(ofPrice.Vector("mean").All(v => v > 0) && ofPrice.Vector("prediction_lower").All(v => v > 0));
+foreach (BartOptions o in new[] { ofLog, options })                     // both errors are on the scale of price
+{
+    Console.WriteLine($"{o.ResponseTransform}: {Bart.KFoldCv(x, price, o, new Grid(), kFolds: 3, numThreads: 2).Rmse![0]}");
+}
+// avoid it together with Heteroskedastic = true: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+```
+
+## 19. Interactions, constraints on them, and whether a linear model is enough
+
+Constraints and weights are for what you know before you see the data (an additive model, a predictor that must not interact), not for what a first fit suggested.
+
+```csharp
+Interactions pairs = Bart.InteractionInvestigator(train, yTrain, options, numReplicates: 3, numThreads: 2);   // Mean: features x features, the upper triangle
+int p = pairs.FeatureNames.Count;
+int top = Enumerable.Range(0, p * p).Where(i => !double.IsNaN(pairs.Mean[i / p, i % p])).MaxBy(i => pairs.Mean[i / p, i % p]);
+Console.WriteLine($"split on together most often: {pairs.FeatureNames[top / p]} {pairs.FeatureNames[top % p]}");    // counts, no test
+// x1 and x2 may interact, the others only add up; a group per column gives an additive model
+BartOptions constrained = options with { InteractionConstraints = [["x1", "x2"], ["x3"], ["g"]] };
+// prior weights of the predictors in the splits, one per column of the data; the dummies of a factor share its weight (in R: one per dummy). By
+// default the data change them (Sparse = true); Sparse = false keeps them as they are
+BartOptions weighted = options with { CovPriorVec = [3, 3, 1, 1], Sparse = false };
+foreach (BartOptions o in new[] { constrained, weighted })
+{
+    using BartModel m = Bart.BartMachine(train, yTrain, o, numThreads: 2);
+    Console.WriteLine($"test RMSE {m.BartPredictForTestData(test, yTest).RegressionErrors!.Rmse}");
+}
+PermutationTestResult linear = Bart.LinearityTest(train, yTrain, options, numPermutations: 20, numThreads: 2);
+Console.WriteLine(linear.PValue);                                       // small: y depends on x in a way that a linear model misses. Large: a linear model may do
+Check(linear.PValue is > 0 and <= 1);
+```
+
+## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+
+The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
+
+```csharp
+double[,] draws = model.BartMachineGetPosterior(test);                  // rows x draws of f(x)
+double[] difference = Enumerable.Range(0, draws.GetLength(1)).Select(d => draws[0, d] - draws[1, d]).Order().ToArray();
+Console.WriteLine($"{difference[(int)(0.025 * difference.Length)]} {difference[(int)(0.975 * difference.Length)]}");   // a credible interval of f(row 0) - f(row 1)
+Console.WriteLine(difference.Count(v => v > 0) / (double)difference.Length);                                          // the probability that it is positive
+BartModel[] several = Bart.BartMachineArr(train, yTrain, options, numModels: 3, numThreads: 2);   // 3 models of the same data: predictions that depend less on the seed
+double[] averaged = Bart.PredictBartMachineArr(several, test);          // for intervals use NumChains = 4 instead: more draws of one model
+foreach (BartModel m in several) { m.Dispose(); }
+double[,] weights = model.GetProjectionWeights(train, newData: Rows(150..153));    // new rows x training rows: how much each training row counts in a prediction
+Console.WriteLine(string.Join(", ", Enumerable.Range(0, 150).OrderByDescending(i => weights[0, i]).Take(5)));          // those of the first row
+Check(draws.GetLength(0) == test.Rows && averaged.Length == test.Rows && weights.GetLength(0) == 3 && weights.GetLength(1) == 150);
+```
+
+## 21. Predicting on a GPU
+
+Only for predictions (also draws and credible intervals) of many rows: below 1,000 the CPU does it, and models are always fitted on the CPU. It needs a library that is not part of the
+package: `gpu/README.md` of the repository says how to build it, and the environment variable `BARTMACHINE_GPU_LIBRARY` is its path, set before the program starts. Whenever the GPU
+cannot be used, the CPU predicts and no error says so: look at the status.
+
+```csharp
+Bart.SetBartMachineGpu("auto");                                         // or "nvidia", "amd", "intel", "apple"; for all models of the process
+Console.WriteLine(string.Join(", ", Bart.BartMachineGpuDevices()));     // the GPUs found: empty without the library
+double[] yHatGpu = model.Predict(test);
+Console.WriteLine(Bart.BartMachineGpuStatus());                         // the GPU that the last prediction used, or "CPU" and why: no library, no GPU, too few rows ...
+Bart.SetBartMachineGpu("off");                                          // the default
+Check(yHatGpu.Zip(model.Predict(test)).All(t => Math.Abs(t.First - t.Second) < 1e-4));
 ```

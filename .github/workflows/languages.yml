@@ -15,6 +15,10 @@
 #               test where there is no such program), then the language's tests. A runner without the language's toolchain says so in a
 #               notice: Octave runs on Linux only (MATLAB covers macOS and Windows), Swift and Erlang have no Windows job, Stata cannot run on
 #               CI at all.
+#               Then, on Linux, the recipes of the Agent Skill, skills/bartmachine/references/recipes_<language>.md, with the package just built
+#               (scripts/dev/run_recipes.sh, which fails unless every code block of the file ran): MATLAB and Octave both run those of matlab, and
+#               Stata's run with the plugin and the stand-in for Stata of stata/tests.
+#   r           R's recipes, skills/bartmachine/references/recipes.md, with R's package of the commit (scripts/dev/run skill-recipes)
 #   packaging   `cargo publish --workspace --dry-run` (both crates) and `rebar3 hex build`: what users compile from crates.io and Hex.
 #   reference   the result of the comparison with the reference models, for every language and runner; fails if any failed.
 #
@@ -48,6 +52,11 @@ on:
       - 'bindings/**'
       - 'R/src/**'
       - 'R/DESCRIPTION'
+      - 'R/NAMESPACE'
+      - 'R/R/**'
+      - 'R/inst/**'
+      - 'skills/**'
+      - 'scripts/dev/*recipes*'
       - 'cpp_tests/**'
       - 'scripts/install_all_language_packages_checks/**'
       - '.github/workflows/languages.yml'
@@ -56,7 +65,7 @@ on:
   workflow_dispatch:
     inputs:
       languages:
-        description: 'all, or some of: python javascript matlab julia java ruby csharp rust go php stata erlang swift c'
+        description: 'all, or some of: python javascript matlab julia java ruby csharp rust go php stata erlang swift c, or r for the recipes of R'
         type: string
         default: all
 
@@ -95,6 +104,7 @@ jobs:
       erlang: ${{ steps.asked.outputs.erlang == 'true' || steps.filter.outputs.erlang == 'true' }}
       swift: ${{ steps.asked.outputs.swift == 'true' || steps.filter.outputs.swift == 'true' }}
       c: ${{ steps.asked.outputs.c == 'true' || steps.filter.outputs.c == 'true' }}
+      r: ${{ steps.asked.outputs.r == 'true' || steps.filter.outputs.r == 'true' }}
     steps:
       - uses: actions/checkout@v7
       - name: the languages asked for by hand
@@ -103,7 +113,7 @@ jobs:
         env:
           LANGUAGES: ${{ inputs.languages }}
         run: |
-          known="python javascript matlab julia java ruby csharp rust go php stata erlang swift c"
+          known="python javascript matlab julia java ruby csharp rust go php stata erlang swift c r"
           read -ra asked <<< "${LANGUAGES//,/ }"
           [ ${#asked[@]} -gt 0 ] && [ "${asked[*]}" != all ] || read -ra asked <<< "$known"
           for language in "${asked[@]}"; do
@@ -121,21 +131,25 @@ jobs:
               - 'R/src/**'
               - 'R/DESCRIPTION'
               - 'scripts/install_all_language_packages_checks/**'
+              - 'scripts/dev/run_recipes.sh'
+              - 'scripts/dev/extract_recipes.py'
               - '.github/workflows/languages.yml'
-            python: [*shared, 'python/**']
-            javascript: [*shared, 'javascript/**']
-            matlab: [*shared, 'matlab/**']
-            julia: [*shared, 'julia/**']
-            java: [*shared, 'java/**']
-            ruby: [*shared, 'ruby/**']
-            csharp: [*shared, 'csharp/**']
-            rust: [*shared, 'rust/**']
-            go: [*shared, 'go/**']
-            php: [*shared, 'php/**']
-            stata: [*shared, 'stata/**', 'python/**']
-            erlang: [*shared, 'erlang/**']
-            swift: [*shared, 'swift/**']
+            python: [*shared, 'python/**', 'skills/bartmachine/references/recipes_python.md']
+            javascript: [*shared, 'javascript/**', 'skills/bartmachine/references/recipes_javascript.md']
+            matlab: [*shared, 'matlab/**', 'skills/bartmachine/references/recipes_matlab.md']
+            julia: [*shared, 'julia/**', 'skills/bartmachine/references/recipes_julia.md']
+            java: [*shared, 'java/**', 'skills/bartmachine/references/recipes_java.md']
+            ruby: [*shared, 'ruby/**', 'skills/bartmachine/references/recipes_ruby.md']
+            csharp: [*shared, 'csharp/**', 'skills/bartmachine/references/recipes_csharp.md']
+            rust: [*shared, 'rust/**', 'skills/bartmachine/references/recipes_rust.md']
+            go: [*shared, 'go/**', 'skills/bartmachine/references/recipes_go.md']
+            php: [*shared, 'php/**', 'skills/bartmachine/references/recipes_php.md']
+            stata: [*shared, 'stata/**', 'python/**', 'skills/bartmachine/references/recipes_stata.md']
+            erlang: [*shared, 'erlang/**', 'skills/bartmachine/references/recipes_erlang.md']
+            swift: [*shared, 'swift/**', 'skills/bartmachine/references/recipes_swift.md']
             c: [*shared, 'cpp_tests/**']
+            r: ['R/R/**', 'R/src/**', 'R/inst/**', 'R/NAMESPACE', 'R/DESCRIPTION', 'skills/bartmachine/references/recipes.md', 'scripts/dev/check_skill_recipes.R',
+                '.github/workflows/languages.yml']
 
   engine:
     needs: changes
@@ -201,6 +215,11 @@ jobs:
         run: python "$GITHUB_WORKSPACE/$CHECKS/check.py" "$GITHUB_WORKSPACE/$REF"
       - name: Tests
         run: python -m pytest python/tests
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          PYTHON: python
+        run: scripts/dev/run_recipes.sh python
       - name: Tests with coverage (pytest-cov; the installed package's files are mapped back to python/src)
         if: matrix.os == 'ubuntu-latest'
         run: |
@@ -256,6 +275,9 @@ jobs:
       - name: Tests
         working-directory: javascript
         run: node --test test/node.test.js
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh javascript
       - name: Type declarations
         if: runner.os == 'Linux'
         working-directory: javascript
@@ -315,6 +337,17 @@ jobs:
         uses: matlab-actions/run-command@v2
         with:
           command: cd(fullfile('matlab', 'tests')); runTests
+      - name: The recipes of the Agent Skill as one script
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh extract matlab
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        uses: matlab-actions/run-command@v2
+        with:
+          command: cd('matlab'); diary(fullfile(getenv('RUNNER_TEMP'), 'recipes_matlab.log')); recipes_matlab; diary off
+      - name: Every recipe ran
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh check matlab "$RUNNER_TEMP/recipes_matlab.log"
 
   octave:
     needs: [changes, engine]
@@ -356,6 +389,8 @@ jobs:
         # gnuplot draws the plot tests' figures: Octave's default toolkit renders text with FreeType and OpenGL, which on the runner without a
         # window system failed with "ft_text_renderer: invalid bounding box, cannot render"
         run: octave --no-gui --no-window-system --eval "graphics_toolkit('gnuplot'); cd(fullfile('matlab', 'tests')); runTests"
+      - name: The recipes of the Agent Skill
+        run: scripts/dev/run_recipes.sh matlab
 
   julia:
     needs: [changes, engine]
@@ -393,6 +428,9 @@ jobs:
         run: julia --project=julia "$CHECKS/check.jl" "$REF"
       - name: Tests
         run: julia --project=julia -e 'using Pkg; Pkg.test(; julia_args = ["-t2"])'
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh julia
       - name: Tests with coverage
         if: matrix.os == 'ubuntu-latest'
         run: julia --project=julia -e 'using Pkg; Pkg.test(; coverage = true, julia_args = ["-t2"])'
@@ -455,6 +493,9 @@ jobs:
       - name: Tests
         working-directory: java
         run: mvn -B -ntp test
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh java
       - name: Tests with coverage (JaCoCo, the profile coverage of pom.xml)
         if: matrix.os == 'ubuntu-latest'
         working-directory: java
@@ -516,6 +557,9 @@ jobs:
       - name: Tests
         working-directory: ruby
         run: bundle exec rake test
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh ruby
       - name: Tests with coverage (SimpleCov, which the Gemfile adds with COVERAGE=1; settings in ruby/.simplecov)
         if: matrix.os == 'ubuntu-latest'
         working-directory: ruby
@@ -579,6 +623,9 @@ jobs:
           dotnet run --project "$consumer" -- "$GITHUB_WORKSPACE/$REF"
       - name: Tests
         run: dotnet test csharp/tests/BartMachine.Tests -c Release
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh csharp
       - name: Tests with coverage (coverlet, which the test project adds with -p:Coverage=true)
         if: matrix.os == 'ubuntu-latest'
         run: |
@@ -626,6 +673,9 @@ jobs:
       - name: Tests
         working-directory: rust
         run: cargo test --all-features --no-fail-fast
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh rust
       - name: llvm-tools for cargo-llvm-cov
         if: matrix.os == 'ubuntu-latest'
         run: rustup component add llvm-tools-preview
@@ -683,6 +733,9 @@ jobs:
       - name: Tests
         working-directory: go
         run: go test -count=1 .
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh go
       - name: Tests with coverage (the package's Go code; the engine is C++)
         if: matrix.os == 'ubuntu-latest'
         working-directory: go
@@ -742,6 +795,9 @@ jobs:
       - name: Tests
         working-directory: php
         run: php vendor/bin/phpunit
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh php
       - name: Tests with coverage (pcov; phpunit.xml.dist measures src/)
         if: matrix.os == 'ubuntu-latest'
         working-directory: php
@@ -794,6 +850,9 @@ jobs:
       - name: Tests
         working-directory: swift
         run: swift test
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh swift
       - name: Tests with coverage (llvm-cov of the Swift toolchain; the package's Swift code only, not the engine)
         if: matrix.os == 'ubuntu-latest'
         working-directory: swift
@@ -885,6 +944,9 @@ jobs:
       - name: Tests
         working-directory: erlang
         run: rebar3 eunit
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh erlang
       - name: Tests with coverage (rebar3 eunit --cover, as Cobertura by covertool, a global plugin so rebar.config is unchanged)
         if: matrix.os == 'ubuntu-latest'
         working-directory: erlang
@@ -936,6 +998,33 @@ jobs:
         run: python -m pip install ./python pytest pandas scipy
       - name: Tests
         run: python -m pytest stata/tests
+      - name: The recipes of the Agent Skill
+        env:
+          PYTHON: python
+        run: scripts/dev/run_recipes.sh stata
+
+  r:
+    name: r (the recipes of the Agent Skill)
+    needs: changes
+    if: needs.changes.outputs.r == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      BARTMACHINE_SLOTS: 1  # the machine is ours: one compute slot with all its cores
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          cache-version: skill-recipes
+      - name: The recipes of the Agent Skill
+        run: |
+          scripts/dev/run skill-recipes | tee recipes.log
+          echo "recipes.md (R): $(tail -n 1 recipes.log)" >> "$GITHUB_STEP_SUMMARY"
 
   c:
     name: c (bindings/c)
@@ -1168,7 +1257,7 @@ jobs:
 
   reference:
     name: reference models (every language)
-    needs: [changes, engine, python, javascript, matlab, octave, julia, java, ruby, csharp, rust, go, php, swift, erlang, stata, c, packaging]
+    needs: [changes, engine, python, javascript, matlab, octave, julia, java, ruby, csharp, rust, go, php, swift, erlang, stata, c, r, packaging]
     if: always() && needs.changes.outputs.any == 'true'
     runs-on: ubuntu-latest
     steps:

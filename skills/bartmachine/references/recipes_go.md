@@ -119,6 +119,13 @@ fmt.Println(tuned.CVStats) // the settings tried, best first
 check(float64(tuned.Model.NumTrees()) == tuned.CVStats.Values("num_trees")[0]) // tuned.Model is a model of all rows, like any other
 settings.Search, settings.SearchBudget = bartmachine.RandomSearch, 4            // also HalvingSearch and BayesoptSearch
 fmt.Println(must(bartmachine.BartMachineCV(ctx, train, yTrain, opts, settings)).CVTrials)
+// choose by the whole predictive distribution, not by the mean alone: is the noise constant (heteroskedastic), and should K be drawn with the trees (sample_k)?
+byLoss := bartmachine.DefaultCVOptions()
+byLoss.NumTreesCVs, byLoss.KCVs, byLoss.NuQCVs, byLoss.Folds.KFolds = []int{20}, []float64{2}, [][2]float64{{3, 0.9}}, 3
+byLoss.SampleKCVs, byLoss.HeteroskedasticCVs, byLoss.LossFunction = []bool{false, true}, []bool{false, true}, bartmachine.LogDensityLoss
+byDensity := must(bartmachine.BartMachineCV(ctx, train, yTrain, opts, byLoss))
+fmt.Println(byDensity.CVStats) // for prediction intervals: its RMSE can be worse
+check((byDensity.Model == nil) == (byDensity.Extended != nil)) // Model is nil if a heteroskedastic model is chosen: then Extended is the model
 ```
 
 ## 4. Which predictors matter
@@ -213,6 +220,9 @@ for i := range n {
 causal := must(bartmachine.BartMachineCausal(ctx, all, z, yObs, opts, nil))
 fmt.Println(must(causal.SummaryValues()).Get("estimates").Matrix()) // ATE, ATT, ATC by mean, sd, lower, upper
 check(len(must(causal.PredictCausal(ctx, test, nil, 0.95)).Values("cate_mean")) == 50)
+sparser := bartmachine.DefaultWrapperOptions() // many covariates of which few matter, numeric response, not a randomized trial:
+sparser.SparseCovariatesOnly = true            // the sparse prior, but not for the treatment
+fmt.Println(must(must(bartmachine.BartMachineCausal(ctx, all, z, yObs, opts, sparser)).SummaryValues()).Get("estimates").Matrix())
 ```
 
 ## 10. Survival, competing risks and recurrent events
@@ -271,7 +281,7 @@ parts.LinearCovariates, parts.RandomIntercepts = []string{"x3"}, "g"
 mixed := must(bartmachine.BartMachineExtended(ctx, train, yTrain, opts, parts))
 check(len(must(mixed.Predict(ctx, test, 0.95, false)).Values("mean")) == 50) // also lower, upper, prediction_lower, prediction_upper, sd_mean
 fmt.Println("the draws of the slope of x3:", must(mixed.GetLinearPart()).Values("beta")[:5])
-logTime, lost := make([]float64, n), bartmachine.DefaultExtendedOptions() // censored responses: an accelerated failure time model
+logTime, lost := make([]float64, n), bartmachine.DefaultExtendedOptions() // censored responses (YUpper for intervals): an accelerated failure time model
 lost.Censored = make([]bool, n)
 for i := range n {
 	logTime[i], lost.Censored[i] = math.Log(obsTime[i]), event[i] == 0
@@ -280,14 +290,15 @@ aft := must(bartmachine.BartMachineExtended(ctx, all, bartmachine.Values(logTime
 fmt.Println(must(aft.BartMachineAftSurvival(ctx, test, []float64{1, 5, 10}, nil)).Values("average_survival_mean"))
 ordinal := must(bartmachine.BartMachineOrdinal(ctx, train, level[:150], []string{"low", "mid", "high"}, opts, nil)) // the levels from the lowest
 fmt.Println(must(ordinal.PredictClass(ctx, test, 0.5)))
-unequal := bartmachine.DefaultExtendedOptions() // noise whose standard deviation depends on the predictors
+unequal := bartmachine.DefaultExtendedOptions() // noise whose standard deviation depends on the predictors; VariancePriorSD = 0.75 (default 1.5): less
 unequal.Heteroskedastic = true
 sd := must(must(bartmachine.BartMachineExtended(ctx, train, yTrain, opts, unequal)).BartMachineGetSdPosterior(ctx, test)) // rows x draws
 check(sd.Rows == 50)
 ofQuantile := *opts // the 0.9 quantile of y instead of its mean; K is 5 by default here
 ofQuantile.Quantile = 0.9
 q90 := must(bartmachine.BartMachineExtended(ctx, train, yTrain, &ofQuantile, nil))
-check(must(q90.BartPredictForTestData(ctx, test, bartmachine.Values(yTest))).CheckLoss > 0) // instead of the RMSE; no prediction intervals
+check(must(q90.BartPredictForTestData(ctx, test, bartmachine.Values(yTest))).CheckLoss > 0) // instead of the RMSE; no prediction intervals:
+// models of two quantiles give an interval for a new y, but check its coverage on held-out rows: with few rows it can be well below
 free := *opts // errors of any distribution, the same at every x
 free.NonparametricErrors = true
 density := must(must(bartmachine.BartMachineExtended(ctx, train, yTrain, &free, nil)).GetErrorDensity(ctx, nil, 0.95))
@@ -367,4 +378,120 @@ if err := build.BartMachineStop(); err != nil { // enough; leave it out for all 
 }
 early := must(build.BartMachineWait(ctx)) // waits for the end, and gives the model
 check(early.NumSamples() > 0 && early.NumSamples() < many.NumSamples && len(must(early.Predict(ctx, test))) == len(yTest))
+```
+
+## 17. Missing predictor values: no imputation needed
+
+Don't impute and don't drop rows: a split sends missing values to one side, or splits on whether a value is missing. Without `UseMissingData` a missing value is an error.
+`MissingIndicators` adds a column per predictor with missing values, for when being missing may itself say something about the response.
+
+```go
+holed := slices.Clone(x1)
+for i := range n {
+	if rng.Float64() < 0.2 {
+		holed[i] = math.NaN() // NaN is missing
+	}
+}
+holedRows := func(from, to int) *bartmachine.Table {
+	return bartmachine.NewTable().Numbers("x1", holed[from:to]).Numbers("x2", x2[from:to]).Factor("g", g[from:to])
+}
+missing := *opts
+missing.UseMissingData, missing.MissingIndicators = true, true
+ofMissing := must(bartmachine.BartMachine(ctx, holedRows(0, 150), yTrain, &missing))
+fmt.Println(ofMissing.FeatureNames()) // M_x1 is the indicator
+check(!slices.ContainsFunc(must(ofMissing.Predict(ctx, holedRows(150, n))), math.IsNaN)) // new data may have missing values too
+```
+
+## 18. A positive response with multiplicative effects: a model of its logarithm
+
+For prices, costs or durations, where effects and noise are percentages. `ResponseTransform = LogTransform` models `log(y)`, and predictions and intervals are of `y` itself: don't take
+`exp` of them, and don't model `log(y)` yourself and take `exp` of the prediction, which is no mean of `y`. Where effects add up it predicts worse, so compare.
+
+```go
+price := make([]float64, n)
+for i := range n {
+	price[i] = math.Exp(1 + 2*x1[i] + x2[i] + 0.3*rng.NormFloat64())
+}
+logOpts := *opts
+logOpts.ResponseTransform = bartmachine.LogTransform
+ofLog := must(bartmachine.BartMachineExtended(ctx, train, bartmachine.Values(price[:150]), &logOpts, nil))
+ofPrice := must(ofLog.Predict(ctx, test, 0.95, false)) // mean (of price, not of its logarithm), lower, upper, prediction_lower, prediction_upper, ...
+check(slices.Min(ofPrice.Values("mean")) > 0 && slices.Min(ofPrice.Values("prediction_lower")) > 0)
+for _, o := range []*bartmachine.Options{&logOpts, opts} { // both errors are on the scale of price: of the model of log(price), and of price
+	fmt.Println(must(bartmachine.KFoldCv(ctx, all, bartmachine.Values(price), o, nil, bartmachine.Folds{KFolds: 3})).RegressionErrors[0].RMSE)
+}
+// avoid it together with Heteroskedastic = true: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+```
+
+## 19. Interactions, constraints on them, and whether a linear model is enough
+
+Constraints and weights are for what you know before you see the data (an additive model, a predictor that must not interact), not for what a first fit suggested.
+
+```go
+pairs := must(bartmachine.InteractionInvestigator(ctx, train, yTrain, opts, 3, 20)) // 3 models of 20 trees; Mean: features x features, the upper triangle
+first, second := 0, 0
+for i := range pairs.Features {
+	for j := i; j < len(pairs.Features); j++ {
+		if pairs.Mean.At(i, j) > pairs.Mean.At(first, second) {
+			first, second = i, j
+		}
+	}
+}
+fmt.Println("split on together most often:", pairs.Features[first], pairs.Features[second]) // counts, no test
+// x1 and x2 may interact, the others only add up; a group per column gives an additive model
+constrained := *opts
+constrained.InteractionConstraints = [][]string{{"x1", "x2"}, {"x3"}, {"g"}}
+// prior weights of the predictors in the splits, one per column of the data; the dummies of a factor share its weight (in R: one per dummy). By
+// default the data change them; Sparse = Bool(false) keeps them as they are
+weighted := *opts
+weighted.CovPriorVec, weighted.Sparse = []float64{3, 3, 1, 1}, bartmachine.Bool(false)
+for _, o := range []*bartmachine.Options{&constrained, &weighted} {
+	m := must(bartmachine.BartMachine(ctx, train, yTrain, o))
+	fmt.Println("test RMSE", must(m.BartPredictForTestData(ctx, test, bartmachine.Values(yTest), 0.5)).RegressionErrors.RMSE)
+}
+linear := must(bartmachine.LinearityTest(ctx, train, y[:150], opts, 20, 0))
+fmt.Println(linear.PValue) // small: y depends on x in a way that a linear model misses. Large: a linear model may do
+check(linear.PValue > 0 && linear.PValue <= 1)
+```
+
+## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+
+The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
+
+```go
+draws := must(fit.BartMachineGetPosterior(ctx, test)) // rows x draws of f(x)
+difference, positive := draws.Row(0), 0
+for d, other := range draws.Row(1) {
+	difference[d] -= other
+	if difference[d] > 0 {
+		positive++
+	}
+}
+slices.Sort(difference)
+size := len(difference)
+fmt.Println(difference[size/40], difference[size-1-size/40]) // a 95% credible interval of f(row 0) - f(row 1)
+fmt.Println(float64(positive) / float64(size))               // the posterior probability that f(row 0) is the larger
+several := must(bartmachine.BartMachineArr(ctx, train, yTrain, opts, 3)) // 3 models of the same data: predictions that depend less on the seed
+averaged := must(bartmachine.PredictBartMachineArr(ctx, several, test)) // for intervals use NumChains = 4 instead: more draws of one model
+weights := must(fit.GetProjectionWeights(ctx, train, nil, table(150, 153))) // new rows x training rows: how much each training row counts in a prediction
+ofFirst := weights.Row(0)
+fmt.Println("row", slices.Index(ofFirst, slices.Max(ofFirst)), "is the training row that the first prediction leans on most")
+check(draws.Rows == 50 && len(averaged) == 50 && weights.Rows == 3 && weights.Cols == 150)
+```
+
+## 21. Predicting on a GPU
+
+Only for predictions (also draws and credible intervals) of many rows: below 1,000 the CPU does it, and models are always fitted on the CPU. It needs a library that is not part of the
+package: `gpu/README.md` of the repository says how to build it, and the environment variable `BARTMACHINE_GPU_LIBRARY` is its path, set before the program starts. Whenever the GPU
+cannot be used, the CPU predicts and no error says so: look at the status.
+
+```go
+check(bartmachine.SetBartMachineGpu("auto") == nil) // or "nvidia", "amd", "intel", "apple"; for all models of the process
+fmt.Println(must(bartmachine.BartMachineGpuDevices())) // the GPUs found: empty without the library
+yHatGpu := must(fit.Predict(ctx, test))
+fmt.Println(must(bartmachine.BartMachineGpuStatus())) // the GPU that the last prediction used, or "CPU" and why: no library, no GPU, too few rows ...
+check(bartmachine.SetBartMachineGpu("off") == nil) // the default
+for i, v := range must(fit.Predict(ctx, test)) {
+	check(math.Abs(v-yHatGpu[i]) < 1e-4)
+}
 ```

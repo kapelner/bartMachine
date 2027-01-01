@@ -96,6 +96,12 @@ println!("{:?}", tuned.cv_stats);                                       // the s
 assert_eq!(tuned.model.num_trees() as f64, tuned.cv_stats["num_trees"].values[0]);   // tuned.model is a model of all rows, like any other
 let searched = options.bart_machine_cv(&train, y_train, &settings.search(Search::Random).search_budget(4))?;
 println!("{:?}", searched.cv_trials);                                   // also Search::Halving and Search::Bayesopt
+// choose by the whole predictive distribution, not by the mean alone: is the noise constant (heteroskedastic), and should k be drawn with the trees (sample_k)?
+let density = CvOptions::new().num_trees_cvs([20]).k_cvs([2.0]).nu_q_cvs([(3.0, 0.9)]).sample_k_cvs([false, true]).heteroskedastic_cvs([false, true])
+    .loss_function(Loss::LogDensity).folds(Folds::KFolds(3));
+let by_density = options.bart_machine_regression_cv(&train, y_train, &density)?;    // not bart_machine_cv(), as the best model may be of either kind:
+assert!(matches!(by_density.model, AnyModel::Plain(_) | AnyModel::Extended(_)));     // Extended if it is heteroskedastic
+println!("{:?}", by_density.cv_stats);                                  // for prediction intervals: its RMSE can be worse
 ```
 
 ## 4. Which predictors matter
@@ -173,6 +179,9 @@ let y_obs: Vec<f64> = (0..n).map(|i| y[i] + z[i] * (1.0 + 2.0 * x2[i])).collect(
 let causal = options.bart_machine_causal(&all, &z, &y_obs, &WrapperOptions::new())?;
 println!("{:?}", causal.summary_values()?["estimates"].to_matrix());           // ATE, ATT, ATC by mean, sd, lower, upper
 assert_eq!(causal.predict_causal(&test, None, 0.95)?["cate_mean"].values.len(), 50);                // effects at new rows
+// many covariates of which few matter, numeric response, not a randomized trial: the sparse prior, but not for the treatment
+let sparser = options.bart_machine_causal(&all, &z, &y_obs, &WrapperOptions::new().sparse_covariates_only(true))?;
+println!("{:?}", sparser.summary_values()?["estimates"].to_matrix());
 ```
 
 ## 10. Survival, competing risks and recurrent events
@@ -216,16 +225,17 @@ let mixed = options.bart_machine_extended(&train, y_train, &ExtendedOptions::new
 let prediction = mixed.predict(&test, 0.95, false)?;                    // mean, lower, upper, prediction_lower, prediction_upper, sd_mean
 assert_eq!(prediction["mean"].values.len(), 50);
 println!("the slope of x3: {}", mean(&mixed.get_linear_part()?["beta"].values));
-let log_time: Vec<f64> = obs_time.iter().map(|t| t.ln()).collect();     // censored responses: an accelerated failure time model
+let log_time: Vec<f64> = obs_time.iter().map(|t| t.ln()).collect();     // censored responses (y_upper() for intervals): an accelerated failure time model
 let censored: Vec<bool> = event.iter().map(|&e| e == 0).collect();
 let aft = options.bart_machine_extended(&all, &log_time, &ExtendedOptions::new().censored(censored))?;
 println!("{:?}", aft.bart_machine_aft_survival(&test, &[1.0, 5.0, 10.0], true, None, 0.95, false)?["average_survival_mean"].values);
 let ordinal = options.bart_machine_ordinal(&train, &level[..150], &["low", "mid", "high"], &ExtendedOptions::new())?;    // the levels from the lowest
 println!("{:?}", ordinal.predict_class(&test, 0.5)?);
-let unequal = options.bart_machine_extended(&train, y_train, &ExtendedOptions::new().heteroskedastic(true))?;    // noise that depends on the predictors
+let unequal = options.bart_machine_extended(&train, y_train, &ExtendedOptions::new().heteroskedastic(true))?;    // noise that depends on the predictors; variance_prior_sd(0.75) (default 1.5): less
 assert_eq!(unequal.bart_machine_get_sd_posterior(&test)?.num_rows(), 50);                           // the draws of its standard deviation
 let q90 = options.clone().quantile(0.9).bart_machine_extended(&train, y_train, &ExtendedOptions::new())?;    // not the mean of y; k is 5 by default here
-assert!(q90.bart_predict_for_test_data(&test, y_test)?.errors.check_loss > 0.0);                 // instead of the RMSE; no prediction intervals
+assert!(q90.bart_predict_for_test_data(&test, y_test)?.errors.check_loss > 0.0);                 // instead of the RMSE; no prediction intervals:
+// models of two quantiles give an interval for a new y, but check its coverage on held-out rows: with few rows it can be well below
 let free = options.clone().nonparametric_errors(true).bart_machine_extended(&train, y_train, &ExtendedOptions::new())?;    // errors of any distribution
 assert_eq!(free.get_error_density(None, 0.95)?["density"].values.len(), 201);                       // at "grid"; the prediction intervals are of it too
 ```
@@ -284,4 +294,92 @@ println!("{} {:?}", so_far.progress, so_far.sampling_error);
 build.bart_machine_stop()?;                                                         // enough; leave it out for all draws
 let early = build.bart_machine_wait()?;                                             // waits for the end, and gives the model
 assert!(early.num_samples() > 0 && early.num_samples() < 1_000_000 && early.predict(&test)?.len() == y_test.len());
+```
+
+## 17. Missing predictor values: no imputation needed
+
+Don't impute and don't drop rows: a split sends missing values to one side, or splits on whether a value is missing. Without `use_missing_data` a missing value is an error.
+`missing_indicators` adds a column per predictor with missing values, for when being missing may itself say something about the response.
+
+```rust
+let holed: Vec<f64> = x1.iter().map(|&v| if rng.uniform() < 0.2 { f64::NAN } else { v }).collect();      // NaN is missing
+let holed_rows = |rows: std::ops::Range<usize>| -> Result<Table> { Table::new().numbers("x1", &holed[rows.clone()])?.numbers("x2", &x2[rows.clone()])?.factor("g", &g[rows]) };
+let of_missing = options.clone().use_missing_data(true).missing_indicators(true).bart_machine(&holed_rows(0..150)?, y_train)?;
+println!("{:?}", of_missing.feature_names());                            // M_x1 is the indicator
+assert!(of_missing.predict(&holed_rows(150..n)?)?.iter().all(|v| v.is_finite()));                    // new data may have missing values too
+```
+
+## 18. A positive response with multiplicative effects: a model of its logarithm
+
+For prices, costs or durations, where effects and noise are percentages. `response_transform(ResponseTransform::Log)` models `log(y)`, and predictions and intervals are of `y` itself: don't take
+`exp` of them, and don't model `log(y)` yourself and take `exp` of the prediction, which is no mean of `y`. Where effects add up it predicts worse, so compare.
+
+```rust
+let price: Vec<f64> = (0..n).map(|i| (1.0 + 2.0 * x1[i] + x2[i] + 0.3 * rng.normal()).exp()).collect();
+let of_log = options.clone().response_transform(ResponseTransform::Log);
+let of_price = of_log.bart_machine_extended(&train, &price[..150], &ExtendedOptions::new())?.predict(&test, 0.95, false)?;   // mean (of price, not of its logarithm), ...
+assert!(of_price["mean"].values.iter().chain(&of_price["prediction_lower"].values).all(|&v| v > 0.0));
+for (name, o) in [("log", &of_log), ("none", &options)] {               // both errors are on the scale of price
+    println!("{name}: {}", o.k_fold_cv(&all, &price, &Grid::new(), &Folds::KFolds(3))?.regression_errors[0].rmse);
+}
+// avoid it together with heteroskedastic(true): the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+```
+
+## 19. Interactions, constraints on them, and whether a linear model is enough
+
+Constraints and weights are for what you know before you see the data (an additive model, a predictor that must not interact), not for what a first fit suggested.
+
+```rust
+let pairs = options.interaction_investigator(&train, y_train, 3, 20)?;  // 3 models of 20 trees; mean: features x features, the upper triangle
+let p = pairs.features.len();
+let mut counts: Vec<(f64, &str, &str)> = (0..p).flat_map(|i| (i..p).map(move |j| (i, j)))
+    .map(|(i, j)| (pairs.mean.column(j)[i], pairs.features[i].as_str(), pairs.features[j].as_str())).collect();
+counts.sort_by(|a, b| b.0.total_cmp(&a.0));
+println!("{:?}", &counts[..3]);                                         // the pairs that are split on together most often. Counts, no test
+// x1 and x2 may interact, the others only add up; a group per column gives an additive model
+let constrained = options.clone().interaction_constraints([vec!["x1", "x2"], vec!["x3"], vec!["g"]]);
+// prior weights of the predictors in the splits, one per column of the data; the dummies of a factor share its weight (in R: one per dummy). By
+// default the data change them (sparse(true)); sparse(false) keeps them as they are
+let weighted = options.clone().cov_prior_vec([3.0, 3.0, 1.0, 1.0]).sparse(false);
+for o in [constrained, weighted] {
+    println!("test RMSE {}", o.bart_machine(&train, y_train)?.bart_predict_for_test_data(&test, y_test, 0.5)?.regression_errors.unwrap().rmse);
+}
+let linear = options.linearity_test(&train, y_train, 20, None)?;
+println!("{}", linear.p_value);                                         // small: y depends on x in a way that a linear model misses. Large: a linear model may do
+assert!(linear.p_value > 0.0 && linear.p_value <= 1.0);
+```
+
+## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+
+The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
+
+```rust
+let draws = fit.bart_machine_get_posterior(&test)?;                     // rows x draws of f(x)
+let mut difference: Vec<f64> = draws.row(0).zip(draws.row(1)).map(|(a, b)| a - b).collect();
+difference.sort_by(f64::total_cmp);
+let size = difference.len();
+println!("{} {}", difference[size / 40], difference[size - 1 - size / 40]);                          // a 95% credible interval of f(row 0) - f(row 1)
+println!("{}", difference.iter().filter(|&&v| v > 0.0).count() as f64 / size as f64);                // the posterior probability that f(row 0) is the larger
+let several = options.bart_machine_arr(&train, y_train, 3)?;            // 3 models of the same data: predictions that depend less on the seed
+let averaged = predict_bart_machine_arr(&several.iter().collect::<Vec<_>>(), &test)?;                // for intervals use num_chains(4) instead: more draws of one model
+let weights = fit.get_projection_weights(&train, None, Some(&table(150..153)?))?;                    // new rows x training rows: how much each counts in a prediction
+let mut order: Vec<(usize, f64)> = weights.row(0).copied().enumerate().collect();
+order.sort_by(|a, b| b.1.total_cmp(&a.1));
+println!("{:?}", &order[..5]);                                          // the training rows that the prediction of the first row leans on most
+assert!(draws.num_rows() == 50 && averaged.len() == 50 && weights.num_rows() == 3 && weights.num_columns() == 150);
+```
+
+## 21. Predicting on a GPU
+
+Only for predictions (also draws and credible intervals) of many rows: below 1,000 the CPU does it, and models are always fitted on the CPU. It needs a library that is not part of the
+package: `gpu/README.md` of the repository says how to build it, and the environment variable `BARTMACHINE_GPU_LIBRARY` is its path, set before the program starts. Whenever the GPU
+cannot be used, the CPU predicts and no error says so: look at the status.
+
+```rust
+set_bart_machine_gpu("auto")?;                                          // or "nvidia", "amd", "intel", "apple"; for all models of the process
+println!("{:?}", bart_machine_gpu_devices()?);                          // the GPUs found: empty without the library
+let y_hat_gpu = fit.predict(&test)?;
+println!("{}", bart_machine_gpu_status()?);                             // the GPU that the last prediction used, or "CPU" and why: no library, no GPU, too few rows ...
+set_bart_machine_gpu("off")?;                                           // the default
+assert!(y_hat_gpu.iter().zip(&fit.predict(&test)?).all(|(a, b)| (a - b).abs() < 1e-4));
 ```

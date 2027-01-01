@@ -9,8 +9,8 @@ as one script that starts with `require 'vendor/autoload.php'`, by `scripts/dev/
 ## 0. Setup and example data
 
 ```php
-use Kapelner\BartMachine\{Bart, BcfModel, CountType, CvOptions, DataTable, ExtendedModel, ExtendedOptions, Model, MulticlassModel, Options, Response, WrapperModel,
-    WrapperOptions};
+use Kapelner\BartMachine\{Bart, BcfModel, CountType, CvOptions, DataTable, ExtendedModel, ExtendedOptions, Model, MulticlassModel, Options, Response, ResponseTransform,
+    WrapperModel, WrapperOptions};
 
 mt_srand(1);
 $uniform = static fn (): float => mt_rand() / (mt_getrandmax() + 1);
@@ -81,6 +81,11 @@ $check($tuned->model->numTrees === (int) $tuned->cvStats['num_trees'][0]);      
 $search = new CvOptions(numTreesCvs: [20, 50], kCvs: [2, 5], kFolds: 3, search: 'random', searchBudget: 4);
 $searched = Bart::bartMachineCV($train, $yTrain, $options, $search, numThreads: 2);
 echo 'tried k: ', implode(', ', $searched->cvTrials['k']), "\n";                 // also search: 'halving' and 'bayesopt'
+// choose by the whole predictive distribution, not by the mean alone: is the noise constant (heteroskedastic), and should k be drawn with the trees (sample_k)?
+$density = new CvOptions(numTreesCvs: [20], kCvs: [2], nuQCvs: [[3, 0.9]], sampleKCvs: [false, true], heteroskedasticCvs: [false, true], lossFunction: 'log_density', kFolds: 3);
+$byDensity = Bart::bartMachineCV($train, $yTrain, $options, $density, numThreads: 2);
+echo 'heteroskedastic, best first: ', implode(', ', $byDensity->cvStats['heteroskedastic']), "\n";   // for prediction intervals: its RMSE can be worse
+$check($byDensity->model instanceof ExtendedModel || $byDensity->model instanceof Model);            // an ExtendedModel if it is heteroskedastic
 ```
 
 ## 4. Which predictors matter
@@ -174,6 +179,8 @@ $yObserved = array_map(static fn (float $v, int $t, float $x2): float => $v + $t
 $causal = Bart::bartMachineCausal($x, $z, $yObserved, $options, numThreads: 2);
 echo $causal->summary();                                                     // R's print(): ATE, ATT, ATC with intervals
 $check(count($causal->predictCausal($test)['cate_mean']) === $test->rows);       // effects at new rows
+// many covariates of which few matter, numeric response, not a randomized trial: the sparse prior, but not for the treatment
+echo Bart::bartMachineCausal($x, $z, $yObserved, $options, new WrapperOptions(sparseCovariatesOnly: true), numThreads: 2)->summary();
 ```
 
 ## 10. Survival, competing risks and recurrent events
@@ -218,14 +225,18 @@ $at = $mixed->predict($test);                                                   
 $slope = $mixed->getLinearPart()['beta']->columnMeans()[0];                         // of x3; random_intercepts are by $mixed->groups
 echo implode(', ', $mixed->groups), ": $slope; noise {$at['sd_mean'][0]}\n";
 $censoring = new ExtendedOptions(censored: array_map(static fn (int $e): bool => $e === 0, $event));
-$aft = Bart::bartMachineExtended($x, array_map(log(...), $time), $options, $censoring, numThreads: 2);   // an accelerated failure time model
+$aft = Bart::bartMachineExtended($x, array_map(log(...), $time), $options, $censoring, numThreads: 2);   // an accelerated failure time model; yUpper: intervals
 $curves = $aft->bartMachineAftSurvival($test, [5, 10, 20], logScale: true);                 // names as predictSurvival()
+$varying = new ExtendedOptions(heteroskedastic: true);                            // variancePriorSd: 0.75 (default 1.5) lets the noise vary less
+$noisy = Bart::bartMachineExtended($train, $yTrain, $options, $varying, numThreads: 2);
+$check($noisy->bartMachineGetSdPosterior($test)->rows === $test->rows);           // the draws of the noise's standard deviation at each row
 $free = Bart::bartMachineExtended($train, $yTrain, $options->with(nonparametricErrors: true), new ExtendedOptions(), numThreads: 2);   // errors of any distribution
 $check(count($free->getErrorDensity()['density']) === 201);                        // at ['grid']; the prediction intervals are of the same mixture
 $ordinal = Bart::bartMachineOrdinal($train, $level, ['low', 'mid', 'high'], $options, numThreads: 2);
 $check(count($ordinal->predictClass($test)) === $test->rows && $curves['survival_mean']->rows === 3);   // also $ordinal->getCutpoints()
 $q90 = Bart::bartMachineExtended($train, $yTrain, $options->with(quantile: 0.9), new ExtendedOptions(), numThreads: 2);   // not the mean of y; k is 5 by default here
-$check($q90->bartPredictForTestData($test, $yTest)->errors->checkLoss > 0);        // instead of the RMSE; no prediction intervals
+$check($q90->bartPredictForTestData($test, $yTest)->errors->checkLoss > 0);        // instead of the RMSE; no prediction intervals:
+// models of two quantiles give an interval for a new y, but check its coverage on held-out rows: with few rows it can be well below
 ```
 
 ## 13. Bayesian causal forests
@@ -269,4 +280,98 @@ printf("%.4f done, sampling error %.4f\n", $soFar->progress, $soFar->samplingErr
 $build->bartMachineStop();                                                       // enough; leave it out for all draws
 $early = $build->bartMachineWait();                                              // waits for the end, and gives the model
 $check($early->numDraws > 0 && $early->numDraws < 1000000 && count($early->predict($test)) === 50);
+```
+
+## 16. Missing predictor values: no imputation needed
+
+Don't impute and don't drop rows: a split sends missing values to one side, or splits on whether a value is missing. Without `useMissingData` a missing value is an error.
+`missingIndicators` adds a column per predictor with missing values, for when being missing may itself say something about the response.
+
+```php
+$holed = $columns;
+$holed['x1'] = array_map(static fn (float $v): ?float => $uniform() < 0.2 ? null : $v, $columns['x1']);    // null and NAN are missing, also in a factor
+$holedRows = static fn (int $from, int $count): DataTable =>
+    DataTable::fromColumns(array_map(static fn (array $c): array => array_slice($c, $from, $count), $holed));
+$ofMissing = Bart::bartMachine($holedRows(0, 150), $yTrain, $options->with(useMissingData: true, missingIndicators: true), numThreads: 2);
+echo implode(', ', $ofMissing->featureNames), "\n";                              // M_x1 is the indicator
+$check(count(array_filter($ofMissing->predict($holedRows(150, 50)), is_finite(...))) === 50);    // new data may have missing values too
+```
+
+## 17. A positive response with multiplicative effects: a model of its logarithm
+
+For prices, costs or durations, where effects and noise are percentages. `responseTransform: ResponseTransform::Log` models `log(y)`, and predictions and intervals are of `y` itself: don't take
+`exp` of them, and don't model `log(y)` yourself and take `exp` of the prediction, which is no mean of `y`. Where effects add up it predicts worse, so compare.
+
+```php
+$price = array_map(static fn (float $x1, float $x2): float => exp(1 + 2 * $x1 + $x2 + 0.3 * $normal()), $columns['x1'], $columns['x2']);
+$ofLog = $options->with(responseTransform: ResponseTransform::Log);
+$logModel = Bart::bartMachineExtended($train, array_slice($price, 0, 150), $ofLog, new ExtendedOptions(), numThreads: 2);
+$ofPrice = $logModel->predict($test);                                            // mean (of price, not of its logarithm), lower, upper, prediction_lower, ...
+$check(min($ofPrice['mean']) > 0 && min($ofPrice['prediction_lower']) > 0);
+foreach ([$ofLog, $options] as $o) {                                             // both errors are on the scale of price
+    echo $o->responseTransform->name, ': ', Bart::kFoldCv($x, $price, $o, [], kFolds: 3, numThreads: 2)->rmse[0], "\n";
+}
+// avoid it together with heteroskedastic: true: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+```
+
+## 18. Interactions, constraints on them, and whether a linear model is enough
+
+Constraints and weights are for what you know before you see the data (an additive model, a predictor that must not interact), not for what a first fit suggested.
+
+```php
+$pairs = Bart::interactionInvestigator($train, $yTrain, $options, numReplicates: 3, numThreads: 2);   // mean: features x features, the upper triangle
+$counts = [];
+foreach ($pairs->featureNames as $i => $a) {
+    foreach (array_slice($pairs->featureNames, $i, null, true) as $j => $b) {
+        $counts["$a and $b"] = $pairs->mean->get($i, $j);
+    }
+}
+arsort($counts);
+print_r(array_slice($counts, 0, 3));                                             // the pairs that are split on together most often. Counts, no test
+// x1 and x2 may interact, the others only add up; a group per column gives an additive model
+$constrained = $options->with(interactionConstraints: [['x1', 'x2'], ['x3'], ['g']]);
+// prior weights of the predictors in the splits, one per column of the data; the dummies of a factor share its weight (in R: one per dummy). By
+// default the data change them (sparse: true); sparse: false keeps them as they are
+$weighted = $options->with(covPriorVec: [3, 3, 1, 1], sparse: false);
+foreach ([$constrained, $weighted] as $o) {
+    echo 'test RMSE ', Bart::bartMachine($train, $yTrain, $o, numThreads: 2)->bartPredictForTestData($test, $yTest)->regressionErrors->rmse, "\n";
+}
+$linear = Bart::linearityTest($train, $yTrain, $options, numPermutations: 20, numThreads: 2);
+echo $linear->pValue, "\n";                                                      // small: y depends on x in a way that a linear model misses. Large: a linear model may do
+$check($linear->pValue > 0 && $linear->pValue <= 1);
+```
+
+## 19. Posterior draws, averages of several models, and the training rows behind a prediction
+
+The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
+
+```php
+$draws = $model->bartMachineGetPosterior($test);                                 // rows x draws of f(x)
+$difference = array_map(static fn (float $a, float $b): float => $a - $b, $draws->row(0), $draws->row(1));
+sort($difference);
+$size = count($difference);
+echo $difference[(int) (0.025 * $size)], ' ', $difference[(int) (0.975 * $size)], "\n";    // a credible interval of f(row 0) - f(row 1)
+echo count(array_filter($difference, static fn (float $v): bool => $v > 0)) / $size, "\n"; // the posterior probability that f(row 0) is the larger
+$several = Bart::bartMachineArr($train, $yTrain, $options, numModels: 3, numThreads: 2);   // 3 models of the same data: predictions that depend less on the seed
+$averaged = Bart::predictBartMachineArr($several, $test);                        // for intervals use numChains: 4 instead: more draws of one model
+$weights = $model->getProjectionWeights($train, newData: $rows(150, 3));         // new rows x training rows: how much each training row counts in a prediction
+$ofFirst = $weights->row(0);
+arsort($ofFirst);
+echo implode(', ', array_slice(array_keys($ofFirst), 0, 5)), "\n";               // the training rows that the prediction of the first row leans on most
+$check($draws->rows === 50 && count($averaged) === 50 && $weights->rows === 3 && $weights->columns === 150);
+```
+
+## 20. Predicting on a GPU
+
+Only for predictions (also draws and credible intervals) of many rows: below 1,000 the CPU does it, and models are always fitted on the CPU. It needs a library that is not part of the
+package: `gpu/README.md` of the repository says how to build it, and the environment variable `BARTMACHINE_GPU_LIBRARY` is its path, set before the program starts. Whenever the GPU
+cannot be used, the CPU predicts and no error says so: look at the status.
+
+```php
+Bart::setBartMachineGpu('auto');                                                 // or 'nvidia', 'amd', 'intel', 'apple'; for all models of the process
+print_r(Bart::bartMachineGpuDevices());                                          // the GPUs found: empty without the library
+$yHatGpu = $model->predict($test);
+echo Bart::bartMachineGpuStatus(), "\n";                                         // the GPU that the last prediction used, or "CPU" and why: no library, no GPU, too few rows ...
+Bart::setBartMachineGpu('off');                                                  // the default
+$check(max(array_map(static fn (float $a, float $b): float => abs($a - $b), $yHatGpu, $model->predict($test))) < 1e-4);
 ```

@@ -34,7 +34,8 @@ if (packageVersion("bartMachine") >= "2.3.0" && requireNamespace("generics", qui
   print(head(generics::tidy(fit)))            # a row per predictor: share of the splits
 }
 if (packageVersion("bartMachine") >= "2.3.0") {
-  print(check_assumption_homoskedasticity(fit, num_permutations = 19, seed = 1))   # Breusch-Pagan, White, BART: a small p_value -> heteroskedastic = TRUE
+  print(check_assumption_homoskedasticity(fit, num_permutations = 19, seed = 1))   # Breusch-Pagan, White, BART: a small p_value -> heteroskedastic = TRUE (recipe 18)
+  print(check_assumption_independence(fit, groups = X$x4[train], bart_permutations = 19, seed = 1))   # also order = , coordinates = ; groups -> random_intercepts
 }
 ```
 
@@ -71,6 +72,10 @@ mean(predict(fit_multi, X[test, ], type = "class") == y_three[test])
 ```r
 fit_cv <- bartMachineCV(X[train, ], y[train], num_trees_cvs = c(50, 100), k_folds = 3, seed = 1, verbose = FALSE)
 fit_cv$cv_stats[1:3, ]       # the grid, best first; fit_cv is already refit with the best setting
+# 2.4.0: choose by the whole predictive distribution, not by the mean alone: is the noise constant (heteroskedastic), and should k be drawn with the trees (sample_k)?
+fit_ld <- bartMachineCV(X[train, ], y[train], num_trees_cvs = 20, k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), sample_k_cvs = c(FALSE, TRUE),
+                        heteroskedastic_cvs = c(FALSE, TRUE), loss_function = "log_density", k_folds = 3, seed = 1, verbose = FALSE)
+fit_ld$cv_stats              # the best first; for prediction intervals, as its RMSE can be worse. search = "random", "halving" or "bayesopt" searches large grids
 ```
 
 ## 4. Out-of-sample error without a test set
@@ -98,6 +103,9 @@ imp$avg_var_props                          # share of splits per predictor (fact
 sel <- var_selection_by_permute(fit, num_permutations = 20, num_replicates = 3, plot = FALSE, verbose = FALSE)
 sel$important_vars_local_names             # predictors selected by the local threshold
 cov_importance_test(fit, covariates = "x3", num_permutations = 20, plot = FALSE, verbose = FALSE)$pval
+sel_cv <- var_selection_by_permute_cv(fit, k_folds = 3, num_replicates = 2, num_permutations = 20, verbose = FALSE)   # which of the three rules to trust
+sel_cv$best_method
+sel_cv$important_vars_cv
 ```
 
 ## 7. Convergence
@@ -268,4 +276,87 @@ now$convergence$diagnostics                               # R-hat of f(x) and si
 bart_machine_stop(build, verbose = FALSE)                 # enough; leave it out for all draws
 early <- bart_machine_wait(build)                         # waits for the end, and gives the model
 stopifnot(early$num_iterations_after_burn_in < 1e6, length(predict(early, X[test, ])) == length(test))
+```
+
+## 18. Groups, linear terms, censored and ordinal responses, noise that varies
+
+Arguments of `bartMachine()` (2.3.0), most of which can be combined: an effect known to be linear whose size you want (`linear_covariates`), repeated measures or sites
+(`random_intercepts`), times of which some are only known to be longer (`censored`), ordered levels (an ordered factor `y`), and prediction intervals whose width
+depends on `x` (`heteroskedastic`). The trees do not split on a column of `linear_covariates` or `random_intercepts`.
+
+```r
+grouped <- bartMachine(X[train, ], y[train], linear_covariates = "x3", random_intercepts = "x4", num_trees = 50, seed = 1)
+parts <- get_linear_part(grouped)                         # draws of beta, random_intercepts and tau_sq (the variance of the intercepts)
+quantile(parts$beta[, "x3"], c(0.025, 0.5, 0.975))        # the coefficient of x3
+aft <- bartMachine(X, log(obs_time), censored = event == 0, num_trees = 50, seed = 1)   # an accelerated failure time model; y_upper = for intervals of times
+bart_machine_aft_survival(aft, X[test[1:3], ], times = c(5, 10, 20))$survival           # its survival curves: a row per person, a column per time
+ordered_fit <- bartMachine(X[train, ], factor(y_three[train], ordered = TRUE), num_trees = 50, seed = 1)   # levels from the lowest; uses their order, unlike recipe 2
+p_ordered <- predict(ordered_fit, X[test, ])              # rows x levels of probabilities; type = "class": the levels
+noisy <- bartMachine(X[train, ], y[train], heteroskedastic = TRUE, num_trees = 50, seed = 1)   # variance_prior_sd = 0.75 (2.4.0; default 1.5) lets the noise vary less
+rowMeans(bart_machine_get_sd_posterior(noisy, X[test[1:3], ]))      # the standard deviation of the noise at each row
+stopifnot(ncol(parts$beta) == 1, all(abs(rowSums(p_ordered) - 1) < 1e-9))
+```
+
+## 19. A positive response with multiplicative effects: a model of its logarithm
+
+For prices, costs or durations, where effects and noise are percentages. `response_transform = "log"` (2.3.0) models `log(y)`, and predictions and intervals are of `y`
+itself: don't take `exp()` of them, and don't model `log(y)` yourself and take `exp()` of the prediction, which is no mean of `y`. Where effects add up it predicts worse, so compare.
+
+```r
+price <- exp(1 + 2 * X$x1 + X$x2 + rnorm(n, sd = 0.3))
+fit_log <- bartMachine(X[train, ], price[train], response_transform = "log", num_trees = 50, seed = 1)
+price_hat <- predict(fit_log, X[test, ])                  # the mean of price, not of its logarithm
+price_pi <- calc_prediction_intervals(fit_log, X[test, ])
+stopifnot(all(price_hat > 0), all(price_pi[, "pi_lower"] > 0))
+c(log = k_fold_cv(X, price, k_folds = 3, response_transform = "log", num_trees = 50, seed = 1)$rmse,      # both on the scale of price
+  none = k_fold_cv(X, price, k_folds = 3, num_trees = 50, seed = 1)$rmse)
+# avoid it together with heteroskedastic = TRUE: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+```
+
+## 20. Interactions, constraints on them, and whether a linear model is enough
+
+Constraints and weights are for what you know before you see the data (an additive model, a predictor that must not interact), not for what a first fit suggested.
+
+```r
+pairs <- interaction_investigator(fit, num_replicates = 3, plot = FALSE, verbose = FALSE)
+head(pairs$interaction_counts_avg_and_sd_long)            # the pairs that are split on in the same branch of a tree, most often first. Counts, no test
+# x1 and x2 may interact, the others only add up; as.list(names(X)) gives an additive model
+constrained <- bartMachine(X[train, ], y[train], interaction_constraints = list(c("x1", "x2"), "x3", "x4"), num_trees = 50, seed = 1)
+# prior weights of the predictors in the splits, one per column of dummify_data(X) (x1, x2, x3 and a dummy for each level of x4). By default the data
+# change them (sparse = TRUE); sparse = FALSE keeps them as they are
+weighted <- bartMachine(X[train, ], y[train], cov_prior_vec = c(3, 3, 1, 1/3, 1/3, 1/3), sparse = FALSE, num_trees = 50, seed = 1)
+c(constrained = bart_predict_for_test_data(constrained, X[test, ], y[test])$rmse, weighted = bart_predict_for_test_data(weighted, X[test, ], y[test])$rmse)
+linear <- linearity_test(X = X[train, ], y = y[train], num_permutations = 20, plot = FALSE, verbose = FALSE)
+linear$pval                                               # small: y depends on X in a way that a linear model misses. Large: a linear model may do
+```
+
+## 21. Posterior draws, averages of several models, and the training rows behind a prediction
+
+The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
+
+```r
+draws <- bart_machine_get_posterior(fit, X[test, ])$y_hat_posterior_samples     # rows x draws of f(x)
+difference <- draws[1, ] - draws[2, ]
+quantile(difference, c(0.025, 0.975))                     # a credible interval of f(row 1) - f(row 2)
+mean(difference > 0)                                      # the posterior probability that f(row 1) is the larger
+several <- bartMachineArr(fit, R = 3)                     # fit and 2 more models of the same data: predictions that depend less on the seed
+averaged <- predict_bartMachineArr(several, X[test, ])    # for intervals use num_chains = 4 instead: more draws of one model
+weights <- get_projection_weights(fit, X[test[1:3], ])    # new rows x training rows: how much each training row counts in a prediction
+order(weights[1, ], decreasing = TRUE)[1:5]               # the training rows that the prediction of the first row leans on most
+stopifnot(dim(draws)[1] == length(test), length(averaged) == length(test), dim(weights) == c(3, length(train)))
+```
+
+## 22. Predicting on a GPU
+
+Only for predictions (also draws and credible intervals) of many rows: below 1,000 the CPU does it, and models are always fitted on the CPU. It needs a library that is not part of the
+package: `gpu/README.md` of the repository says how to build it, and the environment variable `BARTMACHINE_GPU_LIBRARY` is its path, set before the program starts. Whenever the GPU
+cannot be used, the CPU predicts and no error says so: look at the status.
+
+```r
+set_bart_machine_gpu("auto")                              # or "nvidia", "amd", "intel", "apple"; for all models of the session
+bart_machine_gpu_devices()                                # the GPUs found; none without the library
+yhat_gpu <- predict(fit, X[test, ])
+bart_machine_gpu_status()                                 # the GPU that the last prediction used, or "CPU" and why: no library, no GPU, too few rows ...
+set_bart_machine_gpu("off")                               # the default
+stopifnot(all.equal(yhat_gpu, predict(fit, X[test, ]), tolerance = 1e-5))
 ```
