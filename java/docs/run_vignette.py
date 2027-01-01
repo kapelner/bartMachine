@@ -36,6 +36,7 @@ import java.net.http.*;
 import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.*;
+import java.util.function.*;
 import java.util.stream.*;
 
 public class Vignette {

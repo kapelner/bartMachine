@@ -5756,7 +5756,7 @@ display "R-hat of f(x): " %10.6f C[1,1] "   sampling error: " %13.11f r(sampling
 <!-- R: 1553 -->
 
 <!-- end only -->
-{{bart_machine_progress}} also returns these numbers. {{bart_machine_watch}} plots the draws of $\sigma^2$ so far and renews the plot every five seconds until the build has ended{{go rust java csharp php erlang ruby javascript swift: ; your function gets each plot, here to save it:}}{{python matlab stata: :}}
+{{bart_machine_progress}} also returns these numbers. {{bart_machine_watch}} plots the draws of $\sigma^2$ so far and renews the plot every five seconds until the build has ended{{go rust csharp php erlang ruby javascript swift: ; your function gets each plot, here to save it:}}{{java: ; your function gets each plot, and here the last one is saved:}}{{python matlab stata: :}}
 
 <!-- only go -->
 ```go
@@ -5784,10 +5784,8 @@ build.bart_machine_watch(Some(5.0), |now| {
 ```java
 BartOptions unthinned = BartOptions.builder().numSamples(4000).numChains(4).seed(1).build();
 try (BartMachineBuild<BartModel> build = Bart.bartMachineNoWait(x, Response.numeric(y), unthinned, run)) {
-    build.bartMachineWatch(5.0, now -> {
-        now.figure().ifPresent(figure -> figure.savePng(figures.resolve("background_watch.png"), 1000, 570));
-        return true;
-    });
+    BuildProgress last = build.bartMachineWatch(5.0, now -> true);   // a window of yours could show now.figure() here
+    last.figure().orElseThrow().savePng(figures.resolve("background_watch.png"), 1000, 570);
 }
 ```
 
@@ -13276,10 +13274,10 @@ println!("{}", rounded_table(2, &[], &quantile_columns));
 ```java
 Frame skewed = Frame.read(data.resolve("skewed_train.csv")), fresh = Frame.read(data.resolve("skewed_test.csv"));
 DataTable xSkew = skewed.without("y_skew", "y_exp").table(), xFresh = fresh.without("y_skew", "y_exp").table();
-DoubleFunction<ExtendedModel> quantileFit = p -> Bart.bartMachineExtended(xSkew, Response.numeric(skewed.numbers("y_skew")),
-        oneChain.apply(11).toBuilder().quantile(p).build(), ExtendedOptions.defaults(), run);
+DoubleFunction<ExtendedModel> quantileFit = share -> Bart.bartMachineExtended(xSkew, Response.numeric(skewed.numbers("y_skew")),
+        oneChain.apply(11).toBuilder().quantile(share).build(), ExtendedOptions.defaults(), run);
 ExtendedModel q05 = quantileFit.apply(0.05), q95 = quantileFit.apply(0.95);
-DoubleFunction<double[]> truth = p -> DoubleStream.of(0.1, 0.5, 0.9).map(v -> 4 * v - (0.5 + v) * Math.log(1 - p)).toArray();
+DoubleFunction<double[]> truth = share -> DoubleStream.of(0.1, 0.5, 0.9).map(v -> 4 * v - (0.5 + v) * Math.log(1 - share)).toArray();
 Rounded.print(2, List.of("q05", "true_q05", "q95", "true_q95"), List.of(), q05.predict(threeRows, 0.95, false, run).get("mean"), truth.apply(0.05),
         q95.predict(threeRows, 0.95, false, run).get("mean"), truth.apply(0.95));
 ```
