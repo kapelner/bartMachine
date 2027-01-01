@@ -158,17 +158,17 @@ Chain::Chain(std::shared_ptr<const Predictors> x, std::shared_ptr<const Response
   every_pair_can_split_ = x_->any_without_ties() && s_.interaction_groups.empty();
 
   if (!s_.interaction_groups.empty()) {
-    constrained_.assign(x_->p(), 0);
+    groups_with_.resize(x_->p());
     allowed_.assign(x_->p(), 0);
-    for (const std::vector<int>& group : s_.interaction_groups) {
-      std::vector<char> members(x_->p(), 0);
-      for (int j : group) {
+    for (std::size_t g = 0; g < s_.interaction_groups.size(); g++) {
+      for (int j : s_.interaction_groups[g]) {
         if (j < 0 || j >= x_->p()) {
           throw std::invalid_argument("an interaction constraint names a predictor that does not exist");
         }
-        members[j] = constrained_[j] = 1;
+        if (groups_with_[j].empty() || groups_with_[j].back() != static_cast<int>(g)) {  // a group may name a predictor twice
+          groups_with_[j].push_back(static_cast<int>(g));
+        }
       }
-      in_group_.push_back(std::move(members));
     }
   }
 
@@ -1529,22 +1529,28 @@ void Chain::tabulate_split_predictors(Node* node, std::vector<int>& out) {
 // Interaction constraints apply along the whole path: below splits on constrained predictors, a node may split only on
 // the predictors that share one group with all of them.
 bool Chain::allowed_by_constraints(const Node* node) {
-  if (in_group_.empty()) {
+  if (groups_with_.empty()) {
     return false;
   }
+  // the groups that have all constrained predictors of the path. Only they are visited, as an additive model has as many groups as predictors
   bool restricted = false;
-  std::fill(allowed_.begin(), allowed_.end(), 0);
-  for (const std::vector<char>& group : in_group_) {
-    bool has_path = true;
-    for (const Node* a = node->parent; a != nullptr; a = a->parent) {
-      if (constrained_[a->split_attribute]) {
-        restricted = true;
-        has_path = has_path && group[a->split_attribute];
-      }
+  for (const Node* a = node->parent; a != nullptr; a = a->parent) {
+    const std::vector<int>& with = groups_with_[a->split_attribute];
+    if (with.empty()) {
+      continue;
     }
-    if (has_path) {
-      for (std::size_t j = 0; j < allowed_.size(); j++) {
-        allowed_[j] = allowed_[j] || group[j];
+    if (!restricted) {
+      path_groups_ = with;
+      restricted = true;
+    } else {
+      path_groups_.erase(std::remove_if(path_groups_.begin(), path_groups_.end(), [&](int g) { return !std::binary_search(with.begin(), with.end(), g); }), path_groups_.end());
+    }
+  }
+  if (restricted) {
+    std::fill(allowed_.begin(), allowed_.end(), 0);
+    for (int g : path_groups_) {
+      for (int j : s_.interaction_groups[g]) {
+        allowed_[j] = 1;
       }
     }
   }
