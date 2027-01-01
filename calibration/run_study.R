@@ -62,6 +62,8 @@
 #                  time, split over 4 shards, each dataset capped at 3000 rows
 #   bench-pmlb-1..4   PMLB binary classification datasets with 100-5000 rows and at most 100 features (58), split
 #                  over 4 shards, capped at 3000 rows
+#   bench-tabarena-1..8  the 51 tasks of TabArena-v0.1 on OpenML's splits, against the errors that TabArena publishes for other methods; bench-genes-1..2  gene
+#                  expression and other data with more predictors than records: see study_tabarena.R
 #   Regression metrics: rel_rmse_lm / rel_rmse_rf / rel_rmse_ranger, cov_pi_y. Classification: as above.
 #   A dataset whose fit fails (e.g. out of memory) records metric "error" instead of stopping the shard.
 #
@@ -134,6 +136,7 @@ source(file.path(CALIBRATION_DIR, "competitors.R"))
 source(file.path(CALIBRATION_DIR, "study_wrappers.R"))  # sim-causal, sim-survival, sim-competing-risks, sim-recurrent, sim-hurdle, bench-hurdle
 source(file.path(CALIBRATION_DIR, "study_sampler.R"))  # the components of the additions to the sampler of 2.3.0
 source(file.path(CALIBRATION_DIR, "study_multiclass.R"))  # sim-multiclass, bench-multiclass, bench-multiclass-letters
+source(file.path(CALIBRATION_DIR, "study_tabarena.R"))  # bench-tabarena-1..8, bench-genes-1..2
 competitors <- if (competitor_arg == "none") character() else if (competitor_arg == "all") COMPETITORS else
   strsplit(competitor_arg, ",")[[1]]
 competitors_here <- competitors_for(component, competitors)
@@ -464,9 +467,10 @@ impute_means <- function(X_train, X_new) {
 }
 
 cv_regression <- function(name, X, y, use_missing_data = FALSE) {
+  # (data without factors are their own design, and thousands of columns are too many for a formula)
   # lm and the forests get a dummy-encoded design built from the whole dataset (lm drops factor levels missing from
   # a training fold and then cannot predict them); bartMachine dummifies X itself
-  X_mm <- if (use_missing_data) missing_design(X) else {
+  X_mm <- if (use_missing_data) missing_design(X) else if (all(vapply(X, is.numeric, NA))) X else {
     mm <- as.data.frame(model.matrix(~ ., data = X))[, -1, drop = FALSE]
     names(mm) <- make.names(names(mm), unique = TRUE)
     mm
@@ -835,6 +839,8 @@ switch(component,
   if (run_multiclass_shard(component)) invisible(NULL)
   else if (startsWith(component, "bench-ctr23-")) bench_ctr23()
   else if (startsWith(component, "bench-pmlb-")) bench_pmlb()
+  else if (startsWith(component, "bench-tabarena-")) bench_tabarena()
+  else if (startsWith(component, "bench-genes-")) bench_genes()
   else if (component %in% SAMPLER_COMPONENTS) run_sampler_component(component)
   else if (component %in% names(dgps)) run_simulation(dgps[[component]])
   else if (component %in% names(WRAPPER_COMPONENTS)) WRAPPER_COMPONENTS[[component]]() else stop("unknown --component: ", component)

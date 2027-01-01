@@ -1,0 +1,114 @@
+# The crash corpus (scripts/crash_corpus/crash_corpus.R) on real data of OpenML: the 72 classification data sets of OpenML-CC18, and gene expression and the like with
+# up to 54,621 predictors on a few hundred rows (scripts/crash_corpus/openml.R). See crash-corpus.yml for the generated data and those that come with R.
+#
+# Never a required check: it runs monthly, with a new seed every time, by hand, and on branches openml-suites*. It needs openml.org.
+name: crash-corpus-openml
+
+on:
+  schedule:
+    # the 15th of each month, 02:41 UTC
+    - cron: '41 2 15 * *'
+  push:
+    branches: ['openml-suites*']
+    paths:
+      - 'scripts/crash_corpus/*.R'
+      - '.github/workflows/crash-corpus-openml.yml'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: 'Seed of the case set (empty: the number of the run)'
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crash-corpus-openml-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SEED: ${{ inputs.seed || github.run_number }}
+  CRASH_CORPUS_CACHE: ${{ github.workspace }}/openml
+
+jobs:
+  # once, so that OpenML is asked for every data set only once; kept between runs as long as the list and the reader are the same
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - id: kept
+        uses: actions/cache@v5
+        with:
+          path: openml
+          key: openml-${{ hashFiles('scripts/crash_corpus/openml.R') }}
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          Rscript -e 'install.packages("jsonlite")'
+          Rscript scripts/crash_corpus/openml.R cc18,genes
+      - uses: actions/upload-artifact@v7
+        with:
+          name: openml-data
+          path: openml
+
+  cases:
+    needs: data
+    runs-on: ubuntu-latest
+    name: ${{ matrix.datasets }} (${{ matrix.shard }} of 6)
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 6 # the jobs are long, and others wait for runners too
+      matrix:
+        datasets: [cc18, genes]
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          extra-packages: local::., any::jsonlite
+          dependencies: '"hard"'
+      - uses: actions/download-artifact@v8
+        with:
+          name: openml-data
+          path: openml
+      # two at a time, for the memory
+      - name: Run the cases
+        run: |
+          Rscript scripts/crash_corpus/crash_corpus.R --seed "$SEED" --datasets "${{ matrix.datasets }}" --shard "${{ matrix.shard }}/6" --cores 2 --timeout 1500 \
+            --out "crash-corpus-${{ matrix.datasets }}-${{ matrix.shard }}.csv"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: crash-corpus-${{ matrix.datasets }}-${{ matrix.shard }}
+          path: crash-corpus-*.csv
+
+  report:
+    needs: cases
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: crash-corpus-*
+          merge-multiple: true
+      - name: One report of all the cases
+        run: Rscript scripts/crash_corpus/crash_corpus.R --seed "$SEED" --from "$(ls crash-corpus-*.csv | paste -sd,)" --report report.md; s=$?; cat report.md >> "$GITHUB_STEP_SUMMARY"; exit $s
+        shell: bash {0}
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: crash-corpus-report
+          path: report.md

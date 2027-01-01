@@ -4,7 +4,7 @@
 #
 #   Rscript scripts/crash_corpus/crash_corpus.R [options]      (with the bartMachine under test in R_LIBS)
 #     --seed N        the case set (default 1): the same seed gives the same cases, data and fits
-#     --datasets A,B  only these data sets; "generated", "real" and "large" are all of a group (default: the first two, or any with --case)
+#     --datasets A,B  only these data sets; "generated", "real", "large", "cc18" and "genes" are all of a group (default: the first two, or any with --case)
 #     --models A,B    only these models
 #     --shard I/K     only cases I, I + K, ... of the set
 #     --case N[,N]    only these cases of the set, by number, to repeat a failure
@@ -46,6 +46,7 @@ FAILURES <- c("crash", "timeout", "error", "internal_warning", "not_finite", "mi
 SEED <- as.integer(option("seed", "1"))
 FRESH_SESSION_EVERY <- 10L
 here <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])))
+source(file.path(here, "openml.R"), encoding = "UTF-8")
 source(file.path(here, "data.R"), encoding = "UTF-8")
 source(file.path(here, "models.R"), encoding = "UTF-8")
 source(file.path(here, "functions.R"), encoding = "UTF-8")
@@ -87,6 +88,13 @@ make_cases <- function(seed) {
 
 options_of <- function(picks) Filter(Negate(is.null), Map(function(values, i) values[[i]], OPTIONS, picks))
 text_of <- function(args) paste(names(args), vapply(args, function(a) paste(deparse(a), collapse = ""), ""), sep = " = ", collapse = ", ")
+
+# The arguments that only this kind of model has: each with a value other than its default in about a third of the cases, none where all options are at their defaults
+own_arguments <- function(model, seed, picks) {
+  if (is.null(model$own) || all(picks == 1L)) return(NULL)
+  set.seed(seed + 1L)
+  Filter(Negate(is.null), lapply(model$own, function(values) if (stats::runif(1) < 0.35) values[[sample.int(length(values), 1L)]]))
+}
 
 # The arguments of a fit. Missing values need use_missing_data, and constraints name the columns
 arguments_of <- function(args, X, model, seed) {
@@ -169,7 +177,8 @@ run_steps <- function(case, picks, note) {
   set.seed(seed)
   data <- DATASETS[[case$dataset]]()
   X <- data$X
-  args <- arguments_of(options_of(picks), X, model, seed)
+  own <- own_arguments(model, seed, picks)
+  args <- c(arguments_of(options_of(picks), X, model, seed), own)
   fit <- function() { set.seed(seed); model$fit(X, data$y, args) }
   rows <- unique(round(seq(1, nrow(X), length.out = min(5, nrow(X)))))
   is_bart <- identical(model$kind, "bart")
@@ -178,7 +187,7 @@ run_steps <- function(case, picks, note) {
   refit <- function() { # refused options are refused on plain data too
     set.seed(seed)
     plain <- DATASETS$plain()
-    e <- tryCatch({ model$fit(plain$X, plain$y, arguments_of(options_of(picks), plain$X, model, seed)); NULL }, error = identity)
+    e <- tryCatch({ model$fit(plain$X, plain$y, c(arguments_of(options_of(picks), plain$X, model, seed), own)); NULL }, error = identity)
     !is.null(e) && is_refusal(e)
   }
   step <- function(name, code) {
@@ -275,14 +284,14 @@ run_steps <- function(case, picks, note) {
   sizes <- abs(as.numeric(unlist(lapply(X, function(column) if (is.numeric(column)) as.numeric(column)), use.names = FALSE)))
   ordinary <- all(sizes[is.finite(sizes)] < 1e100) && all(sizes[is.finite(sizes) & sizes > 0] > 1e-100) && max(abs(data$y)) < 1e100 && max(abs(data$y)) > 1e-100
   scales <- isTRUE(model$scales)
-  if (!is.null(all) && is_bart && ordinary && is.null(args$sig_sq_est) && is.null(model$linear) && case$model != "cv" &&
+  if (!is.null(all) && is_bart && ordinary && is.null(args$sig_sq_est) && is.null(model$linear) && !startsWith(case$model, "cv") &&
       (identical(args$s_sq_y, "var") || identical(m$pred_type, "classification") || identical(m$pred_type, "multiclass") || identical(m$pred_type, "ordinal"))) step("doubled", {
     twice <- function(X) { for (j in seq_along(X)) if (is.double(X[[j]]) && is.null(attributes(X[[j]]))) X[[j]] <- 2 * X[[j]]; X }
     set.seed(seed)
     of_twice <- model$fit(twice(X), if (scales) 2 * data$y else data$y, args)
     must_be_same(model$predict(of_twice, twice(X), seq_len(nrow(X))), (if (scales) 2 else 1) * all, "the data twice as large")
   })
-  if (!is.null(all) && case$model != "cv") step("background", {
+  if (!is.null(all) && !startsWith(case$model, "cv")) step("background", {
     build <- { set.seed(seed); model$fit(X, data$y, c(args, list(wait = FALSE))) }
     must_be_same(model$predict(bart_machine_wait(build), X, seq_len(nrow(X))), all, "built in the background")
   })
@@ -321,7 +330,8 @@ results_of <- function(case, file, ended) {
   interrupted <- if (!finished) (if (nrow(d)) d$step[nrow(d)] else "start")
   d <- d[!d$status %in% c("started", "done"), ]
   if (!finished) d <- rbind(d, data.frame(step = interrupted, status = ended, message = if (ended == "crash") "the process of R ended" else "over the time limit", seconds = NA))
-  cbind(version = as.character(utils::packageVersion("bartMachine")), case = case$id, dataset = case$dataset, model = case$model, options = text_of(options_of(case$picks[[1]])), d)
+  cbind(version = as.character(utils::packageVersion("bartMachine")), case = case$id, dataset = case$dataset, model = case$model, options = text_of(c(options_of(case$picks[[1]]),
+    own_arguments(MODELS[[case$model]], SEED * 10000L + case$id, case$picks[[1]]))), d)
 }
 
 run_all <- function(cases, cores, limit) {
@@ -388,7 +398,7 @@ if (!is.null(option("from"))) {
   cases <- make_cases(SEED)
   wanted <- listed(option("datasets"))
   if (is.null(wanted) && is.null(option("case"))) wanted <- c("generated", "real")
-  wanted <- c(setdiff(wanted, c("generated", "real", "large")), if ("large" %in% wanted) names(LARGE), if ("generated" %in% wanted) names(GENERATED), if ("real" %in% wanted) names(REAL))
+  wanted <- c(setdiff(wanted, c("generated", "real", "large", "cc18", "genes")), if ("cc18" %in% wanted) names(CC18), if ("genes" %in% wanted) names(GENES), if ("large" %in% wanted) names(LARGE), if ("generated" %in% wanted) names(GENERATED), if ("real" %in% wanted) names(REAL))
   only <- function(name, among, chosen) {
     if (length(unknown <- setdiff(chosen, among))) stop("unknown ", name, ": ", paste(unknown, collapse = ", "))
     if (length(chosen)) chosen else among

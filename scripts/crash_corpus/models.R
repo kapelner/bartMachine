@@ -38,10 +38,26 @@ OPTIONS <- list(
 
 # Responses made of the numeric response y. Every one of them has what the model asks for (both classes, an event, ...)
 classes_of <- function(y, k) cut(rank(y, ties.method = "first"), k, labels = LETTERS[1:k])
+# the classes that the data have (OpenML's), up to 50, or a class for every few rows
+own_classes_of <- function(y) if (length(unique(y)) <= 50) factor(y) else classes_of(y, min(12, length(y)))
 rare_class_of <- function(y) factor(ifelse(rank(-y, ties.method = "first") <= max(1, length(y) %/% 50), "rare", "common"))
 flag_of <- function(y) as.integer(rank(y, ties.method = "first") > length(y) / 2)
 noisy_flag_of <- function(y) { z <- as.integer(stats::runif(length(y)) < 0.5); if (length(unique(z)) < 2) z[1:2] <- 0:1; z }
 times_of <- function(y) as.numeric(ceiling(6 * rank(y, ties.method = "first") / length(y)))
+# a time on a continuous scale: grows exponentially with the response, whatever its sign
+continuous_times_of <- function(y) exp(3 * (y / 2 - min(y) / 2) / max(max(y) / 2 - min(y) / 2, 1e-300))
+# A treatment that depends on a covariate, so that the groups differ and some rows are (almost) never treated: the first column with two values, else the first one
+# split at its median, and a tenth of the rows the other way
+treatment_from <- function(X, y) {
+  usable <- Filter(function(v) is.atomic(v) && is.null(dim(v)) && !is.complex(v) && !is.raw(v) && length(unique(v[!is.na(v)])) > 1, as.list(X))
+  if (length(usable) == 0) return(noisy_flag_of(y))
+  two <- Filter(function(v) length(unique(v[!is.na(v)])) == 2, usable)
+  v <- if (length(two)) match(two[[1]], unique(two[[1]][!is.na(two[[1]])])) == 1 else { r <- rank(xtfrm(usable[[1]]), na.last = "keep"); r > stats::median(r, na.rm = TRUE) }
+  v[is.na(v)] <- FALSE
+  z <- as.integer(xor(v, stats::runif(length(y)) < 0.1))
+  if (length(unique(z)) < 2) z <- rep_len(0:1, length(z))
+  z
+}
 counts_of <- function(y) stats::rpois(length(y), 3 * rank(y) / length(y))
 first_numeric <- function(X) Find(function(name) is.numeric(X[[name]]) && is.null(dim(X[[name]])) && !anyNA(X[[name]]) && all(is.finite(X[[name]])), names(X))
 first_factor <- function(X) Find(function(name) is.factor(X[[name]]) && !anyNA(X[[name]]), names(X))
@@ -54,6 +70,7 @@ as_is <- function(y) y
 predict_plain <- function(m, X, rows) predict(m, X)
 quiet_predict <- function(m, X, rows) predict(m, X, verbose = FALSE)
 
+# own: arguments that only this kind of model has, each with values other than its default (crash_corpus.R, own_arguments())
 # no: the options that the model refuses, so that they are not tried in vain. verbose, missing_values, save: FALSE if it has no such argument, takes
 # no missing values, or cannot be saved. kind "bart": an object of class bartMachine
 NO_FOREST_EXTRAS <- c("sample_k", "num_warm_start", "dispersed_starts")
@@ -62,11 +79,18 @@ MODELS <- list(
   regression = list(kind = "bart", fit = fit_bart(as_is), scales = TRUE),
   log_response = list(kind = "bart", fit = fit_bart(function(y) (y - min(y)) / max(diff(range(y)), 1e-300) + 0.01, response_transform = "log"), no = "sig_sq_est"), # an enormous variance of the logarithm has an infinite mean
   quantile = list(kind = "bart", fit = fit_bart(as_is, quantile = 0.9), scales = TRUE, no = "num_warm_start"),
-  heteroskedastic = list(kind = "bart", fit = fit_bart(as_is, heteroskedastic = TRUE), scales = TRUE, no = "num_warm_start"),
-  nonparametric_errors = list(kind = "bart", fit = fit_bart(as_is, nonparametric_errors = TRUE), no = "num_warm_start"),
+  heteroskedastic = list(kind = "bart", fit = fit_bart(as_is, heteroskedastic = TRUE), scales = TRUE, no = "num_warm_start",
+    own = list(num_variance_trees = list(1L, 100L), variance_prior_sd = list(0.1, 5))),
+  nonparametric_errors = list(kind = "bart", fit = fit_bart(as_is, nonparametric_errors = TRUE), no = "num_warm_start",
+    own = list(error_prior = list(list(max_clusters = 2), list(nu = 3, q = 0.5, mean_scale = 2), list(power = 0), list(concentration = 1)))),
   soft_splits = list(kind = "bart", fit = fit_bart(as_is, soft_splits = TRUE),
     no = c("use_missing_data", "missing_indicators", "interaction_constraints", "num_cuts", "change_any_node", "dispersed_starts", "num_warm_start", "keep_leaf_y_avg"), save = FALSE),
   censored = list(kind = "bart", fit = function(X, y, args) do.call(bartMachine, c(list(X = X, y = y, censored = flag_of(-seq_along(y)) == 1), args))),
+  interval_censored = list(kind = "bart", fit = function(X, y, args) { # a third observed, a third in an interval, a third only known to be above y
+    width <- rep(c(0, 1, Inf), length.out = length(y)) * max(stats::sd(y), 1e-300)
+    width[is.nan(width)] <- 0
+    do.call(bartMachine, c(list(X = X, y = y, y_upper = y + width), args))
+  }),
   linear_and_groups = list(kind = "bart", linear = first_numeric, fit = function(X, y, args) {
     args$linear_covariates <- first_numeric(X)
     args$random_intercepts <- first_factor(X)
@@ -78,27 +102,45 @@ MODELS <- list(
   ordinal = list(kind = "bart", fit = fit_bart(function(y) factor(classes_of(y, 3), ordered = TRUE))),
   ordinal_cloglog = list(kind = "bart", fit = fit_bart(function(y) factor(classes_of(y, 3), ordered = TRUE), ordinal_link = "cloglog"), no = NO_FOREST_EXTRAS),
   multiclass = list(kind = "bart", fit = fit_bart(function(y) classes_of(y, 3))),
-  multiclass_probit = list(kind = "bart", fit = fit_bart(function(y) classes_of(y, 3), multiclass_method = "probit")),
-  multiclass_logit = list(kind = "bart", fit = fit_bart(function(y) classes_of(y, 3), multiclass_method = "logit"), no = NO_FOREST_EXTRAS),
-  multiclass_sequential = list(kind = "bart", fit = fit_bart(function(y) classes_of(y, 3), multiclass_method = "sequential")),
+  own_classes = list(kind = "bart", fit = fit_bart(own_classes_of)),
+  multiclass_probit = list(kind = "bart", fit = fit_bart(function(y) classes_of(y, 3), multiclass_method = "probit"), own = list(reference_class = list("A", "B"))),
+  multiclass_logit = list(kind = "bart", fit = fit_bart(function(y) classes_of(y, 3), multiclass_method = "logit"), own = list(reference_class = list("A")), no = NO_FOREST_EXTRAS),
+  multiclass_sequential = list(kind = "bart", fit = fit_bart(function(y) classes_of(y, 3), multiclass_method = "sequential"), own = list(class_order = list(c("C", "A", "B")))),
   cv = list(kind = "bart", fit = function(X, y, args) {
     args[c("num_trees", "sample_k", "sparse", "num_cuts", "k", "q", "nu", "alpha")] <- NULL
     do.call(bartMachineCV, c(list(X = X, y = y, num_trees_cvs = c(5, 10), k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), k_folds = 2), args))
-  }),
-  poisson = list(fit = function(X, y, args) do.call(bart_machine_count, c(list(X = X, y = counts_of(y)), args)), no = c(NO_WRAPPER, NO_FOREST_EXTRAS, "s_sq_y", "q", "nu", "sig_sq_est", "impute_for_lm"), verbose = FALSE),
-  negative_binomial = list(fit = function(X, y, args)
+  }, own = list(loss_function = list("log_density"), alpha_cvs = list(c(0.5, 0.95)), search = list("random", "halving", "bayesopt"), search_budget = list(3), cv_chain_share = list(0.5),
+    share_models = list(FALSE), num_cuts_cvs = list(list(NULL, 10)), sample_k_cvs = list(c(FALSE, TRUE)), sparse_cvs = list(c(TRUE, FALSE)), heteroskedastic_cvs = list(c(FALSE, TRUE), TRUE))),
+  cv_binary = list(kind = "bart", fit = function(X, y, args) {
+    args[c("num_trees", "sample_k", "sparse", "num_cuts", "k", "q", "nu", "alpha", "s_sq_y", "sig_sq_est")] <- NULL
+    do.call(bartMachineCV, c(list(X = X, y = classes_of(y, 2), num_trees_cvs = c(5, 10), k_cvs = c(1, 2), k_folds = 2), args))
+  }, own = list(loss_function = list("Log", "misclassification"), search = list("random", "halving", "bayesopt"), search_budget = list(3), sample_k_cvs = list(c(FALSE, TRUE)), sparse_cvs = list(c(TRUE, FALSE)))),
+  cv_multiclass = list(kind = "bart", fit = function(X, y, args) {
+    args[c("num_trees", "sample_k", "sparse", "num_cuts", "k", "q", "nu", "alpha", "s_sq_y", "sig_sq_est")] <- NULL
+    do.call(bartMachineCV, c(list(X = X, y = classes_of(y, 3), num_trees_cvs = c(5, 10), k_cvs = 2, k_folds = 2), args))
+  }, own = list(loss_function = list("Log", "misclassification"), alpha_cvs = list(c(0.5, 0.95)), multiclass_method = list("sequential", "logit", "probit"))),
+  poisson = list(own = list(prior_sd = list(0.1, 5), conf_level = list(0.5)), fit = function(X, y, args) do.call(bart_machine_count, c(list(X = X, y = counts_of(y)), args)), no = c(NO_WRAPPER, NO_FOREST_EXTRAS, "s_sq_y", "q", "nu", "sig_sq_est", "impute_for_lm"), verbose = FALSE),
+  negative_binomial = list(own = list(prior_sd = list(0.1, 5), dispersion_prior = list(c(1, 1), c(50, 0.1)), conf_level = list(0.5)), fit = function(X, y, args)
     do.call(bart_machine_count, c(list(X = X, y = counts_of(y), family = "negative_binomial", exposure = seq_along(y) / length(y)), args)), no = c(NO_WRAPPER, NO_FOREST_EXTRAS, "s_sq_y", "q", "nu", "sig_sq_est", "impute_for_lm"), verbose = FALSE,
     predict = function(m, X, rows) predict(m, X, exposure = rep(1, nrow(X)))),
-  hurdle = list(fit = function(X, y, args) do.call(bart_machine_hurdle, c(list(X = X, y = flag_of(y) * (1 + rank(y) / length(y))), args)), no = c(NO_WRAPPER, "sig_sq_est"), verbose = FALSE),
-  survival = list(fit = function(X, y, args) do.call(bart_machine_survival, c(list(X = X, time = times_of(y), event = noisy_flag_of(y) == 1), args)), no = NO_WRAPPER, verbose = FALSE),
-  competing_risks = list(fit = function(X, y, args)
+  hurdle = list(own = list(log_transform = list(FALSE), conf_level = list(0.5)), fit = function(X, y, args) do.call(bart_machine_hurdle, c(list(X = X, y = flag_of(y) * (1 + rank(y) / length(y))), args)), no = c(NO_WRAPPER, "sig_sq_est"), verbose = FALSE),
+  survival_continuous = list(own = list(conf_level = list(0.5)), fit = function(X, y, args)
+    do.call(bart_machine_survival, c(list(X = X, time = continuous_times_of(y), event = noisy_flag_of(y) == 1, num_time_points = 20L), args)), no = NO_WRAPPER, verbose = FALSE),
+  survival = list(own = list(num_time_points = list(2L, 4L), conf_level = list(0.5)), fit = function(X, y, args) do.call(bart_machine_survival, c(list(X = X, time = times_of(y), event = noisy_flag_of(y) == 1), args)), no = NO_WRAPPER, verbose = FALSE),
+  competing_risks = list(own = list(num_time_points = list(2L, 4L), conf_level = list(0.5)), fit = function(X, y, args)
     do.call(bart_machine_competing_risks, c(list(X = X, time = times_of(y), event = rep(c(1, 2, 0), length.out = length(y))), args)), no = NO_WRAPPER, verbose = FALSE),
-  recurrent = list(fit = function(X, y, args)
+  recurrent = list(own = list(num_time_points = list(2L, 4L), conf_level = list(0.5)), fit = function(X, y, args)
     do.call(bart_machine_recurrent, c(list(X = X, event_times = lapply(times_of(y), function(t) which(stats::runif(t) < 0.4)), end_time = times_of(y)), args)), no = NO_WRAPPER, verbose = FALSE,
     predict = function(m, X, rows) predict(m, X, event_times = m$event_times[rows], end_time = m$end_time[rows])),
-  causal = list(fit = function(X, y, args) do.call(bart_machine_causal, c(list(X = X, treatment = noisy_flag_of(y), y = y), args)), no = NO_WRAPPER, verbose = FALSE),
-  causal_binary = list(fit = function(X, y, args) do.call(bart_machine_causal, c(list(X = X, treatment = noisy_flag_of(y), y = classes_of(y, 2)), args)), no = NO_WRAPPER, verbose = FALSE),
-  bcf = list(fit = function(X, y, args) {
+  causal_confounded = list(own = list(propensity = list(FALSE), overlap_rule = list("chisq"), overlap_cut = list(0.01, 3), exclude_flagged = list(TRUE), method = list("bcf"), conf_level = list(0.5)),
+    fit = function(X, y, args) do.call(bart_machine_causal, c(list(X = X, treatment = treatment_from(X, y), y = y), args)), no = NO_WRAPPER, verbose = FALSE),
+  causal = list(own = list(propensity = list(FALSE), sparse_covariates_only = list(TRUE), conf_level = list(0.5)), fit = function(X, y, args) do.call(bart_machine_causal, c(list(X = X, treatment = noisy_flag_of(y), y = y), args)), no = NO_WRAPPER, verbose = FALSE),
+  causal_binary = list(own = list(propensity = list(FALSE), event_level = list("A", "B"), overlap_rule = list("chisq"), exclude_flagged = list(TRUE)), fit = function(X, y, args) do.call(bart_machine_causal, c(list(X = X, treatment = noisy_flag_of(y), y = classes_of(y, 2)), args)), no = NO_WRAPPER, verbose = FALSE),
+  bcf_confounded = list(own = list(effect_alpha = list(0.95), effect_beta = list(0, 8), effect_k = list(0.1, 20)), fit = function(X, y, args) {
+    args$num_effect_trees <- 5L
+    do.call(bart_machine_bcf, c(list(X = X, treatment = treatment_from(X, y), y = y), args))
+  }, no = setdiff(names(OPTIONS), c("num_chains", "num_trees", "keep_leaf_y_avg", "num_burn_in", "num_samples", "alpha", "beta", "k", "q", "nu")), missing_values = FALSE, predict = function(m, X, rows) bcf_effects(m, X)),
+  bcf = list(own = list(effect_alpha = list(0.95), effect_beta = list(0, 8), effect_k = list(0.1, 20)), fit = function(X, y, args) {
     args$num_effect_trees <- 5L
     do.call(bart_machine_bcf, c(list(X = X, treatment = noisy_flag_of(y), y = y), args))
   }, no = setdiff(names(OPTIONS), c("num_chains", "num_trees", "keep_leaf_y_avg", "num_burn_in", "num_samples", "alpha", "beta", "k", "q", "nu")), missing_values = FALSE, predict = function(m, X, rows) bcf_effects(m, X))
