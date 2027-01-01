@@ -77,11 +77,12 @@ jobs:
             any::bartMachine
             any::${{ matrix.package }}
 
+      # and those in LinkingTo, which a binary does not need but its sources do
       - name: Suggested packages, as far as they can be had
         run: |
           package <- Sys.getenv("PACKAGE")
           db <- available.packages(repos = "https://cloud.r-project.org")
-          wanted <- setdiff(intersect(tools::package_dependencies(package, db, which = "Suggests")[[1]], rownames(db)), "bartMachine")
+          wanted <- setdiff(intersect(tools::package_dependencies(package, db, which = c("LinkingTo", "Suggests"))[[1]], rownames(db)), "bartMachine")
           if (!requireNamespace("pak", quietly = TRUE)) install.packages("pak")
           ok <- tryCatch({ pak::pkg_install(wanted, upgrade = FALSE, ask = FALSE); TRUE }, error = function(e) { message(conditionMessage(e)); FALSE })
           if (!ok) for (one in wanted) try(pak::pkg_install(one, upgrade = FALSE, ask = FALSE))
@@ -104,8 +105,10 @@ jobs:
         env:
           LIB_OLD: ${{ runner.temp }}/lib_old
           LIB_NEW: ${{ runner.temp }}/lib_new
-          JAVA_TOOL_OPTIONS: ${{ inputs.java_opts }}
+          JAVA_OPTS: ${{ inputs.java_opts }}
         run: |
+          # set but empty, Java would say "Picked up JAVA_TOOL_OPTIONS:" in the checks, which count that as notes and warnings
+          if [ -n "$JAVA_OPTS" ]; then export JAVA_TOOL_OPTIONS="$JAVA_OPTS"; fi
           TMPDIR="$PWD/revdep-results" scripts/revdep/check_packages.sh sources "$LIB_OLD" "$LIB_NEW" | tee revdep-results/summary.txt
           { echo "### $PACKAGE"; echo '```'; cat revdep-results/versions.txt revdep-results/summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           if [ "$(grep -cE "^$PACKAGE, (old|new): Status" revdep-results/summary.txt)" != 2 ]; then echo "::error::a check did not finish"; exit 1; fi
