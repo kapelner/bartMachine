@@ -1098,7 +1098,7 @@ We illustrate with the Friedman function (equation (6) below) with n = 500 and p
     
     Dispersed starting trees ON
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.11491 
@@ -1126,7 +1126,10 @@ fit prints the same text as R. In R's vignette the R̂ of the number of leaves i
 {pstd}
 Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so R̂ is often above
 1.01 at the default chain lengths. A longer burn-in and longer chains lower it, but need not lower the error, so compare settings by their error on
-held-out data. The plot of the draws of σ² shows their slow descent in the first chain.{p_end}
+held-out data. In our calibration study (4 chains of the default lengths) the largest R̂ of a fit, over σ², the number of leaves and f(x), had a
+median of 1.8 and 1.3 in two collections of real regressions and of 1.15 in binary classification. No value separates good fits from bad ones. Worry
+if the predictions you report, or the held-out error, change noticeably with the seed, and then use more chains or more draws. The plot of the draws
+of σ² shows their slow descent in the first chain.{p_end}
 
 {pstd}
 Successive draws of a chain are strongly autocorrelated. With {cmd:thin(20)}, a chain runs 20 iterations after its burn-in for every draw it keeps, so
@@ -2044,7 +2047,8 @@ How much the rules find depends on the data, and not always in the expected dire
 fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful predictors and in classification
 40-65%, where the local rule found 60-90%. The error rates kept to α in every setting. This is a property of the rules, not of their implementation
 (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection, which costs power
-for weak effects, so the local rule is the one to use when weak effects matter.{p_end}
+for weak effects, so the local rule is the one to use when weak effects matter. Not selected does not mean unimportant: a few strong predictors take
+most of the splits and push the others below the cutoffs, however much these matter. To ask whether a predictor matters, use the test of {it:Does a variable matter?}.{p_end}
 
 {pstd}
 Which rule is best depends on how sparse the problem is, which is usually unknown. {helpb var_selection_by_permute##var_selection_by_permute_cv:var_selection_by_permute_cv}
@@ -2405,7 +2409,7 @@ linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
     
     Split point grid ON: 100 evenly spaced cuts per predictor
     training data size: n = 300 and p = 3 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.944 
     avg sigsq estimate after burn-in: 1.54963 
@@ -2588,7 +2592,8 @@ and the prediction intervals there:{p_end}
 
 
 {pstd}
-The true standard deviations are 0.2, 0.6 and 1.0.{p_end}
+The true standard deviations are 0.2, 0.6 and 1.0. The line on the average σ² in the printed summary is not an estimate for such a model but a
+constant, the squared range of the response; the noise of every row is what {cmd:predict, sddraws} gives.{p_end}
 
 {pstd}
 When the noise grows with a predictor, a model with one σ² is wrong in two ways. Its prediction intervals have one width everywhere, too wide where
@@ -2944,7 +2949,7 @@ and saves it; the file written here is R's, byte for byte, so it has R's size, a
     bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
@@ -3040,7 +3045,7 @@ the seed, so that with {cmd:num_chains()} a seeded model is the same for any num
     bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
@@ -3068,7 +3073,7 @@ the seed, so that with {cmd:num_chains()} a seeded model is the same for any num
     bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
@@ -3142,7 +3147,7 @@ models of the folds have four chains here:{p_end}
     
     k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
     training data size: n = 332 and p = 7 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1500 post. samples 
+    built in 0.2 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
     sampling error of the mean prediction: 0.00044 of the variance of y (4 chains)
@@ -3171,7 +3176,7 @@ models of the folds have four chains here:{p_end}
     
     k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
     training data size: n = 332 and p = 7 
-    built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+    built in 0.3 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
     sampling error of the mean prediction: 0.00018 of the variance of y (4 chains)
@@ -3207,7 +3212,7 @@ error rates of the rows and of the columns. {cmd:bart_predict_for_test_data} mak
     
     k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
     training data size: n = 332 and p = 7 
-    built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+    built in 0.3 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
     sampling error of the mean prediction: 0.00018 of the variance of y (4 chains)

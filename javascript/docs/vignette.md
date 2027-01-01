@@ -944,7 +944,10 @@ WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a lo
 
 Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so R̂ is often above
 1.01 at the default chain lengths. A longer burn-in and longer chains lower it, but need not lower the error, so compare settings by their error on
-held-out data. The plot of the draws of σ² shows their slow descent in the first chain:
+held-out data. In our calibration study (4 chains of the default lengths) the largest R̂ of a fit, over σ², the number of leaves and f(x), had a
+median of 1.8 and 1.3 in two collections of real regressions and of 1.15 in binary classification. No value separates good fits from bad ones. Worry
+if the predictions you report, or the held-out error, change noticeably with the seed, and then use more chains or more draws. The plot of the draws
+of σ² shows their slow descent in the first chain:
 
 ```js
 await bm.plots.plotConvergenceDiagnostics(bartMachineFr).save("images/convergence_diagnostics_chains.png", { width: 1200, height: 840 });
@@ -1635,7 +1638,7 @@ bartMachine v2.4.0 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.016 
 avg sigsq estimate after burn-in: 0.00879 
@@ -1755,7 +1758,9 @@ How much the rules find depends on the data, and not always in the expected dire
 fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful predictors and in classification
 40-65%, where the local rule found 60-90%. The error rates kept to α in every setting. This is a property of the rules, not of their implementation
 (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection, which costs power
-for weak effects, so the local rule is the one to use when weak effects matter.
+for weak effects, so the local rule is the one to use when weak effects matter. Not selected does not mean unimportant: a few strong predictors take
+most of the splits and push the others below the cutoffs, however much these matter. To ask whether a predictor matters, use the test of *Does a
+variable matter?*.
 
 Which rule is best depends on how sparse the problem is, which is usually unknown. `bm.varSelectionByPermuteCv` (R's `var_selection_by_permute_cv`)
 chooses the rule by cross-validation on the out-of-sample RMSE (for classification, the number of misclassifications): in each of 5 folds, every rule
@@ -2090,7 +2095,8 @@ console.log(noisyIntervals.map((row) => round(row, 2)));
 [ [ 1.5, 2.73 ], [ 0.83, 3.45 ], [ 0.16, 4.13 ] ]
 ```
 
-The true standard deviations are 0.2, 0.6 and 1.0.
+The true standard deviations are 0.2, 0.6 and 1.0. The line on the average σ² in the printed summary is not an estimate for such a model but a
+constant, the squared range of the response; the noise of every row is what `bartMachineGetSdPosterior` gives.
 
 When the noise grows with a predictor, a model with one σ² is wrong in two ways. Its prediction intervals have one width everywhere, too wide where
 the noise is small and too narrow where it is large; and the noisiest rows pull its estimate of the mean as hard as the quietest ones. Here the mean
@@ -2557,7 +2563,7 @@ bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.5 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+built in 0.3 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 sampling error of the mean prediction: 0.00018 of the variance of y (4 chains)
