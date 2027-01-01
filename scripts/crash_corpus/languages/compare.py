@@ -12,12 +12,14 @@ INTERNAL = re.compile(r"std::|vector::|basic_string|bad_alloc|index out of|out o
 
 # Differences that are meant: (data set, model, step, why)
 KNOWN = [
-    ("names_of_the_package", re.compile("survival|competing_risks|recurrent"), "fit", "a factor named time: R looks at the names of the dummies, the other languages at that of the column"),
+    ("names_of_the_package", re.compile("survival|competing_risks|recurrent"), "fit", "a factor named time: the languages whose interaction_constraints can name the column that the model adds refuse it, R, Rust and Go do not"),
     ("two_rows", re.compile("ordinal"), "fit", "a level without rows: R fits the model, the other languages refuse it"),
 ]
 
 
-def known(case, step):
+def known(language, case, step, text):
+    if language == "stata" and step == "fit" and text.startswith("Stata cannot hold"):  # names, empty strings and numbers that no Stata data set has
+        return True
     return any(case[0] == data_set and model.match(case[1]) and step == at for data_set, model, at, _ in KNOWN)
 
 
@@ -126,7 +128,7 @@ for argument in sys.argv[3:]:
     groups, bad, refused, meant = collections.OrderedDict(), set(), 0, 0
     for number, r in expected.items():
         found = list(check(r, got[number])) if number in got else [("fit", "the case was not run", "")]
-        wrong = [w for w in found if not known(r["case"], w[0]) or w[1] in ("crash", "timeout", "the case was not run")]
+        wrong = [w for w in found if not known(language, r["case"], w[0], w[2]) or w[1] in ("crash", "timeout", "the case was not run")]
         meant += len(found) > 0 and not wrong
         refused += not found and "refused" in r["fit"]
         for step, kind, text in wrong:
@@ -142,7 +144,7 @@ for argument in sys.argv[3:]:
             details.append(f"| {step} | {kind} | {len(found)} | {found[0][2][:300].replace('|', '/')} | {some(c[0] for _, c, _ in found)} | {some(c[1] for _, c, _ in found)} | "
                            f"{some(str(n) for n, _, _ in found)} |")
 if KNOWN:
-    details += ["", "## Differences that are meant", ""] + [f"- {data_set}, {model.pattern}: {why}" for data_set, model, _, why in KNOWN]
+    details += ["", "## Differences that are meant", "", "- Stata: data that no Stata data set can hold (the message begins \"Stata cannot hold\")"] + [f"- {data_set}, {model.pattern}: {why}" for data_set, model, _, why in KNOWN]
 with open(report, "w", encoding="utf-8") as f:
     f.write("\n".join(lines + details) + "\n")
 print("\n".join(lines))

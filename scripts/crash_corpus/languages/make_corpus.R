@@ -177,7 +177,10 @@ DATASETS_HERE <- DATASETS_HERE[chosen("datasets", names(DATASETS_HERE))]
 for (i in seq_along(DATASETS_HERE)) {
   set.seed(seed * 100L + i)
   d <- DATASETS_HERE[[i]]()
-  DATASETS_HERE[[i]] <- list(X = portable(d$X), y = as.numeric(d$y))
+  X <- portable(d$X)
+  # odd names have data sets of their own: the names of the real data are such as Stata takes too
+  if (names(DATASETS_HERE)[i] %in% names(REAL)) names(X) <- gsub("[^A-Za-z0-9_]", "_", names(X))
+  DATASETS_HERE[[i]] <- list(X = X, y = as.numeric(d$y))
 }
 for (e in parse(file.path(dirname(here), "crash_corpus.R"), keep.source = FALSE)) # the plan of the options
   if (is.call(e) && identical(e[[1]], as.name("<-")) && identical(e[[2]], as.name("make_cases"))) eval(e)
