@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <type_traits>
+#include <type_traits>
 
 #if defined(__x86_64__) && defined(__GNUC__) && !defined(BARTMACHINE_NO_SIMD)
 #include <immintrin.h>

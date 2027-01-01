@@ -3,16 +3,14 @@ Third-party code used by bartMachine
 
 The C++ engine is compiled with the headers of these R packages (LinkingTo); none of their code is copied into bartMachine:
 
-- RcppEigen (the Eigen library: MPL-2.0; the package: GPL-2 or later)
 - dqrng: only the header xoshiro.h, the xoshiro256++ generator by David Blackman and Sebastiano Vigna adapted to C++ by
   Ralf Stubner, which is dedicated to the public domain (CC0 1.0). No other header of the package, whose licence is
   AGPL-3, may be included (checked by scripts/check_core_no_rcpp.py)
 - BH (Boost: the Boost Software License 1.0)
 - Rcpp (GPL-2 or later)
 
-A compiled bartMachine contains code of these headers. Eigen is used unchanged; its source code, under the Mozilla Public License 2.0
-(https://www.mozilla.org/MPL/2.0/), is in the R package RcppEigen (https://cran.r-project.org/package=RcppEigen) and at
-https://gitlab.com/libeigen/eigen. The full texts of the licenses are in the file bindings/LICENSES of https://github.com/kapelner/bartMachine.
+A compiled bartMachine contains code of these headers. The full texts of the licenses are in the file bindings/LICENSES of
+https://github.com/kapelner/bartMachine.
 
 Code that follows that of others (src/bart_elementary.h, src/bart_kernels_vector.h):
 
