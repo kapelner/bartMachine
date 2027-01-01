@@ -273,7 +273,7 @@ prediction := must(hurdle.PredictHurdle(ctx, test, 0.95, nil, false)) // E(y | x
 check(len(prediction.Values("prob_zero")) == 50)
 ```
 
-## 12. Linear parts, groups, censored and ordinal responses, unequal noise
+## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
 ```go
 parts := bartmachine.DefaultExtendedOptions() // R's arguments linear_covariates, random_intercepts, ...
@@ -305,7 +305,7 @@ density := must(must(bartmachine.BartMachineExtended(ctx, train, yTrain, &free, 
 check(len(density.Values("density")) == 201) // at Values("grid"); the prediction intervals are of the same mixture
 ```
 
-## 13. Bayesian causal forests
+## 13. A Bayesian causal forest
 
 ```go
 mu := bartmachine.DefaultBCFModelOptions() // more trees and a longer burn-in than DefaultOptions; the effect has trees of its own
@@ -330,7 +330,7 @@ ofTen := must(counts.PredictCount(ctx, test, []float64{10}, 0.95, false)) // of 
 check(ofTen.Values("mean")[0] <= ofTen.Values("pi_upper")[0])
 ```
 
-## 15. Is the model any good? R's checks of a fitted model
+## 15. Checking a model before its numbers are reported
 
 ```go
 ofNew := bartmachine.DefaultCalibrationOptions() // without new data: cross-validation

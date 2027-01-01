@@ -110,19 +110,6 @@ p fit_chains.check_assumption_error_normality.p_values
 puts fit_chains.summary_values["rmse"], fit_chains.glance["r.squared"], fit_chains.tidy["term"].first
 ```
 
-Is the model right? R's checks of fitted models, of any kind of model; they predict out of fold, or new data (`new_data:`, `new_y:`, with `nil` for the training data):
-
-```ruby
-calibration = fit_chains.check_calibration(x_train, k_folds: 3, seed: 1)     # small p-values speak against the predictive distributions
-puts calibration                                                             # R's text; .table has the columns, .figure R's plot
-puts fit_chains.check_posterior_predictive(x_train, statistics: ["variance", { largest: ->(y) { y.max } }], seed: 1)     # a statistic of your own
-puts fit_chains.check_systematic_error_regions(x_train, k_folds: 3, seed: 1) # where the predictions are too low or too high
-puts fit_chains.check_extrapolation(x_train, x_test).table["flagged"].count(true)     # new rows unlike the training data
-puts fit_chains.log_predictive_density(nil, new_data: x_test, new_y: y_test).table["mean"].first     # to compare models
-# check_survival_predictions and check_causal_assumptions are for those models
-raise "calibration" unless calibration.table["p_value"].all? { |p| p >= 0 } && calibration.figure
-```
-
 ## 6. Partial dependence
 
 ```ruby
@@ -188,7 +175,7 @@ prediction = hurdle.predict(x_test)                                             
 check.call(prediction["prob_zero"].all? { |p| p.between?(0, 1) })
 ```
 
-## 12. Linear parts, groups, censored and ordinal responses, unequal noise
+## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
 ```ruby
 mixed = BartMachine.bart_machine_extended(x_train, y_train, linear_covariates: ["x3"], random_intercepts: "g", seed: 1)    # R's arguments of these names
@@ -209,7 +196,7 @@ free = BartMachine.bart_machine(x_train, y_train, nonparametric_errors: true, se
 check.call(free.get_error_density["density"].size == 201)                        # their density at "grid"; the prediction intervals are of the same mixture
 ```
 
-## 13. Bayesian causal forests
+## 13. A Bayesian causal forest
 
 ```ruby
 forest = BartMachine.bart_machine_bcf(x, z, y_obs, num_trees: 50, num_burn_in: 250, seed: 1)          # R's bart_machine_bcf; the effect has trees of its own
@@ -227,7 +214,23 @@ prediction = counts.predict(x_test, exposure: 10)                               
 check.call(prediction["mean"].zip(prediction["pi_upper"]).all? { |mean, upper| mean <= upper })
 ```
 
-## 15. Building in the background: progress, and stopping early
+## 15. Checking a model before its numbers are reported
+
+Before probabilities, intervals or effects are reported. R's checks of fitted models, of any kind of model; they predict out of fold, or new data (`new_data:`, `new_y:`, with `nil` for the training data):
+
+```ruby
+calibration = fit_chains.check_calibration(x_train, k_folds: 3, seed: 1)     # small p-values speak against the predictive distributions
+puts calibration                                                             # R's text; .table has the columns, .figure R's plot
+puts fit_chains.check_posterior_predictive(x_train, statistics: ["variance", { largest: ->(y) { y.max } }], seed: 1)     # a statistic of your own
+puts fit_chains.check_systematic_error_regions(x_train, k_folds: 3, seed: 1) # where the predictions are too low or too high
+puts fit_chains.check_extrapolation(x_train, x_test).table["flagged"].count(true)     # new rows unlike the training data
+puts fit_chains.log_predictive_density(nil, new_data: x_test, new_y: y_test).table["mean"].first     # to compare models
+puts survival.check_survival_predictions(x, k_folds: 3, seed: 1)                 # concordance, Brier score, observed and expected events by group of risk
+puts causal.check_causal_assumptions(x, seed: 1)                             # overlap, balance, and how strong a confounder would explain the effect away
+raise "calibration" unless calibration.table["p_value"].all? { |p| p >= 0 } && calibration.figure
+```
+
+## 16. Building in the background: progress, and stopping early
 
 For a fit of minutes or hours: `wait: false` gives a build at once, threads of the engine work on it, and your program goes on. The model is the one that waiting
 gives. After `bart_machine_stop` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and `bart_machine_wait` fails.
@@ -244,7 +247,7 @@ early = build.bart_machine_wait                                           # wait
 check.call(early.num_samples.between?(1, 999_999) && early.predict(x_test).length == y_test.length)
 ```
 
-## 16. Missing predictor values: no imputation needed
+## 17. Missing predictor values: no imputation needed
 
 Don't impute and don't drop rows: a split sends missing values to one side, or splits on whether a value is missing. Without `use_missing_data` a missing value is an error.
 `missing_indicators` adds a column per predictor with missing values, for when being missing may itself say something about the response.
@@ -256,7 +259,7 @@ p of_missing.features                                                           
 check.call(of_missing.predict(rows.call(holed, 150...n)).all?(&:finite?))        # new data may have missing values too
 ```
 
-## 17. A positive response with multiplicative effects: a model of its logarithm
+## 18. A positive response with multiplicative effects: a model of its logarithm
 
 For prices, costs or durations, where effects and noise are percentages. `response_transform: "log"` models `log(y)`, and predictions and intervals are of `y` itself: don't take
 `exp` of them, and don't model `log(y)` yourself and take `exp` of the prediction, which is no mean of `y`. Where effects add up it predicts worse, so compare.
@@ -272,7 +275,7 @@ end
 # avoid it together with heteroskedastic: true: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
 ```
 
-## 18. Interactions, constraints on them, and whether a linear model is enough
+## 19. Interactions, constraints on them, and whether a linear model is enough
 
 Constraints and weights are for what you know before you see the data (an additive model, a predictor that must not interact), not for what a first fit suggested.
 
@@ -291,7 +294,7 @@ p linear.p_value                               # small: y depends on x in a way 
 check.call(linear.p_value.positive? && linear.p_value <= 1)
 ```
 
-## 19. Posterior draws, averages of several models, and the training rows behind a prediction
+## 20. Posterior draws, averages of several models, and the training rows behind a prediction
 
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
@@ -307,7 +310,7 @@ p weights[0].each_with_index.max_by(5, &:first).map(&:last)                     
 check.call(draws.size == 50 && averaged.size == 50 && weights.size == 3 && weights[0].size == 150)
 ```
 
-## 20. Predicting on a GPU
+## 21. Predicting on a GPU
 
 Only for predictions (also draws and credible intervals) of many rows: below 1,000 the CPU does it, and models are always fitted on the CPU. It needs a library that is not part of the
 package: `gpu/README.md` of the repository says how to build it, and the environment variable `BARTMACHINE_GPU_LIBRARY` is its path, set before the program starts. Whenever the GPU

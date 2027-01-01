@@ -147,14 +147,6 @@ predict double effect, cate
 bart_machine_causal yobs z x1 x2 x3 g, sparse_covariates_only seed(1) num_chains(2) name(sparser) nolog
 ```
 
-A Bayesian causal forest gives the effect a forest of its own:
-
-```stata
-bart_machine_bcf yobs z x1 x2 x3 g, num_trees(50) num_burn_in(100) num_samples(200) seed(1) num_chains(2) name(forest) generate(b) nolog   // R's bart_machine_bcf()
-matrix list e(estimates)
-predict double effect_bcf, cate
-```
-
 ## 10. Survival, competing risks and recurrent events
 
 ```stata
@@ -191,7 +183,7 @@ predict double pzero if !train, probzero
 assert inrange(pzero, 0, 1) if !train
 ```
 
-## 12. More than trees: linear parts, random intercepts, censored, ordinal and heteroskedastic responses
+## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
 ```stata
 bart_machine y x1 x2 x3 g if train, linear_covariates(x2) random_intercepts(g) seed(1) num_chains(2) name(mixed) nolog
@@ -215,7 +207,17 @@ get_error_density using errors, replace                                     // t
 bartmachine_drop _all
 ```
 
-## 13. Counts: Poisson and negative binomial models
+## 13. A Bayesian causal forest
+
+A Bayesian causal forest gives the effect a forest of its own:
+
+```stata
+bart_machine_bcf yobs z x1 x2 x3 g, num_trees(50) num_burn_in(100) num_samples(200) seed(1) num_chains(2) name(forest) generate(b) nolog   // R's bart_machine_bcf()
+matrix list e(estimates)
+predict double effect_bcf, cate
+```
+
+## 14. Counts: Poisson and negative binomial models
 
 ```stata
 generate years = 1 + 3 * runiform()                                  // the exposure: the time, or the population, that a count is of
@@ -225,7 +227,7 @@ predict nlower nupper if !train, prediction exposure(10)                       /
 assert nlower <= nupper if !train
 ```
 
-## 14. Checks of a fitted model
+## 15. Checking a model before its numbers are reported
 
 Without an outcome a check refits the model to the folds of its own data; with one it is about new data. `help check_calibration` has all seven.
 
@@ -240,9 +242,11 @@ check_extrapolation if !train, generate(far) noplot nolog                  // fa
 count if far_flagged == 1
 quietly bart_machine_survival obstime event x1 x2, num_time_points(8) seed(1) num_chains(2) name(times) nolog
 check_survival_predictions, k_folds(3) seed(1) noplot nolog               // concordance, Brier score, observed and expected events by group of risk
+quietly bart_machine_causal yobs z x1 x2 x3 g, seed(1) num_chains(2) name(effect) nolog
+check_causal_assumptions, seed(1) noplot nolog                            // overlap, balance, and how strong a confounder would explain the effect away
 ```
 
-## 15. Building in the background: progress, and stopping early
+## 16. Building in the background: progress, and stopping early
 
 For a fit of minutes or hours: the option `nowait` gives a build at once, threads of the engine work on it, and your program goes on. The model is the one that waiting
 gives. After `bart_machine_stop` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and `bart_machine_wait` fails.
@@ -264,7 +268,7 @@ assert e(num_samples) > 0 & e(num_samples) < 1000000
 predict double yearly if !train
 ```
 
-## 16. Missing predictor values: no imputation needed
+## 17. Missing predictor values: no imputation needed
 
 Don't impute and don't drop rows: a split sends missing values to one side, or splits on whether a value is missing. Without `use_missing_data` a missing value is an error.
 `missing_indicators` adds a column per predictor with missing values, for when being missing may itself say something about the response.
@@ -277,7 +281,7 @@ predict double yholes if !train                                             // n
 assert !missing(yholes) if !train
 ```
 
-## 17. A positive response with multiplicative effects: a model of its logarithm
+## 18. A positive response with multiplicative effects: a model of its logarithm
 
 For prices, costs or durations, where effects and noise are percentages. `response_transform(log)` models `log(y)`, and predictions and intervals are of `y` itself: don't take
 `exp` of them, and don't model `log(y)` yourself and take `exp` of the prediction, which is no mean of `y`. Where effects add up it predicts worse, so compare.
@@ -296,7 +300,7 @@ matrix list r(errors)
 * avoid it together with heteroskedastic: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
 ```
 
-## 18. Interactions, constraints on them, and whether a linear model is enough
+## 19. Interactions, constraints on them, and whether a linear model is enough
 
 Constraints and weights are for what you know before you see the data (an additive model, a predictor that must not interact), not for what a first fit suggested.
 
@@ -316,7 +320,7 @@ display "p-value " r(p)                                                     // s
 assert r(p) > 0 & r(p) <= 1
 ```
 
-## 19. Posterior draws, averages of several models, and the training rows behind a prediction
+## 20. Posterior draws, averages of several models, and the training rows behind a prediction
 
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
@@ -336,7 +340,7 @@ predict double averaged if !train, average(`r(arr)')                        // f
 assert !missing(averaged) if !train
 ```
 
-## 20. Predicting on a GPU
+## 21. Predicting on a GPU
 
 Only for predictions (also draws and credible intervals) of many rows: below 1,000 the CPU does it, and models are always fitted on the CPU. It needs a library that is not part of the
 package: `gpu/README.md` of the repository says how to build it, and the environment variable `BARTMACHINE_GPU_LIBRARY` is its path, set before the program starts. Whenever the GPU

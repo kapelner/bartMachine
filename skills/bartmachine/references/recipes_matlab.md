@@ -231,7 +231,7 @@ c = predict(counts, Xte, 'Exposure', 10);                      % of a new count 
 assert(all(c.pi_lower <= c.mean & c.mean <= c.pi_upper))
 ```
 
-## 15. Checking a fitted model
+## 15. Checking a model before its numbers are reported
 
 R's checks of 2.4.0. `X` is the training data, which a model does not keep; with `'NewData'` and `'NewY'` it is not needed.
 

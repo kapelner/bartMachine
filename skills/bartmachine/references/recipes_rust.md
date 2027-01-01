@@ -218,7 +218,7 @@ let prediction = hurdle.predict_hurdle(&test, 0.95, None, false)?;              
 assert!(prediction["prob_zero"].values.iter().all(|p| (0.0..=1.0).contains(p)));
 ```
 
-## 12. Linear parts, groups, censored and ordinal responses, unequal noise
+## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
 ```rust
 let mixed = options.bart_machine_extended(&train, y_train, &ExtendedOptions::new().linear_covariates(["x3"]).random_intercepts("g"))?;    // as R's arguments
@@ -240,7 +240,7 @@ let free = options.clone().nonparametric_errors(true).bart_machine_extended(&tra
 assert_eq!(free.get_error_density(None, 0.95)?["density"].values.len(), 201);                       // at "grid"; the prediction intervals are of it too
 ```
 
-## 13. Bayesian causal forests
+## 13. A Bayesian causal forest
 
 ```rust
 let forest = Options::for_bcf().num_trees(50).num_burn_in(250).seed(1).bart_machine_bcf(&all, &z, &y_obs, &BcfOptions::new())?;    // R's bart_machine_bcf
@@ -259,7 +259,7 @@ let prediction = counts.predict_count(&test, Some(&[10.0]), 0.95, false)?;      
 assert!(prediction["mean"].values.iter().zip(&prediction["pi_upper"].values).all(|(mean, upper)| mean <= upper));
 ```
 
-## 15. Is the model any good? R's checks of a fitted model
+## 15. Checking a model before its numbers are reported
 
 ```rust
 let calibration = fit.check_calibration(&train, &CalibrationOptions::new().new_data(&test).new_y(y_test))?;    // without new data: cross-validation

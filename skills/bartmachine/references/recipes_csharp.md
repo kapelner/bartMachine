@@ -182,6 +182,8 @@ int[] cause = events.Select((e, i) => e == 0 ? 0 : x2[i] > 0.5 ? 1 : 2).ToArray(
 var points = new WrapperOptions { NumTimePoints = 15 };
 using WrapperModel survival = Bart.BartMachineSurvival(x, time, events, options, points, numThreads: 2);
 Console.WriteLine(string.Join(", ", survival.PredictSurvival(test).Keys));  // survival_mean (times x rows), rmst_mean, ...
+double[] hazardRatio = survival.BartMachineHazardRatio(Rows(150..175), Rows(175..)).Vector("mean");   // of two groups of rows
+Console.WriteLine(hazardRatio[^1]);                                 // by time, and at last overall
 using WrapperModel risks = Bart.BartMachineCompetingRisks(x, time, cause, options, points, numThreads: 2);
 double[] endTime = x1.Select(_ => 10.0 + rng.Next(20)).ToArray();
 double[][] eventTimes = endTime.Select((end, i) =>
@@ -202,7 +204,7 @@ NamedArrays h = hurdle.PredictHurdle(test);                                    /
 Check(h.Vector("prob_zero").All(p => p is >= 0 and <= 1));
 ```
 
-## 12. A linear part, random intercepts, censored and ordinal responses, heteroskedastic noise
+## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
 ```csharp
 var parts = new ExtendedOptions { LinearCovariates = ["x3"], RandomIntercepts = "g" };  // the trees split on neither
@@ -227,7 +229,7 @@ Check(q90.BartPredictForTestData(test, yTest).Errors.CheckLoss > 0);    // inste
 // models of two quantiles give an interval for a new y, but check its coverage on held-out rows: with few rows it can be well below
 ```
 
-## 13. Bayesian causal forests
+## 13. A Bayesian causal forest
 
 R's `bart_machine_bcf()`: a forest for the response and a smaller one, more strongly shrunk, for the effect of the treatment.
 
@@ -249,7 +251,7 @@ NamedArrays c = counts.PredictCount(test, exposure: [10]);                     /
 Check(c.Vector("mean").Zip(c.Vector("pi_upper")).All(p => p.First <= p.Second));
 ```
 
-## 15. Is the fitted model right? Calibration, posterior predictive checks, extrapolation
+## 15. Checking a model before its numbers are reported
 
 Every model has `CheckCalibration`, `LogPredictiveDensity`, `CheckPosteriorPredictive`, `CheckSurvivalPredictions`, `CheckCausalAssumptions`,
 `CheckSystematicErrorRegions` and `CheckExtrapolation`; those that a check is not for are refused with R's reason. The first argument is the training data (null for a loaded model, with new data).
@@ -263,6 +265,11 @@ using ModelCheck ownStatistic = model.CheckPosteriorPredictive(train,
 Console.WriteLine(string.Join(", ", ownStatistic.Table!.Texts("statistic").Zip(ownStatistic.Table.Numbers("p_value"))));
 bool?[] far = model.CheckExtrapolation(train, test).Table!.Truths("flagged");   // rows unlike the training data
 Check(far.Length == test.Rows);
+var outOfFold = new CheckOptions { KFolds = 3, Seed = 1 };
+Console.Write(model.CheckSystematicErrorRegions(train, outOfFold, numThreads: 2));   // where the predictions are too low or too high
+Console.Write(model.LogPredictiveDensity(train, outOfFold, numThreads: 2));          // to compare models, with the same seed: larger is better
+Console.Write(survival.CheckSurvivalPredictions(x, outOfFold, numThreads: 2));       // concordance, Brier score, observed and expected events by group of risk
+Console.Write(causal.CheckCausalAssumptions(x, new CheckOptions { Seed = 1 }, numThreads: 2));   // overlap, balance, and how strong a confounder would explain the effect away
 ```
 
 ## 16. Building in the background: progress, and stopping early

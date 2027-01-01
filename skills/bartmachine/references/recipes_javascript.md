@@ -108,20 +108,6 @@ console.table(chains.checkAssumptionErrorNormality().table);
 console.log(chains.summaryValues().rmse, chains.glance()["r.squared"], chains.tidy()[0]);
 ```
 
-Is the model right? R's checks of fitted models, of any kind of model; they predict out of fold, or new data (`{ newData, newY }`, with `null` for the training data):
-
-```javascript
-const calibration = await chains.checkCalibration(xTrain, { kFolds: 3, seed: 1 });   // small p-values speak against the predictive distributions
-console.log(String(calibration));                                                  // R's text; .table has the numbers, .figure R's plot
-const largest = (values) => Math.max(...values);                                    // a statistic of your own
-console.table((await chains.checkPosteriorPredictive(xTrain, { statistics: ["variance", { largest }], seed: 1 })).table);
-console.table((await chains.checkSystematicErrorRegions(xTrain, { kFolds: 3, seed: 1 })).table);   // where the predictions are too low or too high
-const unlike = (await chains.checkExtrapolation(xTrain, xTest)).table.filter((row) => row.flagged);     // new rows unlike the training data
-console.log(unlike.length, (await chains.logPredictiveDensity(null, { newData: xTest, newY: yTest })).table[0].mean);
-// checkSurvivalPredictions() and checkCausalAssumptions() are for those models
-assert(calibration.table.every((row) => row.p_value >= 0) && calibration.figure.png().length > 0);
-```
-
 ## 6. Partial dependence
 
 ```javascript
@@ -171,6 +157,8 @@ const obsTime = time.map((t, i) => Math.min(t, censor[i]));
 const event = time.map((t, i) => (t <= censor[i] ? 1 : 0));
 const survival = await bart.bartMachineSurvival(X, obsTime, event, { numTimePoints: 15, seed: 1, numTrees: 50 });
 const curves = await survival.predict(xTest.slice(0, 3));       // survival_mean, rmst_mean, median_estimate, ...
+const ratio = await survival.bartMachineHazardRatio(xTest.slice(0, 25), xTest.slice(25));   // of two groups of rows: by time, and at last overall
+console.log(ratio.mean.at(-1));
 console.log(Object.keys(curves));
 const cause = event.map((e, i) => (e === 0 ? 0 : X[i].x2 > 0.5 ? 1 : 2));
 const risks = await bart.bartMachineCompetingRisks(X, obsTime, cause, { numTimePoints: 15, seed: 1, numTrees: 50 });
@@ -229,7 +217,24 @@ const c = await counts.predict(xTest, { exposure: 10 });  // of a new count over
 assert(Array.from(c.mean).every((m, i) => c.pi_lower[i] <= m && m <= c.pi_upper[i]));
 ```
 
-## 15. Building in the background: progress, and stopping early
+## 15. Checking a model before its numbers are reported
+
+Before probabilities, intervals or effects are reported. R's checks of fitted models, of any kind of model; they predict out of fold, or new data (`{ newData, newY }`, with `null` for the training data):
+
+```javascript
+const calibration = await chains.checkCalibration(xTrain, { kFolds: 3, seed: 1 });   // small p-values speak against the predictive distributions
+console.log(String(calibration));                                                  // R's text; .table has the numbers, .figure R's plot
+const largest = (values) => Math.max(...values);                                    // a statistic of your own
+console.table((await chains.checkPosteriorPredictive(xTrain, { statistics: ["variance", { largest }], seed: 1 })).table);
+console.table((await chains.checkSystematicErrorRegions(xTrain, { kFolds: 3, seed: 1 })).table);   // where the predictions are too low or too high
+const unlike = (await chains.checkExtrapolation(xTrain, xTest)).table.filter((row) => row.flagged);     // new rows unlike the training data
+console.log(unlike.length, (await chains.logPredictiveDensity(null, { newData: xTest, newY: yTest })).table[0].mean);
+console.log(String(await survival.checkSurvivalPredictions(X, { kFolds: 3, seed: 1 })));   // concordance, Brier score, observed and expected events by group of risk
+console.log(String(await causal.checkCausalAssumptions(X, { seed: 1 })));               // overlap, balance, and how strong a confounder would explain the effect away
+assert(calibration.table.every((row) => row.p_value >= 0) && calibration.figure.png().length > 0);
+```
+
+## 16. Building in the background: progress, and stopping early
 
 For a fit of minutes or hours: `wait: false` gives a build at once, threads of the engine work on it, and your program goes on. The model is the one that waiting
 gives. After `bartMachineStop` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and `bartMachineWait` fails.
@@ -248,7 +253,7 @@ const early = await build.bartMachineWait();              // waits for the end, 
 assert(early.numSamples > 0 && early.numSamples < 1_000_000 && (await early.predict(xTest)).length === xTest.length);
 ```
 
-## 16. Missing predictor values: no imputation needed
+## 17. Missing predictor values: no imputation needed
 
 Don't impute and don't drop rows: a split sends missing values to one side, or splits on whether a value is missing. Without `useMissingData` a missing value is an error.
 `missingIndicators` adds a column per predictor with missing values, for when being missing may itself say something about the response.
@@ -260,7 +265,7 @@ console.log(ofMissing.features);                                                
 assert((await ofMissing.predict(holed.slice(150))).every(Number.isFinite));            // new data may have missing values too
 ```
 
-## 17. A positive response with multiplicative effects: a model of its logarithm
+## 18. A positive response with multiplicative effects: a model of its logarithm
 
 For prices, costs or durations, where effects and noise are percentages. `responseTransform: "log"` models `log(y)`, and predictions and intervals are of `y` itself: don't take
 `exp` of them, and don't model `log(y)` yourself and take `exp` of the prediction, which is no mean of `y`. Where effects add up it predicts worse, so compare.
@@ -276,7 +281,7 @@ for (const responseTransform of ["log", "none"]) {         // both errors are on
 // avoid it together with heteroskedastic: true: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
 ```
 
-## 18. Interactions, constraints on them, and whether a linear model is enough
+## 19. Interactions, constraints on them, and whether a linear model is enough
 
 Constraints and weights are for what you know before you see the data (an additive model, a predictor that must not interact), not for what a first fit suggested.
 
@@ -295,7 +300,7 @@ console.log(linear.pValue);                                // small: y depends o
 assert(linear.pValue > 0 && linear.pValue <= 1);
 ```
 
-## 19. Posterior draws, averages of several models, and the training rows behind a prediction
+## 20. Posterior draws, averages of several models, and the training rows behind a prediction
 
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
@@ -311,7 +316,7 @@ console.log(weights.row(0).map((w, i) => [w, i]).sort((a, b) => b[0] - a[0]).sli
 assert(draws.rows === xTest.length && averaged.length === xTest.length && weights.rows === 3 && weights.columns === xTrain.length);
 ```
 
-## 20. Predicting on a GPU
+## 21. Predicting on a GPU
 
 Only for predictions (also draws and credible intervals) of many rows: below 1,000 the CPU does it, and models are always fitted on the CPU. It needs a library that is not part of the
 package: `gpu/README.md` of the repository says how to build it, and the environment variable `BARTMACHINE_GPU_LIBRARY` is its path, set before the program starts. Whenever the GPU

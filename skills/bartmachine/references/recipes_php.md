@@ -124,22 +124,6 @@ printf("ljung_box p = %.3f\n", $chains->checkAssumptionIndependence(order: $time
 $check($chains->checkAssumptionErrorNormality()->test('shapiro_wilk')->pValue <= 1);
 ```
 
-Is the model right? R's checks of fitted models, of any kind of model; they predict out of fold, or new data (`newData:`, `newY:`, with `null` for the training data):
-
-```php
-$calibration = $chains->checkCalibration($train, kFolds: 3, seed: 1, numThreads: 2);    // small p-values speak against the predictive distributions
-echo $calibration;                                                                      // R's text; ->table has the rows, ->figure R's plot
-$largest = fn (array $y): float => max($y);                                             // a statistic of your own
-foreach ($chains->checkPosteriorPredictive($train, ['variance', 'largest' => $largest], seed: 1, numThreads: 2)->table as $row) {
-    printf("%s: %.2f, simulated %.2f to %.2f\n", $row['statistic'], $row['observed'], $row['lower'], $row['upper']);
-}
-echo $chains->checkSystematicErrorRegions($train, kFolds: 3, seed: 1, numThreads: 2);   // where the predictions are too low or too high
-$unlike = array_filter($chains->checkExtrapolation($train, $test)->table, fn (array $row): bool => $row['flagged'] === true);    // new rows unlike the training data
-echo count($unlike), ' ', $chains->logPredictiveDensity(null, $test, $yTest)->table[0]['mean'], "\n";
-// checkSurvivalPredictions() and checkCausalAssumptions() are for those models
-$check($calibration->table[0]['p_value'] >= 0 && $calibration->figure !== null);
-```
-
 ## 6. Partial dependence
 
 ```php
@@ -199,6 +183,8 @@ foreach ($columns['x1'] as $i => $v) {
 $points = new WrapperOptions(numTimePoints: 15);
 $survival = Bart::bartMachineSurvival($x, $time, $event, $options, $points, numThreads: 2);
 echo implode(', ', $survival->predictSurvival($test)->names()), "\n";                // survival_mean (times x rows), rmst_mean, ...
+$ratio = $survival->bartMachineHazardRatio($rows(150, 25), $rows(175, 25))['mean'];   // of two groups of rows: by time, and at last overall
+echo end($ratio), "\n";
 $risks = Bart::bartMachineCompetingRisks($x, $time, $cause, $options, $points, numThreads: 2);
 $everyTime = new WrapperOptions(numTimePoints: 0);                               // a coarser grid needs at most one event per interval
 $recurrent = Bart::bartMachineRecurrent($x, $eventTimes, $endTime, $options, $everyTime, numThreads: 2);
@@ -216,7 +202,7 @@ $h = $hurdle->predictHurdle($test);                                             
 $check(min($h['prob_zero']) >= 0 && max($h['prob_zero']) <= 1);
 ```
 
-## 12. A linear part, random intercepts, censored and ordinal responses, heteroskedastic noise
+## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
 ```php
 $parts = new ExtendedOptions(linearCovariates: ['x3'], randomIntercepts: 'g');   // the trees split on neither
@@ -239,7 +225,7 @@ $check($q90->bartPredictForTestData($test, $yTest)->errors->checkLoss > 0);     
 // models of two quantiles give an interval for a new y, but check its coverage on held-out rows: with few rows it can be well below
 ```
 
-## 13. Bayesian causal forests
+## 13. A Bayesian causal forest
 
 R's `bart_machine_bcf()`: a forest for the response and a smaller one, more strongly shrunk, for the effect of the treatment.
 
@@ -262,7 +248,26 @@ $c = $counts->predictCount($test, exposure: 10.0);                              
 $check($c['mean'][0] <= $c['pi_upper'][0]);
 ```
 
-## 15. Building in the background: progress, and stopping early
+## 15. Checking a model before its numbers are reported
+
+Before probabilities, intervals or effects are reported. R's checks of fitted models, of any kind of model; they predict out of fold, or new data (`newData:`, `newY:`, with `null` for the training data):
+
+```php
+$calibration = $chains->checkCalibration($train, kFolds: 3, seed: 1, numThreads: 2);    // small p-values speak against the predictive distributions
+echo $calibration;                                                                      // R's text; ->table has the rows, ->figure R's plot
+$largest = fn (array $y): float => max($y);                                             // a statistic of your own
+foreach ($chains->checkPosteriorPredictive($train, ['variance', 'largest' => $largest], seed: 1, numThreads: 2)->table as $row) {
+    printf("%s: %.2f, simulated %.2f to %.2f\n", $row['statistic'], $row['observed'], $row['lower'], $row['upper']);
+}
+echo $chains->checkSystematicErrorRegions($train, kFolds: 3, seed: 1, numThreads: 2);   // where the predictions are too low or too high
+$unlike = array_filter($chains->checkExtrapolation($train, $test)->table, fn (array $row): bool => $row['flagged'] === true);    // new rows unlike the training data
+echo count($unlike), ' ', $chains->logPredictiveDensity(null, $test, $yTest)->table[0]['mean'], "\n";
+echo $survival->checkSurvivalPredictions($x, kFolds: 3, seed: 1, numThreads: 2);            // concordance, Brier score, observed and expected events by group of risk
+echo $causal->checkCausalAssumptions($x, seed: 1, numThreads: 2);                       // overlap, balance, and how strong a confounder would explain the effect away
+$check($calibration->table[0]['p_value'] >= 0 && $calibration->figure !== null);
+```
+
+## 16. Building in the background: progress, and stopping early
 
 For a fit of minutes or hours: `wait: false` gives a build at once, threads of the engine work on it, and your program goes on. The model is the one that waiting
 gives. After `bartMachineStop` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and `bartMachineWait` fails.
@@ -282,7 +287,7 @@ $early = $build->bartMachineWait();                                             
 $check($early->numDraws > 0 && $early->numDraws < 1000000 && count($early->predict($test)) === 50);
 ```
 
-## 16. Missing predictor values: no imputation needed
+## 17. Missing predictor values: no imputation needed
 
 Don't impute and don't drop rows: a split sends missing values to one side, or splits on whether a value is missing. Without `useMissingData` a missing value is an error.
 `missingIndicators` adds a column per predictor with missing values, for when being missing may itself say something about the response.
@@ -297,7 +302,7 @@ echo implode(', ', $ofMissing->featureNames), "\n";                             
 $check(count(array_filter($ofMissing->predict($holedRows(150, 50)), is_finite(...))) === 50);    // new data may have missing values too
 ```
 
-## 17. A positive response with multiplicative effects: a model of its logarithm
+## 18. A positive response with multiplicative effects: a model of its logarithm
 
 For prices, costs or durations, where effects and noise are percentages. `responseTransform: ResponseTransform::Log` models `log(y)`, and predictions and intervals are of `y` itself: don't take
 `exp` of them, and don't model `log(y)` yourself and take `exp` of the prediction, which is no mean of `y`. Where effects add up it predicts worse, so compare.
@@ -314,7 +319,7 @@ foreach ([$ofLog, $options] as $o) {                                            
 // avoid it together with heteroskedastic: true: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
 ```
 
-## 18. Interactions, constraints on them, and whether a linear model is enough
+## 19. Interactions, constraints on them, and whether a linear model is enough
 
 Constraints and weights are for what you know before you see the data (an additive model, a predictor that must not interact), not for what a first fit suggested.
 
@@ -341,7 +346,7 @@ echo $linear->pValue, "\n";                                                     
 $check($linear->pValue > 0 && $linear->pValue <= 1);
 ```
 
-## 19. Posterior draws, averages of several models, and the training rows behind a prediction
+## 20. Posterior draws, averages of several models, and the training rows behind a prediction
 
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
@@ -361,7 +366,7 @@ echo implode(', ', array_slice(array_keys($ofFirst), 0, 5)), "\n";              
 $check($draws->rows === 50 && count($averaged) === 50 && $weights->rows === 3 && $weights->columns === 150);
 ```
 
-## 20. Predicting on a GPU
+## 21. Predicting on a GPU
 
 Only for predictions (also draws and credible intervals) of many rows: below 1,000 the CPU does it, and models are always fitted on the CPU. It needs a library that is not part of the
 package: `gpu/README.md` of the repository says how to build it, and the environment variable `BARTMACHINE_GPU_LIBRARY` is its path, set before the program starts. Whenever the GPU

@@ -205,6 +205,8 @@ var points = WrapperOptions()
 points.numTimePoints = 15
 let survival = try Bart.bartMachineSurvival(x, time: time, event: event, options: options, wrapperOptions: points, run: run)
 print(try survival.predictSurvival(test).names)          // survival_mean (times x rows), rmst_mean, ...
+let hazardRatio = try survival.bartMachineHazardRatio(rows(150..<175), rows(175..<n)).vector("mean")   // of two groups of rows
+print(hazardRatio.last!)                                 // by time, and at last overall
 let risks = try Bart.bartMachineCompetingRisks(x, time: time, event: cause, options: options, wrapperOptions: points, run: run)
 let endTime = x1.map { _ in Double(10 + Int(20 * rng.uniform())) }
 let eventTimes = (0..<n).map { i in (1...Int(endTime[i])).filter { _ in rng.uniform() < 0.05 + 0.2 * x1[i] }.map(Double.init) }
@@ -223,7 +225,7 @@ let h = try hurdle.predictHurdle(test)                      // mean = E(y | x) w
 check(try h.vector("prob_zero").allSatisfy { (0...1).contains($0) })
 ```
 
-## 12. A linear part, random intercepts, censored and ordinal responses, heteroskedastic noise
+## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
 ```swift
 var parts = ExtendedOptions()
@@ -254,7 +256,7 @@ check(try q90.bartPredictForTestData(test, yTest).errors.checkLoss > 0)       //
 // models of two quantiles give an interval for a new y, but check its coverage on held-out rows: with few rows it can be well below
 ```
 
-## 13. Bayesian causal forests
+## 13. A Bayesian causal forest
 
 R's `bart_machine_bcf()`: a forest for the response and a smaller one, more strongly shrunk, for the effect of the treatment.
 
@@ -280,7 +282,7 @@ let c = try counts.predictCount(test, exposure: [10])       // of a new count ov
 check(try zip(c.vector("mean"), c.vector("pi_upper")).allSatisfy { $0 <= $1 })
 ```
 
-## 15. Is the fitted model right? Calibration, posterior predictive checks, extrapolation
+## 15. Checking a model before its numbers are reported
 
 Every model has `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive`, `checkSurvivalPredictions`, `checkCausalAssumptions`,
 `checkSystematicErrorRegions` and `checkExtrapolation`; those that a check is not for are refused with R's reason. A loaded model has no training data: give new data.
@@ -294,6 +296,10 @@ let predictive = try model.checkPosteriorPredictive(training: train, statistics:
 print(try predictive.table!.texts("statistic"), try predictive.table!.numbers("p_value"))
 let far = try model.checkExtrapolation(training: train, newData: test, run: run).table!.truths("flagged")   // rows unlike the training data
 check(far.count == test.rowCount)
+print(try model.checkSystematicErrorRegions(training: train, kFolds: 3, seed: 1, run: run))   // where the predictions are too low or too high
+print(try model.logPredictiveDensity(training: train, kFolds: 3, seed: 1, run: run))          // to compare models, with the same seed: larger is better
+print(try survival.checkSurvivalPredictions(training: x, kFolds: 3, seed: 1, run: run))       // concordance, Brier score, observed and expected events by risk
+print(try causal.checkCausalAssumptions(training: x, seed: 1, run: run))                      // overlap, balance, and how strong a confounder would explain the effect away
 ```
 
 ## 16. Building in the background: progress, and stopping early

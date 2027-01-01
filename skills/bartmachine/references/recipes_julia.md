@@ -151,6 +151,8 @@ censor = rand(rng, 5:60, n)
 obs_time, event = min.(time, censor), Int.(time .<= censor)
 survival = bart_machine_survival(X, obs_time, event; num_time_points = 15, seed = 1, num_trees = 50)
 curves = predict(survival, rows(X, test[1:3]))    # survival_mean, rmst_mean, median_estimate, ...
+ratio = bart_machine_hazard_ratio(survival, rows(X, 151:175), rows(X, 176:n))    # of two groups of rows: by time, and at last overall
+println(last(ratio.mean))
 println(keys(curves))
 cause = [e == 0 ? 0 : (x > 0.5 ? 1 : 2) for (e, x) in zip(event, X.x2)]
 risks = bart_machine_competing_risks(X, obs_time, cause; num_time_points = 15, seed = 1, num_trees = 50)
@@ -208,7 +210,7 @@ cp = predict(counts, Xte; exposure = 10)      # of a new count over 10 years: me
 @assert all(cp.pi_lower .<= cp.mean .<= cp.pi_upper)
 ```
 
-## 15. Checking a fitted model
+## 15. Checking a model before its numbers are reported
 
 R's checks of 2.4.0. `X` is the training data, which a model does not keep; with `new_data` and `new_y` it is not needed.
 

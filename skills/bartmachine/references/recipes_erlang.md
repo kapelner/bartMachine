@@ -240,7 +240,7 @@ Claims = [math:floor(T * math:exp(A + B) + rand:uniform()) || {T, A, B} <- lists
 true = lists:all(fun({M, U}) -> M =< U end, lists:zip(MeanCounts, Most)).
 ```
 
-## 15. Is the model any good? R's checks of a fitted model
+## 15. Checking a model before its numbers are reported
 
 ```erlang
 OfNew = #{new_data => Xte, new_y => Yte, seed => 1},                                   % without new data: cross-validation

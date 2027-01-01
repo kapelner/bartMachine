@@ -1,4 +1,4 @@
-# bartMachine recipes (2.1.0 and later; recipes 10-13, quiet mode, summary()'s list and tidy()/glance() need 2.3.0, recipes 14-17 and multiclass_method = "logit" 2.4.0)
+# bartMachine recipes (2.1.0 and later; recipes 10-13, 18, 19, 22, quiet mode, summary()'s list and tidy()/glance() need 2.3.0, recipes 14-17, the log density in 3 and multiclass_method = "logit" 2.4.0)
 
 Each block runs as written, in order, in one R session. `scripts/dev/check_skill_recipes.R` runs them all, so they can't go
 out of date without someone noticing. The data are small so that each block takes seconds. Real analyses use the defaults
@@ -106,6 +106,7 @@ cov_importance_test(fit, covariates = "x3", num_permutations = 20, plot = FALSE,
 sel_cv <- var_selection_by_permute_cv(fit, k_folds = 3, num_replicates = 2, num_permutations = 20, verbose = FALSE)   # which of the three rules to trust
 sel_cv$best_method
 sel_cv$important_vars_cv
+get_var_props_over_chain(fit, type = "trees")   # by trees instead of splits: a predictor counts once per tree that uses it
 ```
 
 ## 7. Convergence

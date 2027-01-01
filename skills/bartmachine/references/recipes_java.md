@@ -197,6 +197,8 @@ for (int i = 0; i < n; i++) {
 WrapperOptions points = WrapperOptions.builder().numTimePoints(15).build();
 WrapperModel survival = Bart.bartMachineSurvival(x, time, event, options, points, run);
 System.out.println(survival.predictSurvival(test, Double.NaN, 0.95, 2).names());    // survival_mean (times x rows), rmst_mean, ...
+double[] hazardRatio = survival.bartMachineHazardRatio(rows.apply(150, 175), rows.apply(175, n), 1, 0.95, run).get("mean");   // of two groups of rows
+System.out.println(hazardRatio[hazardRatio.length - 1]);                        // by time, and at last overall
 WrapperModel risks = Bart.bartMachineCompetingRisks(x, time, cause, options, points, run);
 WrapperOptions everyTime = WrapperOptions.builder().numTimePoints(0).build();    // a coarser grid needs at most one event per interval
 WrapperModel recurrent = Bart.bartMachineRecurrent(x, eventTimes, endTime, options, everyTime, run);
@@ -214,7 +216,7 @@ Results h = hurdle.predictHurdle(test, 0.95, null, false, 2);                   
 assert Arrays.stream(h.get("prob_zero")).allMatch(p -> 0 <= p && p <= 1);
 ```
 
-## 12. A linear part, random intercepts, censored and ordinal responses, heteroskedastic noise
+## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
 ```java
 ExtendedOptions parts = ExtendedOptions.builder().linearCovariates("x3").randomIntercepts("g").build();  // the trees split on neither
@@ -243,7 +245,7 @@ assert q90.bartPredictForTestData(test, yTest, run).errors().checkLoss() > 0;   
 // models of two quantiles give an interval for a new y, but check its coverage on held-out rows: with few rows it can be well below
 ```
 
-## 13. Bayesian causal forests
+## 13. A Bayesian causal forest
 
 R's `bart_machine_bcf()`: a forest for the response and a smaller one, more strongly shrunk, for the effect of the treatment.
 
@@ -266,7 +268,7 @@ Results c = counts.predictCount(test, new double[] {10}, 0.95, false, 2);       
 assert IntStream.range(0, test.rows()).allMatch(i -> c.get("pi_lower")[i] <= c.get("mean")[i] && c.get("mean")[i] <= c.get("pi_upper")[i]);
 ```
 
-## 15. Is the fitted model right? Calibration, posterior predictive checks, extrapolation
+## 15. Checking a model before its numbers are reported
 
 Every model has `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive`, `checkSurvivalPredictions`, `checkCausalAssumptions`,
 `checkSystematicErrorRegions` and `checkExtrapolation`; those that a check is not for are refused with R's reason. The first argument is the training data (null for a loaded model, with new data).
@@ -281,6 +283,10 @@ ModelCheck ownStatistic = model.checkPosteriorPredictive(train,
 System.out.println(ownStatistic.table().texts("statistic") + " " + Arrays.toString(ownStatistic.table().numbers("p_value")));
 Boolean[] far = model.checkExtrapolation(train, test).table().truths("flagged");                 // rows unlike the training data
 assert far.length == test.rows();
+System.out.print(model.checkSystematicErrorRegions(train, outOfFold, run));                       // where the predictions are too low or too high
+System.out.print(model.logPredictiveDensity(train, outOfFold, run));                              // to compare models, with the same seed: larger is better
+System.out.print(survival.checkSurvivalPredictions(x, outOfFold, run));                           // concordance, Brier score, observed and expected events by risk
+System.out.print(causal.checkCausalAssumptions(x, CheckOptions.builder().seed(1).build(), run));  // overlap, balance, and how strong a confounder would explain the effect away
 ```
 
 ## 16. Building in the background: progress, and stopping early
