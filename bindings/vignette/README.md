@@ -7,9 +7,15 @@ every language, so every number in another language's vignette equals the number
 | File | What it is |
 |---|---|
 | `theory.md` | the sections that do not depend on the language: the overview of BART (model, priors, posterior, classification) and the appendix on the Metropolis-Hastings steps, as Markdown with `$...$` math. Made by `make_theory.py` from the `.Rnw`; every vignette includes it (copied by a script, never by hand) |
+| `calibration.md`, `references.md` | the section on calibration and other packages, and the list of references, the same for every language. Made from the `.Rnw` by `make_calibration.py` (needs pandoc; run it again when that section or a citation of R's vignette changes, and never edit the two by hand). The line `<!-- include calibration.md -->` of `vignette.src.md` puts a file in its place: `vignette_source.py assemble` copies its lines there |
 | `vignette.src.md`, `vignette_names.json` | the one source of the vignettes of every language but R (Go, Rust, Java, C#, PHP, Erlang, Ruby, JavaScript, Swift, Python, MATLAB, Stata): the prose once, `{{go rust: ...}}` spans and `<!-- only ... -->` regions where a language differs, `{{name}}` for API names (their spelling per language in `vignette_names.json`), and every language's code blocks. `scripts/vignette/vignette_source.py assemble` writes each language's vignette from it (they say so in a comment; never edit them; for Ruby, JavaScript, Python, MATLAB and Stata it writes the `vignette.src.md` their builders read; for Ruby, JavaScript, Swift and Stata, whose documentation tools show no formulas, inline math becomes Unicode text); `add LANG` brings a new language in; `check` fails if one was edited by hand (CI runs it). Then run the language's own runner, which writes the outputs and checks the numbers against R's |
 | `data/` | the data sets of R's vignette as CSV, made by `export_data.R`: `automobile` (UCI, CC BY 4.0) and the simulated data, drawn with R's random numbers as the vignette draws them, with 17 significant digits |
 | `r_outputs.txt` | what every code block of R's vignette prints, run with the engine of this tree (`scripts/vignette/run_examples.R`): the numbers the other vignettes must give. The vignettes name R's blocks by their lines in the `.Rnw`, as this file does: after an edit of the `.Rnw`, `scripts/vignette/r_lines.py` moves every reference and checks that each still names the same code |
+
+**A new section, example or statement of one vignette goes into all of them, R's included, in the same change**: none is the first. R's goes into the
+`.Rnw`, the one of Python, Go and the other ten into `vignette.src.md`, and Julia's into `julia/docs/src/vignette.md`. Julia's page is a file of its own, as
+Documenter runs its blocks; what it shares word for word with the others stands between `<!-- part NAME -->` and `<!-- end part -->` in
+`vignette.src.md`, and `assemble` writes it between `<!-- shared: NAME ... -->` and `<!-- end of shared -->` of Julia's page.
 
 ## Pima.te, downloaded
 
@@ -41,30 +47,32 @@ Save it as `bindings/vignette/data/downloaded/lung.csv`, with the same rules as 
 
 In the order of R's vignette, with its section titles:
 
-1. Introduction: what bartMachine is, in this language; installing; a note that this is the counterpart of R's article.
+1. Introduction: what bartMachine is, in this language; the packages of all languages; installing; a note that this is the counterpart of R's article; what has
+   changed since the original publication.
 2. Overview of BART: `theory.md`, its first part.
-3. The parameters that matter for speed and threads in this language (R's "Speed Improvements and Parallelization" and "Computing Parameters").
+3. How bartMachine works: speed, missing data and the selection rules; the parameters that matter for speed and threads in this language (R's "Speed Improvements and Parallelization" and "Computing Parameters").
 4. The features for regression, on `automobile` and the simulated data: model building (and its out-of-sample error by cross-validation), assumption
    checking (the three checks; `data/independence_groups.csv`, `data/independence_order.csv` and `data/independence_coordinates.csv` for independence), multiple chains and convergence diagnostics, credible and prediction intervals, checking the predictions (calibration and posterior predictive checks on
    `data/counts.csv`, regions of systematic error on `data/error_regions.csv`, extrapolation), variable importance, variable effects (the
    permutation tests), partial dependence, drawing the trees, missing data, variable selection, informed priors on covariates (with the sparse prior), interaction
-   detection, interaction constraints, split values from a grid, averaging several models, reproducibility (seeds; and saving a model, read by
-   every other language: the counterpart of R's "Backwards Compatibility").
-5. The features for classification, on `Pima.te`, with the calibration of its probabilities.
+   detection, interaction constraints, split values from a grid; building in the background; the extensions of the model (a linear part and random
+   intercepts on `data/random_intercepts*.csv`, censored responses on `data/censored.csv`, heteroskedastic BART on `data/heteroskedastic.csv`, a transformed
+   response on `data/skewed_*.csv`, quantiles and errors of any shape on `data/growing_noise_*.csv`, counts on `data/visits.csv`), averaging several models;
+   saving a model, models of old versions, reproducibility.
+5. The features for classification, on `Pima.te`, with the calibration of its probabilities; more than two classes on `data/iris_*.csv`; ordinal responses on
+   `data/ordinal.csv`.
 6. Models built on the fits (R's Section "Models Built on the Fits"): causal effects (`data/causal.csv`; the tidy summary as this language shows a
-   table), survival times (`lung`, downloaded; the curves, median survival, RMST to 365 and the hazard ratio of sex 2 to sex 1), competing risks
+   table), survival times (`lung`, downloaded; the curves, median survival, RMST to 365 and the hazard ratio of sex 2 to sex 1), Bayesian causal forests (`data/bcf.csv`), competing risks
    (`data/competing_risks.csv`), recurrent events (`data/recurrent.csv` with the event times of `data/recurrent_events.csv`), responses with many
    zeros (`data/hurdle.csv`), and prior weights, constraints and missing values (`data/wrapper_options.csv`, whose empty fields are missing values;
    R's constraint `list(c("x1", "x2", "propensity_score"), "treatment")` names the added columns, which the bindings number after the covariates).
-7. Discussion: short, about this language.
-8. Appendix: `theory.md`, its second part.
+7. Calibration and other packages: `calibration.md`.
+8. Interoperability: the model file between languages (the four predictions from `x_new.csv`), what other software can use of a model, AI assistants.
+9. Discussion, future work, replication, acknowledgments, references (`references.md`).
+10. Appendix: `theory.md`, its second part.
 
-Left out: R's subsections "A Linear Part and Random
-Intercepts", "Censored Responses", "Ordinal Responses", "Heteroskedastic BART" and "Bayesian Causal Forests". The packages have them: name the functions in one sentence where they
-would be, and point to R's vignette. "Assumption checking" uses a random intercept. R's multiclass example uses `iris`, which is not in `data/`: leave it out with a sentence, and point to the guide's multiclass section.
-
-Left out, as they concern R alone: the changes since the original publication, backwards compatibility with bartMachine's Java versions, the
-interoperability with other R packages, the calibration study against R packages (a link to it is enough), and the roadmap.
+Left out is only what needs R itself: how R's package is installed, and the examples with the R packages bartMan and bartXViz. Each vignette says so. Where a
+package has no counterpart of a function of R's (`bindings/parity.csv`), its vignette says so in a sentence.
 
 ## Rules
 

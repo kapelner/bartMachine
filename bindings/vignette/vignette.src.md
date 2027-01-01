@@ -350,7 +350,7 @@ The original article describes version 1.2.1 of the R package, whose engine was 
 - **New models (2.3.0; in this package with 2.4.0 at the latest).** More than two classes; models built on the fits for causal effects, survival, competing risks, recurrent events and responses with many zeros; a linear part and random intercepts, censored and ordinal responses, heteroskedastic BART, Bayesian causal forests, quantiles, errors of any shape and counts.
 - **Other languages (2.3.0).** Packages for thirteen languages besides R on the same engine, which read and write the same model file (see *Other languages*).
 - **Checks of the predictions (2.4.0).** Calibration, simulated against observed responses, regions of systematic error and extrapolation (see *Checking the predictions*), the assumptions behind a causal effect (see *Causal effects*) and survival predictions (see *Survival times*).
-- **Priors (2.4.0).** The standard deviation of random intercepts has a half-Cauchy prior, which changes the results of all models with them (see *A linear part and random intercepts*). {{variance_prior_sd}} sets how much the noise of a heteroskedastic model may vary a priori. The model of a causal effect can keep the treatment out of the sparse prior ({{sparse_covariates_only}}, see *Causal effects*).
+- **Priors (2.4.0).** The standard deviation of random intercepts has a half-Cauchy prior, which changes the results of all models with them (see *A linear part and random intercepts*). {{variance_prior_sd}} sets how much the noise of a heteroskedastic model may vary a priori. The model of a causal effect can keep the treatment out of the sparse prior ({{arg sparse_covariates_only}}, see *Causal effects*).
 - **Sampling error (2.4.0).** The summary of a model shows how far the mean prediction is still off because the draws are finite, if there are two chains or more (see *Model building*).
 - **Exact prediction intervals.** Since version 2.2.0 they are the quantiles of the posterior predictive distribution instead of those of a simulation from it (see *Credible intervals and prediction intervals*).
 <!-- end part -->
@@ -3113,6 +3113,28 @@ System.out.println(Arrays.stream(firstSeven).mapToObj(v -> Report.round(v, 6)).c
 New data are matched to the training columns by name, and their factors by the names of the levels.
 
 <!-- end only -->
+<!-- part more-model-building -->
+The line of the summary after the $\hat{R}$ of $f(\mathbf{x})$ is the sampling error of the mean prediction: how far, on average over the same 50 rows, the posterior means are from those of infinitely many such chains, as a squared difference and a share of the variance of $y$. It is estimated from the variance between the chains, and falls as chains or draws are added. It is not a sign of convergence, as it does not see what is left of the burn-in.
+
+We recommend 50 trees as a starting point rather than the 200 of Chipman, George and McCulloch (2010): the performance is often similar, and time and memory are much less. Large values of $m$ do no harm, as the prior shrinks each tree more when there are more of them, but they bring little. For two classes $k$ is drawn with the trees by default, and for every model the probabilities with which the predictors are chosen for splits are learned from the data (see *Informed prior information on covariates*). A model that takes long can be built in the background (see *Building in the background*).
+
+**Cross-validation with less work.** With {{arg cv_chain_share}} of 1/3, the models that only compare settings have chains of a third of the length, and only the chosen model gets full chains. {{arg share_models}}, when turned off, builds a model for every setting, also for those that differ only in $(\nu, q)$. They are also built where too few of the reweighted draws would count.
+
+**Searches.** A grid grows quickly with the number of hyperparameters. {{arg search}} searches the ranges of the values given instead, with a fixed amount of work: a random search draws settings at random (Bergstra and Bengio 2012), successive halving starts many settings with short chains and keeps the best third twice (Jamieson and Talwalkar 2016), and Bayesian optimization tries next what a Gaussian process fitted to the errors so far expects to improve most (Jones, Schonlau and Welch 1998). {{arg search_budget}} is the work in settings, by default the size of the grid. In our experiments the searches did not choose better than the grid within its own ranges, where the noise of the cross-validated error is what limits the choice, but they did when more was searched.
+
+**Drawing $k$.** With {{arg sample_k}} the variance $\sigma_\mu^2$ of the leaf values, which $k$ otherwise fixes, has an inverse gamma prior and is drawn in every Gibbs iteration (He and Hahn 2023). The prior is conjugate, so given the trees and the values $\mu_1, \ldots, \mu_L$ of all their $L$ leaves
+
+$$\sigma_\mu^2 \sim \mathrm{InvGamma}\left(3,\, \beta_\mu\right), \qquad \sigma_\mu^2 \mid \mu_1, \ldots, \mu_L \sim \mathrm{InvGamma}\left(3 + \frac{L}{2},\, \beta_\mu + \frac{1}{2} \sum_{j=1}^{L} \mu_j^2\right).$$
+
+Large leaf values thus raise $\sigma_\mu^2$, which lowers $k$. Each draw corresponds to a $k$, which is $3 / (\sigma_\mu \sqrt{m})$ for classification and $0.5 / (\sigma_\mu \sqrt{m})$ for regression, whose response is scaled to a range of 1. For regression $\beta_\mu$ is the variance of that response divided by $2m$. For classification it is $18 / (k^2 m)$ with the $k$ given, so that the prior mean of $\sigma_\mu^2$ is the variance that this $k$ sets. For two classes a further step moves $k$ and all leaf values together, as $k$ alone mixes slowly. On real classification data drawing $k$ lowered the Brier score about as much as cross-validating $k$ did, in a few percent of the time. For regression it made little difference, so it is the default for two classes only.
+
+**More to cross-validate (since version 2.4.0).** {{arg sample_k_cvs}} adds a drawn $k$ to the fixed values, and {{arg sparse_cvs}} compares models with and without the sparse prior. Neither is in the default grid: in a study on 31 simulated and real problems (`calibration/cv_grid_study` in the repository), adding them, or $k = 7$, lowered the held-out error by at most 0.6% on average, within two standard errors of nothing, for 1.3 to 3.5 times the work.
+
+**The loss.** By default a regression is judged by the out-of-fold RMSE, which sees only the predicted mean. With the log density as {{arg loss_function}} (since version 2.4.0) it is judged by the whole predictive distribution, by the mean log predictive density of the held-out responses. On 29 simulated and real problems (`calibration/cv_log_density`) this chose models whose held-out density was 5% higher on average, with a standard error as large, so the RMSE remains the default. Neither loss can see credible intervals for $f(\mathbf{x})$ that are too narrow.
+
+When the responses of new data are known, {{fn bart_predict_for_test_data}} gives the predictions and their errors in one call.
+<!-- end part -->
+
 <!-- only swift -->
 ### Assumption checking
 <!-- end only -->
@@ -3521,6 +3543,21 @@ check_assumption error_normality, name(normality)
 The mean of the residuals is not significantly different from zero, and the Shapiro-Wilk test just rejects normality at the 5% level; the QQ-plot
 shows a mild departure, mostly in the lower tail. Its dashed line passes through the quartiles, as that of R's `qqline` does.
 
+<!-- part more-mean-zero-and-normal-noise -->
+The residuals are not the noise: BART shrinks them, and they depend on each other. In simulations with normal noise the Shapiro-Wilk test nevertheless keeps its level, and loses little power against the same test applied to the noise itself, which only a simulation can do (`calibration/normality/` in the repository). The $t$-test says nothing about the noise: the residuals of a BART model average almost exactly zero by construction, and it did not reject once in these 1,400 data sets. The table has the percentage of data sets in which the Shapiro-Wilk test rejected at the 5% level:
+
+| Noise | Residuals, n = 200 | Residuals, n = 500 | The noise itself, n = 200 | The noise itself, n = 500 |
+|---|---|---|---|---|
+| normal (should be about 5%) | 5.0 | 6.0 | 4.5 | 6.0 |
+| t, 5 degrees of freedom | 69.0 | 95.0 | 80.0 | 97.0 |
+| t, 3 degrees of freedom | 95.0 | 100.0 | 99.0 | 100.0 |
+| skewed (chi-squared with 4 degrees of freedom, centered) | 100.0 | 100.0 | 100.0 | 100.0 |
+| 5% of the records with 4 times the sd | 92.0 | 100.0 | 96.0 | 100.0 |
+| uniform | 98.0 | 100.0 | 100.0 | 100.0 |
+
+The mean of these data is $5x_1 + 3x_2$ with $x_1, x_2, x_3$ uniform, the noise has variance 1, and the models have one chain. There were 200 data sets with normal noise and 100 with each other noise. The standard error is at most 1.7 points for normal noise and 4.6 otherwise.
+<!-- end part -->
+
 <!-- only swift -->
 #### Constant variance
 <!-- end only -->
@@ -3712,6 +3749,14 @@ permutations. There were 200 data sets for each $n$ under constant variance, and
 Choosing {{heteroskedastic}} because a test rejects uses the data twice, once to choose and once to fit, and a test can miss a moderate
 heteroskedasticity when $n$ is small. Since the heteroskedastic model contains the model with one $\sigma^2$, fitting it whenever prediction intervals
 matter is a simpler rule, at the cost of its longer run time; the tests and the residual plot then serve to see why the two models' intervals differ.
+
+<!-- part more-constant-variance -->
+Cross-validation can make the choice between one $\sigma^2$ and a varying one (since version 2.4.0): {{arg heteroskedastic_cvs}} compares both kinds of models by their out-of-fold log predictive density. In a study on simulated and real data (`calibration/cv_log_density` in the repository) it took the heteroskedastic model in every replicate where the noise varied clearly, in 25% where it varied little and in 1% where it was constant, and the 95% prediction intervals covered 93% of the responses in the third of the rows with the most noise, against 85% with one $\sigma^2$.
+
+The predicted mean can get worse or better. Where a small group of rows has responses far from the rest, the heteroskedastic model can explain them by a large noise variance instead of a jump of the mean, and then gives them little weight. At the same settings its held-out RMSE was about 20% to 25% higher on 2 of 10 real data sets and 29% lower on another, so compare the RMSE of both kinds of model when the predicted mean matters. A smaller {{arg variance_prior_sd}} (since version 2.4.0) can then help. It is the prior standard deviation of $\log s^2(\mathbf{x})$, 1.5 by default, so that $s(\mathbf{x})$ lies a priori with a probability of about 95% within a factor of $\exp(1.5) = 4.5$ of the prior estimate of $\sigma$; a smaller value pulls $s(\mathbf{x})$ towards a constant. In a study on 78 problems (`calibration/variance_prior_sd`) the held-out RMSE at 0.75 was 5% lower than at 1.5 on average and 2% lower on the real data sets, but the 95% prediction intervals covered 92.8% instead of 94% of the responses in the third of the rows with the most noise.
+
+For a positive, right-skewed response, a model of its logarithm is another remedy (see *Transforming the response*). The heteroskedastic model is not for a response with many equal values, such as many zeros: where all responses of a region are equal, $s(\mathbf{x})$ can shrink to almost 0 there, and new responses that differ then have practically no density (`calibration/hetero_noise_collapse`). Use a hurdle model (see *Responses with many zeros*), a model of counts (see *Counts*) or, for few ordered levels, an ordinal model (see *Ordinal responses*).
+<!-- end part -->
 
 <!-- only swift -->
 #### Independence of the rows
@@ -4425,6 +4470,22 @@ estimates restore cv
 Every test rejects. In R's plots the autocorrelations leave their 95% band at the first lags and fade, the intervals of most schools miss zero, and the
 residuals rise with those of their neighbours. For an order or coordinates, adding the time or the coordinates as predictors lets the model follow a
 drift or a surface; bartMachine has no model of autocorrelated noise.
+
+<!-- part more-independence-of-the-rows -->
+This table has the percentage of data sets in which each test rejected at the 5% level in the study named above:
+
+| Structure | Test | Independent, n = 200 | Independent, n = 500 | Strong, n = 200 | Strong, n = 500 | Weak, n = 200 | Weak, n = 500 |
+|---|---|---|---|---|---|---|---|
+| order | `durbin_watson` | 4.5 | 6.5 | 100 | 100 | 72.6 | 98.6 |
+| order | `ljung_box` | 4.0 | 5.5 | 100 | 100 | 35.8 | 83.5 |
+| order | `bart_order` | 4.5 | 4.5 | 99 | 100 | 44.5 | 59.0 |
+| groups | `groups` | 4.0 | 3.5 | 97 | 100 | 32.0 | 63.3 |
+| groups | `bart_groups` | 4.5 | 3.0 | 94 | 100 | 28.3 | 55.1 |
+| coordinates | `morans_i` | 6.5 | 2.5 | 100 | 100 | 75.1 | 98.4 |
+| coordinates | `bart_coordinates` | 1.5 | 5.0 | 98 | 100 | 61.8 | 93.9 |
+
+Independent noise should give about 5 (200 data sets). Strong dependence (100 data sets) is an autocorrelation of 0.5, an intraclass correlation of 0.2, and a spatial Gaussian process with half of the variance. Weak dependence (1,000 data sets) is 0.2, 0.05 and a fifth of the variance. The standard error is at most 1.8 points for independent noise, 2.4 for strong and 1.6 for weak dependence. For these designs the first test of each structure was the most powerful; the BART tests are meant for other shapes too, such as a drift in time, which the designs do not contain.
+<!-- end part -->
 
 <!-- only stata -->
 ### Is a linear model enough?
@@ -5202,6 +5263,16 @@ $\hat{R}$ of the number of leaves fell from 1.29 to 1.05): the chains still do n
 `num_warm_start(5)`, the first 5 burn-in iterations instead draw every tree from the root down, scoring the split values of all predictors (He and Hahn
 2023), which can be a much faster way to a good start.
 <!-- end only -->
+
+<!-- part more-multiple-chains -->
+Chains that all start from stumps could in principle agree and still share the same bias. In our study on the data sets of *Calibration and other packages*, however, chains started from stumps forgot their start within about 25 iterations, and {{arg dispersed_starts}}, used here, neither improved accuracy nor made non-convergence more visible.
+
+A longer burn-in brings the chains to the posterior, but that posterior need not predict better. On Friedman data with $n = 200$ and the defaults, $\sigma^2$ keeps falling for 10,000 to 25,000 iterations and then stays near 0.56, although the true $\sigma^2$ is 1 (eight chains of 200,000 iterations, chain means 0.52 to 0.59). The trees do not grow meanwhile (about 124 leaves in all throughout); they fit more of the noise. This is the posterior of the model, not a fault of the sampler: the sampler passes an exact check of $\sigma^2$ and of several trees on a small problem, and the R packages dbarts and BART drift the same way, to a level that depends on the candidate split values (dbarts 0.69 with its grid of 100 cut points and 0.61 with all data values as cut points, bartMachine 0.67 with {{arg num_cuts}} of 100).
+
+Over 20 such data sets, 20,000 burn-in iterations instead of 250 lowered the mean of $\sigma^2$ from 0.96 to 0.59 and the coverage of 95% prediction intervals from 0.964 to 0.922 (standard error of the difference 0.005), and made the RMSE of $f$ 2.5% worse. With $n = 1{,}000$ the RMSE was 13.5% worse and the coverage fell from 0.972 to 0.940 (10 data sets; BART on one of them: 18% worse). With $n = 200$, 200 trees or the more informative prior on $\sigma^2$ of $\nu = 10$ and $q = 0.75$ made the burn-in matter little (coverage 0.958 and 0.955, and 0.980 and 0.972), but not with $n = 1{,}000$ (RMSE 9% and 11% worse). So the default burn-in of 250 iterations is not raised: a large $\hat{R}$ of $\sigma^2$ at the default chain lengths is expected, and what to check is the held-out error and the coverage. The code and results are in the repository, `calibration/sigma_drift/`. Why bartMachine does not find the end of the burn-in by itself, and what to do instead, is told in [a page of its own](https://kapelner.github.io/bartMachine/articles/burn-in.html).
+
+Where 250 iterations are far too few, the start from good trees ({{arg num_warm_start}}) helped as much as thousands more or beyond that: on a data set with 1,000 predictors, of which three matter, the RMSE fell from 7.1 to 1.3, against 5.3 with 2,000 burn-in iterations.
+<!-- end part -->
 
 <!-- only swift -->
 ### Building in the background
@@ -6842,10 +6913,14 @@ SavePNG("y_vs_yhat_prediction.png", figure, err, 800, 600)
 
 <!-- end only -->
 **Use several chains for intervals.** With a single chain and the default of 50 trees, credible intervals are too narrow: over 40 simulated data sets
-of the Friedman function, 95% credible intervals from one chain contained the true $f(\mathbf{x})$ only 89% of the time for $n = 250$ and 85% for
-$n = 1{,}000$; with four chains and the same number of draws, 97% for both. In R a model has one chain per core unless `num_chains` is set; in this
+of the Friedman function, 95% credible intervals from one chain contained the true $f(\mathbf{x})$ only 91% of the time for $n = 250$ and 86% for
+$n = 1{,}000$; with four chains and the same number of draws, 98% and 97%. In R a model has one chain per core unless `num_chains` is set; in this
 {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} one per
 thread. Set {{num_chains}} or more whenever intervals matter; the chains do not need several threads, although they run faster on them.
+
+<!-- part more-credible-intervals-and-prediction-intervals -->
+In the sample, prediction intervals cover too often, since the model was fit to the same responses; that is why new observations are used here. *Calibration and other packages* reports the coverage over many data sets. One chain explores only part of the posterior, and the larger the data set, the smaller that part. With one chain, prediction intervals also covered somewhat too little (92% and 94%, against 96% and 97% with four chains).
+<!-- end part -->
 
 <!-- only swift -->
 ### Checking the predictions
@@ -8487,6 +8562,10 @@ R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test can
 `stopAlpha`.}} {{erlang: `cov_importance_test/3` with `stop_alpha`.}} {{ruby: `BartMachine.cov_importance_test` with `stop_alpha:`.}} {{javascript: `bm.covImportanceTest` with `stopAlpha`.}} {{swift: `Bart.covImportanceTest` with `stopAlpha:`.}} {{python: `bm.cov_importance_test` with `stop_alpha`.}}
 {{matlab: `bartmachine.covImportanceTest` with `'StopAlpha'`.}} {{stata: `cov_importance_test` with `stop_alpha()`.}} The tests above build all the null
 models, as R's vignette does.
+
+<!-- part more-does-a-variable-matter -->
+These tests are roughly analogous to those of least squares: that of one variable to the $t$-test, that of a set to the partial $F$-test, and that of all covariates to the omnibus $F$-test, without the constraint of linearity. With the ten variables permuted, the median pseudo-$R^2$ is still 0.97, against 0.98 without. Their importance is much clearer out of sample, where permuting them raises the RMSE of 10-fold cross-validation by 38% (from 0.122 to 0.169). A $p$ value near 1, as for `width`, is no error: a permuted column is unrelated to the other predictors and so can give the trees more ways to fit the training data than a predictor that repeats what others say.
+<!-- end part -->
 
 <!-- only swift -->
 #### Is a linear model enough?
@@ -10293,6 +10372,10 @@ column. With {{factor_orders_30}}, every factor with more than two levels is rep
 random order, so that a split separates two random sets of levels, as in flexBART (Deshpande 2025).
 <!-- end only -->
 
+<!-- part more-informed-prior-information-on-covariates -->
+In our experiments the sparse prior lowered the RMSE by a third when 5 of 200 predictors matter, and did no harm when all do. A split on an indicator separates one level of a factor from all others, which is slow when there are many levels that behave alike; in simulations with 200 levels {{arg factor_orders}} lowered the RMSE by about 40%.
+<!-- end part -->
+
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
 ## Interaction effect detection
 <!-- end only -->
@@ -10513,6 +10596,10 @@ The interaction between $x_1$ and $x_2$ is by far the most important one: the mo
 intervals; `pairs.Mean` and `pairs.Sd` have the numbers.}} Which of these interactions are *significant* is not addressed here. {{python: The segments
 atop the bars are 95% confidence intervals; `interactions.mean` and `interactions.sd` have the numbers.}}
 
+<!-- part more-interaction-effect-detection -->
+Damien, Dellaportas, Polson and Stephens (2013) first considered two variables to interact if both appeared in a tree; here they must appear on one downward path. A variable may interact with itself, for instance when the trees fit a linear effect.
+<!-- end part -->
+
 <!-- only swift -->
 ### Interaction constraints
 <!-- end only -->
@@ -10714,6 +10801,10 @@ System.out.println(Report.signif(Report.errors(yItTest, bartMachineConstrained.p
 <!-- end only -->
 The noise predictors $x_6, \ldots, x_{10}$ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed
 prior does.
+
+<!-- part more-interaction-constraints -->
+A predictor may appear in several groups, and a factor stands for all of its indicators. A group for every predictor alone gives a generalized additive model, $\sum_j f_j(x_j)$.
+<!-- end part -->
 
 <!-- only swift -->
 ### Split values from a grid
@@ -10926,7 +11017,11 @@ System.out.println(Report.signif(Report.errors(yHeavyTest, bartMachineGrid.predi
 
 <!-- end only -->
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was
-3% *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
+4% *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
+
+<!-- part more-split-values-from-a-grid -->
+The grid lowered the average RMSE of these 20 data sets by 23%. Many other implementations of BART use such a grid, usually with 100 cuts. It has few cuts where the values are dense and many among the extreme values.
+<!-- end part -->
 
 <!-- only swift -->
 ## Extensions of the model
@@ -14767,6 +14862,10 @@ and {{select_variables}}, and the models of {{replicate_inclusion}} and {{replic
 to see how much a result varies, use another seed. Without a seed, models differ from run to run.
 <!-- end only -->
 
+<!-- part more-reproducibility -->
+Without a number of chains a model has a chain per thread, so a seeded result is then reproducible for a given number of threads but differs between numbers of threads. Results for a given seed can differ between versions, as some changed how random numbers are drawn; since version 2.2.0 a model with a given seed is the same on every platform.
+<!-- end part -->
+
 <!-- only stata -->
 <!-- smcl: {marker classification}{...} -->
 <!-- end only -->
@@ -16583,6 +16682,10 @@ check_calibration, seed(1) threads(`threads') name(calibration_pima) nolog
 <!-- end only -->
 The figure has the observed share of "No" in ten groups of subjects with similar out-of-fold probabilities, with 95% intervals. A calibrated model follows the dashed line.
 
+<!-- part more-features-for-classification -->
+**More about these models.** The log loss or the misclassification rate can choose the hyperparameters instead of the Brier score ({{arg loss_function}}). The misclassification rate ignores how good the predicted probabilities are and, rounded to three decimals, often ties across the grid. With a fixed $k$ the grid for $k$ is $\{0.5, 1, 2\}$: a smaller $k$ shrinks the probabilities less toward the middle, and in our benchmarks this grid lowered the Brier score on held-out data by up to 16%. Before the threshold was raised, 34.9% of the true "Yes" were predicted as "No"; with 0.7 it is 11.0%.
+<!-- end part -->
+
 <!-- only swift -->
 ### More than two classes
 <!-- end only -->
@@ -18253,6 +18356,10 @@ Bias (its standard error in parentheses) and RMSE are those of the average effec
 that interval excludes 0 (for no effect, that is an error). Each row is an average over 12 settings of 100 simulated data sets, run in R on the same
 engine: a randomized, a confounded and a targeted treatment, 200 or 500 records, 5 or 20 covariates (`calibration/causal/small_effects/` in the
 repository).
+
+<!-- part more-causal-effects -->
+Since version 2.4.0 there is a middle way for observational studies with many covariates of which few matter: with {{arg sparse_covariates_only}} the sparse prior is used for the covariates, while the treatment and the propensity score keep a fixed share of the splits. In simulations with a numeric response this lowered the RMSE of the average effect by 5 to 7% with 5 and 20 covariates and by about 20% with 100, at a similar coverage. It gained little in randomized trials with few covariates, next to nothing for binary responses, and nothing where half of the covariates matter, so it is off by default.
+<!-- end part -->
 
 **Checking the assumptions.** An effect estimated from data that were not randomized rests on three things: units of both kinds that can be compared, covariates that the adjustment balances, and no unmeasured confounder. {{check_causal_assumptions}} looks at the first two, and says for the third, which no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of the average effect (ATE), and the observed covariates as benchmarks:
 
@@ -20659,6 +20766,10 @@ $E(y \mid \mathbf{x})$ with its credible interval; the prediction interval of a 
 `positive` gives the mean of the positive part.}}
 
 <!-- end only -->
+<!-- part more-responses-with-many-zeros -->
+The prediction interval of a new response starts at zero for both rows, which have a zero with probability 0.745 and 0.192.
+<!-- end part -->
+
 <!-- only swift -->
 ### Prior weights, constraints and missing values
 <!-- end only -->

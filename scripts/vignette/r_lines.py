@@ -16,6 +16,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -121,7 +122,7 @@ def main(command, ref):
             print(f"new in R: line {line}: {code[0] if code else ''}")
         return
     # check: the code of the block that every old reference named is that of a reference now, in every file as often and in the same order; new
-    # references may stand between them (a block of R that the vignettes did not have)
+    # references may stand between them (a block of R that the vignettes did not have), and another order is told, but is no failure
     code_old, code_new = {b[0]: b[1:] for b in old}, {b[0]: b[1:] for b in new}
     moved = {b: a for a, b in lines.items()}
     failures = total = more = 0
@@ -136,8 +137,11 @@ def main(command, ref):
         more += len(now) - len(before)
         rest = iter(kept)
         if not all(any(reference == k for k in rest) for reference in ((form, code_old.get(n)) for form, n in before)):
-            print(f"{path}: the references of commit {ref} do not all name the same code now")
-            failures += 1
+            if Counter((form, code_old.get(n)) for form, n in before) <= Counter(kept):
+                print(f"{path}: every reference of commit {ref} names the same code, but in another order (a section was moved?)")
+            else:
+                print(f"{path}: the references of commit {ref} do not all name the same code now")
+                failures += 1
         total += len(before)
     print(f"{total} references of {len(FILES)} files at {ref}" + (f", {more} more now" if more else "") + ": " + (f"{failures} failures" if failures else "each names the block with the same R code"))
     sys.exit(bool(failures))

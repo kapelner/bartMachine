@@ -16,6 +16,8 @@ The source is Markdown with a few additions, so it still reads as a document on 
     <!-- end only -->            Every line outside such a region is in every language's vignette.
     {{go rust: text}}            inside a paragraph or list item: text for these languages alone (an API name, a clause); the others get nothing
     {{lang}}                     the language's value of the name in LANGUAGES below ("Go", "Rust", "Java")
+    {{arg num_samples}}          R's name of an argument, or {{fn bart_machine_cv}} of a function, in the language's case style, as `code` (vignette_names.json
+                                 first, where a language spells one in another way, under this name)
     <!-- output -->              where the runner puts what the code block above prints (a ```text block, after a blank line in some languages).
                                  assemble carries it over from the current vignette.md when the code above it is unchanged, else writes none:
                                  the runner adds it
@@ -77,6 +79,7 @@ LIST_ITEM = re.compile(r"^(\s*)([-*+]|\d+[.)]) +")
 RISKY = re.compile(r"^([-*+] |\d+[.)] |#|>|\||<|```|\$\$|=+$|-+$)")
 SPAN = re.compile(r"\{\{([a-z]+(?: [a-z]+)*): (.*?)\}\}", re.S)
 VAR = re.compile(r"\{\{(\w+)\}\}")
+STYLED = re.compile(r"\{\{(arg|fn) (\w+)\}\}")
 
 
 def norm(text):
@@ -377,7 +380,21 @@ def tables_as_text(units, kind):
     return out
 
 
+def styled(lang, kind, name):
+    """R's name of an argument or a function in the language's case style"""
+    if name in NAMES.get(lang, {}):
+        return NAMES[lang][name]
+    camel = re.sub(r"_(\w)", lambda m: m[1].upper(), name)
+    pascal = camel[0].upper() + camel[1:]
+    if kind == "arg" and lang == "matlab":
+        return f"`'{pascal}'`"
+    if kind == "arg" and lang == "ruby":
+        return f"`{name}:`"
+    return "`" + (pascal if lang in ("go", "csharp") else camel if lang in ("java", "javascript", "php", "swift", "matlab") else name) + "`"
+
+
 def for_language(lang, text, values):
+    text = STYLED.sub(lambda m: styled(lang, m[1], m[2]), text)
     def value(m):
         if m[1] not in values:
             sys.exit(f"{{{{{m[1]}}}}} has no value for {lang}: add it to {NAMES_FILE.name}")
