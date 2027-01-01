@@ -79,17 +79,20 @@ jobs:
           extra-packages: |
             any::bartMachineJARs
             any::bartMachine
-            ${{ matrix.package == 'IntegratedLearner' && 'bioc' || 'any' }}::${{ matrix.package }}
+            any::${{ matrix.package == 'IntegratedLearner' && 'SuperLearner' || matrix.package }}
+            any::BiocManager
 
       # and those in LinkingTo, which a binary does not need but its sources do
       - name: Suggested packages, as far as they can be had
         run: |
           package <- Sys.getenv("PACKAGE")
-          if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager")
           db <- available.packages(repos = c("https://cloud.r-project.org", BiocManager::repositories()[c("BioCsoft", "BioCann", "BioCexp")]))
-          wanted <- setdiff(intersect(tools::package_dependencies(package, db, which = c("LinkingTo", "Suggests"))[[1]], rownames(db)), "bartMachine")
+          bioc <- package == "IntegratedLearner"  # pak does not find it, so BiocManager installs what it needs
+          which <- c("LinkingTo", "Suggests", if (bioc) "Imports")
+          wanted <- setdiff(intersect(tools::package_dependencies(package, db, which = which)[[1]], rownames(db)), c("bartMachine", rownames(installed.packages())))
+          if (bioc) BiocManager::install(wanted, ask = FALSE, update = FALSE, Ncpus = 4)
           if (!requireNamespace("pak", quietly = TRUE)) install.packages("pak")
-          ok <- tryCatch({ pak::pkg_install(wanted, upgrade = FALSE, ask = FALSE); TRUE }, error = function(e) { message(conditionMessage(e)); FALSE })
+          ok <- bioc || tryCatch({ pak::pkg_install(wanted, upgrade = FALSE, ask = FALSE); TRUE }, error = function(e) { message(conditionMessage(e)); FALSE })
           if (!ok) for (one in wanted) try(pak::pkg_install(one, upgrade = FALSE, ask = FALSE))
           cat("Not installed:", setdiff(wanted, rownames(installed.packages())), "\n")
         shell: Rscript {0}
