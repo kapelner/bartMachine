@@ -4,6 +4,7 @@
 #include "bart_least_squares.h"
 #include "bart_math.h"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace bart {

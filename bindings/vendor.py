@@ -3,12 +3,11 @@
 
     python3 bindings/vendor.py DEST [--check]
 
-DEST gets src/ (the engine), cpp/ and c/ (the two interfaces), include/ (the used headers of Eigen and Boost, and xoshiro.h),
+DEST gets src/ (the engine), cpp/ and c/ (the two interfaces), include/ (the used headers of Boost, and xoshiro.h),
 CMakeLists.txt (targets bart_cpp and bart), VERSION and LICENSES. --check compiles it afterwards. Nothing in DEST is edited by hand or committed.
 
-Only the files that the compiler opens are copied: Eigen/Core (MPL 2.0), Boost.Random and what it includes (BSL 1.0), and
-xoshiro.h, which its authors dedicated to the public domain. The rest of the R package dqrng is under the AGPL, so nothing else of it may be
-copied: the mystdint.h that xoshiro.h includes is written here.
+Only the files that the compiler opens are copied: Boost.Random and what it includes (BSL 1.0), and xoshiro.h, which its authors
+dedicated to the public domain. The rest of the R package dqrng is under the AGPL, so nothing else of it may be copied: the mystdint.h that xoshiro.h includes is written here.
 
 LICENSES is a copy of bindings/LICENSES, the one file with the full texts of all the licenses, which every package ships, as source code or compiled.
 check_licenses() stops if a copied file has a license that is not in it. A DEST beside a pyproject.toml also gets LICENSES_WHEELS, for the
@@ -30,11 +29,6 @@ LICENSES_WHEELS = ROOT / "bindings" / "LICENSES_WHEELS"
 LICENSE_HASHES = {
     "fdlibm: the notice of Sun Microsystems": "d5c97f9ac39cdb9f",
     "incbeta by Lewis Van Winkle: zlib License": "00ea798ba0fae0e1",
-    "Eigen: Mozilla Public License 2.0": "ddbad8f9ca559096",
-    "Eigen, interfaces to Intel MKL": "e4db6649c4a4d6f8",
-    "Eigen, interface to LAPACK": "194c00c78f601250",
-    "Eigen, conversions in arch/Default/Half.h": "0ea370ebfa5f3384",
-    "Eigen, arch/Default/BFloat16.h: Apache License 2.0": "c53a94202431a964",
     "Boost: Boost Software License 1.0": "a796d5730b603370",
     "DejaVu Sans, the font in cpp/bart_font.h": "311c66cbfd405fef",
     "Apache License 2.0": "0ffddef9e48f8a09",
@@ -55,7 +49,7 @@ LICENSE_HASHES_WHEELS = {
 }
 # what a file of others says of its license, when it names one whose text is in LICENSES, or CC0 (the last), which asks for nothing
 KNOWN_LICENSES = (
-    "Mozilla Public License v. 2.0", "Boost Software License, Version 1.0", "Apache License, Version 2.0",
+    "Boost Software License, Version 1.0",
     "This notice may not be removed or altered from any source distribution",  # zlib License: incbeta
     "dedicated all copyright and related and neighboring rights to this software to the public domain",
 )
@@ -65,11 +59,11 @@ def include_dirs():
     given = os.environ.get("BART_INCLUDE_DIRS")
     if given:
         return [Path(d) for d in given.split(";")]
-    code = "cat(vapply(c('RcppEigen', 'BH', 'dqrng'), function(p) system.file('include', package = p), ''), sep = ';')"
+    code = "cat(vapply(c('BH', 'dqrng'), function(p) system.file('include', package = p), ''), sep = ';')"
     out = subprocess.run(["Rscript", "-e", code], capture_output=True, text=True, check=True).stdout
     dirs = [d for d in out.split(";") if d]
-    if len(dirs) != 3:
-        sys.exit("set BART_INCLUDE_DIRS=<dir of Eigen>;<dir of boost>;<dir of xoshiro.h>, or install the R packages RcppEigen, BH and dqrng")
+    if len(dirs) != 2:
+        sys.exit("set BART_INCLUDE_DIRS=<dir of boost>;<dir of xoshiro.h>, or install the R packages BH and dqrng")
     return [Path(d) for d in dirs]
 
 
@@ -124,14 +118,14 @@ def check_licenses(dest):
             if notice not in text:
                 sys.exit(f"{name} has a license that is not in bindings/LICENSES: {notice[:80]}...")
             for line in raw.splitlines():
-                if re.search(r"copyright (\(c\)|©|\d)", line, re.I) and "Mozilla" not in says and words(line) not in text:
+                if re.search(r"copyright (\(c\)|©|\d)", line, re.I) and words(line) not in text:
                     sys.exit(f"{name}: bindings/LICENSES lacks the line \"{words(line)}\"")
         if known or name == "include/mystdint.h":
             continue
         if re.search(r"licen[cs]e|copyright|\(c\) ?\d|public domain|permission to", says, re.I):
             sys.exit(f"{name} has a license or an owner that bindings/vendor.py does not know: add it to bindings/LICENSES and KNOWN_LICENSES")
-        # a few headers of Eigen say nothing: Eigen's license holds for them. A new project must say its license
-        if name.startswith("include/") and not name.startswith("include/Eigen/"):
+        # a header of others must say its license
+        if name.startswith("include/"):
             sys.exit(f"{name} does not say its license")
 
 
@@ -158,7 +152,7 @@ def main():
 
     dirs = include_dirs()
     used = set()
-    # every vector extension and platform has headers of its own, so whole directories of Eigen's core are taken, and Boost's platform files
+    # every platform has headers of its own, so Boost's platform files are all taken
     flags = [f"-I{d}" for d in dirs] + [f"-I{SRC}"]
     for f in sources:
         out = subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-M", *flags, str(f)], capture_output=True, text=True, check=True).stdout
@@ -169,17 +163,15 @@ def main():
             f = f.resolve()
             if f.name == "mystdint.h":
                 continue
-            if d == dirs[2].resolve() and f.is_relative_to(d) and f.name != "xoshiro.h":
+            if d == dirs[1].resolve() and f.is_relative_to(d) and f.name != "xoshiro.h":
                 sys.exit(f"{f} is a part of dqrng (AGPL) and must not be copied")
             if f.is_relative_to(d):
                 to = dest / "include" / f.relative_to(d)
                 to.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(f, to)
     (dest / "include" / "mystdint.h").write_text("// for xoshiro.h\n#include <cstdint>\n")
-    shutil.copytree(dirs[0] / "Eigen" / "src" / "Core", dest / "include" / "Eigen" / "src" / "Core", dirs_exist_ok=True)
-    shutil.copytree(dirs[0] / "Eigen" / "src" / "misc", dest / "include" / "Eigen" / "src" / "misc", dirs_exist_ok=True)
     for part in ("config", "predef"):
-        shutil.copytree(dirs[1] / "boost" / part, dest / "include" / "boost" / part, dirs_exist_ok=True)
+        shutil.copytree(dirs[0] / "boost" / part, dest / "include" / "boost" / part, dirs_exist_ok=True)
 
     (dest / "VERSION").write_text(version + "\n")
     (dest / "CMakeLists.txt").write_text(CMAKE.replace("@VERSION@", version))

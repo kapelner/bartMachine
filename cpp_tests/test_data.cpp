@@ -6,6 +6,7 @@
 #include "catch_amalgamated.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <set>
 
 TEST_CASE("the ranks of the predictors") {

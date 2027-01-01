@@ -5,7 +5,7 @@
 # excess of the best recorded point, as in analyze.R, averaged over repeats, replicates and then problems.
 a <- commandArgs(TRUE); repeats <- if (length(a) > 1) as.integer(a[2]) else 20
 root <- normalizePath("."); lib <- file.path(root, "build", "cpp", "libcore.a"); stopifnot(file.exists(lib))
-Sys.setenv(PKG_CXXFLAGS = paste0("-I", root, "/R/src -I", system.file("include", package = "RcppEigen"), " -I", system.file("include", package = "dqrng"),
+Sys.setenv(PKG_CXXFLAGS = paste0("-I", root, "/R/src -I", system.file("include", package = "dqrng"),
   " -I", system.file("include", package = "BH"), " -fopenmp"), PKG_LIBS = paste(lib, "-fopenmp"))
 Rcpp::sourceCpp("calibration/cv_grid_study/replay_search.cpp")
 res <- lapply(list.files(a[1], "\\.rds$", full.names = TRUE), readRDS)

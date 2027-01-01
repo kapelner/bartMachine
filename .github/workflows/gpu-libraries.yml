@@ -237,7 +237,7 @@ jobs:
         with:
           r-version: ${{ matrix.r }}
           use-public-rspm: true
-      - run: install.packages(c("Rcpp", "RcppEigen", "dqrng", "BH", "ggplot2", "checkmate", "matrixStats"))
+      - run: install.packages(c("Rcpp", "dqrng", "BH", "ggplot2", "checkmate", "matrixStats"))
         shell: Rscript {0}
       - name: build it, and install the result as a user does
         run: |

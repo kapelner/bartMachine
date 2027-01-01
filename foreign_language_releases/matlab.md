@@ -76,7 +76,7 @@ Three findings shape the plan:
 
 ### What the script does for MATLAB and Octave
 
-`ready_releases.sh matlab` copies the engine into `matlab/engine` (`bindings/vendor.py`, which needs python3, g++ and R with RcppEigen, BH and
+`ready_releases.sh matlab` copies the engine into `matlab/engine` (`bindings/vendor.py`, which needs python3, g++ and R with BH and
 dqrng, or `BART_INCLUDE_DIRS`: see the top of `bindings/vendor.py`; the engine is git-ignored and must be inside the toolbox), runs `make` in
 MATLAB, runs `package_toolbox` into `temp_install/matlab/out/` for both builds, and fails if the sources-only one lists a MEX file. Because
 `package_toolbox.m` lists the files one by one, the MEX file just built and any object files stay out of the toolbox without being deleted
@@ -185,7 +185,6 @@ posted directly", and adds it to what is uploaded; other licences are allowed on
 | Part | Licence, as its files state it |
 |---|---|
 | the toolbox and the engine (`LICENSE`) | MIT, (c) Adam Kapelner |
-| `engine/include/Eigen` | MPL 2.0; ten files (`*_BLAS.h`, `Assign_MKL.h`, `MKL_support.h`) and `misc/lapacke.h` BSD 3-clause, Intel; `Default/BFloat16.h` Apache 2.0; parts of `Default/Half.h` a BSD-style licence, Fabian Giesen |
 | `engine/include/boost` | Boost Software License 1.0 |
 | `engine/include/xoshiro.h` | public domain (CC0 1.0) |
 | `engine/cpp/bart_font.h` (glyphs of DejaVu Sans) | the licence of DejaVu Sans (Bitstream Vera and Arev; DejaVu's changes public domain), in `engine/LICENSES` |
