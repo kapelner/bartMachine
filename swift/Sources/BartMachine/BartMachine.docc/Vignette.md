@@ -1158,6 +1158,10 @@ let naturalValues = try natural.summaryValues().values
 print(String(format: "rhat %.6e, sampling_error %.6e", try naturalValues.scalar("rhat"), try naturalValues.scalar("sampling_error")))
 ```
 
+```text
+rhat 1.009105e+00, sampling_error 7.623546e-06
+```
+
 `bartMachineProgress` also returns these numbers. `bartMachineWatch` plots the draws of σ² so far and renews the plot every five seconds until the
 build has ended; your function gets each plot, here to save it:
 
@@ -1213,6 +1217,11 @@ print("draws rhat ess_bulk rmse_train")
 print(String(format: " %d %.2f  %.2f      %.3f", natural.numDraws, sigsq.rhat, sigsq.essBulk, try naturalValues.scalar("rmse")))
 ```
 
+```text
+draws rhat ess_bulk rmse_train
+ 4000 1.00  1187.91      0.059
+```
+
 When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an R̂ of 1.02 and an effective sample size of 314, and the same
 error in the training data. So its intervals are a little less precise. How many draws there are at a manual stop depends on how fast the computer is
 and on when you stop, so this page does not print them. But a stopped model is not lost to reproducibility: it is exactly the one that a run with that
@@ -1224,6 +1233,10 @@ var shorter = longChains
 (shorter.numSamples, shorter.numChains) = (manual.numDraws, manual.numChains)
 let again = try Bart.bartMachine(x, .numeric(y), options: shorter, run: run)
 print(try again.predict(x) == manual.predict(x))
+```
+
+```text
+true
 ```
 
 Four more things are good to know:
@@ -2090,10 +2103,18 @@ let linearPart = try mixed.getLinearPart()
 print(rounded(6, Report.quantiles(try linearPart.vector("beta"), [0.025, 0.5, 0.975])))
 ```
 
+```text
+2.82231 2.975146 3.119302
+```
+
 <!-- R: 2936 -->
 ```swift
 let trueIntercepts = try Frame.read(data.appendingPathComponent("random_intercepts_groups.csv")).numbers("intercept")
 print(Report.round(correlation(trueIntercepts, try linearPart.matrix("random_intercepts").columnMeans()), 3))
+```
+
+```text
+1
 ```
 
 The true slope is 3, and the second number is the correlation of the estimated with the true intercepts. The same works for classification, where the
@@ -2120,6 +2141,11 @@ print("aft  ", rounded(2, try aft.predict(threeRows).vector("mean")))
 print("naive", rounded(2, try naive.predict(threeRows)))
 ```
 
+```text
+aft   1.11 2.03 2.8
+naive 1.12 1.85 2.29
+```
+
 `bartMachineAftSurvival` gives the survival curves of such a model with the summaries of *Survival times*. In every posterior draw the log-time is
 normal with the draw's mean f(x) and standard deviation σ, so S(t | x) is the mean over the draws of 1 - Φ((log t - f(x))/σ), the median survival time
 of a draw is exp(f(x)), and the restricted mean survival time is the area under S (computed by the trapezoid rule on the given times). The
@@ -2134,11 +2160,24 @@ for i in 0..<3 {
 }
 ```
 
+```text
+0.058 0 0 0
+0.907 0.192 0.001 0
+1 0.94 0.273 0.003
+```
+
 and the median survival times with their intervals:
 
 <!-- R: 3001 -->
 ```swift
 printRounded(6, ["estimate", "lower", "upper"], try ["median_estimate", "median_lower", "median_upper"].map { try aftCurves.vector($0) })
+```
+
+```text
+  estimate      lower      upper
+  3.049146   2.490416   3.664041
+  7.581713   6.354699   9.220342
+ 16.441463  13.348138  20.547744
 ```
 
 The true median survival times are exp(1.2) = 3.3, exp(2) = 7.4 and exp(2.8) = 16.4.
@@ -2164,12 +2203,23 @@ let noisyRows = try DataTable(rows: [[0.5, 0.1], [0.5, 0.5], [0.5, 0.9]], names:
 print(rounded(2, try noisyModel.bartMachineGetSdPosterior(noisyRows).rowMeans))
 ```
 
+```text
+0.16 0.6 0.96
+```
+
 and the prediction intervals there:
 
 <!-- R: 3044 -->
 ```swift
 let ofNoisy = try noisyModel.predict(noisyRows)
 printRounded(2, ["pi_lower", "pi_upper"], [try ofNoisy.vector("prediction_lower"), try ofNoisy.vector("prediction_upper")])
+```
+
+```text
+  pi_lower   pi_upper
+       1.5       2.73
+      0.83       3.45
+      0.16       4.13
 ```
 
 The true standard deviations are 0.2, 0.6 and 1.0.
@@ -2208,6 +2258,10 @@ let hetError = try Bart.regressionErrors(trueMean, try hetTest.vector("mean")).r
 print("plain \(Report.round(plainError, 3)), heteroskedastic \(Report.round(hetError, 3))")
 ```
 
+```text
+plain 0.504, heteroskedastic 0.302
+```
+
 and its 95% prediction intervals hold near 95% of new responses wherever they are, while those of the model with one σ² hold all of them where the
 noise is low and 0.711 where it is high (the three groups of new rows have the lowest, the middle and the highest third of the standard deviations):
 
@@ -2224,6 +2278,12 @@ print("plain          ", coverage(try plain.calcPredictionIntervals(xGrowingTest
 print("heteroskedastic", coverage(Intervals(lower: try hetTest.vector("prediction_lower"), upper: try hetTest.vector("prediction_upper"))))
 ```
 
+```text
+                low   middle high
+plain           1 0.992 0.711
+heteroskedastic 0.946 0.973 0.906
+```
+
 **The tests on these data.** The three tests of `checkAssumptionHomoskedasticity` are described, with their error rates, in *Constant variance*. On
 the data of the example, all three reject constant variance, the BART test with the smallest p-value that 50 permutations allow:
 
@@ -2232,12 +2292,26 @@ the data of the example, all three reject constant variance, the BART test with 
 printTests(try plain.checkAssumptionHomoskedasticity(training: xGrowing, seed: 6, run: run))
 ```
 
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan    98.6986820   3 2.959951e-21  500
+           white    74.8543705   2 5.566471e-17  500
+            bart     0.5242429  NA 1.960784e-02  500
+```
+
 and with the same predictors and constant noise none does:
 
 <!-- R: 3158 -->
 ```swift
 let plainFlat = try Bart.bartMachine(xGrowing, .numeric(growing.numbers("y_flat")), options: chainOf(6), run: run)
 printTests(try plainFlat.checkAssumptionHomoskedasticity(training: xGrowing, seed: 6, run: run))
+```
+
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan     1.1065051   3    0.7755040  500
+           white     2.0114700   2    0.3657757  500
+            bart     0.1661536  NA    0.5098039  500
 ```
 
 ### Transforming the response
@@ -2305,6 +2379,13 @@ func truth(_ p: Double) -> [Double] { [0.1, 0.5, 0.9].map { 4 * $0 - (0.5 + $0) 
 printRounded(2, ["q05", "true_q05", "q95", "true_q95"], [try q05.predict(threeRows).vector("mean"), truth(0.05), try q95.predict(threeRows).vector("mean"), truth(0.95)])
 ```
 
+```text
+       q05   true_q05        q95   true_q95
+       0.5       0.43       2.25        2.2
+      2.18       2.05       4.38          5
+      3.92       3.67       6.77       7.79
+```
+
 The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the lower
 and above the upper one:
 
@@ -2313,6 +2394,10 @@ and above the upper one:
 let ySkewFresh = fresh.numbers("y_skew"), freshRows = Array(0..<fresh.rowCount)
 let lowEnd = try q05.predict(xFresh).vector("mean"), highEnd = try q95.predict(xFresh).vector("mean")
 print("below", Report.round(share(freshRows) { ySkewFresh[$0] < lowEnd[$0] }, 3), "above", Report.round(share(freshRows) { ySkewFresh[$0] > highEnd[$0] }, 3))
+```
+
+```text
+below 0.087 above 0.079
 ```
 
 About 8.7% of the responses are below the lower end and 7.9% above the upper one instead of 5%, so the interval contains 83% of them, not 90%. With
@@ -2342,6 +2427,15 @@ let band = try density.matrix("intervals")
 printRounded(3, ["error", "truth", "estimate", "ci_lower", "ci_upper"], [errorsAt, trueDensity, try density.vector("density"), band.column(0), band.column(1)])
 ```
 
+```text
+     error      truth   estimate   ci_lower   ci_upper
+      -1.5          0      0.016      0.005       0.03
+     -0.75      0.779      0.594      0.506      0.691
+         0      0.368      0.404      0.308      0.512
+         1      0.135      0.126      0.092      0.159
+         3      0.018      0.019      0.011      0.027
+```
+
 We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
 intervals:
 
@@ -2355,6 +2449,12 @@ func misses(_ ends: Intervals) -> String {
 print("          below above")
 print("any shape", misses(Intervals(lower: try ofShape.vector("prediction_lower"), upper: try ofShape.vector("prediction_upper"))))
 print("normal   ", misses(try normalErrors.calcPredictionIntervals(xFresh)))
+```
+
+```text
+          below above
+any shape 0.008 0.02
+normal    0 0.046
 ```
 
 The estimate follows the skewed density, smoothed where the true one jumps from 0 to its peak at -1. The 95% prediction intervals of both models
@@ -2381,9 +2481,20 @@ let expectedColumns = try ["mean", "lower", "upper", "pi_lower", "pi_upper", "pr
 printRounded(2, ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"], [[exp(1.1), exp(1.5), 4 * exp(1.9)]] + expectedColumns)
 ```
 
+```text
+     truth      y_hat   ci_lower   ci_upper   pi_lower   pi_upper  prob_zero
+         3        3.1       2.17       4.15          0         10       0.15
+      4.48       4.77       3.46       6.13          0         15       0.08
+     26.74      37.74      24.28      54.91          4        109          0
+```
+
 <!-- R: 3349 -->
 ```swift
 print(rounded(2, Report.quantiles(try visitModel.summaryValues().vector("dispersion"), [0.025, 0.5, 0.975])))
+```
+
+```text
+1.85 2.18 2.55
 ```
 
 `y_hat` is the expected count at the given exposure, with its credible interval; `pi_lower` and `pi_upper` are the ends of the prediction interval of
@@ -2809,6 +2920,13 @@ let ofThree = try mcSequential.predict(try irisTest.rows([0, 19, 39]).without("S
 printRounded(3, mcSequential.classLabels, (0..<3).map { ofThree.column($0) })
 ```
 
+```text
+    setosa versicolor  virginica
+     0.965      0.033      0.002
+     0.026      0.907      0.066
+     0.007      0.113       0.88
+```
+
 and the share of misclassified test rows, the multiclass Brier score and the log loss:
 
 <!-- R: 3929 -->
@@ -2818,6 +2936,11 @@ func printTestErrors(_ model: MulticlassModel) throws {
     printRounded(3, ["error", "brier", "log_loss"], [try e.vector("misclassified"), try e.vector("brier"), try e.vector("log_loss")])
 }
 try printTestErrors(mcSequential)
+```
+
+```text
+     error      brier   log_loss
+      0.04      0.065      0.158
 ```
 
 With `probit_independent` the same split gives misclassification 0.040, Brier score 0.068 and log loss 0.166, and with `probit` 0.040, 0.058 and
@@ -2837,6 +2960,11 @@ for the logarithm of each fₖ. It treats all classes alike and needs no integra
 var logLinear = MulticlassOptions()
 logLinear.multiclassMethod = .logit
 try printTestErrors(try Bart.bartMachineMulticlass(xIris, species, options: chainOf(1), multiclassOptions: logLinear, run: run))
+```
+
+```text
+     error      brier   log_loss
+      0.04      0.059      0.135
 ```
 
 In the calibration study it had a lower log loss than the default on five of the seven real data sets, but was slightly worse in six of seven
@@ -2859,6 +2987,14 @@ let irisStats = try Bart.bartMachineMulticlassCV(xIris, species, options: chainO
 printRounded(3, ["k", "num_trees", "brier", "log_loss"], try ["k", "num_trees", "brier_score", "log_loss"].map { try irisStats.vector($0) })
 ```
 
+```text
+         k  num_trees      brier   log_loss
+         1         20      0.091      0.173
+         1         50      0.093      0.178
+         2         20      0.103      0.221
+         2         50      0.115      0.242
+```
+
 The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
 
 <!-- R: 4008 -->
@@ -2869,12 +3005,23 @@ let averages = try mcDefault.pdPlot(xIris, j: "Petal.Length", values: petalLengt
 printRounded(3, mcDefault.classLabels, mcDefault.classLabels.map { averages[$0]!.rowMeans })
 ```
 
+```text
+    setosa versicolor  virginica
+     0.501      0.355      0.143
+     0.259      0.495      0.245
+     0.168      0.168      0.664
+```
+
 And the p-value of the test of the petal width:
 
 <!-- R: 4021 -->
 ```swift
 let widthTest = try MulticlassModel.covImportanceTest(xIris, species, options: chainOf(1), covariates: ["Petal.Width"], numPermutations: 20, run: run)
 print(Report.round(widthTest.pValue, 8))
+```
+
+```text
+0.04761905
 ```
 
 All 20 models with the petal width permuted fit the training data worse than the model (the smallest possible p-value with 20 permutations, 1/21).
@@ -2903,11 +3050,21 @@ let levelProbs = try ordinal.predict(try DataTable(rows: [[0.1, 0.5], [0.9, 0.5]
 printRounded(3, gradeLevels, (0..<4).map { levelProbs.column($0) })
 ```
 
+```text
+      poor       fair       good  excellent
+      0.44      0.364      0.166       0.03
+      0.01      0.082       0.29      0.618
+```
+
 The posterior means of the cutpoints, which `getCutpoints` gives:
 
 <!-- R: 4075 -->
 ```swift
 print(rounded(2, try ordinal.getCutpoints().columnMeans()))
+```
+
+```text
+0 1.05 2.12
 ```
 
 
@@ -3103,6 +3260,15 @@ for i in 0..<3 {
 }
 ```
 
+```text
+n = 500 (263 treated), overlap rule "sd" flags 33 units
+
+ estimand estimate      sd lower_95 upper_95   n
+      ATE    1.283 0.09757    1.094    1.473 500
+      ATT    1.302 0.10416    1.094    1.506 263
+      ATC    1.261 0.11016    1.054     1.48 237
+```
+
 The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the
 average effect:
 
@@ -3117,12 +3283,20 @@ let forest = try Bart.bartMachineBcf(try bcfData.without("propensity", "z", "y")
 print(rounded(2, Report.quantiles(try forest.summaryValues().vector("ate_draws"), [0.025, 0.5, 0.975])))
 ```
 
+```text
+1.87 1.96 2.05
+```
+
 `bcfEffects` gives the effects at new rows:
 
 <!-- R: 4299 -->
 ```swift
 let bcfRows = try DataTable(rows: [[0.5, 0.1], [0.5, 0.9]], names: ["x1", "x2"])
 print(rounded(2, try forest.bcfEffects(bcfRows, propensity: [0.5, 0.5]).vector("cate_mean")))
+```
+
+```text
+1 2.75
 ```
 
 The true average effect over the rows is about 2, and the true effects at the two new rows are 1.2 and 2.8.
@@ -4128,6 +4302,10 @@ let received = try BartModel(contentsOf: shared)  // the file of bart_machine_sa
 print(try received.predict(try Frame.read(xNew).table()).map { Report.round($0, 6) }.joined(separator: " "))
 try FileManager.default.removeItem(at: shared)
 try FileManager.default.removeItem(at: xNew)
+```
+
+```text
+11.786411 22.810381 17.655042 4.929971
 ```
 
 
