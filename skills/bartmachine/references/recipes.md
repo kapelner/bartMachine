@@ -1,4 +1,4 @@
-# bartMachine recipes (2.1.0 and later; recipes 10-13, quiet mode, summary()'s list and tidy()/glance() need 2.3.0, recipes 14-16 and multiclass_method = "logit" 2.4.0)
+# bartMachine recipes (2.1.0 and later; recipes 10-13, quiet mode, summary()'s list and tidy()/glance() need 2.3.0, recipes 14-17 and multiclass_method = "logit" 2.4.0)
 
 Each block runs as written, in order, in one R session. `scripts/dev/check_skill_recipes.R` runs them all, so they can't go
 out of date without someone noticing. The data are small so that each block takes seconds. Real analyses use the defaults
@@ -247,4 +247,25 @@ difference <- attr(a, "pointwise") - attr(b, "pointwise")
 c(difference = sum(difference), se = sqrt(length(difference)) * sd(difference))    # within about 2 se of 0: no difference to speak of
 check_survival_predictions(surv, seed = 1, plot = FALSE)  # concordance, Brier score against that of Kaplan-Meier, observed and expected events by risk group
 check_causal_assumptions(causal, seed = 1, plot = FALSE)  # overlap, balance of the covariates, and how strong a confounder would explain the effect away
+```
+
+## 17. Building in the background: progress, and stopping early (2.4.0)
+
+For a fit of minutes or hours: `wait = FALSE` gives a build at once, threads of the engine work on it, and R goes on. The model is the one that waiting
+gives. After `bart_machine_stop()` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and
+`bart_machine_wait()` fails. `bartMachineCV()` and every `bart_machine_*()` function that builds a model take it too. Here 1,000,000 draws are asked
+for, and the build is stopped once there are 1,000.
+
+```r
+build <- bartMachine(X[train, ], y[train], num_samples = 1e6, num_chains = 2, seed = 1, wait = FALSE)
+while (bart_machine_progress(build, verbose = FALSE, convergence = FALSE)$num_samples_completed < 1000) {   # without the convergence, which takes longer
+  Sys.sleep(0.01)                                         # or other work
+}
+build                                                     # how far it is, as text
+now <- bart_machine_progress(build, verbose = FALSE)      # also time_remaining_estimate (minutes), done
+now$progress
+now$convergence$diagnostics                               # R-hat of f(x) and sigma^2 of the draws so far; bart_machine_watch(build) plots them
+bart_machine_stop(build, verbose = FALSE)                 # enough; leave it out for all draws
+early <- bart_machine_wait(build)                         # waits for the end, and gives the model
+stopifnot(early$num_iterations_after_burn_in < 1e6, length(predict(early, X[test, ])) == length(test))
 ```

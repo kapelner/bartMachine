@@ -27,7 +27,8 @@ ref_url <- function(fun) { t <- topic_of(fun); if (is.na(t)) site else paste0(si
 core <- c("set_bart_machine_num_cores", "bartMachine", "bartMachineCV", "predict.bartMachine", "calc_credible_intervals",
           "calc_prediction_intervals", "bart_machine_convergence_diagnostics", "investigate_var_importance",
           "var_selection_by_permute", "cov_importance_test", "pd_plot", "k_fold_cv", "bart_machine_save", "bart_machine_load",
-          "bart_machine_causal", "bart_machine_survival", "bart_machine_competing_risks", "bart_machine_hurdle")
+          "bart_machine_causal", "bart_machine_survival", "bart_machine_competing_risks", "bart_machine_hurdle", "bart_machine_count",
+          "check_calibration", "bart_machine_progress")
 core <- core[core %in% exports | core == "predict.bartMachine"]
 others <- setdiff(sort(exports), core)
 
@@ -48,8 +49,8 @@ languages <- if (file.exists(languages_md)) {
     vapply(cells, function(x) sprintf("- %s: `%s`, %s", x[1], gsub("`", "", x[2]), x[3]), ""), "",
     sprintf("- [What each language can do, and its names for R's functions and arguments](%sbindings/LANGUAGES.md)", repo), "",
     "## For agents", "",
-    sprintf("- [Agent Skill with tested recipes](%sskills/bartmachine/SKILL.md)", repo),
-    sprintf("- [MCP server](%smcp/README.md), started by `Rscript -e \"bartMachine::mcp_serve()\"`: fits, predictions with intervals, causal, survival and hurdle models as tools, for assistants that don't write code", repo), "")
+    sprintf("- [Agent Skill with tested recipes for R and the 13 other languages](%sskills/bartmachine/SKILL.md)", repo),
+    sprintf("- [MCP server](%smcp/README.md), started by `Rscript -e \"bartMachine::mcp_serve()\"`: fits, predictions with intervals, causal, survival, hurdle and count models, and checks of a model as tools, for assistants that don't write code", repo), "")
 } else character()
 llms <- c(
   sprintf("# bartMachine %s", desc[["Version"]]), "",
@@ -58,7 +59,7 @@ llms <- c(
   "- Install from CRAN with `install.packages(\"bartMachine\")`. From version 2.0.0 the engine is C++ (no Java); a compiler is needed only to install from source.",
   "- The package uses one thread unless told otherwise: call `set_bart_machine_num_cores(n)` once per session. With `seed`, results are identical for any number of threads, compiler and platform.",
   "- Pass `seed` to `bartMachine()` for reproducible fits; use `num_chains` > 1 to check convergence with `bart_machine_convergence_diagnostics()`.",
-  "- For classification the response must be a factor with two levels; `predict()` returns the probability of the first level unless `type = \"class\"`.",
+  "- For classification the response must be a factor. With two levels `predict()` returns the probability of the first level, with more a matrix with a column per class, and with `type = \"class\"` the classes.",
   "- Missing predictor values: `use_missing_data = TRUE`, and `missing_indicators = TRUE` when missingness may carry information.",
   "- Argument names changed in 2.1.0 (e.g. `num_samples`, `conf_level`, `num_permutations`); old names still work with a warning until 4.0.0. See the table in llms-full.txt.",
   "- Arguments after `...` must be given by full name.", "",

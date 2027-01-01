@@ -1,4 +1,4 @@
-# bartMachine recipes in Erlang (the `bartmachine` application, 2.3.0)
+# bartMachine recipes in Erlang (the `bartmachine` application, 2.4.0)
 
 The Erlang application runs the engine of R's bartMachine in a NIF: for the same data, options and seed it gives R's numbers bit for bit, and its
 model files are those of R's `bart_machine_save()`. Names follow `bindings/LANGUAGES.md`: R's statistical names as keys of a map of options,
@@ -244,4 +244,27 @@ io:format("~ts~n~ts~n~p~n", [maps:get(text, Simulated), maps:get(text, Regions),
 {ok, OfEffects} = bartmachine:check_causal_assumptions(Causal, X, #{propensity => model}),
 bartmachine:print(OfSurvival), bartmachine:print(OfEffects),                           % overlap, balance, sensitivity to an unobserved confounder
 {ok, _} = bartmachine:figure_png(maps:get(balance, maps:get(figures, OfEffects)), #{}).
+```
+
+## 16. Building in the background: progress, and stopping early
+
+For a fit of minutes or hours: `wait => false` gives a build at once, threads of the engine work on it, and your program goes on. The model is the one that waiting
+gives. After `bart_machine_stop` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and `bart_machine_wait` fails.
+The other functions that build a model have it too. Here 1,000,000 draws are asked for, and the build is stopped once there are 1,000.
+
+```erlang
+{ok, Build} = bartmachine:bart_machine(Xtr, Ytr, #{num_samples => 1000000, num_chains => 2, seed => 1, num_threads => 2, wait => false}),
+Until = fun Loop(Wanted) ->                                                              % without the convergence, which takes longer
+            {ok, #{num_samples_completed := Done}} = bartmachine:bart_machine_progress(Build, #{convergence => false}),
+            Done >= Wanted orelse begin timer:sleep(10), Loop(Wanted) end                % or other work
+        end,
+Until(1000),
+bartmachine:print(Build),                                                                % how far it is, as text
+{ok, #{progress := Share, sampling_error := OfMean}} = bartmachine:bart_machine_progress(Build),    % also time_remaining_estimate (minutes), convergence, done
+io:format("~p ~p~n", [Share, OfMean]),
+ok = bartmachine:bart_machine_stop(Build),                                               % enough; leave it out for all draws
+{ok, Early} = bartmachine:bart_machine_wait(Build),                                      % waits for the end, and gives the model
+{ok, #{num_samples := Kept}} = bartmachine:info(Early),
+{ok, EarlyYhat} = bartmachine:predict(Early, Xte),
+true = Kept > 0 andalso Kept < 1000000 andalso length(EarlyYhat) =:= 50.
 ```
