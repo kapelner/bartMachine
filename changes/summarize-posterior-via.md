@@ -14,3 +14,11 @@
 
 ## ROADMAP
 - Remove the item "`predict()` of a model with `response_transform = "log"` and `heteroskedastic = TRUE` gives the posterior mean of exp(f + s^2 / 2), ...": done.
+- New item for 2.4.0, unless it is done when `vignette-responses-languages` is merged (only that branch has the languages' sections about the model of log(y)): **the passage about `summarize_posterior_via` in the vignettes of the
+  13 other languages.** R's has it. In `bindings/vignette/vignette.src.md`, section "Transforming the response", after the sentence that ends "and its errors are on the scale of $y$ too." (and in `julia/docs/src/vignette.md`):
+  "With {{heteroskedastic}} as well, use {{summarize_via_median}} in both functions (since version 2.4.0; {{summarize_via_mode}} is the third choice): the posterior mean of $\exp(f(\mathbf{x}) + s^2(\mathbf{x}) / 2)$ does not exist then, as the
+  posterior of $s^2(\mathbf{x})$ has a heavy tail, and a few extreme draws can make their average far too large. {{unreliable_means}}, in the results, says at how many rows they do, and with {{verbose}} a warning says so." At the end of the paragraph
+  "More to cross-validate": "{{predict}} and {{cross_validate_all}} can give the median or the mode of the posterior draws instead of their mean ({{summarize_via}}; *Transforming the response*)." New names in `vignette_names.json`, for the median:
+  Python `summarize_posterior_via="median"`, Julia `summarize_posterior_via = :median`, Ruby `summarize_posterior_via: "median"`, JavaScript `summarizePosteriorVia: "median"`, PHP `summarizePosteriorVia: "median"`,
+  Erlang `summarize_posterior_via => median`, Go `PredictVia` and `KFoldCvVia` with `ViaMedian`, Rust `predict_via` and `k_fold_cv_via` with `SummarizePosteriorVia::Median`, Java `SummarizePosteriorVia.MEDIAN`, C# `SummarizePosteriorVia.Median`,
+  Swift `summarizePosteriorVia: .median`, MATLAB `'SummarizePosteriorVia', 'median'`, Stata `summarize_posterior_via(median)`. Then `vignette_source.py assemble`.
