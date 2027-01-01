@@ -1959,7 +1959,7 @@ println(text)
 r_check(3260, text) # hide
 ```
 
-About 7.5% of the responses are beyond each end instead of 5%, so the interval contains 85% of them, not 90%. With 500 rows, two quantiles this
+About 8.7% of the responses are below the lower end and 7.9% above the upper one instead of 5%, so the interval contains 83% of them, not 90%. With 500 rows, two quantiles this
 far out leave the trees only about 25 responses each beyond them. The estimate of a quantile with few responses beyond it, here the upper one, is
 uncertain. Its credible intervals are not automatically calibrated either, because the asymmetric Laplace distribution is a device and not a
 model of the noise (Yang, Wang and He 2016): in our simulation with right-skewed noise (`calibration/quantile_bart/` in the repository) the 95%

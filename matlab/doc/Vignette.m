@@ -1680,12 +1680,13 @@ fprintf('below %.3f, above %.3f\n', beyond);
 check(3260, 'beyond', beyond);
 
 %%
-% About 7.5% of the responses are beyond each end instead of 5%, so the interval contains 85% of them, not 90%. With 500 rows, two quantiles this far
-% out leave the trees only about 25 responses each beyond them. The estimate of a quantile with few responses beyond it, here the upper one, is
-% uncertain. Its credible intervals are not automatically calibrated either, because the asymmetric Laplace distribution is a device and not a model of
-% the noise (Yang, Wang and He 2016): in our simulation with right-skewed noise (|calibration/quantile_bart/| in the repository) the 95% intervals of
-% the 0.95 quantile covered it only 72 to 76% of the time. Models of different quantiles are fitted separately, so their predictions can cross.
-% |bartmachine.kFoldCv| reports the check loss, by which settings can be compared; the default of $k$ is 5 for these models.
+% About 8.7% of the responses are below the lower end and 7.9% above the upper one instead of 5%, so the interval contains 83% of them, not 90%. With
+% 500 rows, two quantiles this far out leave the trees only about 25 responses each beyond them. The estimate of a quantile with few responses beyond
+% it, here the upper one, is uncertain. Its credible intervals are not automatically calibrated either, because the asymmetric Laplace distribution is a
+% device and not a model of the noise (Yang, Wang and He 2016): in our simulation with right-skewed noise (|calibration/quantile_bart/| in the
+% repository) the 95% intervals of the 0.95 quantile covered it only 72 to 76% of the time. Models of different quantiles are fitted separately, so
+% their predictions can cross. |bartmachine.kFoldCv| reports the check loss, by which settings can be compared; the default of $k$ is 5 for these
+% models.
 
 %% Errors of any shape
 % If the shape of the noise is unknown but the same for all rows, |'NonparametricErrors', true| estimates it along with the trees, as a

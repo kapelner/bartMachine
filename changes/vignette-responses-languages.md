@@ -10,6 +10,10 @@
       which now takes what it shares word for word from there. The section on calibration and the references are made from the `.Rnw` (`make_calibration.py`). Left out, and said: installing R's package, bartMan and bartXViz.
       `bindings/vignette/README.md` has the rule that a new section goes into all of them in the same change.
 
+- [x] **The vignette's examples with `rexp()` give the same numbers on every machine.** The last bit of `rexp()` differs between builds of R (fused multiply-add), and the chain of the quantile example ended elsewhere on GitHub.
+      The simulated responses are rounded to 6 decimals, in the vignette and in `export_data.R`; with the draws computed without fused operations, or moved by one unit in the last place either way, the rounded data are
+      bit-identical. The quantile example's numbers and the sentence after it changed.
+
 ## ROADMAP
 - New item, for 2.4.0 or later: what the vignettes of the other languages say and R's does not (see the report of `vignette-responses-languages`), into `R/vignettes/bartMachine.Rnw`.
 - New item, for 2.4.0 or later: `vignette("burn-in")` of R in the other languages' documentation, or as one page of the website for all: 1,500 words of text that hold for every language, and one example of 20 lines (a few values of `num_burn_in` compared by cross-validation) to write in 13 languages.

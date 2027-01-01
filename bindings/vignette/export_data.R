@@ -3,6 +3,8 @@
 # reproduce its numbers. The simulated data are drawn here with R's random numbers exactly as the vignette draws them (the same seeds, in the same
 # order), since no other language has R's generator. Numbers are written with 17 significant digits, so that every language reads the same doubles.
 #
+# What comes from rexp() is rounded to 6 decimals, as in the vignette: its last bit differs between builds of R (fused multiply-add).
+#
 #   Rscript bindings/vignette/export_data.R [library]      (writes bindings/vignette/data/)
 a <- commandArgs(TRUE); if (length(a)) .libPaths(c(a[1], .libPaths()))
 here <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])))
@@ -93,7 +95,8 @@ write(cbind(X, z = z, y = y), "causal.csv")
 set.seed(2)
 n <- 400
 X <- data.frame(x1 = runif(n), x2 = runif(n))
-t1 <- rexp(n, 0.1 * exp(2 * X$x1)); t2 <- rexp(n, 0.1 * exp(2 * X$x2))
+t1 <- round(rexp(n, 0.1 * exp(2 * X$x1)), 6)
+t2 <- round(rexp(n, 0.1 * exp(2 * X$x2)), 6)
 t_censor <- runif(n, 0, 15)
 time <- pmin(t1, t2, t_censor)
 cause <- ifelse(time == t_censor, 0, ifelse(t1 < t2, 1, 2))
@@ -158,12 +161,12 @@ write(cbind(X_test, y = y_test), "growing_noise_test.csv")
 # 500 rows to fit and 5,000 new ones; then visits over different hours. The vignette fits models in between, which leave R's random numbers alone.
 set.seed(11)
 X_skew <- data.frame(x1 = runif(500), x2 = runif(500))
-y_skew <- 4 * X_skew$x1 + (0.5 + X_skew$x1) * rexp(500)
+y_skew <- round(4 * X_skew$x1 + (0.5 + X_skew$x1) * rexp(500), 6)
 X_fresh <- data.frame(x1 = runif(5000), x2 = runif(5000))
-y_fresh <- 4 * X_fresh$x1 + (0.5 + X_fresh$x1) * rexp(5000)
+y_fresh <- round(4 * X_fresh$x1 + (0.5 + X_fresh$x1) * rexp(5000), 6)
 set.seed(12)
-y_exp <- 4 * X_skew$x1 + rexp(500)
-y_exp_fresh <- 4 * X_fresh$x1 + rexp(5000)
+y_exp <- round(4 * X_skew$x1 + rexp(500), 6)
+y_exp_fresh <- round(4 * X_fresh$x1 + rexp(5000), 6)
 write(cbind(X_skew, y_skew = y_skew, y_exp = y_exp), "skewed_train.csv")
 write(cbind(X_fresh, y_skew = y_fresh, y_exp = y_exp_fresh), "skewed_test.csv")
 set.seed(13)
