@@ -2110,6 +2110,10 @@ vsCV := Must(bartmachine.VarSelectionByPermuteCv(ctx, xAll, bartmachine.Values(y
 fmt.Println("best method:", vsCV.BestMethod)
 fmt.Println("important variables:", strings.Join(vsCV.ImportantVarsCV, " "))
 ```
+```text
+best method: local
+important variables: body_style_convertible curb_weight engine_type_ohc fuel_system_mpfi horsepower length peak_rpm width
+```
 <!-- R: 2587 -->
 
 On these data the best approach, as defined by the out-of-sample error, is the local rule. The models on permuted responses are built in parallel and
@@ -2190,6 +2194,10 @@ for _, j := range byWeight[:7] {
 }
 fmt.Println(strings.Join(names, " "))
 fmt.Println(strings.Join(shares, " "))
+```
+```text
+X1 X2 X4 X3 X5 X14 X7
+0.284 0.253 0.158 0.142 0.089 0.007 0.007
 ```
 <!-- R: 2714 -->
 
