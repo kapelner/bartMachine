@@ -370,17 +370,33 @@ nothing # hide
 using BartMachine, Printf
 const ROOT = normpath(joinpath(pkgdir(BartMachine), "..", "bindings", "vignette"))
 const R_OUTPUTS = read(joinpath(ROOT, "r_outputs.txt"), String)
-function r_tokens(line)
+function r_output(line)
     # a line may have a header without code too (the file lists the blocks again): the block is the header followed by code and outputs
     m = match(Regex("^##### line $line \\([^\\n]*\\n(?:(?!^##### line ).)*?\\n----- now\\n(.*?)(?=^##### line |\\z)", "ms"), R_OUTPUTS)
     m === nothing && error("r_outputs.txt has no block at line $line")
-    number_tokens(mask_build_time(m.captures[1]))
+    return String(m.captures[1])
 end
+r_tokens(line) = number_tokens(mask_build_time(r_output(line)))
+# the names in an output of R: its strings (a rule of selection as the package names it, "local"), or the values of a factor
+function r_words(text)
+    strings = [replace(m[1], r"^important_vars_(\w+)_names$" => s"\1") for m in eachmatch(r"\"([^\"]+)\"", text)]
+    factor = match(r"^\[1\] (.*)\nLevels:"m, text)
+    return isempty(strings) && factor !== nothing ? split(factor[1]) : strings
+end
+# the names that a block prints; what stands before a colon is a label
+printed_words(text) = [m.match for m in eachmatch(r"[A-Za-z_]\w*", replace(text, r"^[^:\n]*:"m => ""))]
 # the time of a summary's "built in X secs", which differs from run to run
 mask_build_time(text) = replace(text, r"built in [0-9.]+ (secs|mins)" => "built in TIME")
 # numbers, without the indices of R's vectors and matrices ([1], [1,]) and without the digits in names (X1, M_bore, 3-element)
 number_tokens(text) = [m.match for m in eachmatch(r"(?<![\w.\-])-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w.\-\]])", replace(text, r"\[\d*,?\d*\]" => " "))]
 function r_check(lines, text)
+    if isempty(number_tokens(mask_build_time(text)))  # names, all of R's and in its order, or R's TRUE
+        r = join(r_output.(lines), "\n")
+        strip(text) == "true" && occursin("TRUE", r) && return nothing
+        words = printed_words(text)
+        (isempty(words) || words != r_words(r)) && error("$words are not R's names $(r_words(r)) (R's vignette, line $(lines))")
+        return nothing
+    end
     r = reduce(vcat, [r_tokens(l) for l in lines]; init = String[])
     position = 0
     for t in number_tokens(mask_build_time(text))
@@ -1090,7 +1106,7 @@ the one that a run with that many draws gives.
 again = bart_machine(X, y; num_samples = num_samples(manual), thin = 100, num_chains = num_chains(manual), seed = 1, num_threads)
 same = predict(again, X) == predict(manual, X)
 println(same)
-same || error("the stopped model is not the shorter run") # hide
+r_check(1646, string(same)) # hide
 ```
 
 Four more things are good to know:
@@ -1551,7 +1567,9 @@ iterations and at least 100 draws, as in R:
 vs = var_selection_by_permute(X_all, y_all; num_replicates = 10, num_permutations = 100, num_trees = 20, alpha = 0.05,
     use_missing_data = true, seed = 1, num_chains = 1, num_threads)
 by_inclusion(names) = sort(names; by = n -> -vs.inclusion[findfirst(==(n), vs.features)])
-(local_names = by_inclusion(vs.local_names), global_max = by_inclusion(vs.global_max), global_se = by_inclusion(vs.global_se))
+text = join(("$name: " * join(by_inclusion(rule), " ") for (name, rule) in (("local", vs.local_names), ("global max", vs.global_max), ("global SE", vs.global_se))), "\n")
+println(text)
+r_check([2524, 2534, 2540], text) # hide
 ```
 
 The names are sorted by inclusion proportion, as R lists them. The figure shows the proportions and the cutoffs of the three rules:
@@ -1568,8 +1586,19 @@ fell below the global cutoff more often. With small linear effects the global ru
 implementation (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection,
 which costs power for weak effects, so the local rule is the one to use when weak effects matter.
 
-Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
-cross-validation, and on these data it chooses the local rule. The package has it as [`var_selection_by_permute_cv`](@ref); as it builds many models, this page does not run it.
+Which rule is best depends on how sparse the problem is, which is usually unknown. [`var_selection_by_permute_cv`](@ref) chooses the rule by
+cross-validation on the out-of-sample RMSE (for classification, the number of misclassifications): in each of 5 folds, every rule selects predictors
+without the rows of the fold, and a model of 50 trees of those predictors predicts these rows. The best rule then selects from all rows:
+
+```@example vignette
+vs_cv = var_selection_by_permute_cv(X_all, y_all; use_missing_data = true, seed = 1, num_chains = 4, num_threads)
+text = "best method: $(vs_cv.best_method)\nimportant variables: " * join(vs_cv.important_vars_cv, " ")
+println(text)
+r_check(2587, text) # hide
+```
+
+On these data the best approach, as defined by the out-of-sample error, is the local rule. The models on permuted responses are built in parallel and
+use the settings of the model and its prior on $\sigma^2$; with a seed, the selection is reproducible.
 
 # Priors and interactions
 
@@ -1631,8 +1660,8 @@ separates one level of a factor from all others, which is slow when there are ma
 ## Interaction effect detection
 
 Two variables interact in a tree if they appear together on a path from the root to a leaf: for each splitting rule on $x_j$ we count the rules on
-$x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 models, they show which
-interactions the model uses. On the Friedman function with 10 covariates (500 observations, drawn by R with `set.seed(12)`):
+$x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 models of 20
+trees ([`interaction_investigator`](@ref)), they show which interactions the model uses. On the Friedman function with 10 covariates (500 observations, drawn by R with `set.seed(12)`):
 
 ```@example vignette
 train = read_csv(joinpath(data_dir, "friedman_interactions_train.csv"))
@@ -2108,7 +2137,9 @@ from the seed, so that with `num_chains` a seeded model is the same for any numb
 ```@example vignette
 bm4 = bart_machine(X, y; num_chains = 4, seed = 1, num_threads = 4)
 bm1 = bart_machine(X, y; num_chains = 4, seed = 1, num_threads = 1)
-predict(bm4, X) == predict(bm1, X)
+text = string(predict(bm4, X) == predict(bm1, X))
+println(text)
+r_check(3575, text) # hide
 ```
 
 The seed also decides every random step of the functions that use it: the folds of `k_fold_cv`, the permutations of `cov_importance_test` and
@@ -2230,7 +2261,9 @@ r_check(3770, text) # hide
 ```
 
 ```@example vignette
-predict_class(model, first_two)
+text = join(predict_class(model, first_two), " ")
+println(text)
+r_check(3776, text) # hide
 ```
 
 In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the share

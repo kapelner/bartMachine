@@ -104,13 +104,37 @@ fn mask_build_time(text: &str) -> String {
 
 /// The numbers that R's vignette printed in the block of code at this line of bartMachine.Rnw
 fn r_tokens(r_outputs: &str, line: usize) -> Vec<String> {
+    number_tokens(&mask_build_time(r_output(r_outputs, line)))
+}
+
+/// The names in an output of R: its strings (a rule of selection as the crate names it, "local"), or the values of a factor
+fn r_words(text: &str) -> Vec<String> {
+    let strings: Vec<&str> = text.split('"').skip(1).step_by(2).collect();
+    if strings.is_empty() && text.contains("\nLevels:") {
+        let values = text.lines().find_map(|l| l.strip_prefix("[1] ")).unwrap_or("");
+        return values.split_whitespace().map(String::from).collect();
+    }
+    strings.iter().map(|s| s.strip_prefix("important_vars_").and_then(|s| s.strip_suffix("_names")).unwrap_or(s).to_string()).collect()
+}
+
+/// The names that a block prints; what stands before a colon is a label
+fn printed_words(text: &str) -> Vec<String> {
+    text.lines()
+        .flat_map(|l| l.split_once(':').map_or(l, |(_, after)| after).split(|c: char| !(c.is_alphanumeric() || c == '_')))
+        .filter(|w| !w.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+/// What R's vignette printed in the block of code at this line of bartMachine.Rnw
+fn r_output(r_outputs: &str, line: usize) -> &str {
     // a line may have a header without code too (the file lists the blocks again): the block is the header followed by code and outputs
     let header = format!("##### line {line} (");
     for (start, _) in r_outputs.match_indices(&header) {
         let block = &r_outputs[start..];
         let next = block[1..].find("\n##### line ").map_or(block.len(), |e| e + 1);
         if let Some(now) = block[..next].find("\n----- now\n") {
-            return number_tokens(&mask_build_time(&block[now + "\n----- now\n".len()..next]));
+            return &block[now + "\n----- now\n".len()..next];
         }
     }
     panic!("r_outputs.txt has no block at line {line}")
@@ -179,8 +203,17 @@ fn compare(vignette: &[(String, Option<String>)]) {
             continue;
         }
         let r: Vec<String> = lines.iter().flat_map(|&l| r_tokens(&r_outputs, l)).collect();
+        let tokens = number_tokens(&mask_build_time(printed));
+        if tokens.is_empty() {
+            // names, all of R's and in its order, or R's TRUE
+            let output = lines.iter().map(|&l| r_output(&r_outputs, l)).collect::<Vec<_>>().join("\n");
+            let words = printed_words(printed);
+            if !(printed.trim() == "true" && output.contains("TRUE")) && (words.is_empty() || words != r_words(&output)) {
+                problems.push(format!("block {} (R's lines {lines:?}): {words:?} are not R's names {:?}", i + 1, r_words(&output)));
+            }
+        }
         let mut position = 0;
-        for t in number_tokens(&mask_build_time(printed)) {
+        for t in tokens {
             match r[position..].iter().position(|x| *x == t) {
                 Some(k) => position += k + 1,
                 None => {
@@ -761,7 +794,13 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     println!("global max: {}", by_inclusion(&vs.global_max));
     println!("global SE: {}", by_inclusion(&vs.global_se));
     std::fs::write("var_selection.png", plot::var_selection_by_permute(&vs, vs.features.len())?.png(1200, 900, 1.0)?)?;
-    end_block(&[]);
+    end_block(&[2524, 2534, 2540]);
+
+    let selection_cv = bartmachine::SelectionCv::default();
+    let vs_cv = options.clone().use_missing_data(true).seed(1).num_chains(4).var_selection_by_permute_cv(&x_all, &y_all, &selection_cv)?;
+    println!("best method: {}", format!("{:?}", vs_cv.best_method).to_lowercase());
+    println!("important variables: {}", vs_cv.important_vars_cv.join(" "));
+    end_block(&[2587]);
 
     // the RMSE of predictions for a response, as R's bart_predict_for_test_data() computes it
     fn rmse(prediction: &[f64], y: &[f64]) -> f64 {
@@ -783,6 +822,13 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let bart_machine_sparse = options.clone().sparse(true).seed(1).num_chains(4).bart_machine(&x, &y)?;
     println!("{}", r7(rmse(&bart_machine_sparse.predict(&x_test)?, &y_test)));
     end_block(&[2707]);
+
+    let mut weights = bart_machine_sparse.split_probabilities()?;
+    weights.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let names: Vec<&str> = weights[..7].iter().map(|(name, _)| name.as_str()).collect();
+    let shares: Vec<String> = weights[..7].iter().map(|(_, w)| round(*w, 3).to_string()).collect();
+    println!("{}\n{}", names.join(" "), shares.join(" "));
+    end_block(&[2714]);
 
     let train = read_csv(&data.join("friedman_interactions_train.csv"));
     let (x, y) = (train.without(&["y"]).table()?, train.numbers("y"));
@@ -1005,7 +1051,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let bm4 = options.clone().num_chains(4).seed(1).num_threads(4).bart_machine(&x, &y)?;
     let bm1 = options.clone().num_chains(4).seed(1).num_threads(1).bart_machine(&x, &y)?;
     println!("{}", bm4.predict(&x)? == bm1.predict(&x)?);
-    end_block(&[]);
+    end_block(&[3575]);
 
     fn pima_te(data: &Path) -> Frame {
         let file = data.join("downloaded/Pima.te.csv");
@@ -1091,7 +1137,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     end_block(&[3770]);
 
     println!("{:?}", model.predict_class(&first_two, 0.5)?);
-    end_block(&[]);
+    end_block(&[3776]);
 
     let age = options.clone().k(k).num_trees(m).seed(1).num_chains(4).cov_importance_test(&x, y.clone(), &["age"], 100, None)?;
     println!("p_val =  {}", r7(age.p_value));

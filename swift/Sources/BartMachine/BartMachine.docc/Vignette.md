@@ -476,13 +476,6 @@ let oos = Report.errors(y, tenFold.predictions.column(0))
 print("L1_err \(Report.signif(oos[0], 7))\nL2_err \(Report.signif(oos[1], 7))\nrmse \(Report.signif(oos[2], 7))\nPseudoRsq \(Report.signif(oos[3], 7))")
 ```
 
-```text
-L1_err 15.78809
-L2_err 2.656846
-rmse 0.1288615
-PseudoRsq 0.9141678
-```
-
 The pseudo-R² is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller). The out-of-fold
 predictions are in `tenFold.predictions`. Folds can also be given, a fold number per row, to keep related rows together or to compare models on the
 same folds.
@@ -555,13 +548,6 @@ print("L1_err \(Report.signif(outOfSample[0], 7))\nL2_err \(Report.signif(outOfS
       + "PseudoRsq \(Report.signif(outOfSample[3], 7))")
 ```
 
-```text
-L1_err 15.1241
-L2_err 2.38429
-rmse 0.122073
-PseudoRsq 0.922973
-```
-
 The hyperparameter α of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too. Adding the value 0.5, which
 favors smaller trees, doubles the grid to 36 points; the lowest out-of-sample RMSE at each value of α shows that the default wins:
 
@@ -579,11 +565,6 @@ for (point, error) in zip(alphaCv.points, alphaCv.errors) {
 }
 print(lowest.keys.sorted().map { "\($0)" }.joined(separator: "      "))
 print(lowest.keys.sorted().map { Report.signif(lowest[$0]!, 7) }.joined(separator: " "))
-```
-
-```text
-0.5      0.95
-0.136275 0.1283312
 ```
 
 R's `bartMachineCV` can also search the ranges of the values instead of trying every point (`search = "random"`, `"halving"` or `"bayesopt"`), and
@@ -738,13 +719,6 @@ printTests(variance)
 try Report.save(variance.figure!, "residuals_vs_fitted.png", 600, 450)
 ```
 
-```text
-            test     statistic  df      p_value    n
-   breusch_pagan    45.5803200  33   0.07127775  160
-           white     1.1537656   2   0.56164641  160
-            bart     0.2003305  NA   0.49019608  160
-```
-
 ![Residuals against the fitted values](residuals_vs_fitted.png)
 
 `df` is the number of linearly independent predictors after the factors are made dummies for the first test, and 2 for the second. The spread of the
@@ -838,12 +812,6 @@ The automobile data have no order, but cars of the same body style could share s
 <!-- R: 1119 -->
 ```swift
 printTests(try bartMachineCv.checkAssumptionIndependence(groups: automobile.texts("body_style").map { $0! }, seed: 1, run: run))
-```
-
-```text
-            test     statistic  df      p_value    n
-          groups  -0.000748279  NA        0.390  160
-     bart_groups   0.019265876  NA        0.575  160
 ```
 
 There is no evidence of it. A group need not be a predictor: the next data are the scores of 300 students of 30 schools, simulated with a deviation
@@ -1354,14 +1322,6 @@ model of the automobile data:
 print(try bartMachineCv.checkCalibration(training: x, seed: 1, run: run), terminator: "")
 ```
 
-```text
-      test  statistic df   p_value   n
-1 location  0.6240070 NA 0.5326230 160
-2   spread -0.7411229 NA 0.4586189 160
-3 skewness -1.0195363 NA 0.3079484 160
-4  omnibus  1.9781021  3 0.5769641 160
-```
-
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
 of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 53.1%, 81.2% and 91.9% of the
@@ -1532,14 +1492,12 @@ depend on them.
 ### Variable importance
 
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
-draws of the trees, that split on it. It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here the model
-itself and 19 new ones with its settings). `Bart.investigateVarImportance` builds those models, and `Plots.investigateVarImportance` draws the
-averages with 95% confidence intervals:
+draws of the trees, that split on it. It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here with 20
+trees each and the other settings of the cross-validated model). `Bart.investigateVarImportance` builds those models, and
+`Plots.investigateVarImportance` draws the averages with 95% confidence intervals:
 
 ```swift
-let replicates = try Bart.investigateVarImportance(x, .numeric(y), options: cvOptions, numReplicates: 19, numTrees: cvOptions.numTrees, run: run)
-let shares = [try bartMachineCv.getVarPropsOverChain()] + (0..<19).map { replicates.inclusion.row($0) }
-let importance = VariableImportance(featureNames: replicates.featureNames, inclusion: Matrix(rows: shares))
+let importance = try Bart.investigateVarImportance(x, .numeric(y), options: cvOptions, numReplicates: 20, run: run)
 try Report.save(try Plots.investigateVarImportance(importance), "variable_importance.png", 1000, 500)
 ```
 
@@ -1547,19 +1505,14 @@ try Report.save(try Plots.investigateVarImportance(importance), "variable_import
 
 The predictors whose inclusion proportions are zero have a single value after the rows with missing values were dropped. Counting instead, for each
 predictor, the trees that use it in at least one splitting rule (`type: .trees`), a predictor that a tree splits on many times (to fit a nonlinear
-effect, say) counts once. R's vignette averages five models, the first of them the model itself; this package counts trees only in new models (a
-model's own counts are by splits), so the average below is over five new models and differs from R's (horsepower 0.089, curb_weight 0.089, width
-0.074, city_mpg 0.067, length 0.061):
+effect, say) counts once:
 
+<!-- R: 2053 -->
 ```swift
-let byTrees = try Bart.investigateVarImportance(x, .numeric(y), options: cvOptions, numReplicates: 5, numTrees: cvOptions.numTrees, type: .trees, run: run)
+let byTrees = try Bart.investigateVarImportance(x, .numeric(y), options: cvOptions, numReplicates: 5, type: .trees, run: run)
 let meanByTrees = byTrees.mean
 print(meanByTrees.indices.sorted { meanByTrees[$0] > meanByTrees[$1] }.prefix(5)
     .map { "\(byTrees.featureNames[$0]) \(Report.round(meanByTrees[$0], 3))" }.joined(separator: "  "))
-```
-
-```text
-curb_weight 0.085  horsepower 0.063  width 0.062  city_mpg 0.053  highway_mpg 0.045
 ```
 
 `getVarCountsOverChain()` gives the number of splits on each feature in each posterior draw, and `getVarPropsOverChain()` their shares.
@@ -1591,13 +1544,6 @@ for (title, covariates) in covariateSets {
     try Report.save(try Plots.covImportanceTest(covTest, classification: false, rowCount: x.rowCount, title: "bartMachine test for importance of \(title)"),
                     "cov_test_\(title).png", 600, 450)
 }
-```
-
-```text
-width: p = 0.980198
-body_style: p = 0.5247525
-top_10: p = 0.02970297
-omnibus: p = 0.00990099
 ```
 
 `body_style` is a factor: its indicators are permuted together. Neither `width` (p = 0.98) nor `body_style` (p = 0.53) has a significant effect at the
@@ -1825,6 +1771,7 @@ predictors. The local rule is the least strict and the global max rule the stric
 prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
 predictors, which raises the cutoffs until hardly anything is selected. The models on permuted responses have one chain, as in R:
 
+<!-- R: 2524 2534 2540 -->
 ```swift
 var selectionOptions = missingOptions
 selectionOptions.numChains = 1
@@ -1860,9 +1807,21 @@ fell below the global cutoff more often. With small linear effects the global ru
 (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection, which costs power
 for weak effects, so the local rule is the one to use when weak effects matter.
 
-Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
-cross-validation, and here it chooses the local rule. The package has it as `Bart.varSelectionByPermuteCv`, with R's results; it repeats the selection
-in every fold, so this page does not run it.
+Which rule is best depends on how sparse the problem is, which is usually unknown. `Bart.varSelectionByPermuteCv` (R's `var_selection_by_permute_cv`)
+chooses the rule by cross-validation on the out-of-sample RMSE (for classification, the number of misclassifications): in each of 5 folds, every rule
+selects predictors without the rows of the fold, and a model of 50 trees of those predictors predicts these rows. The best rule then selects from all
+rows:
+
+<!-- R: 2587 -->
+```swift
+selectionOptions.numChains = 4
+let vsCv = try Bart.varSelectionByPermuteCv(xAll, .numeric(yAll), options: selectionOptions, run: run)
+print("best method: \(vsCv.bestMethod.rawValue)")
+print("important variables: \(vsCv.importantVars.joined(separator: " "))")
+```
+
+On these data the best approach, as defined by the out-of-sample error, is the local rule. The models on permuted responses are built in parallel and
+use the settings of the model and its prior on σ²; with a seed, the selection is reproducible.
 
 ## Priors and interactions
 
@@ -1923,11 +1882,20 @@ print(Report.signif(Report.errors(yInfTest, try bartMachineSparse.predict(xInfTe
 1.230399
 ```
 
-In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
-and 0.089 for x₁, x₂, x₄, x₃ and x₅, and at most 0.007 for the others; `splitProbabilities` gives them here. By default the weights of the indicators
-of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric column. With `factorOrders = 30`, every factor
-with more than two levels is represented by 30 numeric predictors instead, each with the levels in a random order, so that a split separates two
-random sets of levels, as in flexBART (Deshpande 2025).
+The posterior means of the weights, which `splitProbabilities` gives (R's `bart_machine_sparse$fit$split_probs`), single out the five predictors that
+matter:
+
+<!-- R: 2714 -->
+```swift
+let splitWeights = try bartMachineSparse.splitProbabilities()
+let byWeight = splitWeights.indices.sorted { splitWeights[$0] > splitWeights[$1] }.prefix(7)
+print(byWeight.map { bartMachineSparse.featureNames[$0] }.joined(separator: " "))
+print(byWeight.map { Report.round(splitWeights[$0], 3) }.joined(separator: " "))
+```
+
+By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric
+column. With `factorOrders = 30`, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a
+random order, so that a split separates two random sets of levels, as in flexBART (Deshpande 2025).
 
 In our experiments the sparse prior lowered the RMSE by a third when 5 of 200 predictors matter, and did no harm when all do. A split on an indicator
 separates one level of a factor from all others, which is slow when there are many levels that behave alike; in simulations with 200 levels
@@ -1937,30 +1905,17 @@ separates one level of a factor from all others, which is slow when there are ma
 ### Interaction effect detection
 
 Two variables interact in a tree if they appear together on a path from the root to a leaf: for each splitting rule on xⱼ we count the rules on xₖ
-below it, adding the counts of (j, k) and (k, j). Summed over the trees and the posterior draws, and averaged over 25 models, they show which
-interactions the model uses. On the Friedman function with 10 covariates (500 observations, drawn by R with `set.seed(12)`):
+below it, adding the counts of (j, k) and (k, j). Summed over the trees and the posterior draws, and averaged over 25 models of 20 trees
+(`Bart.interactionInvestigator`, R's `interaction_investigator`), they show which interactions the model uses. On the Friedman function with 10
+covariates (500 observations, drawn by R with `set.seed(12)`):
 
-As in R, the 25 models are the model itself and 24 new ones, whose averages and standard deviations are combined with the model's own counts:
 
 ```swift
 let interTrain = try Frame.read(data.appendingPathComponent("friedman_interactions_train.csv"))
 let xIt = try interTrain.without("y").table()
 let yIt = interTrain.numbers("y")
 let bartMachineIt = try Bart.bartMachine(xIt, .numeric(yIt), options: options, run: run)
-let others = try Bart.interactionInvestigator(xIt, .numeric(yIt), options: options, numReplicates: 24, numTrees: options.numTrees, run: run)
-let own = try bartMachineIt.interactionCounts()
-var mean: [[Double]] = [], sd: [[Double]] = []
-for i in own.indices {
-    mean.append([])
-    sd.append([])
-    for j in own.indices {
-        let (m, s, o) = (others.mean[i, j], others.sd[i, j], Double(own[i][j]))
-        let sum = 24 * m + o, squares = 23 * s * s + 24 * m * m + o * o
-        mean[i].append(sum / 25)   // NaN below the diagonal, as m
-        sd[i].append(((squares - sum * sum / 25) / 24).squareRoot())
-    }
-}
-let interactions = Interactions(featureNames: others.featureNames, mean: Matrix(rows: mean), sd: Matrix(rows: sd), numReplicates: 25)
+let interactions = try Bart.interactionInvestigator(xIt, .numeric(yIt), options: options, numReplicates: 25, run: run)
 try Report.save(try Plots.interactionInvestigator(interactions, numVarPlot: 10), "interactions.png", 1000, 500)
 ```
 
@@ -2597,6 +2552,7 @@ on CRAN: `remotes::install_github("kapelner/bartMachine", ref = "v1.4.5", subdir
 The `seed` makes a model reproducible. Each chain has its own stream of the xoshiro256++ random number generator (Blackman and Vigna 2021), started
 from the seed, so that with `numChains` a seeded model is the same for any number of threads, and on every platform:
 
+<!-- R: 3575 -->
 ```swift
 let bm4 = try Bart.bartMachine(xIt, .numeric(yIt), options: options, run: RunOptions(threads: 4))
 let bm1 = try Bart.bartMachine(xIt, .numeric(yIt), options: options, run: RunOptions(threads: 1))
@@ -2808,6 +2764,7 @@ print(try bartMachinePima.predict(firstTwo).map { Report.round($0, 3) }.joined(s
 0.363 0.902
 ```
 
+<!-- R: 3776 -->
 ```swift
 print(try bartMachinePima.predictClass(firstTwo, probRuleClass: 0.5).joined(separator: " "))
 ```
@@ -3430,24 +3387,6 @@ Women die at about two thirds of the rate of men.
 print(try surv.checkSurvivalPredictions(training: lungX, seed: 1, run: run), terminator: "")
 ```
 
-```text
-Survival predictions of 227 subjects (164 events), out of fold (5 folds)
-
-summary:
-             measure estimate lower upper
-         concordance   0.6180 0.567 0.669
-    integrated_brier   0.1751    NA    NA
- integrated_brier_km   0.1841    NA    NA
-        scaled_brier   0.0491    NA    NA
-
-risk groups:
-            group   n observed expected statistic p_value
- 1 (highest risk)  75       59     73.1   -1.7784  0.0753
-                2  76       62     48.4    2.0491  0.0405
-  3 (lowest risk)  76       43     42.9    0.0239  0.9809
-              all 227      164    164.4   -0.0331  0.9736
-```
-
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
 Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's
 prediction. So three covariates say something about survival in these data, but not much. The number of deaths is right on the whole, but the model
@@ -3538,13 +3477,6 @@ for i in 0..<3 {
           pad(Report.round(try expectedEvents.vector("expected_mean")[i], 3), 8), pad(Report.round(try expectedEvents.vector("expected_sd")[i], 3), 5),
           pad(Report.round(try expectedEvents.vector("expected_lower")[i], 3), 5), pad(Report.round(try expectedEvents.vector("expected_upper")[i], 3), 5))
 }
-```
-
-```text
-      x end_time observed estimate    sd lower upper
-1 0.168       23        1    0.828 0.161 0.499 1.133
-2 0.808       29        2    3.651 0.377 2.955 4.391
-3 0.385       42        1    2.121 0.393 1.281 2.857
 ```
 
 ### Responses with many zeros

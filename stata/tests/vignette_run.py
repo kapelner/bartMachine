@@ -419,6 +419,10 @@ class Interpreter:
             m = re.match(r"(?:double\s+)?(\w+)\s*=\s*(.*)$", rest)
             name, expr = m.group(1), m.group(2)
             expr, mask = self.rows(expr.split())
+            numbered = re.fullmatch(r'"(\w+)" \+ string\(_n\)', expr.strip())
+            if numbered:  # a string variable: a text and the number of the observation
+                s.variables[name] = [f"{numbered.group(1)}{i + 1}" if mask is None or mask[i] else "" for i in range(s.obs)]
+                return
             earlier = re.fullmatch(r"(\w+)\[_n - (\d+)\]", expr.strip())
             if earlier:  # the value of an earlier observation, of a variable of numbers or of texts
                 source, lag = list(s.variables[earlier.group(1)]), int(earlier.group(2))
@@ -455,6 +459,41 @@ class Interpreter:
         if command == "use":
             s.variables, s.obs, s.var_labels, s.value_labels = copy.deepcopy(self.datasets[rest.split(",")[0].strip()])
             self.esample = None
+            return
+        if command == "append":  # append using "file": the observations of a dataset after those in memory, missing where one has no such variable
+            variables, obs, _, _ = self.datasets[re.match(r"using\s+(.*)$", rest).group(1).strip()]
+            for name in dict.fromkeys([*s.variables, *variables]):
+                have = s.variables.get(name, [MISSING] * s.obs) + list(variables.get(name, [MISSING] * obs))
+                assert len({isinstance(v, str) for v in have}) == 1, f"{raw}: {name} is a string in one of the two"
+                s.variables[name] = have
+            s.obs += obs
+            self.esample = None
+            return
+        if command == "bysort":  # bysort group (within): replace v = v[1], and generate v = _N - 1
+            group, within, what, name, value = re.match(r"(\w+) \((\w+)\): (generate|replace) (\w+) = (.*)$", rest).groups()
+            order = np.lexsort((column(within), column(group)))
+            for other, values in s.variables.items():
+                s.variables[other] = [values[i] for i in order]
+            groups = column(group)
+            _, first, number, sizes = np.unique(groups, return_index=True, return_inverse=True, return_counts=True)
+            if value == "_N - 1":
+                store(name, sizes[number] - 1)
+            else:
+                assert value == f"{name}[1]", raw
+                store(name, column(name)[first[number]])
+            self.esample = None
+            return
+        if command == "gsort":  # gsort -v: the largest first, missing values last
+            x = column(re.match(r"-(\w+)$", rest).group(1))
+            order = np.argsort(np.where(np.isnan(x), np.inf, -x), kind="stable")
+            for name, values in s.variables.items():
+                s.variables[name] = [values[i] for i in order]
+            return
+        if command == "svmat":  # svmat double M, names(stub): the columns of a matrix as variables stub1, stub2, ...
+            matrix, stub = re.match(r"double (\w+), names\((\w+)\)$", rest).groups()
+            rows = self.matrices[matrix]["values"]
+            for j in range(len(rows[0])):
+                store(f"{stub}{j + 1}", [row[j] for row in rows] + [np.nan] * (s.obs - len(rows)))
             return
         if command == "expand":  # expand 2, generate(copy): every observation twice, the copies after all others
             new = re.match(r"2\s*,\s*generate\((\w+)\)$", rest).group(1)
@@ -517,10 +556,11 @@ class Interpreter:
         if command == "list":
             head, mask = self.rows(words[1:])
             names = self.varlist(head.split())
-            self.say("     " + "".join(f"{n:>14s}" for n in names))
+            wide = [max(14, len(n) + 2) for n in names]
+            self.say("     " + "".join(f"{n:>{w}s}" for n, w in zip(names, wide)))
             # without in or if, every observation, as Stata lists them
             for i in (range(state().obs) if mask is None else np.flatnonzero(mask)):
-                self.say(f"{i + 1:4d}." + "".join(f"{self.shown(n, i):>14s}" for n in names))
+                self.say(f"{i + 1:4d}." + "".join(f"{self.shown(n, i):>{w}s}" for n, w in zip(names, wide)))
             return
         if command == "checksum":
             path = Path(rest.strip().strip('"'))
@@ -752,6 +792,17 @@ class Interpreter:
                       "global_se": macros["global_se"], "global_max": macros["global_max"], "selection": self.matrix_of(macros, "m_select")}
         self.model_command("select", words, lambda head: {}, returned)
 
+    def cmd_var_selection_by_permute_cv(self, words):
+        def returned(macros):
+            self.r = {"num_folds": float(macros["num_folds"]), "features": macros["features"], "important_vars": macros["important_vars"],
+                      "best_method": macros["best_method"], "errors": self.matrix_of(macros, "m_errors"), "selection": self.matrix_of(macros, "m_select")}
+        self.model_command("select_cv", words, lambda head: {}, returned)
+
+    def cmd_get_var_props_over_chain(self, words):
+        macros = self.call("var_props", model=self.e["model_name"], options=" ".join(words).lstrip(", "))
+        self.r = {"features": macros["features"], "importance": self.matrix_of(macros, "m_importance")}
+        self.list_matrix(self.r["importance"], "%9.4f", "Inclusion proportions of the model")
+
     def cmd_cov_importance_test(self, words):
         def returned(macros):
             self.r = {"p": float(macros["p"]), "fit": float(macros["fit"]), "num_permutations": float(macros["num_permutations"]), "tested": macros["tested"]}
@@ -875,6 +926,11 @@ class Interpreter:
         def returned(macros):
             self.r = {"num_times": float(macros["num_times"]), "num_rows": float(macros["num_rows"]), "survival": self.matrix_of(macros, "m_survival")}
         self.model_command("aft_survival", words, lambda head: {"m_survival": "__aft_survival", "m_rmst": "__aft_rmst"}, returned)
+
+    def cmd_bartmachine_curves(self, words):
+        def returned(macros):
+            self.r = {**{name: float(macros[name]) for name in ("num_times", "num_rows", "rmst_horizon")}, "rmst": self.matrix_of(macros, "m_rmst")}
+        self.model_command("curves", words, lambda head: {"m_survival": "__curves_survival", "m_incidence": "__curves_incidence", "m_rmst": "__curves_rmst"}, returned)
 
     def cmd_bart_machine_hazard_ratio(self, words):
         def returned(macros):
@@ -1190,6 +1246,10 @@ def record_all(interp, block, numbers, data=None):
         check(2524, names=by_share(4))
         check(2534, names=by_share(5))
         check(2540, names=by_share(6))
+    elif block == "2587":
+        check(block, best_method=[interp.r["best_method"]], names=interp.r["important_vars"].split())
+    elif block == "2714":  # the variables that the block lists: R's names are X1, X2, ...
+        check(block, weights=data["w2"][:7], names=[str(name).upper() for name in data["feature"][:7]])
     elif block in ("2680", "2689", "2707", "2829", "2840", "2866", "2882", "3376"):
         check(block, rmse=interp.last_rmse)
     elif block == "3414":
@@ -1229,12 +1289,16 @@ def record_all(interp, block, numbers, data=None):
     elif block == "4325":
         check(block, times=interp.e["times"]["values"][0][:6], survival=[data[f"s{j}"][i] for i in range(2) for j in range(1, 7)])
     elif block == "4340":
-        check(block, median=[np.inf if v != v else v for v in data["median"][:2]])
+        check(block, median=np.column_stack([data[f"c_median_{what}"] for what in ("estimate", "lower", "upper")]))
     elif block == "4348":
-        check(block, rmst=[v for i in range(2) for v in (data["rmst"][i], data["rmst_lo"][i], data["rmst_hi"][i])])
+        check(block, rmst=np.column_stack([data[f"c_rmst_{what}"] for what in ("mean", "sd", "lower", "upper")]))
+    elif block == "4367":
+        check(block, average=[interp.r[name] for name in ("estimate", "median", "lower", "upper")])
     elif block == "4419":
         times = interp.e["times"]["values"][0]
-        check(block, times=[times[4], times[9], times[14]])
+        check(block, times=[times[4], times[9], times[14]], incidence=[data[f"r_i{cause}_{j}"][i] for cause in (1, 2) for i in range(2) for j in (5, 10, 15)])
+    elif block == "4456":
+        check(block, table=[data[name][i] for i in range(3) for name in ("x", "end_time", "observed", "expected", "lower", "upper")])
     elif block == "4490":
         names = ("yhat", "ci_lo", "ci_hi", "pi_lo", "pi_hi", "pzero", "pmean")
         check(block, summary=[data[n][i] for i in range(2) for n in names])
@@ -1466,9 +1530,11 @@ SPEC = {
     "2524": {"names": ("words", None)},
     "2534": {"names": ("words", None)},
     "2540": {"names": ("words", None)},
+    "2587": {"best_method": ("words", r"\$best_method\n(.*?)\n\n"), "names": ("words", r"\$important_vars_cv\n(.*?)\n\n")},
     "2680": {"rmse": ("all", [-1, None])},
     "2689": {"rmse": ("all", [0, None])},
     "2707": {"rmse": ("all", [-1, None])},
+    "2714": {"weights": ("all", [0, None]), "names": ("names_row", None)},
     "2829": {"rmse": ("all", [-1, None])},
     "2840": {"rmse": ("all", [0, None])},
     "2866": {"rmse": ("all", [-1, None])},
@@ -1517,8 +1583,7 @@ SPEC = {
     "4021": {"p_value": ("all", [0, None])},
     "4060": {"probabilities": ("rows", r"^\[\d+,\]")},
     "4075": {"cutpoints": ("all", [-3, None])},
-    # Models built on the fits: what the Stata package offers of them (predict has no hazard ratio, no incidence of competing risks, and no
-    # standard deviation of the RMST or interval of the median; there is no command for recurrent events)
+    # Models built on the fits (4456: predict has no standard deviation of the expected number of events)
     "4120": {"estimates": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)"), "treated": ("re", r"\((\d+) treated\)"),
              "flagged": ("re", r"flags (\d+) units")},
     "4153": {"tidy": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)")},
@@ -1530,12 +1595,14 @@ SPEC = {
     "4284": {"ate": ("all", [-3, None])},
     "4299": {"effects": ("all", [0, None])},
     "4325": {"times": ("re_block", r"^([^\n]*)\n"), "survival": ("rows", r"^\[\d+,\]")},
-    "4340": {"median": ("rows_cols", (r"^\d+\s", [1]))},
-    "4348": {"rmst": ("rows_cols", (r"^\d+\s", [1, 3, 4]))},
+    "4340": {"median": ("rows_cols", (r"^\d+\s", [1, 2, 3]))},
+    "4348": {"rmst": ("rows_cols", (r"^\d+\s", [1, 2, 3, 4]))},
+    "4367": {"average": ("re", r"average\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)")},
     "4380": {"concordance": ("re", r"concordance\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)"),
              "brier": ("re", r"(?:integrated_brier|integrated_brier_km|scaled_brier)\s+([\d.]+)"),
              "risk_groups": ("re", r"(?:risk\)|\n\s+2|\n\s+all)\s+(\d+)\s+(\d+)\s+([\d.]+)\s+([-\d.]+)\s+([\d.]+)")},
-    "4419": {"times": ("re_block", r", , event_1\n\n([^\n]*)\n")},
+    "4419": {"times": ("re_block", r", , event_1\n\n([^\n]*)\n"), "incidence": ("rows", r"^\[\d+,\]")},
+    "4456": {"table": ("rows_cols", (r"^\d+\s", [1, 2, 3, 4, 6, 7]))},
     "4490": {"summary": ("rows_cols", (r"^\d+\s", [1, 2, 3, 4, 5, 6, 7]))},
     "4533": {"estimates": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)")},
     "4551": {"range": ("all", [0, None])},
@@ -1578,7 +1645,8 @@ def r_values(spec, text):
         pattern, columns = arg
         return [numbers_of(line)[j] for line in text.split("\n") if re.match(pattern, line) for j in columns]
     if how == "words":
-        return re.findall(r'"([^"]*)"', text)
+        words = re.findall(r'"([^"]*)"', re.search(arg, text + "\n\n", flags=re.S).group(1) if arg else text)
+        return [re.sub(r"^important_vars_(\w+)_names$", r"\1", word) for word in words]  # a rule of selection, as the packages name it
     if how == "names_row":
         lines = [line for line in text.strip().split("\n") if re.search("[A-Za-z]", line)]
         return lines[-1].split() if lines else []

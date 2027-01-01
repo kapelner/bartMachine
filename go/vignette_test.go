@@ -4,7 +4,7 @@
 //
 // Every block of Go of the vignette is in this file, word for word and in the order of the vignette (TestVignette checks that): blocks that
 // declare types and functions at the level of the file, the others in TestVignette, each followed by endBlock(...). What a block prints must be the
-// output shown under it in the vignette, and every number that it prints must equal, as text, the next of the numbers that the same block of R's
+// output shown under it in the vignette, and every number that it prints (the names, if it prints none) must equal, as text, the next of those that the same block of R's
 // vignette printed (bindings/vignette/r_outputs.txt, a block per code block of R/vignettes/bartMachine.Rnw, under "##### line N").
 //
 // The vignette builds a few hundred models, so this file has a build tag of its own:
@@ -61,6 +61,28 @@ var buildTime = regexp.MustCompile(`built in [0-9.]+ (secs|mins)`)
 func maskBuildTime(text string) string { return buildTime.ReplaceAllString(text, "built in TIME") }
 
 func rTokens(rOutputs string, line int) []string {
+	return numberTokens(maskBuildTime(rOutput(rOutputs, line)))
+}
+
+// rWords: the names in an output of R: its strings (a rule of selection as the package names it, "local"), or the values of a factor
+func rWords(text string) []string {
+	var words []string
+	for _, m := range regexp.MustCompile(`"([^"]+)"`).FindAllStringSubmatch(text, -1) {
+		words = append(words, regexp.MustCompile(`^important_vars_(\w+)_names$`).ReplaceAllString(m[1], "$1"))
+	}
+	if factor := regexp.MustCompile(`(?m)^\[1\] (.*)\nLevels:`).FindStringSubmatch(text); words == nil && factor != nil {
+		words = strings.Fields(factor[1])
+	}
+	return words
+}
+
+// printedWords: the names that a block prints; what stands before a colon is a label
+func printedWords(text string) []string {
+	return regexp.MustCompile(`[A-Za-z_]\w*`).FindAllString(regexp.MustCompile(`(?m)^[^:\n]*:`).ReplaceAllString(text, ""), -1)
+}
+
+// rOutput: what R's vignette printed in the block of code at this line of bartMachine.Rnw
+func rOutput(rOutputs string, line int) string {
 	// a line may have a header without code too (the file lists the blocks again): the block is the header followed by code and outputs
 	header := fmt.Sprintf("##### line %d (", line)
 	for from := 0; ; {
@@ -74,7 +96,7 @@ func rTokens(rOutputs string, line int) []string {
 			next = e + 1
 		}
 		if now := strings.Index(block[:next], "\n----- now\n"); now >= 0 {
-			return numberTokens(maskBuildTime(block[now+len("\n----- now\n") : next]))
+			return block[now+len("\n----- now\n") : next]
 		}
 		from += start + 1
 	}
@@ -194,8 +216,19 @@ func TestVignette(t *testing.T) {
 		for _, line := range p.rLines {
 			r = append(r, rTokens(rOutputs, line)...)
 		}
+		tokens := numberTokens(maskBuildTime(p.text))
+		if len(tokens) == 0 { // names, all of R's and in its order, or R's TRUE
+			var output strings.Builder
+			for _, line := range p.rLines {
+				output.WriteString(rOutput(rOutputs, line) + "\n")
+			}
+			words := printedWords(p.text)
+			if !(strings.TrimSpace(p.text) == "true" && strings.Contains(output.String(), "TRUE")) && (words == nil || !slices.Equal(words, rWords(output.String()))) {
+				t.Errorf("block %d (R's lines %v): %v are not R's names %v", i+1, p.rLines, words, rWords(output.String()))
+			}
+		}
 		position := 0
-		for _, token := range numberTokens(maskBuildTime(p.text)) {
+		for _, token := range tokens {
 			k := slices.Index(r[position:], token)
 			if k < 0 {
 				t.Errorf("block %d (R's lines %v): %s is not among R's numbers %v", i+1, p.rLines, token, r[position:])
@@ -1090,7 +1123,12 @@ func vignette() {
 	fmt.Println("global SE:", byInclusion(vs.GlobalSE))
 	figure, err = vs.Plot(len(vs.Features))
 	SavePNG("var_selection.png", figure, err, 1200, 900)
-	endBlock()
+	endBlock(2524, 2534, 2540)
+
+	vsCV := Must(bartmachine.VarSelectionByPermuteCv(ctx, xAll, bartmachine.Values(yAll), options(1, 4, missingData), bartmachine.DefaultSelectionCV()))
+	fmt.Println("best method:", vsCV.BestMethod)
+	fmt.Println("important variables:", strings.Join(vsCV.ImportantVarsCV, " "))
+	endBlock(2587)
 
 	prior := make([]float64, 100)
 	for j := range prior {
@@ -1115,6 +1153,17 @@ func vignette() {
 	bartMachineSparse := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4, sparse)))
 	fmt.Println(R7(RMSE(Must(bartMachineSparse.Predict(ctx, xTest)), yTest)))
 	endBlock(2707)
+
+	splitWeights := Must(bartMachineSparse.SplitProbabilities())
+	byWeight := Seq(0, len(splitWeights))
+	slices.SortStableFunc(byWeight, func(a, b int) int { return cmp.Compare(splitWeights[b], splitWeights[a]) })
+	names, shares = nil, nil
+	for _, j := range byWeight[:7] {
+		names, shares = append(names, bartMachineSparse.FeatureNames()[j]), append(shares, fmt.Sprint(Round(splitWeights[j], 3)))
+	}
+	fmt.Println(strings.Join(names, " "))
+	fmt.Println(strings.Join(shares, " "))
+	endBlock(2714)
 
 	train = ReadCSV(filepath.Join(data, "friedman_interactions_train.csv"))
 	x, y = train.Without("y").Table(), train.Column("y").Numbers
@@ -1340,7 +1389,7 @@ func vignette() {
 	bm4 := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), fourThreads))
 	bm1 := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), oneThread))
 	fmt.Println(slices.Equal(Must(bm4.Predict(ctx, x)), Must(bm1.Predict(ctx, x))))
-	endBlock()
+	endBlock(3575)
 
 	pima := PimaTe(data)
 	x = pima.Without("type").Table()
@@ -1408,7 +1457,7 @@ func vignette() {
 	endBlock(3770)
 
 	fmt.Println(Must(model.PredictClass(ctx, firstTwo, 0.5)))
-	endBlock()
+	endBlock(3776)
 
 	age := Must(bartmachine.CovImportanceTest(ctx, x, classes, options(1, 4, chosen), []string{"age"}, 100, 0))
 	fmt.Println("p_val = ", R7(age.PValue))

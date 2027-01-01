@@ -1448,9 +1448,20 @@ fell below the global cutoff more often. With small linear effects the global ru
 (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection, which costs power
 for weak effects, so the local rule is the one to use when weak effects matter.
 
-Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
-cross-validation, and here it chooses the local rule. The gem has it as `BartMachine.var_selection_by_permute_cv`, with R's results; it repeats the
-selection in every fold, so this page does not run it.
+Which rule is best depends on how sparse the problem is, which is usually unknown. `BartMachine.var_selection_by_permute_cv` (R's
+`var_selection_by_permute_cv`) chooses the rule by cross-validation on the out-of-sample RMSE (for classification, the number of misclassifications):
+in each of 5 folds, every rule selects predictors without the rows of the fold, and a model of 50 trees of those predictors predicts these rows. The
+best rule then selects from all rows:
+
+```ruby
+vs_cv = BartMachine.var_selection_by_permute_cv(x, y, num_threads: THREADS, options: { use_missing_data: true, seed: 1, num_chains: 4 })
+check(2587, best_method: [vs_cv.best_method], names: vs_cv.important_vars_cv)
+p vs_cv.best_method
+p vs_cv.important_vars_cv
+```
+
+On these data the best approach, as defined by the out-of-sample error, is the local rule. The models on permuted responses are built in parallel and
+use the settings of the model and its prior on σ²; with a seed, the selection is reproducible.
 
 # Priors and interactions
 
@@ -1494,17 +1505,20 @@ check(2707, rmse: rmse(bart_machine_sparse, xtest, ytest))
 p rmse(bart_machine_sparse, xtest, ytest)
 ```
 
-The inclusion proportions of the sparse model show which predictors it uses:
+
+
+The posterior means of the weights, which `split_probabilities` gives (R's `bart_machine_sparse$fit$split_probs`), single out the five predictors that
+matter:
 
 ```ruby
-p bart_machine_sparse.get_var_props_over_chain.sort_by.with_index { |(_, share), j| [-share, j] }.first(7).to_h.transform_values { |v| v.round(3) }
+weights = bart_machine_sparse.split_probabilities.sort_by.with_index { |(_, weight), j| [-weight, j] }.first(7).to_h
+check(2714, weights: weights.values, names: weights.keys)
+p weights.transform_values { |weight| weight.round(3) }
 ```
 
-In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
-and 0.089 for x₁, x₂, x₄, x₃ and x₅, and at most 0.007 for the others; `split_probabilities` gives them here. By default the weights of the indicators
-of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric column. With `factor_orders: 30`, every factor
-with more than two levels is represented by 30 numeric predictors instead, each with the levels in a random order, so that a split separates two
-random sets of levels, as in flexBART (Deshpande 2025).
+By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric
+column. With `factor_orders: 30`, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a
+random order, so that a split separates two random sets of levels, as in flexBART (Deshpande 2025).
 
 In our experiments the sparse prior lowered the RMSE by a third when 5 of 200 predictors matter, and did no harm when all do. A split on an indicator
 separates one level of a factor from all others, which is slow when there are many levels that behave alike; in simulations with 200 levels
@@ -1513,8 +1527,8 @@ separates one level of a factor from all others, which is slow when there are ma
 ## Interaction effect detection
 
 Two variables interact in a tree if they appear together on a path from the root to a leaf: for each splitting rule on xⱼ we count the rules on xₖ
-below it, adding the counts of (j, k) and (k, j). Summed over the trees and the posterior draws, and averaged over 25 models, they show which
-interactions the model uses. On the Friedman function with 10 covariates (500 observations, drawn by R with `set.seed(12)`):
+below it, adding the counts of (j, k) and (k, j). Summed over the trees and the posterior draws, and averaged over 25 models of 20 trees, they show
+which interactions the model uses. On the Friedman function with 10 covariates (500 observations, drawn by R with `set.seed(12)`):
 
 ```ruby
 train = read("friedman_interactions_train.csv")

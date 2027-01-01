@@ -2082,6 +2082,7 @@ local: horsepower curb_weight city_mpg wheel_base width body_style_convertible e
 global max: horsepower curb_weight
 global SE: horsepower body_style_convertible
 ```
+<!-- R: 2524 2534 2540 -->
 
 The names are sorted by inclusion proportion, as R lists them. The figure shows the proportions and the cutoffs of the three rules:
 
@@ -2099,9 +2100,20 @@ fell below the global cutoff more often. With small linear effects the global ru
 implementation (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection,
 which costs power for weak effects, so the local rule is the one to use when weak effects matter.
 
-Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
-cross-validation, and here it chooses the local rule. The package has it as `VarSelectionByPermuteCv`, with R's results; it repeats the selection in
-every fold, so this page does not run it.
+Which rule is best depends on how sparse the problem is, which is usually unknown. `VarSelectionByPermuteCv` (R's `var_selection_by_permute_cv`)
+chooses the rule by cross-validation on the out-of-sample RMSE (for classification, the number of misclassifications): in each of 5 folds, every rule
+selects predictors without the rows of the fold, and a model of 50 trees of those predictors predicts these rows. The best rule then selects from all
+rows:
+
+```go
+vsCV := Must(bartmachine.VarSelectionByPermuteCv(ctx, xAll, bartmachine.Values(yAll), options(1, 4, missingData), bartmachine.DefaultSelectionCV()))
+fmt.Println("best method:", vsCV.BestMethod)
+fmt.Println("important variables:", strings.Join(vsCV.ImportantVarsCV, " "))
+```
+<!-- R: 2587 -->
+
+On these data the best approach, as defined by the out-of-sample error, is the local rule. The models on permuted responses are built in parallel and
+use the settings of the model and its prior on $\sigma^2$; with a seed, the selection is reproducible.
 
 # Priors and interactions
 
@@ -2165,11 +2177,25 @@ fmt.Println(R7(RMSE(Must(bartMachineSparse.Predict(ctx, xTest)), yTest)))
 ```
 <!-- R: 2707 -->
 
-In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
-and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; `SplitProbabilities` gives them here. By default the weights of
-the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric column. With
-`FactorOrders = 30`, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a random order,
-so that a split separates two random sets of levels, as in flexBART (Deshpande 2025).
+The posterior means of the weights, which `SplitProbabilities` gives (R's `bart_machine_sparse$fit$split_probs`), single out the five predictors that
+matter:
+
+```go
+splitWeights := Must(bartMachineSparse.SplitProbabilities())
+byWeight := Seq(0, len(splitWeights))
+slices.SortStableFunc(byWeight, func(a, b int) int { return cmp.Compare(splitWeights[b], splitWeights[a]) })
+names, shares = nil, nil
+for _, j := range byWeight[:7] {
+	names, shares = append(names, bartMachineSparse.FeatureNames()[j]), append(shares, fmt.Sprint(Round(splitWeights[j], 3)))
+}
+fmt.Println(strings.Join(names, " "))
+fmt.Println(strings.Join(shares, " "))
+```
+<!-- R: 2714 -->
+
+By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric
+column. With `FactorOrders = 30`, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a
+random order, so that a split separates two random sets of levels, as in flexBART (Deshpande 2025).
 
 In our experiments the sparse prior lowered the RMSE by a third when 5 of 200 predictors matter, and did no harm when all do. A split on an indicator
 separates one level of a factor from all others, which is slow when there are many levels that behave alike; in simulations with 200 levels
@@ -2178,8 +2204,8 @@ separates one level of a factor from all others, which is slow when there are ma
 ## Interaction effect detection
 
 Two variables interact in a tree if they appear together on a path from the root to a leaf: for each splitting rule on $x_j$ we count the rules on
-$x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 models, they show
-which interactions the model uses. On the Friedman function with 10 covariates (500 observations, drawn by R with `set.seed(12)`):
+$x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 models of 20 trees,
+they show which interactions the model uses. On the Friedman function with 10 covariates (500 observations, drawn by R with `set.seed(12)`):
 
 ```go
 train = ReadCSV(filepath.Join(data, "friedman_interactions_train.csv"))
@@ -2871,6 +2897,7 @@ fmt.Println(slices.Equal(Must(bm4.Predict(ctx, x)), Must(bm1.Predict(ctx, x))))
 ```text
 true
 ```
+<!-- R: 3575 -->
 
 The seed also decides every random step of the functions that use it: the folds of `KFoldCv`, the permutations of `CovImportanceTest` and
 `VarSelectionByPermute`, and the models of `InvestigateVarImportance` and `InteractionInvestigator`. Calling one of them twice gives the same result;
@@ -3110,6 +3137,7 @@ fmt.Println(Must(model.PredictClass(ctx, firstTwo, 0.5)))
 ```text
 [Yes No]
 ```
+<!-- R: 3776 -->
 
 In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the
 share of samples, again counting the model itself, with a *lower or equal* error. For `age`:

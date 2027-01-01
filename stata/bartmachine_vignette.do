@@ -324,6 +324,9 @@ restore
 var_selection_by_permute, num_chains(1) nolog
 bartmachine_graph var_selection_by_permute
 
+* ==> 2587 The best of the three rules, by cross-validation
+var_selection_by_permute_cv, nolog
+
 * ==> 2680 An informed prior: the Friedman function with 5 useful and 95 useless predictors (drawn by R with set.seed(11))
 import delimited using "`data'/friedman_informed_train.csv", clear
 local prior : display _dup(5) "10 " _dup(95) "1 "
@@ -351,6 +354,14 @@ estimates restore sparse
 predict yhat_s
 bart_predict_for_test_data y yhat_s
 display "RMSE, sparse prior: " %9.7f r(rmse)
+
+* ==> 2714 The weights of the sparse prior: the posterior means of the split probabilities, the second column of the matrix
+quietly get_var_props_over_chain, splitprobs
+matrix W = r(importance)
+svmat double W, names(w)
+generate feature = "x" + string(_n) if _n <= 100
+gsort -w2
+list feature w2 in 1/7
 
 * ==> 2766 Interactions: the Friedman function with 10 covariates (drawn by R with set.seed(12)), averaged over 25 models of 20 trees
 import delimited using "`data'/friedman_interactions_train.csv", clear
@@ -798,25 +809,53 @@ predict s5, survival(5)
 predict s6, survival(6)
 list s1 s2 s3 s4 s5 s6
 
-* ==> 4340 Median survival times (missing where the curve stays above 1/2)
-predict median, median
-list median
+* ==> 4340 Median survival times and their intervals (missing where the curve stays above 1/2), and what the next block lists
+bartmachine_curves, generate(c) rmst_horizon(365)
+list c_median_estimate c_median_lower c_median_upper
 
-* ==> 4348 The restricted mean survival time over the first year, and its credible interval
-predict rmst, rmst rmst_horizon(365)
-predict rmst_lo rmst_hi, credible rmst_horizon(365)
-list rmst rmst_lo rmst_hi
+* ==> 4348 The restricted mean survival time over the first year, with its standard deviation and credible interval
+list c_rmst_mean c_rmst_sd c_rmst_lower c_rmst_upper
 
-* ==> 4380 The predictions against what happened. All patients are back in memory first; with the option preserve they stay kept for the restore
-* below
+* ==> 4367 The hazard ratio of women (sex 2) to men: all patients, back in memory, once as men and once as women. With the option preserve they stay
+* kept for the restores below
+restore, preserve
+expand 2, generate(woman)
+replace sex = 1 + woman
+bart_machine_hazard_ratio if !missing(woman), over(woman)
+
+* ==> 4380 The predictions against what happened
 restore, preserve
 check_survival_predictions, seed(1) threads(`threads') noplot nolog
 
-* ==> 4419 Competing risks (R's data, drawn with set.seed(2)): the grid of 15 times
+* ==> 4419 Competing risks (R's data, drawn with set.seed(2)): the grid of 15 times, and the cumulative incidences of both causes for two subjects
 restore
 import delimited using "`data'/competing_risks.csv", clear
 bart_machine_competing_risks time cause x1 x2, num_time_points(15) seed(1) num_chains(4) threads(`threads') name(risks) nolog
 matrix list e(times)
+drop if _n > 2
+replace x1 = cond(_n == 1, 0.9, 0.1)
+replace x2 = cond(_n == 1, 0.1, 0.9)
+bartmachine_curves, generate(r)
+list r_i1_5 r_i1_10 r_i1_15
+list r_i2_5 r_i2_10 r_i2_15
+
+* ==> 4456 Recurrent events (R's data, drawn with set.seed(3)): an observation for each event and one for the end of each follow-up
+import delimited using "`data'/recurrent.csv", clear
+generate subject = _n
+generate time = end_time
+generate event = 0
+tempfile ends
+save "`ends'"
+import delimited using "`data'/recurrent_events.csv", clear
+generate event = 1
+append using "`ends'"
+bysort subject (event): replace x = x[1]
+bysort subject (event): generate observed = _N - 1
+bart_machine_recurrent time event x, id(subject) seed(1) num_chains(4) threads(`threads') name(recurrent) nolog
+predict expected
+predict lower upper, credible
+drop if event == 1
+list x end_time observed expected lower upper in 1/3
 
 * ==> 4490 Responses with many zeros (R's data, drawn with set.seed(4)): predictions at x1 = 0.1 and 0.9, x2 = 0.5
 import delimited using "`data'/hurdle.csv", clear

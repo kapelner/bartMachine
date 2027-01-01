@@ -767,17 +767,6 @@ final class Report
         }, $probabilities);
         return array_values(array_unique($at, SORT_REGULAR));
     }
-
-    /** A matrix of rows, as the results of the package hold them */
-    public static function matrix(array $rows): Matrix
-    {
-        $rows = array_map(array_values(...), array_values($rows)); // rows keyed by name are rows too
-        $columns = [];
-        foreach (array_keys($rows[0]) as $j) {
-            array_push($columns, ...array_column($rows, $j));
-        }
-        return new Matrix(count($rows), count($rows[0]), pack('d*', ...$columns));
-    }
 }
 ```
 
@@ -7940,15 +7929,13 @@ This section explores the model of the automobile data built above: which predic
 <!-- only go rust java csharp php erlang ruby javascript swift python matlab -->
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on {{go rust csharp php erlang ruby javascript swift python matlab: it.}} {{java: it; `getVarPropsOverChain()` gives
-them for one model.}} It varies from model to model, so R's `investigate_var_importance` averages it over 20 {{go rust erlang ruby javascript python
-matlab: models (here}} {{java: models: here the model itself and 19 new ones}} {{csharp php swift: models (here the model itself and 19 new ones}}
-with {{go: 20 trees each and the other settings of the cross-validated model). `InvestigateVarImportance` builds those models, and its `Plot`}} {{rust: 20 trees each and the other settings of the cross-validated model). [`Options::investigate_var_importance`] builds those models, and `plot::investigate_var_importance`}}
-{{java: its settings, which `Bart.investigateVarImportance` builds. `Plots.investigateVarImportance`}} {{csharp: its settings, those of the cross-validated
-model). `Bart.InvestigateVarImportance` builds the new ones, and `Plots.InvestigateVarImportance`}} {{php: its settings). `Bart::investigateVarImportance` builds the
-new ones, and `Plots::investigateVarImportance`}} {{erlang: 20 trees each and the other settings of the cross-validated model).
+them for one model.}} It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here with {{go: 20 trees each and the other settings of the cross-validated model). `InvestigateVarImportance` builds those models, and its `Plot`}} {{rust: 20 trees each and the other settings of the cross-validated model). [`Options::investigate_var_importance`] builds those models, and `plot::investigate_var_importance`}}
+{{java: 20 trees each and the other settings of the cross-validated model). `Bart.investigateVarImportance` builds those models, and `Plots.investigateVarImportance`}} {{csharp: 20 trees each and the other settings of the cross-validated model).
+`Bart.InvestigateVarImportance` builds those models, and `Plots.InvestigateVarImportance`}} {{php: 20 trees each and the other settings of the cross-validated model). `Bart::investigateVarImportance` builds
+those models, and `Plots::investigateVarImportance`}} {{erlang: 20 trees each and the other settings of the cross-validated model).
 `bartmachine:investigate_var_importance/3` builds those models, and `bartmachine:plot_investigate_var_importance/2`}} {{ruby: 20 trees each and the other settings of the
 cross-validated model). `BartMachine.investigate_var_importance` builds those models, and its `figure`}} {{javascript: 20 trees each and the other settings of the
-cross-validated model). `bm.investigateVarImportance` builds those models, and its `figure()`}} {{swift: its settings). `Bart.investigateVarImportance` builds those
+cross-validated model). `bm.investigateVarImportance` builds those models, and its `figure()`}} {{swift: 20 trees each and the other settings of the cross-validated model). `Bart.investigateVarImportance` builds those
 models, and `Plots.investigateVarImportance`}} {{python: 20 trees each and the other settings of the cross-validated model). `bm.investigate_var_importance` builds
 those models, and its `plot`}} {{matlab: 20 trees each and the other settings of the cross-validated model). `bartmachine.investigateVarImportance` builds those
 models, and `bartmachine.plot`}} draws the averages with 95% confidence intervals:
@@ -7991,9 +7978,7 @@ importance.plot(num_var_plot=len(importance.features)).set_size_inches(12, 5)
 <!-- end only -->
 <!-- only swift -->
 ```swift
-let replicates = try Bart.investigateVarImportance(x, .numeric(y), options: cvOptions, numReplicates: 19, numTrees: cvOptions.numTrees, run: run)
-let shares = [try bartMachineCv.getVarPropsOverChain()] + (0..<19).map { replicates.inclusion.row($0) }
-let importance = VariableImportance(featureNames: replicates.featureNames, inclusion: Matrix(rows: shares))
+let importance = try Bart.investigateVarImportance(x, .numeric(y), options: cvOptions, numReplicates: 20, run: run)
 try Report.save(try Plots.investigateVarImportance(importance), "variable_importance.png", 1000, 500)
 ```
 <!-- end only -->
@@ -8020,41 +8005,19 @@ Save("var_importance.png", bartmachine:plot_investigate_var_importance(Inclusion
 <!-- end only -->
 <!-- only php -->
 ```php
-$replicates = Bart::investigateVarImportance($x, $y, $cvOptions, 19, $cvOptions->numTrees, CountType::Splits, $threads);
-$shares = [$bartMachineCv->getVarPropsOverChain()];
-foreach (range(0, 18) as $r) {
-    $shares[] = $replicates->inclusion->row($r);
-}
-$importance = new VariableImportance($replicates->featureNames, Report::matrix($shares));
+$importance = Bart::investigateVarImportance($x, $y, $cvOptions, 20, 20, CountType::Splits, $threads);
 Plots::investigateVarImportance($importance)->savePng("$figures/variable_importance.png", 1000, 500);
 ```
 <!-- end only -->
 <!-- only csharp -->
 ```csharp
-VariableImportance replicates = Bart.InvestigateVarImportance(x, y, cvOptions, 19, cvOptions.NumTrees, CountType.Splits, threads);
-double[] own = bartMachineCv.GetVarPropsOverChain();
-var shares = new double[20, own.Length];
-for (int j = 0; j < own.Length; j++)
-{
-    shares[0, j] = own[j];
-    for (int r = 0; r < 19; r++)
-    {
-        shares[r + 1, j] = replicates.Inclusion[r, j];
-    }
-}
-var importance = new VariableImportance(replicates.FeatureNames, shares);
+VariableImportance importance = Bart.InvestigateVarImportance(x, y, cvOptions, 20, 20, CountType.Splits, threads);
 Plots.InvestigateVarImportance(importance).SavePng(Path.Combine(figures, "variable_importance.png"), 1000, 500);
 ```
 <!-- end only -->
 <!-- only java -->
 ```java
-VariableImportance replicates = Bart.investigateVarImportance(x, Response.numeric(y), cvOptions, 19, cvOptions.numTrees(), CountType.SPLITS, run);
-double[][] shares = new double[20][];
-shares[0] = bartMachineCv.getVarPropsOverChain();
-for (int r = 0; r < 19; r++) {
-    shares[r + 1] = replicates.inclusion().row(r);
-}
-VariableImportance importance = new VariableImportance(replicates.featureNames(), Matrix.of(shares));
+VariableImportance importance = Bart.investigateVarImportance(x, Response.numeric(y), cvOptions, 20, run);
 Plots.investigateVarImportance(importance, 0).savePng(figures.resolve("variable_importance.png"), 1000, 500);
 ```
 <!-- end only -->
@@ -8113,18 +8076,11 @@ end
 check(2053, 'props', shares(1:5)); check(2053, 'names', vi.Features(order(1:5)));
 ```
 <!-- end only -->
-<!-- only go rust java php erlang ruby javascript python -->
+<!-- only go rust java csharp php erlang ruby javascript swift python -->
 The predictors whose inclusion proportions are zero have a single value after the rows with missing values were dropped. Counting instead, for each
-predictor, the trees that use it in at least one splitting {{go rust java php erlang ruby javascript: rule,}} {{python: rule (`type="trees"`, R's
-`type = "trees"`),}} a predictor that a tree splits on many times (to fit a nonlinear effect, say) counts {{go rust java php erlang python: once:}}
+predictor, the trees that use it in at least one splitting {{go rust java php erlang ruby javascript: rule,}} {{csharp: rule (`CountType.Trees`),}} {{swift: rule (`type: .trees`),}} {{python: rule (`type="trees"`, R's
+`type = "trees"`),}} a predictor that a tree splits on many times (to fit a nonlinear effect, say) counts {{go rust java csharp php erlang swift python: once:}}
 {{ruby: once (`type: "trees"`, R's `type = "trees"`):}} {{javascript: once (`type: "trees"`, R's `type = "trees"`):}}
-<!-- end only -->
-<!-- only csharp swift -->
-The predictors whose inclusion proportions are zero have a single value after the rows with missing values were dropped. Counting instead, for each
-predictor, the trees that use it in at least one splitting rule ({{csharp: `CountType.Trees`}}{{swift: `type: .trees`}}), a predictor that a tree splits on many times (to fit a nonlinear
-effect, say) counts once. R's vignette averages five models, the first of them the model itself; this package counts trees only in new models (a
-model's own counts are by splits), so the average below is over five new models and differs from R's (horsepower 0.089, curb_weight 0.089, width
-0.074, city_mpg 0.067, length 0.061):
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift python matlab -->
 
@@ -8138,8 +8094,9 @@ pd.Series(vi.mean).sort_values(ascending=False, kind="stable").head(5).round(3)
 ```
 <!-- end only -->
 <!-- only swift -->
+<!-- R: 2053 -->
 ```swift
-let byTrees = try Bart.investigateVarImportance(x, .numeric(y), options: cvOptions, numReplicates: 5, numTrees: cvOptions.numTrees, type: .trees, run: run)
+let byTrees = try Bart.investigateVarImportance(x, .numeric(y), options: cvOptions, numReplicates: 5, type: .trees, run: run)
 let meanByTrees = byTrees.mean
 print(meanByTrees.indices.sorted { meanByTrees[$0] > meanByTrees[$1] }.prefix(5)
     .map { "\(byTrees.featureNames[$0]) \(Report.round(meanByTrees[$0], 3))" }.joined(separator: "  "))
@@ -8170,8 +8127,9 @@ io:format("~s~n~s~n", [lists:join(" ", [F || {_, F} <- Top5]), lists:join(" ", [
 ```
 <!-- end only -->
 <!-- only php -->
+<!-- R: 2053 -->
 ```php
-$byTrees = Bart::investigateVarImportance($x, $y, $cvOptions, 5, $cvOptions->numTrees, CountType::Trees, $threads);
+$byTrees = Bart::investigateVarImportance($x, $y, $cvOptions, 5, 20, CountType::Trees, $threads);
 $meanByTrees = array_combine($byTrees->featureNames, $byTrees->mean());
 arsort($meanByTrees);
 foreach (array_slice($meanByTrees, 0, 5) as $feature => $share) {
@@ -8181,8 +8139,9 @@ echo "\n";
 ```
 <!-- end only -->
 <!-- only java -->
+<!-- R: 2053 -->
 ```java
-VariableImportance byTrees = Bart.investigateVarImportance(x, Response.numeric(y), cvOptions, 5, cvOptions.numTrees(), CountType.TREES, run);
+VariableImportance byTrees = Bart.investigateVarImportance(x, Response.numeric(y), cvOptions, 5, CountType.TREES, run);
 double[] meanByTrees = byTrees.mean();
 IntStream.range(0, meanByTrees.length).boxed().sorted((a, b) -> Double.compare(meanByTrees[b], meanByTrees[a])).limit(5)
         .forEach(j -> System.out.print(byTrees.featureNames().get(j) + " " + Report.round(meanByTrees[j], 3) + "  "));
@@ -8224,8 +8183,9 @@ fmt.Println(strings.Join(shares, " "))
 
 <!-- end only -->
 <!-- only csharp -->
+<!-- R: 2053 -->
 ```csharp
-VariableImportance byTrees = Bart.InvestigateVarImportance(x, y, cvOptions, 5, cvOptions.NumTrees, CountType.Trees, threads);
+VariableImportance byTrees = Bart.InvestigateVarImportance(x, y, cvOptions, 5, 20, CountType.Trees, threads);
 double[] meanByTrees = byTrees.Mean();
 Console.WriteLine(string.Join("  ", Enumerable.Range(0, meanByTrees.Length).OrderByDescending(j => meanByTrees[j]).Take(5)
     .Select(j => $"{byTrees.FeatureNames[j]} {Report.Round(meanByTrees[j], 3)}")));
@@ -8237,10 +8197,6 @@ Console.WriteLine(string.Join("  ", Enumerable.Range(0, meanByTrees.Length).Orde
 <!-- end only -->
 <!-- only csharp swift -->
 <!-- output -->
-<!-- end only -->
-<!-- only java php -->
-R's vignette averages five {{java: models,}} {{php: models for these counts,}} the first of them the model itself; this package counts trees ({{java: `CountType.TREES`}}{{php: `CountType::Trees`}}) only in new models (a model's own counts are by splits), so the average above is over five new models and differs from R's
-(horsepower 0.089, curb_weight 0.089, width 0.074, city_mpg 0.067, length 0.061).
 <!-- end only -->
 <!-- only java csharp php swift -->
 
@@ -9719,6 +9675,7 @@ print(by_share(vs.global_se))
 <!-- R: 2524 -->
 <!-- end only -->
 <!-- only swift -->
+<!-- R: 2524 2534 2540 -->
 ```swift
 var selectionOptions = missingOptions
 selectionOptions.numChains = 1
@@ -9772,6 +9729,7 @@ Save("var_selection.png", bartmachine:plot_var_selection_by_permute(VS, #{}), 12
 ```
 <!-- end only -->
 <!-- only php -->
+<!-- R: 2524 2534 2540 -->
 ```php
 $vs = Bart::varSelectionByPermute($xAll, $yAll, new Options(numChains: 1, seed: 1, useMissingData: true), 10, 100, 20, 0.05, $threads);
 Plots::varSelectionByPermute($vs)->savePng("$figures/variable_selection.png", 1000, 800);
@@ -9784,6 +9742,7 @@ echo 'local:      ', $byInclusion($vs->local), "\nglobal max: ", $byInclusion($v
 ```
 <!-- end only -->
 <!-- only csharp -->
+<!-- R: 2524 2534 2540 -->
 ```csharp
 VariableSelection vs = Bart.VarSelectionByPermute(xAll, yAll, new BartOptions { NumChains = 1, Seed = 1, UseMissingData = true }, 10, 100, 20, 0.05, threads);
 Plots.VarSelectionByPermute(vs).SavePng(Path.Combine(figures, "variable_selection.png"), 1000, 800);
@@ -9794,6 +9753,7 @@ Console.WriteLine($"global SE:  {string.Join(", ", ByInclusion(vs.GlobalSe))}");
 ```
 <!-- end only -->
 <!-- only java -->
+<!-- R: 2524 2534 2540 -->
 ```java
 VariableSelection vs = Bart.varSelectionByPermute(xAll, Response.numeric(yAll), BartOptions.builder().numChains(1).seed(1).useMissingData(true).build(),
         new SelectionOptions(10, 100, 20, 0.05), run);
@@ -9838,6 +9798,7 @@ SavePNG("var_selection.png", figure, err, 1200, 900)
 <!-- end only -->
 <!-- only go rust erlang -->
 <!-- output -->
+<!-- R: 2524 2534 2540 -->
 <!-- end only -->
 <!-- only go rust erlang ruby javascript python matlab stata -->
 
@@ -9906,8 +9867,128 @@ implementation (the same procedure run with the models of the R package dbarts f
 which costs power for weak effects, so the local rule is the one to use when weak effects matter.
 
 <!-- end only -->
-Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
-cross-validation, and here it chooses the local rule. The {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} has it as {{go: `VarSelectionByPermuteCv`,}} {{rust: [`Options::var_selection_by_permute_cv`],}} {{java swift: `Bart.varSelectionByPermuteCv`,}} {{csharp: `Bart.VarSelectionByPermuteCv`,}} {{php: `Bart::varSelectionByPermuteCv`,}} {{erlang: `bartmachine:var_selection_by_permute_cv`,}} {{ruby: `BartMachine.var_selection_by_permute_cv`,}} {{javascript: `bm.varSelectionByPermuteCv`,}} {{python: `bm.var_selection_by_permute_cv`,}} {{matlab: `bartmachine.varSelectionByPermuteCv`,}} {{stata: [`var_selection_by_permute_cv`](help:var_selection_by_permute_cv),}} with R's results; it repeats the selection in every fold, so this page does not run it.
+Which rule is best depends on how sparse the problem is, which is usually unknown. {{go: `VarSelectionByPermuteCv`}} {{rust: [`Options::var_selection_by_permute_cv`]}} {{java swift: `Bart.varSelectionByPermuteCv`}} {{csharp: `Bart.VarSelectionByPermuteCv`}} {{php: `Bart::varSelectionByPermuteCv`}} {{erlang: `bartmachine:var_selection_by_permute_cv`}} {{ruby: `BartMachine.var_selection_by_permute_cv`}} {{javascript: `bm.varSelectionByPermuteCv`}} {{python: `bm.var_selection_by_permute_cv`}} {{matlab: `bartmachine.varSelectionByPermuteCv`}} {{stata: [`var_selection_by_permute_cv`](help:var_selection_by_permute_cv)}} (R's `var_selection_by_permute_cv`) chooses the rule by cross-validation
+on the out-of-sample RMSE (for classification, the number of misclassifications): in each of 5 folds, every rule selects predictors without the rows of the fold, and a
+model of 50 trees of those predictors predicts these rows. The best rule then selects from all rows:
+
+<!-- only java -->
+<!-- R: 2587 -->
+```java
+VariableSelectionCv vsCv = Bart.varSelectionByPermuteCv(xAll, Response.numeric(yAll), BartOptions.builder().numChains(4).seed(1).useMissingData(true).build(),
+        SelectionCvOptions.defaults(), run);
+System.out.println("best method: " + vsCv.bestMethod().name().toLowerCase());
+System.out.println("important variables: " + String.join(" ", vsCv.importantVars()));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 2587 -->
+```csharp
+VariableSelectionCv vsCv = Bart.VarSelectionByPermuteCv(xAll, yAll, new BartOptions { NumChains = 4, Seed = 1, UseMissingData = true }, numThreads: threads);
+Console.WriteLine($"best method: {vsCv.BestMethod.ToString().ToLowerInvariant()}");
+Console.WriteLine($"important variables: {string.Join(" ", vsCv.ImportantVars)}");
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 2587 -->
+```php
+$vsCv = Bart::varSelectionByPermuteCv($xAll, $yAll, new Options(numChains: 4, seed: 1, useMissingData: true), numThreads: $threads);
+echo "best method: $vsCv->bestMethod\nimportant variables: ", implode(' ', $vsCv->importantVars), "\n";
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 2587 -->
+```swift
+selectionOptions.numChains = 4
+let vsCv = try Bart.varSelectionByPermuteCv(xAll, .numeric(yAll), options: selectionOptions, run: run)
+print("best method: \(vsCv.bestMethod.rawValue)")
+print("important variables: \(vsCv.importantVars.joined(separator: " "))")
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only go -->
+```go
+vsCV := Must(bartmachine.VarSelectionByPermuteCv(ctx, xAll, bartmachine.Values(yAll), options(1, 4, missingData), bartmachine.DefaultSelectionCV()))
+fmt.Println("best method:", vsCV.BestMethod)
+fmt.Println("important variables:", strings.Join(vsCV.ImportantVarsCV, " "))
+```
+<!-- output -->
+<!-- R: 2587 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let selection_cv = bartmachine::SelectionCv::default();
+let vs_cv = options.clone().use_missing_data(true).seed(1).num_chains(4).var_selection_by_permute_cv(&x_all, &y_all, &selection_cv)?;
+println!("best method: {}", format!("{:?}", vs_cv.best_method).to_lowercase());
+println!("important variables: {}", vs_cv.important_vars_cv.join(" "));
+```
+<!-- output -->
+<!-- R: 2587 -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, #{best_method := BestMethod, important_vars_cv := ImportantVars}} =
+    bartmachine:var_selection_by_permute_cv(XAll, YAll, Options(1, 4, #{use_missing_data => true})),
+io:format("best method: ~s~nimportant variables: ~s~n", [BestMethod, lists:join(" ", ImportantVars)]).
+```
+<!-- output -->
+<!-- R: 2587 -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+vs_cv = bm.var_selection_by_permute_cv(X, y, options=dict(use_missing_data=True, seed=1, num_chains=4))
+check(2587, best_method=[vs_cv.best_method], names=vs_cv.important_vars_cv)
+print(vs_cv.best_method)
+print(vs_cv.important_vars_cv)
+```
+<!-- R: 2587 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+vsCv = bartmachine.varSelectionByPermuteCv(X, y, 'Model', {'UseMissingData', true, 'Seed', 1, 'NumChains', 4});
+fprintf('best method: %s\nimportant variables: %s\n', vsCv.BestMethod, strjoin(vsCv.ImportantVars, ' '));
+check(2587, 'best_method', {vsCv.BestMethod}); check(2587, 'names', vsCv.ImportantVars);
+```
+<!-- R: 2587 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+var_selection_by_permute_cv, nolog
+```
+<!-- R: 2587 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+vs_cv = BartMachine.var_selection_by_permute_cv(x, y, num_threads: THREADS, options: { use_missing_data: true, seed: 1, num_chains: 4 })
+check(2587, best_method: [vs_cv.best_method], names: vs_cv.important_vars_cv)
+p vs_cv.best_method
+p vs_cv.important_vars_cv
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const vsCv = await bm.varSelectionByPermuteCv(X, y, { model: { useMissingData: true, seed: 1, numChains: 4 } });
+check(2587, { best_method: [vsCv.bestMethod], names: vsCv.importantVarsCv });
+console.log(vsCv.bestMethod);
+console.log(vsCv.importantVarsCv);
+```
+
+<!-- end only -->
+On these data the best approach, as defined by the out-of-sample error, is the local rule. The models on permuted responses are built in parallel and use the settings of
+the model and its prior on $\sigma^2$; with a seed, the selection is reproducible.
 
 <!-- only swift -->
 ## Priors and interactions
@@ -10231,24 +10312,11 @@ fprintf('%.6f\n', rmseOf(bart_machine_sparse, Xtest, ytest));
 check(2707, 'rmse', rmseOf(bart_machine_sparse, Xtest, ytest));
 ```
 <!-- end only -->
-<!-- only ruby javascript -->
-The inclusion proportions of the sparse model show which predictors it uses:
-<!-- end only -->
 <!-- only java csharp php swift -->
 <!-- output -->
 <!-- end only -->
 <!-- only java csharp php ruby javascript swift matlab -->
 
-<!-- end only -->
-<!-- only javascript -->
-```js
-console.log(Object.fromEntries(Object.entries(bartMachineSparse.getVarPropsOverChain()).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([name, v]) => [name, round(v, 3)])));
-```
-<!-- end only -->
-<!-- only ruby -->
-```ruby
-p bart_machine_sparse.get_var_props_over_chain.sort_by.with_index { |(_, share), j| [-share, j] }.first(7).to_h.transform_values { |v| v.round(3) }
-```
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python stata -->
 Both models turn off the sparse {{go rust java csharp php erlang swift: prior,}} {{python: prior (`sparse=False`),}} {{stata: prior (`nosparse`),}}
@@ -10329,41 +10397,148 @@ System.out.println(Report.signif(Report.errors(yInfTest, bartMachineSparse.predi
 <!-- only go rust erlang python matlab stata -->
 
 <!-- end only -->
-<!-- only python matlab -->
-In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
-and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; {{fn split_probabilities}} gives them
-here. The inclusion proportions of the model tell the same story:
-<!-- end only -->
 <!-- only java csharp php swift -->
 <!-- output -->
+
 <!-- end only -->
-<!-- only java csharp php swift python matlab -->
+The posterior means of the weights{{go rust java csharp php erlang ruby javascript swift python matlab: , which {{fn split_probabilities}} gives (R's `bart_machine_sparse$fit$split_probs`),}} {{stata: (R's `bart_machine_sparse$fit$split_probs`), the
+second column of the matrix of `get_var_props_over_chain` with the option `splitprobs`,}} single out the five predictors that matter:
+
+<!-- only java -->
+<!-- R: 2714 -->
+```java
+double[] splitWeights = bartMachineSparse.splitProbabilities();
+List<Integer> byWeight = IntStream.range(0, splitWeights.length).boxed().sorted((a, b) -> Double.compare(splitWeights[b], splitWeights[a])).limit(7).toList();
+System.out.println(byWeight.stream().map(j -> bartMachineSparse.featureNames().get(j)).collect(Collectors.joining(" ")));
+System.out.println(byWeight.stream().map(j -> Report.round(splitWeights[j], 3)).collect(Collectors.joining(" ")));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 2714 -->
+```csharp
+double[] splitWeights = bartMachineSparse.SplitProbabilities();
+int[] byWeight = Enumerable.Range(0, splitWeights.Length).OrderByDescending(j => splitWeights[j]).Take(7).ToArray();
+Console.WriteLine(string.Join(" ", byWeight.Select(j => bartMachineSparse.FeatureNames[j])));
+Console.WriteLine(string.Join(" ", byWeight.Select(j => Report.Round(splitWeights[j], 3))));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 2714 -->
+```php
+$splitWeights = $bartMachineSparse->splitProbabilities();
+arsort($splitWeights);
+$splitWeights = array_slice($splitWeights, 0, 7);
+echo implode(' ', array_keys($splitWeights)), "\n", implode(' ', array_map(static fn (float $w): string => Report::round($w, 3), $splitWeights)), "\n";
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 2714 -->
+```swift
+let splitWeights = try bartMachineSparse.splitProbabilities()
+let byWeight = splitWeights.indices.sorted { splitWeights[$0] > splitWeights[$1] }.prefix(7)
+print(byWeight.map { bartMachineSparse.featureNames[$0] }.joined(separator: " "))
+print(byWeight.map { Report.round(splitWeights[$0], 3) }.joined(separator: " "))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only go -->
+```go
+splitWeights := Must(bartMachineSparse.SplitProbabilities())
+byWeight := Seq(0, len(splitWeights))
+slices.SortStableFunc(byWeight, func(a, b int) int { return cmp.Compare(splitWeights[b], splitWeights[a]) })
+names, shares = nil, nil
+for _, j := range byWeight[:7] {
+	names, shares = append(names, bartMachineSparse.FeatureNames()[j]), append(shares, fmt.Sprint(Round(splitWeights[j], 3)))
+}
+fmt.Println(strings.Join(names, " "))
+fmt.Println(strings.Join(shares, " "))
+```
+<!-- output -->
+<!-- R: 2714 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let mut weights = bart_machine_sparse.split_probabilities()?;
+weights.sort_by(|a, b| b.1.total_cmp(&a.1));
+let names: Vec<&str> = weights[..7].iter().map(|(name, _)| name.as_str()).collect();
+let shares: Vec<String> = weights[..7].iter().map(|(_, w)| round(*w, 3).to_string()).collect();
+println!("{}\n{}", names.join(" "), shares.join(" "));
+```
+<!-- output -->
+<!-- R: 2714 -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, SplitWeights} = bartmachine:split_probabilities(Sparse),
+Top7 = lists:sublist(lists:sort(fun({_, A}, {_, B}) -> A >= B end, SplitWeights), 7),
+io:format("~s~n~s~n", [lists:join(" ", [F || {F, _} <- Top7]), lists:join(" ", [Show(Round(Weight, 3)) || {_, Weight} <- Top7])]).
+```
+<!-- output -->
+<!-- R: 2714 -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+weights = pd.Series(bart_machine_sparse.split_probabilities()).sort_values(ascending=False, kind="stable").head(7)
+check(2714, weights=weights, names=list(weights.index))
+weights.round(3)
+```
+<!-- R: 2714 -->
 
 <!-- end only -->
 <!-- only matlab -->
 ```matlab
-shares = getVarPropsOverChain(bart_machine_sparse);
-[shares, order] = sort(shares, 'descend');
+[weights, order] = sort(splitProbabilities(bart_machine_sparse), 'descend');
+names = bart_machine_sparse.Features(order(1:7));
 for i = 1:7
-    fprintf('%-4s %.3f\n', bart_machine_sparse.Features{order(i)}, shares(i));
+    fprintf('%-4s %.3f\n', names{i}, weights(i));
 end
+check(2714, 'weights', weights(1:7)); check(2714, 'names', names);
 ```
+<!-- R: 2714 -->
+
 <!-- end only -->
-<!-- only python -->
-```python
-pd.Series(bart_machine_sparse.get_var_props_over_chain()).sort_values(ascending=False, kind="stable").head(7).round(3)
+<!-- only stata -->
+```stata
+quietly get_var_props_over_chain, splitprobs
+matrix W = r(importance)
+svmat double W, names(w)
+generate feature = "x" + string(_n) if _n <= 100
+gsort -w2
+list feature w2 in 1/7
 ```
+<!-- R: 2714 -->
+
 <!-- end only -->
-<!-- only python matlab -->
+<!-- only ruby -->
+```ruby
+weights = bart_machine_sparse.split_probabilities.sort_by.with_index { |(_, weight), j| [-weight, j] }.first(7).to_h
+check(2714, weights: weights.values, names: weights.keys)
+p weights.transform_values { |weight| weight.round(3) }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const splitWeights = Object.entries(bartMachineSparse.splitProbabilities()).sort((a, b) => b[1] - a[1]).slice(0, 7);
+check(2714, { weights: splitWeights.map(([, v]) => v), names: splitWeights.map(([name]) => name) });
+console.log(Object.fromEntries(splitWeights.map(([name, v]) => [name, round(v, 3)])));
+```
 
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift stata -->
-In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
-and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; {{go rust java csharp php erlang ruby javascript swift: {{fn split_probabilities}} gives them here.}} {{stata: here the option `splitprobs` of
-`get_var_counts_over_chain` gives them.}} By default the weights of the indicators of a factor's levels are divided
-by the number of levels, so that a factor has the weight of a numeric column. With {{factor_orders}}, every factor with more than two levels is
-represented by 30 numeric predictors instead, each with the levels in a random order, so that a split separates two random sets of levels, as in
-flexBART (Deshpande 2025).
+By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric
+column. With {{factor_orders}}, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a
+random order, so that a split separates two random sets of levels, as in flexBART (Deshpande 2025).
 <!-- end only -->
 <!-- only python matlab -->
 By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric
@@ -10384,9 +10559,9 @@ In our experiments the sparse prior lowered the RMSE by a third when 5 of 200 pr
 
 <!-- end only -->
 Two variables interact in a tree if they appear together on a path from the root to a leaf: for each splitting rule on $x_j$ we count the rules on
-$x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 {{go rust csharp php
-erlang ruby javascript swift: models,}} {{java: models (here the model itself and 24 new ones, whose averages and standard deviations are combined
-with the model's own counts),}} {{python: models of 20 trees (`bm.interaction_investigator`, R's `interaction_investigator`),}} {{matlab: models (of 20 trees, by
+$x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 {{go rust erlang ruby javascript: models of 20 trees,}} {{java swift: models of 20 trees (`Bart.interactionInvestigator`, R's
+`interaction_investigator`),}} {{csharp: models of 20 trees (`Bart.InteractionInvestigator`, R's `interaction_investigator`),}} {{php: models of 20 trees
+(`Bart::interactionInvestigator`, R's `interaction_investigator`),}} {{python: models of 20 trees (`bm.interaction_investigator`, R's `interaction_investigator`),}} {{matlab: models (of 20 trees, by
 `bartmachine.interactionInvestigator`, R's `interaction_investigator`),}} {{stata: models (of 20 trees, with
 [`interaction_investigator`](help:interaction_investigator)),}} they show which interactions the model {{go rust java csharp php erlang ruby swift
 python matlab stata: uses.}} {{javascript: uses (`bm.interactionInvestigator`, R's `interaction_investigator`).}} On the Friedman function with 10 covariates
@@ -10455,26 +10630,9 @@ $xIt = $interTrain->without('y')->table();
 $yIt = $interTrain->numbers('y');
 $itOptions = new Options(numChains: 4, seed: 1);
 $bartMachineIt = Bart::bartMachine($xIt, $yIt, $itOptions, $threads);
-$others = Bart::interactionInvestigator($xIt, $yIt, $itOptions, 24, $itOptions->numTrees, $threads);
-$own = $bartMachineIt->interactionCounts();
-$p = count($own);
-$mean = $sd = [];
-foreach (range(0, $p - 1) as $i) {
-    foreach (range(0, $p - 1) as $j) {
-        $m = $others->mean->get($i, $j);
-        $s = $others->sd->get($i, $j);
-        $sum = 24 * $m + $own[$i][$j];
-        $squares = 23 * $s * $s + 24 * $m * $m + $own[$i][$j] ** 2;
-        $mean[$i][$j] = $sum / 25;   // NAN below the diagonal, as $m
-        $sd[$i][$j] = sqrt(($squares - $sum * $sum / 25) / 24);
-    }
-}
-$interactions = new Interactions($others->featureNames, Report::matrix($mean), Report::matrix($sd), 25);
+$interactions = Bart::interactionInvestigator($xIt, $yIt, $itOptions, 25, 20, $threads);
 Plots::interactionInvestigator($interactions, 10)->savePng("$figures/interactions.png", 1000, 500);
 ```
-<!-- end only -->
-<!-- only csharp swift -->
-As in R, the 25 models are the model itself and 24 new ones, whose averages and standard deviations are combined with the model's own counts:
 <!-- end only -->
 <!-- only java -->
 ```java
@@ -10483,23 +10641,7 @@ DataTable xIt = interTrain.without("y").table();
 double[] yIt = interTrain.numbers("y");
 BartOptions itOptions = BartOptions.builder().numChains(4).seed(1).build();
 BartModel bartMachineIt = Bart.bartMachine(xIt, Response.numeric(yIt), itOptions, run);
-Interactions others = Bart.interactionInvestigator(xIt, Response.numeric(yIt), itOptions, 24, itOptions.numTrees(), run);
-int[][] own = bartMachineIt.interactionCounts();
-int p = own.length;
-double[][] mean = new double[p][p], sd = new double[p][p];
-for (int i = 0; i < p; i++) {
-    for (int j = 0; j < p; j++) {
-        double m = others.mean().get(i, j), s = others.sd().get(i, j);
-        if (Double.isNaN(m)) {
-            mean[i][j] = sd[i][j] = Double.NaN;
-            continue;
-        }
-        double sum = 24 * m + own[i][j], squares = 23 * s * s + 24 * m * m + (double) own[i][j] * own[i][j];
-        mean[i][j] = sum / 25;
-        sd[i][j] = Math.sqrt((squares - sum * sum / 25) / 24);
-    }
-}
-Interactions interactions = new Interactions(others.featureNames(), Matrix.of(mean), Matrix.of(sd), 25);
+Interactions interactions = Bart.interactionInvestigator(xIt, Response.numeric(yIt), itOptions, 25, run);
 Plots.interactionInvestigator(interactions, 10).savePng(figures.resolve("interactions.png"), 1000, 500);
 ```
 <!-- end only -->
@@ -10530,20 +10672,7 @@ let interTrain = try Frame.read(data.appendingPathComponent("friedman_interactio
 let xIt = try interTrain.without("y").table()
 let yIt = interTrain.numbers("y")
 let bartMachineIt = try Bart.bartMachine(xIt, .numeric(yIt), options: options, run: run)
-let others = try Bart.interactionInvestigator(xIt, .numeric(yIt), options: options, numReplicates: 24, numTrees: options.numTrees, run: run)
-let own = try bartMachineIt.interactionCounts()
-var mean: [[Double]] = [], sd: [[Double]] = []
-for i in own.indices {
-    mean.append([])
-    sd.append([])
-    for j in own.indices {
-        let (m, s, o) = (others.mean[i, j], others.sd[i, j], Double(own[i][j]))
-        let sum = 24 * m + o, squares = 23 * s * s + 24 * m * m + o * o
-        mean[i].append(sum / 25)   // NaN below the diagonal, as m
-        sd[i].append(((squares - sum * sum / 25) / 24).squareRoot())
-    }
-}
-let interactions = Interactions(featureNames: others.featureNames, mean: Matrix(rows: mean), sd: Matrix(rows: sd), numReplicates: 25)
+let interactions = try Bart.interactionInvestigator(xIt, .numeric(yIt), options: options, numReplicates: 25, run: run)
 try Report.save(try Plots.interactionInvestigator(interactions, numVarPlot: 10), "interactions.png", 1000, 500)
 ```
 <!-- end only -->
@@ -10560,21 +10689,7 @@ BartData xIt = interTrain.Without("y").Table();
 double[] yIt = interTrain.Numbers("y");
 var itOptions = new BartOptions { NumChains = 4, Seed = 1 };
 BartModel bartMachineIt = Bart.BartMachine(xIt, yIt, itOptions, threads);
-Interactions others = Bart.InteractionInvestigator(xIt, yIt, itOptions, 24, itOptions.NumTrees, threads);
-int[,] ownCounts = bartMachineIt.InteractionCounts();
-int p = ownCounts.GetLength(0);
-double[,] mean = new double[p, p], sd = new double[p, p];
-for (int i = 0; i < p; i++)
-{
-    for (int j = 0; j < p; j++)
-    {
-        double m = others.Mean[i, j], s = others.Sd[i, j];
-        double sum = 24 * m + ownCounts[i, j], squares = 23 * s * s + 24 * m * m + (double)ownCounts[i, j] * ownCounts[i, j];
-        mean[i, j] = sum / 25;   // NaN below the diagonal, as m
-        sd[i, j] = Math.Sqrt((squares - sum * sum / 25) / 24);
-    }
-}
-var interactions = new Interactions(others.FeatureNames, mean, sd, 25);
+Interactions interactions = Bart.InteractionInvestigator(xIt, yIt, itOptions, 25, numThreads: threads);
 Plots.InteractionInvestigator(interactions, 10).SavePng(Path.Combine(figures, "interactions.png"), 1000, 500);
 ```
 <!-- end only -->
@@ -10601,10 +10716,6 @@ Damien, Dellaportas, Polson and Stephens (2013) first considered two variables t
 
 <!-- only swift -->
 ### Interaction constraints
-<!-- end only -->
-<!-- only php -->
-As in R, the 25 models are the model itself and 24 new ones (`Bart::interactionInvestigator`); the code combines the averages and standard deviations of the new
-ones with the model's own counts.
 <!-- end only -->
 <!-- only php swift -->
 
@@ -14763,6 +14874,7 @@ np.array_equal(bm4.predict(X), bm1.predict(X))
 <!-- R: 3575 -->
 <!-- end only -->
 <!-- only swift -->
+<!-- R: 3575 -->
 ```swift
 let bm4 = try Bart.bartMachine(xIt, .numeric(yIt), options: options, run: RunOptions(threads: 4))
 let bm1 = try Bart.bartMachine(xIt, .numeric(yIt), options: options, run: RunOptions(threads: 1))
@@ -14795,6 +14907,7 @@ io:format("~p~n", [bartmachine:predict(BM4, XInt) =:= bartmachine:predict(BM1, X
 ```
 <!-- end only -->
 <!-- only php -->
+<!-- R: 3575 -->
 ```php
 $bm4 = Bart::bartMachine($xIt, $yIt, $itOptions, 4);
 $bm1 = Bart::bartMachine($xIt, $yIt, $itOptions, 1);
@@ -14802,6 +14915,7 @@ var_dump($bm4->predict($xIt) === $bm1->predict($xIt));
 ```
 <!-- end only -->
 <!-- only csharp -->
+<!-- R: 3575 -->
 ```csharp
 BartModel bm4 = Bart.BartMachine(xIt, yIt, itOptions, numThreads: 4);
 BartModel bm1 = Bart.BartMachine(xIt, yIt, itOptions, numThreads: 1);
@@ -14809,6 +14923,7 @@ Console.WriteLine(bm4.Predict(xIt).SequenceEqual(bm1.Predict(xIt)));
 ```
 <!-- end only -->
 <!-- only java -->
+<!-- R: 3575 -->
 ```java
 BartModel bm4 = Bart.bartMachine(xIt, Response.numeric(yIt), itOptions, RunOptions.threads(4));
 BartModel bm1 = Bart.bartMachine(xIt, Response.numeric(yIt), itOptions, RunOptions.threads(1));
@@ -14835,6 +14950,7 @@ fmt.Println(slices.Equal(Must(bm4.Predict(ctx, x)), Must(bm1.Predict(ctx, x))))
 <!-- end only -->
 <!-- only go rust erlang -->
 <!-- output -->
+<!-- R: 3575 -->
 <!-- end only -->
 <!-- only go rust erlang ruby javascript python matlab stata -->
 
@@ -16176,6 +16292,7 @@ fmt.Println(Must(model.PredictClass(ctx, firstTwo, 0.5)))
 <!-- end only -->
 <!-- only go rust erlang -->
 <!-- output -->
+<!-- R: 3776 -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift matlab -->
 
@@ -16185,21 +16302,25 @@ In the permutation tests of *Does a variable matter?*, the share of misclassifie
 share of samples, again counting the model itself, with a *lower or equal* error. For `age`:
 <!-- end only -->
 <!-- only swift -->
+<!-- R: 3776 -->
 ```swift
 print(try bartMachinePima.predictClass(firstTwo, probRuleClass: 0.5).joined(separator: " "))
 ```
 <!-- end only -->
 <!-- only php -->
+<!-- R: 3776 -->
 ```php
 echo implode(' ', $bartMachinePima->predictClass($firstTwo, 0.5)), "\n";
 ```
 <!-- end only -->
 <!-- only csharp -->
+<!-- R: 3776 -->
 ```csharp
 Console.WriteLine(string.Join(" ", bartMachinePima.PredictClass(firstTwo, 0.5)));
 ```
 <!-- end only -->
 <!-- only java -->
+<!-- R: 3776 -->
 ```java
 System.out.println(String.join(" ", bartMachinePima.predictClass(firstTwo, 0.5)));
 ```
@@ -19167,7 +19288,7 @@ as in R, the rows with a missing value in the five columns used are left out, an
 The survival times of 227 patients with advanced lung cancer, `lung` of the R package survival, which is under the LGPL, so it is downloaded like
 `Pima.te`; as in R, the rows with a missing value in the five columns used are left out, and the event is `status == 2`. The model is a discrete-time
 probit model on a grid of 20 times (`num_time_points(20)`), with the time as a covariate. `predict` gives the survival probability at a time of the grid
-(`survival(#)`), the median survival time and the restricted mean survival time (RMST) up to a horizon (`rmst_horizon()`) with its credible interval. The hazard ratio of two sets of rows is [`bart_machine_hazard_ratio`](help:bart_machine_hazard_ratio), and the standard deviation of the RMST and the interval of the median are given by [`bartmachine_curves`](help:bartmachine_curves).
+(`survival(#)`), the median survival time and the restricted mean survival time (RMST) up to a horizon (`rmst_horizon()`) with its credible interval. [`bartmachine_curves`](help:bartmachine_curves) gives all of these at once, with the interval of the median and the standard deviation of the RMST.
 <!-- end only -->
 
 <!-- only stata -->
@@ -19615,14 +19736,13 @@ median_survival
 
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift matlab stata -->
-The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival {{stata: time, a}} time {{go rust java csharp php
-erlang ruby javascript swift matlab: and its interval, which are times}} of the grid:
+The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the grid:
 
 <!-- end only -->
 <!-- only stata -->
 ```stata
-predict median, median
-list median
+bartmachine_curves, generate(c) rmst_horizon(365)
+list c_median_estimate c_median_lower c_median_upper
 ```
 <!-- end only -->
 <!-- only matlab -->
@@ -19731,14 +19851,12 @@ rmst.round(1)
 
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift matlab stata -->
-The restricted mean survival time up to 365 days, the expected days alive in the first {{go rust java csharp php erlang ruby javascript swift matlab: year:}} {{stata: year, with its credible interval:}}
+The restricted mean survival time up to 365 days, the expected days alive in the first year:
 
 <!-- end only -->
 <!-- only stata -->
 ```stata
-predict rmst, rmst rmst_horizon(365)
-predict rmst_lo rmst_hi, credible rmst_horizon(365)
-list rmst rmst_lo rmst_hi
+list c_rmst_mean c_rmst_sd c_rmst_lower c_rmst_upper
 ```
 <!-- end only -->
 <!-- only matlab -->
@@ -19984,7 +20102,21 @@ System.out.printf("average %s %s %s %s%n", Report.signif(hr.get("mean")[last], 7
 <!-- output -->
 
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript swift python matlab -->
+<!-- only stata -->
+The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the grid and
+over the whole grid (the last row). [`bart_machine_hazard_ratio`](help:bart_machine_hazard_ratio) gives it; here every patient is in the data once as a man and once as a
+woman:
+
+```stata
+restore, preserve
+expand 2, generate(woman)
+replace sex = 1 + woman
+bart_machine_hazard_ratio if !missing(woman), over(woman)
+```
+<!-- R: 4367 -->
+
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript swift python matlab stata -->
 Women die at about two thirds of the rate of men.
 
 <!-- end only -->
@@ -20128,10 +20260,10 @@ independent and their draws can be paired. {{java: `predictSurvival` adds the cu
 With causes 1, ..., C of the event (and 0 for censoring), a forest per cause $c$ gives the probability of an event of cause $c$ at each time for the
 subjects at risk who had none of the events of causes $1, \ldots, c - 1$ there (as R's {{go rust java csharp php erlang ruby javascript swift stata: `bart_machine_competing_risks`);}} {{python: `bart_machine_competing_risks`, here `bm.bart_machine_competing_risks`);}} the cumulative incidence of each cause
 {{go rust java csharp php erlang ruby javascript swift: follows.}} {{python: follows. `predict` gives it as `incidence_mean`: a matrix with a row per
-grid time and a column per row of the new data and cause, cause after cause.}} {{stata: follows (`predict, incidence(#)`).}} 400 subjects with
+grid time and a column per row of the new data and cause, cause after cause.}} {{stata: follows (`predict, incidence(#)`, or `bartmachine_curves` for all times and causes).}} 400 subjects with
 two causes whose hazards grow with $x_1$ and $x_2$ (drawn by R with {{go rust java csharp php erlang ruby swift: `set.seed(2)`):}} {{javascript: `set.seed(2)`). `predict` gives the cumulative incidence of each cause, `incidence_mean`: a row per grid time, and a column per row of the new data
 and cause, cause after cause; we show the 5th, 10th and 15th grid times:}} {{python: `set.seed(2)`); we show the 5th, 10th and 15th grid times:}}
-{{stata: `set.seed(2)`), on R's grid of 15 times:}}
+{{stata: `set.seed(2)`), on R's grid of 15 times; we list the incidences at the 5th, 10th and 15th:}}
 <!-- end only -->
 <!-- only matlab -->
 With causes 1, ..., C of the event (and 0 for censoring), a forest per cause $c$ gives the probability of an event of cause $c$ at each time for the
@@ -20146,6 +20278,12 @@ restore
 import delimited using "`data'/competing_risks.csv", clear
 bart_machine_competing_risks time cause x1 x2, num_time_points(15) seed(1) num_chains(4) threads(`threads') name(risks) nolog
 matrix list e(times)
+drop if _n > 2
+replace x1 = cond(_n == 1, 0.9, 0.1)
+replace x2 = cond(_n == 1, 0.1, 0.9)
+bartmachine_curves, generate(r)
+list r_i1_5 r_i1_10 r_i1_15
+list r_i2_5 r_i2_10 r_i2_15
 ```
 <!-- end only -->
 <!-- only matlab -->
@@ -20375,10 +20513,38 @@ for (int c = 0; c < 2; c++) {
 Recurrent events are modeled as by Sparapani et al. (2020). Each subject has a list of event times and an end of follow-up; its records run to the end
 of follow-up and carry, besides the covariates and the grid time, the number of its earlier events and the time since the last one, so the intensity
 can depend on the history. {{go rust java csharp php erlang ruby javascript swift matlab: Its running sum over the records}} {{python: `predict` gives
-the intensity at every record and its running sum over the records}} {{stata: The command is [`bart_machine_recurrent`](help:bart_machine_recurrent), whose data are a history}} of {{go rust java csharp php erlang ruby javascript swift matlab: a subject is the expected number
-of events up to that time given the history.}} {{python: a subject, the expected number of events up to that time given the history.}} {{stata: event
-times per subject.}}
+the intensity at every record and its running sum over the records}} {{stata: `predict` gives its running sum over the records}} of {{go rust java csharp php erlang ruby javascript swift matlab: a subject is the expected number
+of events up to that time given the history.}} {{python: a subject, the expected number of events up to that time given the history.}} {{stata: a
+subject up to the end of its follow-up, the expected number of its events given the history.}}
 
+<!-- only stata -->
+200 subjects followed for 20 to 60 days, with events whose daily probability grows with $x$ (drawn by R with `set.seed(3)`; the days of the events are
+in `data/recurrent_events.csv`). The data of [`bart_machine_recurrent`](help:bart_machine_recurrent) are as in Stata's multiple-record survival data: an observation for each event of a
+subject, and one for the end of its follow-up. The model is a probit model of the intensity on the person-days, with the time, the number of earlier events and the
+time since the last as covariates; the expected numbers of events of the first three subjects follow (`predict` has no option for their posterior standard
+deviations, which R's table shows too; [`bartmachine_records`](help:bartmachine_records) writes the intensities at every record to a file):
+
+```stata
+import delimited using "`data'/recurrent.csv", clear
+generate subject = _n
+generate time = end_time
+generate event = 0
+tempfile ends
+save "`ends'"
+import delimited using "`data'/recurrent_events.csv", clear
+generate event = 1
+append using "`ends'"
+bysort subject (event): replace x = x[1]
+bysort subject (event): generate observed = _N - 1
+bart_machine_recurrent time event x, id(subject) seed(1) num_chains(4) threads(`threads') name(recurrent) nolog
+predict expected
+predict lower upper, credible
+drop if event == 1
+list x end_time observed expected lower upper in 1/3
+```
+<!-- R: 4456 -->
+
+<!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift python matlab -->
 200 subjects followed for 20 to 60 days, with events whose daily probability grows with $x$ (drawn by R with `set.seed(3)`; the days of the events are
 in `data/recurrent_events.csv`). The model {{python: (`bm.bart_machine_recurrent`)}} is a probit model of the intensity on the person-days, with the time, the

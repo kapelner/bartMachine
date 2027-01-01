@@ -577,13 +577,6 @@ double[] oos = Report.Errors(y, Report.Column(tenFold.Predictions, 0));
 Console.WriteLine($"L1_err {Report.Signif(oos[0], 7)}\nL2_err {Report.Signif(oos[1], 7)}\nrmse {Report.Signif(oos[2], 7)}\nPseudoRsq {Report.Signif(oos[3], 7)}");
 ```
 
-```text
-L1_err 15.78809
-L2_err 2.656846
-rmse 0.1288615
-PseudoRsq 0.9141678
-```
-
 The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller). The
 out-of-fold predictions are in `tenFold.Predictions`. Folds can also be given, a fold number per row, to keep related rows together or to compare
 models on the same folds.
@@ -653,13 +646,6 @@ Console.WriteLine($"L1_err {Report.Signif(outOfSample[0], 7)}\nL2_err {Report.Si
     $"PseudoRsq {Report.Signif(outOfSample[3], 7)}");
 ```
 
-```text
-L1_err 15.1241
-L2_err 2.38429
-rmse 0.122073
-PseudoRsq 0.922973
-```
-
 The hyperparameter $\alpha$ of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too. Adding the value 0.5,
 which favors smaller trees, doubles the grid to 36 points; the lowest out-of-sample RMSE at each value of $\alpha$ shows that the default wins:
 
@@ -674,11 +660,6 @@ var lowest = Enumerable.Range(0, alphaGrid.Count).GroupBy(g => alphaGrid.At(g, n
     .OrderBy(group => group.Key).ToDictionary(group => group.Key, group => group.Min());
 Console.WriteLine(string.Join("      ", lowest.Keys));
 Console.WriteLine(string.Join(" ", lowest.Values.Select(e => Report.Signif(e, 7))));
-```
-
-```text
-0.5      0.95
-0.136275 0.1283312
 ```
 
 R's `bartMachineCV` can also search the ranges of the values instead of trying every point (`search = "random"`, `"halving"` or `"bayesopt"`), and
@@ -836,13 +817,6 @@ Tests.Print(variance);
 variance.Figure!.SavePng(Path.Combine(figures, "residuals_vs_fitted.png"), 600, 450);
 ```
 
-```text
-            test     statistic  df      p_value    n
-   breusch_pagan    45.5803200  33   0.07127775  160
-           white     1.1537656   2   0.56164641  160
-            bart     0.2003305  NA   0.49019608  160
-```
-
 ![Residuals against the fitted values](vignette-figures/residuals_vs_fitted.png)
 
 `df` is the number of linearly independent predictors after the factors are made dummies for the first test, and 2 for the second. The spread of the
@@ -938,12 +912,6 @@ The automobile data have no order, but cars of the same body style could share s
 ```csharp
 var byBodyStyle = new IndependenceOptions { Groups = automobile.Texts("body_style")!, Seed = 1 };
 Tests.Print(bartMachineCv.CheckAssumptionIndependence(byBodyStyle, threads));
-```
-
-```text
-            test     statistic  df      p_value    n
-          groups  -0.000748279  NA        0.390  160
-     bart_groups   0.019265876  NA        0.575  160
 ```
 
 There is no evidence of it. A group need not be a predictor: the next data are the scores of 300 students of 30 schools, simulated with a deviation
@@ -1462,14 +1430,6 @@ var checking = new CheckOptions { Seed = 1 };
 Console.Write(bartMachineCv.CheckCalibration(x, checking, threads));
 ```
 
-```text
-      test  statistic df   p_value   n
-1 location  0.6240070 NA 0.5326230 160
-2   spread -0.7411229 NA 0.4586189 160
-3 skewness -1.0195363 NA 0.3079484 160
-4  omnibus  1.9781021  3 0.5769641 160
-```
-
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
 of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 53.1%, 81.2% and 91.9% of the
@@ -1633,23 +1593,12 @@ depend on them.
 ## Variable importance
 
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
-draws of the trees, that split on it. It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here the model
-itself and 19 new ones with its settings, those of the cross-validated model). `Bart.InvestigateVarImportance` builds the new ones, and
+draws of the trees, that split on it. It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here with 20
+trees each and the other settings of the cross-validated model). `Bart.InvestigateVarImportance` builds those models, and
 `Plots.InvestigateVarImportance` draws the averages with 95% confidence intervals:
 
 ```csharp
-VariableImportance replicates = Bart.InvestigateVarImportance(x, y, cvOptions, 19, cvOptions.NumTrees, CountType.Splits, threads);
-double[] own = bartMachineCv.GetVarPropsOverChain();
-var shares = new double[20, own.Length];
-for (int j = 0; j < own.Length; j++)
-{
-    shares[0, j] = own[j];
-    for (int r = 0; r < 19; r++)
-    {
-        shares[r + 1, j] = replicates.Inclusion[r, j];
-    }
-}
-var importance = new VariableImportance(replicates.FeatureNames, shares);
+VariableImportance importance = Bart.InvestigateVarImportance(x, y, cvOptions, 20, 20, CountType.Splits, threads);
 Plots.InvestigateVarImportance(importance).SavePng(Path.Combine(figures, "variable_importance.png"), 1000, 500);
 ```
 
@@ -1657,19 +1606,14 @@ Plots.InvestigateVarImportance(importance).SavePng(Path.Combine(figures, "variab
 
 The predictors whose inclusion proportions are zero have a single value after the rows with missing values were dropped. Counting instead, for each
 predictor, the trees that use it in at least one splitting rule (`CountType.Trees`), a predictor that a tree splits on many times (to fit a nonlinear
-effect, say) counts once. R's vignette averages five models, the first of them the model itself; this package counts trees only in new models (a
-model's own counts are by splits), so the average below is over five new models and differs from R's (horsepower 0.089, curb_weight 0.089, width
-0.074, city_mpg 0.067, length 0.061):
+effect, say) counts once:
 
+<!-- R: 2053 -->
 ```csharp
-VariableImportance byTrees = Bart.InvestigateVarImportance(x, y, cvOptions, 5, cvOptions.NumTrees, CountType.Trees, threads);
+VariableImportance byTrees = Bart.InvestigateVarImportance(x, y, cvOptions, 5, 20, CountType.Trees, threads);
 double[] meanByTrees = byTrees.Mean();
 Console.WriteLine(string.Join("  ", Enumerable.Range(0, meanByTrees.Length).OrderByDescending(j => meanByTrees[j]).Take(5)
     .Select(j => $"{byTrees.FeatureNames[j]} {Report.Round(meanByTrees[j], 3)}")));
-```
-
-```text
-curb_weight 0.085  horsepower 0.063  width 0.062  city_mpg 0.053  highway_mpg 0.045
 ```
 
 `GetVarCountsOverChain()` gives the number of splits on each feature in each posterior draw, and `GetVarPropsOverChain()` their shares.
@@ -1703,13 +1647,6 @@ for (int t = 0; t < covariateSets.Length; t++)
     Plots.CovImportanceTest(covTest, false, x.Rows, $"bartMachine test for importance of {titles[t]}")
         .SavePng(Path.Combine(figures, $"cov_test_{titles[t]}.png"), 600, 450);
 }
-```
-
-```text
-width: p = 0.980198
-body_style: p = 0.5247525
-top_10: p = 0.02970297
-omnibus: p = 0.00990099
 ```
 
 `body_style` is a factor: its indicators are permuted together. Neither `width` ($p = 0.98$) nor `body_style` ($p = 0.53$) has a significant effect at
@@ -1924,6 +1861,7 @@ predictors. The local rule is the least strict and the global max rule the stric
 prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
 predictors, which raises the cutoffs until hardly anything is selected. The models on permuted responses have one chain, as in R:
 
+<!-- R: 2524 2534 2540 -->
 ```csharp
 VariableSelection vs = Bart.VarSelectionByPermute(xAll, yAll, new BartOptions { NumChains = 1, Seed = 1, UseMissingData = true }, 10, 100, 20, 0.05, threads);
 Plots.VarSelectionByPermute(vs).SavePng(Path.Combine(figures, "variable_selection.png"), 1000, 800);
@@ -1955,9 +1893,20 @@ fell below the global cutoff more often. With small linear effects the global ru
 implementation (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection,
 which costs power for weak effects, so the local rule is the one to use when weak effects matter.
 
-Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
-cross-validation, and here it chooses the local rule. The package has it as `Bart.VarSelectionByPermuteCv`, with R's results; it repeats the selection
-in every fold, so this page does not run it.
+Which rule is best depends on how sparse the problem is, which is usually unknown. `Bart.VarSelectionByPermuteCv` (R's `var_selection_by_permute_cv`)
+chooses the rule by cross-validation on the out-of-sample RMSE (for classification, the number of misclassifications): in each of 5 folds, every rule
+selects predictors without the rows of the fold, and a model of 50 trees of those predictors predicts these rows. The best rule then selects from all
+rows:
+
+<!-- R: 2587 -->
+```csharp
+VariableSelectionCv vsCv = Bart.VarSelectionByPermuteCv(xAll, yAll, new BartOptions { NumChains = 4, Seed = 1, UseMissingData = true }, numThreads: threads);
+Console.WriteLine($"best method: {vsCv.BestMethod.ToString().ToLowerInvariant()}");
+Console.WriteLine($"important variables: {string.Join(" ", vsCv.ImportantVars)}");
+```
+
+On these data the best approach, as defined by the out-of-sample error, is the local rule. The models on permuted responses are built in parallel and
+use the settings of the model and its prior on $\sigma^2$; with a seed, the selection is reproducible.
 
 # Priors and interactions
 
@@ -2013,11 +1962,20 @@ Console.WriteLine(Report.Signif(Report.Errors(yInfTest, bartMachineSparse.Predic
 1.230399
 ```
 
-In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
-and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; `SplitProbabilities` gives them here. By default the weights of
-the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric column. With
-`FactorOrders = 30`, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a random order,
-so that a split separates two random sets of levels, as in flexBART (Deshpande 2025).
+The posterior means of the weights, which `SplitProbabilities` gives (R's `bart_machine_sparse$fit$split_probs`), single out the five predictors that
+matter:
+
+<!-- R: 2714 -->
+```csharp
+double[] splitWeights = bartMachineSparse.SplitProbabilities();
+int[] byWeight = Enumerable.Range(0, splitWeights.Length).OrderByDescending(j => splitWeights[j]).Take(7).ToArray();
+Console.WriteLine(string.Join(" ", byWeight.Select(j => bartMachineSparse.FeatureNames[j])));
+Console.WriteLine(string.Join(" ", byWeight.Select(j => Report.Round(splitWeights[j], 3))));
+```
+
+By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric
+column. With `FactorOrders = 30`, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a
+random order, so that a split separates two random sets of levels, as in flexBART (Deshpande 2025).
 
 In our experiments the sparse prior lowered the RMSE by a third when 5 of 200 predictors matter, and did no harm when all do. A split on an indicator
 separates one level of a factor from all others, which is slow when there are many levels that behave alike; in simulations with 200 levels
@@ -2026,10 +1984,10 @@ separates one level of a factor from all others, which is slow when there are ma
 ## Interaction effect detection
 
 Two variables interact in a tree if they appear together on a path from the root to a leaf: for each splitting rule on $x_j$ we count the rules on
-$x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 models, they show
-which interactions the model uses. On the Friedman function with 10 covariates (500 observations, drawn by R with `set.seed(12)`).
+$x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 models of 20 trees
+(`Bart.InteractionInvestigator`, R's `interaction_investigator`), they show which interactions the model uses. On the Friedman function with 10
+covariates (500 observations, drawn by R with `set.seed(12)`).
 
-As in R, the 25 models are the model itself and 24 new ones, whose averages and standard deviations are combined with the model's own counts:
 
 ```csharp
 Frame interTrain = Frame.Read(Path.Combine(data, "friedman_interactions_train.csv"));
@@ -2037,21 +1995,7 @@ BartData xIt = interTrain.Without("y").Table();
 double[] yIt = interTrain.Numbers("y");
 var itOptions = new BartOptions { NumChains = 4, Seed = 1 };
 BartModel bartMachineIt = Bart.BartMachine(xIt, yIt, itOptions, threads);
-Interactions others = Bart.InteractionInvestigator(xIt, yIt, itOptions, 24, itOptions.NumTrees, threads);
-int[,] ownCounts = bartMachineIt.InteractionCounts();
-int p = ownCounts.GetLength(0);
-double[,] mean = new double[p, p], sd = new double[p, p];
-for (int i = 0; i < p; i++)
-{
-    for (int j = 0; j < p; j++)
-    {
-        double m = others.Mean[i, j], s = others.Sd[i, j];
-        double sum = 24 * m + ownCounts[i, j], squares = 23 * s * s + 24 * m * m + (double)ownCounts[i, j] * ownCounts[i, j];
-        mean[i, j] = sum / 25;   // NaN below the diagonal, as m
-        sd[i, j] = Math.Sqrt((squares - sum * sum / 25) / 24);
-    }
-}
-var interactions = new Interactions(others.FeatureNames, mean, sd, 25);
+Interactions interactions = Bart.InteractionInvestigator(xIt, yIt, itOptions, 25, numThreads: threads);
 Plots.InteractionInvestigator(interactions, 10).SavePng(Path.Combine(figures, "interactions.png"), 1000, 500);
 ```
 
@@ -2681,6 +2625,7 @@ on CRAN: `remotes::install_github("kapelner/bartMachine", ref = "v1.4.5", subdir
 The `Seed` makes a model reproducible. Each chain has its own stream of the xoshiro256++ random number generator (Blackman and Vigna 2021), started
 from the seed, so that with `NumChains` a seeded model is the same for any number of threads, and on every platform:
 
+<!-- R: 3575 -->
 ```csharp
 BartModel bm4 = Bart.BartMachine(xIt, yIt, itOptions, numThreads: 4);
 BartModel bm1 = Bart.BartMachine(xIt, yIt, itOptions, numThreads: 1);
@@ -2886,6 +2831,7 @@ Console.WriteLine(string.Join(" ", bartMachinePima.Predict(firstTwo).Select(v =>
 0.363 0.902
 ```
 
+<!-- R: 3776 -->
 ```csharp
 Console.WriteLine(string.Join(" ", bartMachinePima.PredictClass(firstTwo, 0.5)));
 ```
@@ -3513,24 +3459,6 @@ Women die at about two thirds of the rate of men.
 Console.Write(surv.CheckSurvivalPredictions(lungX, checking, threads));
 ```
 
-```text
-Survival predictions of 227 subjects (164 events), out of fold (5 folds)
-
-summary:
-             measure estimate lower upper
-         concordance   0.6180 0.567 0.669
-    integrated_brier   0.1751    NA    NA
- integrated_brier_km   0.1841    NA    NA
-        scaled_brier   0.0491    NA    NA
-
-risk groups:
-            group   n observed expected statistic p_value
- 1 (highest risk)  75       59     73.1   -1.7784  0.0753
-                2  76       62     48.4    2.0491  0.0405
-  3 (lowest risk)  76       43     42.9    0.0239  0.9809
-              all 227      164    164.4   -0.0331  0.9736
-```
-
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
 Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's
 prediction. So three covariates say something about survival in these data, but not much. The number of deaths is right on the whole, but the model
@@ -3620,13 +3548,6 @@ for (int i = 0; i < 3; i++)
         + $"{Report.Round(expectedEvents.Vector("expected_sd")[i], 3),5} {Report.Round(expectedEvents.Vector("expected_lower")[i], 3),5} "
         + $"{Report.Round(expectedEvents.Vector("expected_upper")[i], 3),5}");
 }
-```
-
-```text
-      x end_time observed estimate    sd lower upper
-1 0.168       23        1    0.828 0.161 0.499 1.133
-2 0.808       29        2    3.651 0.377 2.955 4.391
-3 0.385       42        1    2.121 0.393 1.281 2.857
 ```
 
 ## Responses with many zeros

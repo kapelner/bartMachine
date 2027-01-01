@@ -1340,9 +1340,18 @@ fell below the global cutoff more often. With small linear effects the global ru
 (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection, which costs power
 for weak effects, so the local rule is the one to use when weak effects matter.
 
-Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
-cross-validation, and here it chooses the local rule. The package has it as [`var_selection_by_permute_cv`](help:var_selection_by_permute_cv), with
-R's results; it repeats the selection in every fold, so this page does not run it.
+Which rule is best depends on how sparse the problem is, which is usually unknown. [`var_selection_by_permute_cv`](help:var_selection_by_permute_cv)
+(R's `var_selection_by_permute_cv`) chooses the rule by cross-validation on the out-of-sample RMSE (for classification, the number of
+misclassifications): in each of 5 folds, every rule selects predictors without the rows of the fold, and a model of 50 trees of those predictors
+predicts these rows. The best rule then selects from all rows:
+
+```stata
+var_selection_by_permute_cv, nolog
+```
+<!-- R: 2587 -->
+
+On these data the best approach, as defined by the out-of-sample error, is the local rule. The models on permuted responses are built in parallel and
+use the settings of the model and its prior on σ²; with a seed, the selection is reproducible.
 
 # Priors and interactions
 
@@ -1396,11 +1405,22 @@ display "RMSE, sparse prior: " %9.7f r(rmse)
 ```
 <!-- R: 2707 -->
 
-In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
-and 0.089 for x₁, x₂, x₄, x₃ and x₅, and at most 0.007 for the others; here the option `splitprobs` of `get_var_counts_over_chain` gives them. By
-default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric column.
-With `factor_orders(30)`, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a random
-order, so that a split separates two random sets of levels, as in flexBART (Deshpande 2025).
+The posterior means of the weights (R's `bart_machine_sparse$fit$split_probs`), the second column of the matrix of `get_var_props_over_chain` with the
+option `splitprobs`, single out the five predictors that matter:
+
+```stata
+quietly get_var_props_over_chain, splitprobs
+matrix W = r(importance)
+svmat double W, names(w)
+generate feature = "x" + string(_n) if _n <= 100
+gsort -w2
+list feature w2 in 1/7
+```
+<!-- R: 2714 -->
+
+By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric
+column. With `factor_orders(30)`, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a
+random order, so that a split separates two random sets of levels, as in flexBART (Deshpande 2025).
 
 In our experiments the sparse prior lowered the RMSE by a third when 5 of 200 predictors matter, and did no harm when all do. A split on an indicator
 separates one level of a factor from all others, which is slow when there are many levels that behave alike; in simulations with 200 levels
@@ -2379,8 +2399,8 @@ The survival times of 227 patients with advanced lung cancer, `lung` of the R pa
 `Pima.te`; as in R, the rows with a missing value in the five columns used are left out, and the event is `status == 2`. The model is a discrete-time
 probit model on a grid of 20 times (`num_time_points(20)`), with the time as a covariate. `predict` gives the survival probability at a time of the
 grid (`survival(#)`), the median survival time and the restricted mean survival time (RMST) up to a horizon (`rmst_horizon()`) with its credible
-interval. The hazard ratio of two sets of rows is [`bart_machine_hazard_ratio`](help:bart_machine_hazard_ratio), and the standard deviation of the
-RMST and the interval of the median are given by [`bartmachine_curves`](help:bartmachine_curves).
+interval. [`bartmachine_curves`](help:bartmachine_curves) gives all of these at once, with the interval of the median and the standard deviation of
+the RMST.
 
 ```stata
 capture mkdir "`data'/downloaded"
@@ -2411,22 +2431,35 @@ list s1 s2 s3 s4 s5 s6
 ```
 <!-- R: 4325 -->
 
-The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time, a time of the grid:
+The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
+grid:
 
 ```stata
-predict median, median
-list median
+bartmachine_curves, generate(c) rmst_horizon(365)
+list c_median_estimate c_median_lower c_median_upper
 ```
 <!-- R: 4340 -->
 
-The restricted mean survival time up to 365 days, the expected days alive in the first year, with its credible interval:
+The restricted mean survival time up to 365 days, the expected days alive in the first year:
 
 ```stata
-predict rmst, rmst rmst_horizon(365)
-predict rmst_lo rmst_hi, credible rmst_horizon(365)
-list rmst rmst_lo rmst_hi
+list c_rmst_mean c_rmst_sd c_rmst_lower c_rmst_upper
 ```
 <!-- R: 4348 -->
+
+The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the grid
+and over the whole grid (the last row). [`bart_machine_hazard_ratio`](help:bart_machine_hazard_ratio) gives it; here every patient is in the data once
+as a man and once as a woman:
+
+```stata
+restore, preserve
+expand 2, generate(woman)
+replace sex = 1 + woman
+bart_machine_hazard_ratio if !missing(woman), over(woman)
+```
+<!-- R: 4367 -->
+
+Women die at about two thirds of the rate of men.
 
 **Checking the predictions.** `check_survival_predictions` predicts every patient out of fold and compares with what happened:
 
@@ -2455,14 +2488,20 @@ independent and their draws can be paired.
 
 With causes 1, ..., C of the event (and 0 for censoring), a forest per cause c gives the probability of an event of cause c at each time for the
 subjects at risk who had none of the events of causes 1, …, c - 1 there (as R's `bart_machine_competing_risks`); the cumulative incidence of each
-cause follows (`predict, incidence(#)`). 400 subjects with two causes whose hazards grow with x₁ and x₂ (drawn by R with `set.seed(2)`), on R's grid
-of 15 times:
+cause follows (`predict, incidence(#)`, or `bartmachine_curves` for all times and causes). 400 subjects with two causes whose hazards grow with x₁ and
+x₂ (drawn by R with `set.seed(2)`), on R's grid of 15 times; we list the incidences at the 5th, 10th and 15th:
 
 ```stata
 restore
 import delimited using "`data'/competing_risks.csv", clear
 bart_machine_competing_risks time cause x1 x2, num_time_points(15) seed(1) num_chains(4) threads(`threads') name(risks) nolog
 matrix list e(times)
+drop if _n > 2
+replace x1 = cond(_n == 1, 0.9, 0.1)
+replace x2 = cond(_n == 1, 0.1, 0.9)
+bartmachine_curves, generate(r)
+list r_i1_5 r_i1_10 r_i1_15
+list r_i2_5 r_i2_10 r_i2_15
 ```
 <!-- R: 4419 -->
 
@@ -2470,8 +2509,35 @@ matrix list e(times)
 
 Recurrent events are modeled as by Sparapani et al. (2020). Each subject has a list of event times and an end of follow-up; its records run to the end
 of follow-up and carry, besides the covariates and the grid time, the number of its earlier events and the time since the last one, so the intensity
-can depend on the history. The command is [`bart_machine_recurrent`](help:bart_machine_recurrent), whose data are a history of event times per
-subject.
+can depend on the history. `predict` gives its running sum over the records of a subject up to the end of its follow-up, the expected number of its
+events given the history.
+
+200 subjects followed for 20 to 60 days, with events whose daily probability grows with x (drawn by R with `set.seed(3)`; the days of the events are
+in `data/recurrent_events.csv`). The data of [`bart_machine_recurrent`](help:bart_machine_recurrent) are as in Stata's multiple-record survival data:
+an observation for each event of a subject, and one for the end of its follow-up. The model is a probit model of the intensity on the person-days,
+with the time, the number of earlier events and the time since the last as covariates; the expected numbers of events of the first three subjects
+follow (`predict` has no option for their posterior standard deviations, which R's table shows too; [`bartmachine_records`](help:bartmachine_records)
+writes the intensities at every record to a file):
+
+```stata
+import delimited using "`data'/recurrent.csv", clear
+generate subject = _n
+generate time = end_time
+generate event = 0
+tempfile ends
+save "`ends'"
+import delimited using "`data'/recurrent_events.csv", clear
+generate event = 1
+append using "`ends'"
+bysort subject (event): replace x = x[1]
+bysort subject (event): generate observed = _N - 1
+bart_machine_recurrent time event x, id(subject) seed(1) num_chains(4) threads(`threads') name(recurrent) nolog
+predict expected
+predict lower upper, credible
+drop if event == 1
+list x end_time observed expected lower upper in 1/3
+```
+<!-- R: 4456 -->
 
 ## Responses with many zeros
 

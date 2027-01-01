@@ -556,12 +556,6 @@ fn k_fold_cv(options: &Options, x: &Table, y: &[f64], k_folds: usize) -> bartmac
 ```rust
 println!("{}", k_fold_cv(&options.clone().seed(1).num_chains(1), &x, &y, 10)?);
 ```
-```text
-L1_err 15.78809
-L2_err 2.656846
-rmse 0.1288615
-PseudoRsq 0.9141678
-```
 <!-- R: 694 -->
 
 The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller).
@@ -631,12 +625,6 @@ with the same folds (which favors it slightly, as its hyperparameters were chose
 let cv_options = options.clone().seed(1).k(k).nu(nu).q(q).num_trees(m);
 println!("{}", k_fold_cv(&cv_options.clone().num_chains(1), &x, &y, 10)?);
 ```
-```text
-L1_err 15.1241
-L2_err 2.38429
-rmse 0.122073
-PseudoRsq 0.922973
-```
 <!-- R: 804 -->
 
 The hyperparameter $\alpha$ of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too. Adding the value 0.5,
@@ -662,10 +650,6 @@ let lowest = |alpha: f64| {
     errors.fold(f64::INFINITY, f64::min)
 };
 println!("      0.5      0.95\n{}", r_vector(&[lowest(0.5), lowest(0.95)]));
-```
-```text
-      0.5      0.95
-0.1362750 0.1283312
 ```
 <!-- R: 819 -->
 
@@ -819,12 +803,6 @@ let variance = bart_machine_cv.model.check_assumption_homoskedasticity(&x, &bart
 println!("{}", tests_table(&variance));
 std::fs::write("residuals.png", variance.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
 ```
-```text
-            test     statistic  df      p_value    n
-   breusch_pagan    45.5803200  33   0.07127775  160
-           white     1.1537656   2   0.56164641  160
-            bart     0.2003305  NA   0.49019608  160
-```
 <!-- R: 981 -->
 
 ![Residuals against the fitted values](vignette/residuals.png)
@@ -921,11 +899,6 @@ The automobile data have no order, but cars of the same body style could share s
 ```rust
 let by_body_style = bartmachine::IndependenceOptions::new().groups(automobile.rows(&complete).labels("body_style")).seed(1);
 println!("{}", tests_table(&bart_machine_cv.model.check_assumption_independence(&by_body_style)?));
-```
-```text
-            test     statistic  df      p_value    n
-          groups  -0.000748279  NA        0.390  160
-     bart_groups   0.019265876  NA        0.575  160
 ```
 <!-- R: 1119 -->
 
@@ -1434,13 +1407,6 @@ cross-validated model of the automobile data:
 let checking = bartmachine::CalibrationOptions::new().seed(1);
 println!("{}", bart_machine_cv.model.check_calibration(&x, &checking)?);
 ```
-```text
-      test  statistic df   p_value   n
-1 location  0.6240070 NA 0.5326230 160
-2   spread -0.7411229 NA 0.4586189 160
-3 skewness -1.0195363 NA 0.3079484 160
-4  omnibus  1.9781021  3 0.5769641 160
-```
 <!-- R: 1839 -->
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
@@ -1666,12 +1632,6 @@ let omnibus = cov_test(&[])?;
 for test in [&width, &body_style, &top_10, &omnibus] {
     println!("p_val =  {}", r7(test.p_value));
 }
-```
-```text
-p_val =  0.980198
-p_val =  0.5247525
-p_val =  0.02970297
-p_val =  0.00990099
 ```
 <!-- R: 2163 -->
 
@@ -1914,6 +1874,7 @@ local: horsepower curb_weight city_mpg wheel_base width body_style_convertible e
 global max: horsepower curb_weight
 global SE: horsepower body_style_convertible
 ```
+<!-- R: 2524 2534 2540 -->
 
 The names are sorted by inclusion proportion, as R lists them. The figure shows the proportions and the cutoffs of the three rules:
 
@@ -1931,9 +1892,21 @@ fell below the global cutoff more often. With small linear effects the global ru
 implementation (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection,
 which costs power for weak effects, so the local rule is the one to use when weak effects matter.
 
-Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
-cross-validation, and here it chooses the local rule. The crate has it as [`Options::var_selection_by_permute_cv`], with R's results; it repeats the
-selection in every fold, so this page does not run it.
+Which rule is best depends on how sparse the problem is, which is usually unknown. [`Options::var_selection_by_permute_cv`] (R's
+`var_selection_by_permute_cv`) chooses the rule by cross-validation on the out-of-sample RMSE (for classification, the number of misclassifications):
+in each of 5 folds, every rule selects predictors without the rows of the fold, and a model of 50 trees of those predictors predicts these rows. The
+best rule then selects from all rows:
+
+```rust
+let selection_cv = bartmachine::SelectionCv::default();
+let vs_cv = options.clone().use_missing_data(true).seed(1).num_chains(4).var_selection_by_permute_cv(&x_all, &y_all, &selection_cv)?;
+println!("best method: {}", format!("{:?}", vs_cv.best_method).to_lowercase());
+println!("important variables: {}", vs_cv.important_vars_cv.join(" "));
+```
+<!-- R: 2587 -->
+
+On these data the best approach, as defined by the out-of-sample error, is the local rule. The models on permuted responses are built in parallel and
+use the settings of the model and its prior on $\sigma^2$; with a seed, the selection is reproducible.
 
 # Priors and interactions
 
@@ -1988,11 +1961,21 @@ println!("{}", r7(rmse(&bart_machine_sparse.predict(&x_test)?, &y_test)));
 ```
 <!-- R: 2707 -->
 
-In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
-and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; `split_probabilities` gives them here. By default the weights of
-the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric column. With
-`factor_orders(30)`, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a random order,
-so that a split separates two random sets of levels, as in flexBART (Deshpande 2025).
+The posterior means of the weights, which `split_probabilities` gives (R's `bart_machine_sparse$fit$split_probs`), single out the five predictors that
+matter:
+
+```rust
+let mut weights = bart_machine_sparse.split_probabilities()?;
+weights.sort_by(|a, b| b.1.total_cmp(&a.1));
+let names: Vec<&str> = weights[..7].iter().map(|(name, _)| name.as_str()).collect();
+let shares: Vec<String> = weights[..7].iter().map(|(_, w)| round(*w, 3).to_string()).collect();
+println!("{}\n{}", names.join(" "), shares.join(" "));
+```
+<!-- R: 2714 -->
+
+By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric
+column. With `factor_orders(30)`, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a
+random order, so that a split separates two random sets of levels, as in flexBART (Deshpande 2025).
 
 In our experiments the sparse prior lowered the RMSE by a third when 5 of 200 predictors matter, and did no harm when all do. A split on an indicator
 separates one level of a factor from all others, which is slow when there are many levels that behave alike; in simulations with 200 levels
@@ -2001,8 +1984,8 @@ separates one level of a factor from all others, which is slow when there are ma
 ## Interaction effect detection
 
 Two variables interact in a tree if they appear together on a path from the root to a leaf: for each splitting rule on $x_j$ we count the rules on
-$x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 models, they show
-which interactions the model uses. On the Friedman function with 10 covariates (500 observations, drawn by R with `set.seed(12)`):
+$x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 models of 20 trees,
+they show which interactions the model uses. On the Friedman function with 10 covariates (500 observations, drawn by R with `set.seed(12)`):
 
 ```rust
 let train = read_csv(&data.join("friedman_interactions_train.csv"));
@@ -2624,6 +2607,7 @@ println!("{}", bm4.predict(&x)? == bm1.predict(&x)?);
 ```text
 true
 ```
+<!-- R: 3575 -->
 
 The seed also decides every random step of the functions that use it: the folds of `k_fold_cv`, the permutations of `cov_importance_test` and
 `var_selection_by_permute`, and the models of `investigate_var_importance` and `interaction_investigator`. Calling one of them twice gives the same
@@ -2833,6 +2817,7 @@ println!("{:?}", model.predict_class(&first_two, 0.5)?);
 ```text
 ["Yes", "No"]
 ```
+<!-- R: 3776 -->
 
 In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the
 share of samples, again counting the model itself, with a *lower or equal* error. For `age`:
@@ -3445,23 +3430,6 @@ Women die at about two thirds of the rate of men.
 ```rust
 println!("{}", surv.check_survival_predictions(&x, &bartmachine::SurvivalPredictionsOptions::new().seed(1))?);
 ```
-```text
-Survival predictions of 227 subjects (164 events), out of fold (5 folds)
-
-summary:
-             measure estimate lower upper
-         concordance   0.6180 0.567 0.669
-    integrated_brier   0.1751    NA    NA
- integrated_brier_km   0.1841    NA    NA
-        scaled_brier   0.0491    NA    NA
-
-risk groups:
-            group   n observed expected statistic p_value
- 1 (highest risk)  75       59     73.1   -1.7784  0.0753
-                2  76       62     48.4    2.0491  0.0405
-  3 (lowest risk)  76       43     42.9    0.0239  0.9809
-              all 227      164    164.4   -0.0331  0.9736
-```
 <!-- R: 4380 -->
 
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
@@ -3542,12 +3510,6 @@ println!(
         ("upper", first("expected_upper"))
     ])
 );
-```
-```text
-                  x  end_time  observed  estimate        sd     lower     upper
-        1     0.168        23         1     0.828     0.161     0.499     1.133
-        2     0.808        29         2     3.651     0.377     2.955     4.391
-        3     0.385        42         1     2.121     0.393     1.281     2.857
 ```
 <!-- R: 4456 -->
 

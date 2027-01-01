@@ -26,7 +26,7 @@ NUMBERS = HERE.parent / "tmp" / "vignette_numbers.json"
 # What R prints, by the line of the block of R's vignette and the name the vignette gives the number:
 #   ("re", pattern)    the numbers that the pattern's groups match in R's output, in order (findall)
 #   ("all", [a, b])    all numbers of R's output, without the [1] and [1,] that mark rows, from a to b (None: to the end)
-#   ("words", pattern) the words in quotes that the pattern's group matches (R prints character vectors so)
+#   ("words", pattern) the words in quotes that the pattern's group matches, or all (None; R prints character vectors so)
 #   ("text", values)   numbers in the text of R's vignette, for numbers that R's code does not print ("text_tens": rounded to tens)
 SPEC = {
     "921": {"table": ("rows_drop_first", r"^\d+\s")},
@@ -87,9 +87,11 @@ SPEC = {
     "2524": {"names": ("words", None)},
     "2534": {"names": ("words", None)},
     "2540": {"names": ("words", None)},
+    "2587": {"best_method": ("words", r"\$best_method\n(.*?)\n\n"), "names": ("words", r"\$important_vars_cv\n(.*?)\n\n")},
     "2680": {"rmse": ("all", [-1, None])},
     "2689": {"rmse": ("all", [0, None])},
     "2707": {"rmse": ("all", [-1, None])},
+    "2714": {"weights": ("all", [0, None]), "names": ("names_row", None)},
     "2829": {"rmse": ("all", [-1, None])},
     "2840": {"rmse": ("all", [0, None])},
     "2866": {"rmse": ("all", [-1, None])},
@@ -199,7 +201,8 @@ def r_values(spec, text):
     if how == "rows_drop_first":  # the same without the first number of each line (a data frame's row name)
         return [v for line in text.split("\n") if re.match(arg, line) for v in numbers_of(line)[1:]]
     if how == "words":
-        return re.findall(r'"([^"]*)"', text)
+        words = re.findall(r'"([^"]*)"', re.search(arg, text + "\n\n", flags=re.S).group(1) if arg else text)
+        return [re.sub(r"^important_vars_(\w+)_names$", r"\1", word) for word in words]  # a rule of selection, as the packages name it
     if how == "names_row":
         lines = [line for line in text.strip().split("\n") if re.search("[A-Za-z]", line)]
         return lines[-1].split() if lines else []

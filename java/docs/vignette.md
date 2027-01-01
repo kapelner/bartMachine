@@ -584,13 +584,6 @@ System.out.printf("L1_err %s%nL2_err %s%nrmse %s%nPseudoRsq %s%n", Report.signif
         Report.signif(oos[2], 7), Report.signif(oos[3], 7));
 ```
 
-```text
-L1_err 15.78809
-L2_err 2.656846
-rmse 0.1288615
-PseudoRsq 0.9141678
-```
-
 The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller). The
 out-of-fold predictions are in `tenFold.predictions()`. Folds can also be given, a fold number per row, to keep related rows together or to compare
 models on the same folds.
@@ -660,13 +653,6 @@ System.out.printf("L1_err %s%nL2_err %s%nrmse %s%nPseudoRsq %s%n", Report.signif
         Report.signif(outOfSample[2], 7), Report.signif(outOfSample[3], 7));
 ```
 
-```text
-L1_err 15.1241
-L2_err 2.38429
-rmse 0.122073
-PseudoRsq 0.922973
-```
-
 The hyperparameter $\alpha$ of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too. Adding the value 0.5,
 which favors smaller trees, doubles the grid to 36 points; the lowest out-of-sample RMSE at each value of $\alpha$ shows that the default wins:
 
@@ -683,11 +669,6 @@ for (int g = 0; g < alphaGrid.size(); g++) {
 }
 System.out.println(lowest.keySet().stream().map(String::valueOf).collect(Collectors.joining("      ")));
 System.out.println(lowest.values().stream().map(e -> Report.signif(e, 7)).collect(Collectors.joining(" ")));
-```
-
-```text
-0.5      0.95
-0.136275 0.1283312
 ```
 
 R's `bartMachineCV` can also search the ranges of the values instead of trying every point (`search = "random"`, `"halving"` or `"bayesopt"`), and
@@ -847,13 +828,6 @@ Tests.print(variance);
 variance.figure().savePng(figures.resolve("residuals_vs_fitted.png"), 600, 450);
 ```
 
-```text
-            test     statistic  df      p_value    n
-   breusch_pagan    45.5803200  33   0.07127775  160
-           white     1.1537656   2   0.56164641  160
-            bart     0.2003305  NA   0.49019608  160
-```
-
 ![Residuals against the fitted values](vignette-figures/residuals_vs_fitted.png)
 
 `df` is the number of linearly independent predictors after the factors are made dummies for the first test, and 2 for the second. The spread of the
@@ -947,12 +921,6 @@ The automobile data have no order, but cars of the same body style could share s
 ```java
 IndependenceOptions byBodyStyle = IndependenceOptions.defaults().withGroups(Arrays.asList(automobile.texts("body_style"))).withSeed(1);
 Tests.print(bartMachineCv.checkAssumptionIndependence(byBodyStyle, run));
-```
-
-```text
-            test     statistic  df      p_value    n
-          groups  -0.000748279  NA        0.390  160
-     bart_groups   0.019265876  NA        0.575  160
 ```
 
 There is no evidence of it. A group need not be a predictor: the next data are the scores of 300 students of 30 schools, simulated with a deviation
@@ -1466,14 +1434,6 @@ CheckOptions checking = CheckOptions.builder().seed(1).build();
 System.out.print(bartMachineCv.checkCalibration(x, checking, run));
 ```
 
-```text
-      test  statistic df   p_value   n
-1 location  0.6240070 NA 0.5326230 160
-2   spread -0.7411229 NA 0.4586189 160
-3 skewness -1.0195363 NA 0.3079484 160
-4  omnibus  1.9781021  3 0.5769641 160
-```
-
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
 of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 53.1%, 81.2% and 91.9% of the
@@ -1639,17 +1599,11 @@ depend on them.
 
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on it; `getVarPropsOverChain()` gives them for one model. It varies from model to model, so R's
-`investigate_var_importance` averages it over 20 models: here the model itself and 19 new ones with its settings, which
-`Bart.investigateVarImportance` builds. `Plots.investigateVarImportance` draws the averages with 95% confidence intervals:
+`investigate_var_importance` averages it over 20 models (here with 20 trees each and the other settings of the cross-validated model).
+`Bart.investigateVarImportance` builds those models, and `Plots.investigateVarImportance` draws the averages with 95% confidence intervals:
 
 ```java
-VariableImportance replicates = Bart.investigateVarImportance(x, Response.numeric(y), cvOptions, 19, cvOptions.numTrees(), CountType.SPLITS, run);
-double[][] shares = new double[20][];
-shares[0] = bartMachineCv.getVarPropsOverChain();
-for (int r = 0; r < 19; r++) {
-    shares[r + 1] = replicates.inclusion().row(r);
-}
-VariableImportance importance = new VariableImportance(replicates.featureNames(), Matrix.of(shares));
+VariableImportance importance = Bart.investigateVarImportance(x, Response.numeric(y), cvOptions, 20, run);
 Plots.investigateVarImportance(importance, 0).savePng(figures.resolve("variable_importance.png"), 1000, 500);
 ```
 
@@ -1659,21 +1613,15 @@ The predictors whose inclusion proportions are zero have a single value after th
 predictor, the trees that use it in at least one splitting rule, a predictor that a tree splits on many times (to fit a nonlinear effect, say) counts
 once:
 
+<!-- R: 2053 -->
 ```java
-VariableImportance byTrees = Bart.investigateVarImportance(x, Response.numeric(y), cvOptions, 5, cvOptions.numTrees(), CountType.TREES, run);
+VariableImportance byTrees = Bart.investigateVarImportance(x, Response.numeric(y), cvOptions, 5, CountType.TREES, run);
 double[] meanByTrees = byTrees.mean();
 IntStream.range(0, meanByTrees.length).boxed().sorted((a, b) -> Double.compare(meanByTrees[b], meanByTrees[a])).limit(5)
         .forEach(j -> System.out.print(byTrees.featureNames().get(j) + " " + Report.round(meanByTrees[j], 3) + "  "));
 System.out.println();
 ```
 
-```text
-curb_weight 0.085  horsepower 0.063  width 0.062  city_mpg 0.053  highway_mpg 0.045  
-```
-
-R's vignette averages five models, the first of them the model itself; this package counts trees (`CountType.TREES`) only in new models (a model's own
-counts are by splits), so the average above is over five new models and differs from R's (horsepower 0.089, curb_weight 0.089, width 0.074, city_mpg
-0.067, length 0.061).
 
 `getVarCountsOverChain()` gives the number of splits on each feature in each posterior draw, and `getVarPropsOverChain()` their shares.
 
@@ -1706,13 +1654,6 @@ for (int t = 0; t < covariateSets.size(); t++) {
     Plots.covImportanceTest(covTest, false, x.rows(), "bartMachine test for importance of " + titles.get(t))
             .savePng(figures.resolve("cov_test_" + titles.get(t) + ".png"), 600, 450);
 }
-```
-
-```text
-width: p = 0.980198
-body_style: p = 0.5247525
-top_10: p = 0.02970297
-omnibus: p = 0.00990099
 ```
 
 `body_style` is a factor: its indicators are permuted together. Neither `width` ($p = 0.98$) nor `body_style` ($p = 0.53$) has a significant effect at
@@ -1952,6 +1893,7 @@ predictors. The local rule is the least strict and the global max rule the stric
 prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
 predictors, which raises the cutoffs until hardly anything is selected. The models on permuted responses have one chain, as in R:
 
+<!-- R: 2524 2534 2540 -->
 ```java
 VariableSelection vs = Bart.varSelectionByPermute(xAll, Response.numeric(yAll), BartOptions.builder().numChains(1).seed(1).useMissingData(true).build(),
         new SelectionOptions(10, 100, 20, 0.05), run);
@@ -1984,9 +1926,21 @@ fell below the global cutoff more often. With small linear effects the global ru
 implementation (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection,
 which costs power for weak effects, so the local rule is the one to use when weak effects matter.
 
-Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
-cross-validation, and here it chooses the local rule. The package has it as `Bart.varSelectionByPermuteCv`, with R's results; it repeats the selection
-in every fold, so this page does not run it.
+Which rule is best depends on how sparse the problem is, which is usually unknown. `Bart.varSelectionByPermuteCv` (R's `var_selection_by_permute_cv`)
+chooses the rule by cross-validation on the out-of-sample RMSE (for classification, the number of misclassifications): in each of 5 folds, every rule
+selects predictors without the rows of the fold, and a model of 50 trees of those predictors predicts these rows. The best rule then selects from all
+rows:
+
+<!-- R: 2587 -->
+```java
+VariableSelectionCv vsCv = Bart.varSelectionByPermuteCv(xAll, Response.numeric(yAll), BartOptions.builder().numChains(4).seed(1).useMissingData(true).build(),
+        SelectionCvOptions.defaults(), run);
+System.out.println("best method: " + vsCv.bestMethod().name().toLowerCase());
+System.out.println("important variables: " + String.join(" ", vsCv.importantVars()));
+```
+
+On these data the best approach, as defined by the out-of-sample error, is the local rule. The models on permuted responses are built in parallel and
+use the settings of the model and its prior on $\sigma^2$; with a seed, the selection is reproducible.
 
 # Priors and interactions
 
@@ -2042,11 +1996,20 @@ System.out.println(Report.signif(Report.errors(yInfTest, bartMachineSparse.predi
 1.230399
 ```
 
-In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
-and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; `splitProbabilities` gives them here. By default the weights of
-the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric column. With `factorOrders(30)`,
-every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a random order, so that a split
-separates two random sets of levels, as in flexBART (Deshpande 2025).
+The posterior means of the weights, which `splitProbabilities` gives (R's `bart_machine_sparse$fit$split_probs`), single out the five predictors that
+matter:
+
+<!-- R: 2714 -->
+```java
+double[] splitWeights = bartMachineSparse.splitProbabilities();
+List<Integer> byWeight = IntStream.range(0, splitWeights.length).boxed().sorted((a, b) -> Double.compare(splitWeights[b], splitWeights[a])).limit(7).toList();
+System.out.println(byWeight.stream().map(j -> bartMachineSparse.featureNames().get(j)).collect(Collectors.joining(" ")));
+System.out.println(byWeight.stream().map(j -> Report.round(splitWeights[j], 3)).collect(Collectors.joining(" ")));
+```
+
+By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric
+column. With `factorOrders(30)`, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a
+random order, so that a split separates two random sets of levels, as in flexBART (Deshpande 2025).
 
 In our experiments the sparse prior lowered the RMSE by a third when 5 of 200 predictors matter, and did no harm when all do. A split on an indicator
 separates one level of a factor from all others, which is slow when there are many levels that behave alike; in simulations with 200 levels
@@ -2055,9 +2018,9 @@ separates one level of a factor from all others, which is slow when there are ma
 ## Interaction effect detection
 
 Two variables interact in a tree if they appear together on a path from the root to a leaf: for each splitting rule on $x_j$ we count the rules on
-$x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 models (here the model
-itself and 24 new ones, whose averages and standard deviations are combined with the model's own counts), they show which interactions the model uses.
-On the Friedman function with 10 covariates (500 observations, drawn by R with `set.seed(12)`):
+$x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 models of 20 trees
+(`Bart.interactionInvestigator`, R's `interaction_investigator`), they show which interactions the model uses. On the Friedman function with 10
+covariates (500 observations, drawn by R with `set.seed(12)`):
 
 ```java
 Frame interTrain = Frame.read(data.resolve("friedman_interactions_train.csv"));
@@ -2065,23 +2028,7 @@ DataTable xIt = interTrain.without("y").table();
 double[] yIt = interTrain.numbers("y");
 BartOptions itOptions = BartOptions.builder().numChains(4).seed(1).build();
 BartModel bartMachineIt = Bart.bartMachine(xIt, Response.numeric(yIt), itOptions, run);
-Interactions others = Bart.interactionInvestigator(xIt, Response.numeric(yIt), itOptions, 24, itOptions.numTrees(), run);
-int[][] own = bartMachineIt.interactionCounts();
-int p = own.length;
-double[][] mean = new double[p][p], sd = new double[p][p];
-for (int i = 0; i < p; i++) {
-    for (int j = 0; j < p; j++) {
-        double m = others.mean().get(i, j), s = others.sd().get(i, j);
-        if (Double.isNaN(m)) {
-            mean[i][j] = sd[i][j] = Double.NaN;
-            continue;
-        }
-        double sum = 24 * m + own[i][j], squares = 23 * s * s + 24 * m * m + (double) own[i][j] * own[i][j];
-        mean[i][j] = sum / 25;
-        sd[i][j] = Math.sqrt((squares - sum * sum / 25) / 24);
-    }
-}
-Interactions interactions = new Interactions(others.featureNames(), Matrix.of(mean), Matrix.of(sd), 25);
+Interactions interactions = Bart.interactionInvestigator(xIt, Response.numeric(yIt), itOptions, 25, run);
 Plots.interactionInvestigator(interactions, 10).savePng(figures.resolve("interactions.png"), 1000, 500);
 ```
 
@@ -2725,6 +2672,7 @@ on CRAN: `remotes::install_github("kapelner/bartMachine", ref = "v1.4.5", subdir
 The `seed` makes a model reproducible. Each chain has its own stream of the xoshiro256++ random number generator (Blackman and Vigna 2021), started
 from the seed, so that with `numChains` a seeded model is the same for any number of threads, and on every platform:
 
+<!-- R: 3575 -->
 ```java
 BartModel bm4 = Bart.bartMachine(xIt, Response.numeric(yIt), itOptions, RunOptions.threads(4));
 BartModel bm1 = Bart.bartMachine(xIt, Response.numeric(yIt), itOptions, RunOptions.threads(1));
@@ -2934,6 +2882,7 @@ System.out.println(Arrays.stream(bartMachinePima.predict(firstTwo)).mapToObj(v -
 0.363 0.902
 ```
 
+<!-- R: 3776 -->
 ```java
 System.out.println(String.join(" ", bartMachinePima.predictClass(firstTwo, 0.5)));
 ```
@@ -3560,24 +3509,6 @@ Women die at about two thirds of the rate of men.
 System.out.print(surv.checkSurvivalPredictions(lungX, checking, run));
 ```
 
-```text
-Survival predictions of 227 subjects (164 events), out of fold (5 folds)
-
-summary:
-             measure estimate lower upper
-         concordance   0.6180 0.567 0.669
-    integrated_brier   0.1751    NA    NA
- integrated_brier_km   0.1841    NA    NA
-        scaled_brier   0.0491    NA    NA
-
-risk groups:
-            group   n observed expected statistic p_value
- 1 (highest risk)  75       59     73.1   -1.7784  0.0753
-                2  76       62     48.4    2.0491  0.0405
-  3 (lowest risk)  76       43     42.9    0.0239  0.9809
-              all 227      164    164.4   -0.0331  0.9736
-```
-
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
 Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's
 prediction. So three covariates say something about survival in these data, but not much. The number of deaths is right on the whole, but the model
@@ -3669,13 +3600,6 @@ for (int i = 0; i < 3; i++) {
             Report.round(expectedEvents.get("expected_mean")[i], 3), Report.round(expectedEvents.get("expected_sd")[i], 3),
             Report.round(expectedEvents.get("expected_lower")[i], 3), Report.round(expectedEvents.get("expected_upper")[i], 3));
 }
-```
-
-```text
-      x end_time observed estimate    sd lower upper
-1 0.168       23        1    0.828 0.161 0.499 1.133
-2 0.808       29        2    3.651 0.377 2.955 4.391
-3 0.385       42        1    2.121 0.393 1.281 2.857
 ```
 
 ## Responses with many zeros
