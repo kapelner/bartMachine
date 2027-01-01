@@ -90,6 +90,10 @@ $check($byDensity->model instanceof ExtendedModel || $byDensity->model instanceo
 
 ## 4. Which predictors matter
 
+Three questions. What do the trees split on most: `investigateVarImportance`, shares and no test, in which a factor's share is spread over its dummies. Which few predictors stand out from noise:
+`varSelectionByPermute`, a strict rule, so that *not selected does not mean unimportant*. Does this column matter, given the others: `covImportanceTest`, which permutes a factor as a whole. Use the last before
+you drop a column or say that it has no effect, and compare the held-out error without it.
+
 ```php
 $importance = Bart::investigateVarImportance($train, $yTrain, $options, numReplicates: 5, numThreads: 2);   // R's investigate_var_importance
 print_r(array_combine($importance->featureNames, $importance->mean()));
@@ -204,6 +208,10 @@ $check(min($h['prob_zero']) >= 0 && max($h['prob_zero']) <= 1);
 
 ## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
+`pdPlot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `interactionInvestigator` don't take these options either: use models without them there.
+Whether the noise varies: compare both models by `heteroskedasticCvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
+Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
+
 ```php
 $parts = new ExtendedOptions(linearCovariates: ['x3'], randomIntercepts: 'g');   // the trees split on neither
 $mixed = Bart::bartMachineExtended($train, $yTrain, $options, $parts, numThreads: 2);
@@ -252,6 +260,9 @@ $check($c['mean'][0] <= $c['pi_upper'][0]);
 
 Before probabilities, intervals or effects are reported. R's checks of fitted models, of any kind of model; they predict out of fold, or new data (`newData:`, `newY:`, with `null` for the training data):
 
+A passed `checkCalibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
+coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic: true`, recipe 12).
+
 ```php
 $calibration = $chains->checkCalibration($train, kFolds: 3, seed: 1, numThreads: 2);    // small p-values speak against the predictive distributions
 echo $calibration;                                                                      // R's text; ->table has the rows, ->figure R's plot
@@ -259,7 +270,14 @@ $largest = fn (array $y): float => max($y);                                     
 foreach ($chains->checkPosteriorPredictive($train, ['variance', 'largest' => $largest], seed: 1, numThreads: 2)->table as $row) {
     printf("%s: %.2f, simulated %.2f to %.2f\n", $row['statistic'], $row['observed'], $row['lower'], $row['upper']);
 }
-echo $chains->checkSystematicErrorRegions($train, kFolds: 3, seed: 1, numThreads: 2);   // where the predictions are too low or too high
+$regions = $chains->checkSystematicErrorRegions($train, kFolds: 3, seed: 1, numThreads: 2);
+echo $regions;                                                                          // where the predictions are too low or too high
+$lowestFirst = array_map(static fn (float $v, float $error): float => $v - $error, $yTrain, $regions->errors);   // the predictions of the folds (the same seed: the same folds)
+asort($lowestFirst);
+foreach (array_chunk(array_keys($lowestFirst), 38) as $quarter) {                        // the share of y inside its 90% interval, by quarter of the prediction, from the lowest
+    printf('%.2f ', count(array_filter($quarter, static fn (int $i): bool => abs($calibration->pit[$i] - 0.5) <= 0.45)) / count($quarter));
+}
+echo "\n";
 $unlike = array_filter($chains->checkExtrapolation($train, $test)->table, fn (array $row): bool => $row['flagged'] === true);    // new rows unlike the training data
 echo count($unlike), ' ', $chains->logPredictiveDensity(null, $test, $yTest)->table[0]['mean'], "\n";
 echo $survival->checkSurvivalPredictions($x, kFolds: 3, seed: 1, numThreads: 2);            // concordance, Brier score, observed and expected events by group of risk

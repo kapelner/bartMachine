@@ -76,6 +76,10 @@ print(pd.DataFrame(by_density.cv_stats))                                 # for p
 
 ## 4. Which predictors matter
 
+Three questions. What do the trees split on most: `investigate_var_importance`, shares and no test, in which a factor's share is spread over its dummies. Which few predictors stand out from noise:
+`var_selection_by_permute`, a strict rule, so that *not selected does not mean unimportant*. Does this column matter, given the others: `cov_importance_test`, which permutes a factor as a whole. Use the last before
+you drop a column or say that it has no effect, and compare the held-out error without it.
+
 ```python
 imp = bartmachine.investigate_var_importance(X.iloc[train], y[train], num_replicates=5, seed=1)
 print(sorted(imp.mean.items(), key=lambda kv: -kv[1])[:3])
@@ -187,6 +191,10 @@ assert np.all((0 <= hp["prob_zero"]) & (hp["prob_zero"] <= 1))
 
 R's `linear_covariates`, `random_intercepts`, `censored` / `y_upper` and `heteroskedastic` of `bartMachine()`, which can be combined, and its ordered factors:
 
+`pd_plot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `interaction_investigator` don't take these options either: use models without them there.
+Whether the noise varies: compare both models by `heteroskedastic_cvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
+Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
+
 ```python
 grouped = bartmachine.bart_machine(X.iloc[train], y[train], linear_covariates=["x2"], random_intercepts="g", seed=1, num_trees=50)
 print(grouped.get_linear_part()["beta"].mean(axis=0))              # the coefficient of x2; also random_intercepts and tau_sq
@@ -229,13 +237,20 @@ assert np.all((cp["pi_lower"] <= cp["mean"]) & (cp["mean"] <= cp["pi_upper"]))
 
 ## 15. Checking a model before its numbers are reported
 
+A passed `check_calibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
+coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic=True`, recipe 12).
+
 ```python
 fit = bartmachine.bart_machine(X.iloc[train], y[train], seed=1, num_trees=50)
 calibration = fit.check_calibration(X.iloc[train], seed=1, plot=False)     # by 5 folds, for which the model is refitted: do its prediction intervals contain
 print(calibration)                                                         # the share that they state? Of classes: are the probabilities right? Small p-values: no
 print(pd.DataFrame(calibration.coverage).query("level in (0.5, 0.8, 0.95)"))
 fit.check_calibration(new_data=X.iloc[test], new_y=y[test], plot=False)    # with held-out rows nothing is refitted
-print(fit.check_systematic_error_regions(X.iloc[train], seed=1, plot=False))   # where the predictions are too low (mean_error > 0) or too high
+regions = fit.check_systematic_error_regions(X.iloc[train], seed=1, plot=False)
+print(regions)                                                             # where the predictions are too low (mean_error > 0) or too high
+lowest_first = np.argsort(y[train] - regions.errors)                       # by the predictions of the folds, which are those of the calibration (the same seed)
+inside = np.abs(calibration.pit - 0.5) <= 0.45                             # the share of y inside its 90% interval, by quarter of the prediction, from the lowest:
+print([round(inside[quarter].mean(), 2) for quarter in np.array_split(lowest_first, 4)])
 beyond = fit.check_extrapolation(X.iloc[train], X.iloc[test].assign(x1=2.0), plot=False)   # which new rows are unlike the training data
 assert all("x1" in names for names in beyond.table["outside"])
 poisson = bartmachine.bart_machine_count(X.iloc[train], claims[train], exposure=years[train], seed=1, num_trees=50)

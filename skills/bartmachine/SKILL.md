@@ -63,9 +63,8 @@ that variation (`variance_prior_sd`), `sparse_covariates_only` for causal effect
 12. **Constant noise variance** (2.3.0): `check_assumption_homoskedasticity(fit)` tests it three ways (Breusch-Pagan: variance linear in the
     predictors; White: variance that follows the mean; a BART permutation test: any dependence, also on a predictor not in the mean). If one
     rejects, or its residual plot fans out (`check_assumption_error_normality(fit)` checks normal noise), refit with `heteroskedastic = TRUE` for honest
-    prediction intervals (recipe 18). For a positive, right-skewed `y` also try `response_transform = "log"` (recipe 19), which models `log(y)` and predicts on the scale of `y`: it wins
+    prediction intervals. For a positive, right-skewed `y` also try `response_transform = "log"`, which models `log(y)` and predicts on the scale of `y`: it wins
     when effects are multiplicative and loses when they are additive, which the tests cannot tell, so compare by `k_fold_cv(...)$rmse` (on the scale of `y` for both).
-    Avoid both options at once: the predicted mean can then be far too large, without a warning. If you need both, compare the predictions with the range of `y`.
     If the noise is alike everywhere but not normal (skewed, several modes, heavy tails), `nonparametric_errors = TRUE` estimates its distribution, for prediction intervals of
     that shape; `get_error_density(fit)` shows it.
 13. **Independent rows** (2.3.0): BART assumes independent noise. If rows have an order (time), groups (repeated measures, students of

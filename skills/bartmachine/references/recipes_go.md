@@ -11,6 +11,7 @@ below is run, in order, by `scripts/dev/run test-lang go`, as one program: the f
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log"
@@ -129,6 +130,10 @@ check((byDensity.Model == nil) == (byDensity.Extended != nil)) // Model is nil i
 ```
 
 ## 4. Which predictors matter
+
+Three questions. What do the trees split on most: `InvestigateVarImportance`, shares and no test, in which a factor's share is spread over its dummies. Which few predictors stand out from noise:
+`VarSelectionByPermute`, a strict rule, so that *not selected does not mean unimportant*. Does this column matter, given the others: `CovImportanceTest`, which permutes a factor as a whole. Use the last before
+you drop a column or say that it has no effect, and compare the held-out error without it.
 
 ```go
 few := *opts
@@ -275,6 +280,10 @@ check(len(prediction.Values("prob_zero")) == 50)
 
 ## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
+`PdPlot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `InteractionInvestigator` don't take these options either: use models without them there.
+Whether the noise varies: compare both models by `HeteroskedasticCVs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
+Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
+
 ```go
 parts := bartmachine.DefaultExtendedOptions() // R's arguments linear_covariates, random_intercepts, ...
 parts.LinearCovariates, parts.RandomIntercepts = []string{"x3"}, "g"
@@ -332,6 +341,9 @@ check(ofTen.Values("mean")[0] <= ofTen.Values("pi_upper")[0])
 
 ## 15. Checking a model before its numbers are reported
 
+A passed `CheckCalibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
+coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`Heteroskedastic = true`, recipe 12).
+
 ```go
 ofNew := bartmachine.DefaultCalibrationOptions() // without new data: cross-validation
 ofNew.NewData, ofNew.NewY = test, yTest
@@ -345,7 +357,23 @@ ownStatistics.Statistics = []bartmachine.Statistic{{Statistic: "mean"}, {Name: "
 fmt.Println(must(fitChains.CheckPosteriorPredictive(ctx, train, ownStatistics)))
 where := bartmachine.DefaultSystematicErrorRegionsOptions()
 where.NewData, where.NewY = test, yTest
-fmt.Println(must(fitChains.CheckSystematicErrorRegions(ctx, train, where)))
+regions := must(fitChains.CheckSystematicErrorRegions(ctx, train, where))
+fmt.Println(regions)
+lowestFirst := make([]int, len(yTest)) // by the prediction
+for i := range lowestFirst {
+	lowestFirst[i] = i
+}
+slices.SortFunc(lowestFirst, func(i, j int) int { return cmp.Compare(yTest[i]-regions.Errors[i], yTest[j]-regions.Errors[j]) })
+for quarter := range slices.Chunk(lowestFirst, 13) { // the share of y inside its 90% interval, by quarter of the prediction, from the lowest
+	inside := 0.
+	for _, i := range quarter {
+		if math.Abs(calibration.Pit[i]-0.5) <= 0.45 {
+			inside++
+		}
+	}
+	fmt.Printf("%.2f ", inside/float64(len(quarter)))
+}
+fmt.Println()
 fmt.Println(must(fitChains.CheckExtrapolation(ctx, train, test, nil)).Table.Dissimilarity) // Flagged: rows unlike the training data
 events := bartmachine.DefaultSurvivalPredictionsOptions()
 events.NewData, events.NewTime, events.NewEvent = all, obsTime, event // better: data not used for the fit

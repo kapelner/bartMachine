@@ -77,6 +77,10 @@ disp(search.CvStats)                                                         % f
 
 ## 4. Which predictors matter
 
+Three questions. What do the trees split on most: `investigateVarImportance`, shares and no test, in which a factor's share is spread over its dummies. Which few predictors stand out from noise:
+`varSelectionByPermute`, a strict rule, so that *not selected does not mean unimportant*. Does this column matter, given the others: `covImportanceTest`, which permutes a factor as a whole. Use the last before
+you drop a column or say that it has no effect, and compare the held-out error without it.
+
 ```matlab
 importance = bartmachine.investigateVarImportance(Xtr, y(train), 'NumReplicates', 5, 'Seed', 1);      % R's investigate_var_importance
 disp(importance.Mean)
@@ -189,6 +193,10 @@ assert(all(h.prob_zero >= 0 & h.prob_zero <= 1))
 
 R's `linear_covariates`, `random_intercepts`, `censored` / `y_upper` and `heteroskedastic` of `bartMachine()`, which can be combined, and its ordered factors:
 
+`pdPlot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `interactionInvestigator` don't take these options either: use models without them there.
+Whether the noise varies: compare both models by `HeteroskedasticCvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
+Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
+
 ```matlab
 grouped = bartmachine.bartMachineExtended(Xtr, y(train), 'LinearCovariates', 'x2', 'RandomIntercepts', 'g', 'Seed', 1, 'NumTrees', 50);
 part = getLinearPart(grouped);
@@ -235,6 +243,9 @@ assert(all(c.pi_lower <= c.mean & c.mean <= c.pi_upper))
 
 R's checks of 2.4.0. `X` is the training data, which a model does not keep; with `'NewData'` and `'NewY'` it is not needed.
 
+A passed `checkCalibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
+coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`'Heteroskedastic', true`, recipe 12).
+
 ```matlab
 model = bartmachine.bartMachine(Xtr, y(train), 'Seed', 1, 'NumTrees', 50);
 calibration = checkCalibration(model, Xtr, 'Seed', 1, 'Plot', false);        % are the predictive distributions right? small p-values: no
@@ -243,7 +254,12 @@ density = logPredictiveDensity(model, 'NewData', Xte, 'NewY', y(test));      % t
 disp(density.Table.log_density)
 simulated = checkPosteriorPredictive(model, Xtr, 'Statistics', struct('top', 'max', 'range', @(v) max(v) - min(v)), 'Seed', 1, 'Plot', false);
 assert(isequal(simulated.Table.statistic, {'top'; 'range'}))
-disp(checkSystematicErrorRegions(model, Xtr, 'Seed', 1, 'Plot', false))      % where the model errs in one direction
+regions = checkSystematicErrorRegions(model, Xtr, 'Seed', 1, 'Plot', false);
+disp(regions)                                                                % where the model errs in one direction
+[~, lowestFirst] = sort(y(train) - regions.Errors(:));                       % by the predictions of the folds, which are those of the calibration (the same seed)
+inside = abs(calibration.Pit(lowestFirst) - 0.5) <= 0.45;                    % the share of y inside its 90% interval, by quarter of the prediction, from the lowest:
+ends = round((0:4) * numel(inside) / 4);
+for q = 1:4, fprintf('%.2f ', mean(inside(ends(q) + 1:ends(q + 1)))); end, fprintf('\n');
 new = checkExtrapolation(model, Xtr, Xte, 'Plot', false);                    % new rows unlike the training data
 assert(numel(new.Table.flagged) == numel(test))
 disp(checkCausalAssumptions(causal, X, 'Seed', 1, 'Plot', false))            % overlap, balance, sensitivity

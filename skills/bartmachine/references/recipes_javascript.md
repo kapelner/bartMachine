@@ -74,6 +74,10 @@ console.log(byDensity.cvStats);                                         // for p
 
 ## 4. Which predictors matter
 
+Three questions. What do the trees split on most: `investigateVarImportance`, shares and no test, in which a factor's share is spread over its dummies. Which few predictors stand out from noise:
+`varSelectionByPermute`, a strict rule, so that *not selected does not mean unimportant*. Does this column matter, given the others: `covImportanceTest`, which permutes a factor as a whole. Use the last before
+you drop a column or say that it has no effect, and compare the held-out error without it.
+
 ```javascript
 const importance = await bart.investigateVarImportance(xTrain, yTrain, { numReplicates: 5, seed: 1 });
 console.log(importance.mean);
@@ -180,6 +184,10 @@ assert(Array.from(h.prob_zero).every((p) => p >= 0 && p <= 1));
 
 R's `linear_covariates`, `random_intercepts`, `censored` / `y_upper` and `heteroskedastic` of `bartMachine()`, which can be combined, and its ordered factors:
 
+`pdPlot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `interactionInvestigator` don't take these options either: use models without them there.
+Whether the noise varies: compare both models by `heteroskedasticCvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
+Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
+
 ```javascript
 const grouped = await bart.bartMachineExtended(xTrain, yTrain, { linearCovariates: ["x2"], randomIntercepts: "g", seed: 1, numTrees: 50 });
 console.log(grouped.getLinearPart().beta.column(0).slice(0, 5));      // draws of the coefficient of x2; also random_intercepts and tau_sq
@@ -221,12 +229,21 @@ assert(Array.from(c.mean).every((m, i) => c.pi_lower[i] <= m && m <= c.pi_upper[
 
 Before probabilities, intervals or effects are reported. R's checks of fitted models, of any kind of model; they predict out of fold, or new data (`{ newData, newY }`, with `null` for the training data):
 
+A passed `checkCalibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
+coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic: true`, recipe 12).
+
 ```javascript
 const calibration = await chains.checkCalibration(xTrain, { kFolds: 3, seed: 1 });   // small p-values speak against the predictive distributions
 console.log(String(calibration));                                                  // R's text; .table has the numbers, .figure R's plot
 const largest = (values) => Math.max(...values);                                    // a statistic of your own
 console.table((await chains.checkPosteriorPredictive(xTrain, { statistics: ["variance", { largest }], seed: 1 })).table);
-console.table((await chains.checkSystematicErrorRegions(xTrain, { kFolds: 3, seed: 1 })).table);   // where the predictions are too low or too high
+const regions = await chains.checkSystematicErrorRegions(xTrain, { kFolds: 3, seed: 1 });
+console.table(regions.table);                                                       // where the predictions are too low or too high
+const lowestFirst = yTrain.map((v, i) => [v - regions.errors[i], Math.abs(calibration.pit[i] - 0.5) <= 0.45]).sort((a, b) => a[0] - b[0]);   // the same seed: the same folds
+for (let q = 0; q < 4; q++) {                                                        // the share of y inside its 90% interval, by quarter of the prediction, from the lowest
+  const quarter = lowestFirst.slice((q * yTrain.length) / 4, ((q + 1) * yTrain.length) / 4);
+  console.log((quarter.filter(([, inside]) => inside).length / quarter.length).toFixed(2));
+}
 const unlike = (await chains.checkExtrapolation(xTrain, xTest)).table.filter((row) => row.flagged);     // new rows unlike the training data
 console.log(unlike.length, (await chains.logPredictiveDensity(null, { newData: xTest, newY: yTest })).table[0].mean);
 console.log(String(await survival.checkSurvivalPredictions(X, { kFolds: 3, seed: 1 })));   // concordance, Brier score, observed and expected events by group of risk

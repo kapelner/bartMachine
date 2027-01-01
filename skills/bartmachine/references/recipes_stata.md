@@ -77,6 +77,10 @@ matrix list e(cv_stats)                                                     // f
 
 ## 4. Which predictors matter
 
+Three questions. What do the trees split on most: `investigate_var_importance`, shares and no test, in which a factor's share is spread over its dummies. Which few predictors stand out from noise:
+`var_selection_by_permute`, a strict rule, so that *not selected does not mean unimportant*. Does this column matter, given the others: `cov_importance_test`, which permutes a factor as a whole. Use the last before
+you drop a column or say that it has no effect, and compare the held-out error without it.
+
 ```stata
 quietly bart_machine y x1 x2 x3 g if train, seed(1) num_chains(2) nolog
 investigate_var_importance, num_replicates(5) nolog                                 // R's investigate_var_importance()
@@ -185,6 +189,10 @@ assert inrange(pzero, 0, 1) if !train
 
 ## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
+`pd_plot`, `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute` and `cov_importance_test` refuse these models, but the ordinal ones: use a model without the additions for them.
+Whether the noise varies: compare both models by `heteroskedastic_cvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
+Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
+
 ```stata
 bart_machine y x1 x2 x3 g if train, linear_covariates(x2) random_intercepts(g) seed(1) num_chains(2) name(mixed) nolog
 predict double mixed_hat if !train
@@ -231,13 +239,25 @@ assert nlower <= nupper if !train
 
 Without an outcome a check refits the model to the folds of its own data; with one it is about new data. `help check_calibration` has all seven.
 
+A passed `check_calibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
+coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic`, recipe 12).
+
 ```stata
 quietly bart_machine y x1 x2 x3 g if train, seed(1) num_chains(2) name(checked) nolog
 check_calibration y if !train, noplot nolog                             // are the predictive distributions right? r(table) has the tests, r(coverage) the intervals
 log_predictive_density, k_folds(3) seed(1) nolog                          // larger is better; the same seed() gives other models the same folds
 display "log density " r(log_density) ", standard error " r(se)
 check_posterior_predictive, statistics(skewness max) seed(1) noplot nolog    // do simulated responses look like the observed ones?
-check_systematic_error_regions, k_folds(3) seed(1) noplot nolog            // where are the predictions too low (mean_error > 0) or too high?
+check_calibration, k_folds(3) seed(1) generate(cal) noplot nolog          // out of fold: cal_pit, and below the errors err_errors of the same folds (the same seed)
+check_systematic_error_regions, k_folds(3) seed(1) generate(err) noplot nolog
+preserve                                                                  // the share of y inside its 90% interval, by quarter of the prediction, from the lowest:
+keep if !missing(cal_pit)
+generate byte inside = abs(cal_pit - 0.5) <= 0.45
+generate double foldhat = y - err_errors                                  // the prediction of the fold
+sort foldhat
+generate byte quarter = ceil(4 * _n / _N)
+tabstat inside, by(quarter)
+restore
 check_extrapolation if !train, generate(far) noplot nolog                  // far_flagged: observations unlike those of the fit
 count if far_flagged == 1
 quietly bart_machine_survival obstime event x1 x2, num_time_points(8) seed(1) num_chains(2) name(times) nolog

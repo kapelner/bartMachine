@@ -75,6 +75,10 @@ p by_density.cv_stats                                                     # for 
 
 ## 4. Which predictors matter
 
+Three questions. What do the trees split on most: `investigate_var_importance`, shares and no test, in which a factor's share is spread over its dummies. Which few predictors stand out from noise:
+`var_selection_by_permute`, a strict rule, so that *not selected does not mean unimportant*. Does this column matter, given the others: `cov_importance_test`, which permutes a factor as a whole. Use the last before
+you drop a column or say that it has no effect, and compare the held-out error without it.
+
 ```ruby
 importance = BartMachine.investigate_var_importance(x_train, y_train, num_replicates: 5, seed: 1)        # R's investigate_var_importance
 p importance.mean.max_by(3, &:last)
@@ -177,6 +181,10 @@ check.call(prediction["prob_zero"].all? { |p| p.between?(0, 1) })
 
 ## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
+`pd_plot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `interaction_investigator` don't take these options either: use models without them there.
+Whether the noise varies: compare both models by `heteroskedastic_cvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
+Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
+
 ```ruby
 mixed = BartMachine.bart_machine_extended(x_train, y_train, linear_covariates: ["x3"], random_intercepts: "g", seed: 1)    # R's arguments of these names
 prediction = mixed.predict(x_test)                                               # mean, lower, upper, prediction_lower, prediction_upper, sd_mean
@@ -218,11 +226,18 @@ check.call(prediction["mean"].zip(prediction["pi_upper"]).all? { |mean, upper| m
 
 Before probabilities, intervals or effects are reported. R's checks of fitted models, of any kind of model; they predict out of fold, or new data (`new_data:`, `new_y:`, with `nil` for the training data):
 
+A passed `check_calibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
+coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic: true`, recipe 12).
+
 ```ruby
 calibration = fit_chains.check_calibration(x_train, k_folds: 3, seed: 1)     # small p-values speak against the predictive distributions
 puts calibration                                                             # R's text; .table has the columns, .figure R's plot
 puts fit_chains.check_posterior_predictive(x_train, statistics: ["variance", { largest: ->(y) { y.max } }], seed: 1)     # a statistic of your own
-puts fit_chains.check_systematic_error_regions(x_train, k_folds: 3, seed: 1) # where the predictions are too low or too high
+regions = fit_chains.check_systematic_error_regions(x_train, k_folds: 3, seed: 1)
+puts regions                                                                 # where the predictions are too low or too high
+inside = calibration.pit.map { |v| (v - 0.5).abs <= 0.45 }                   # the share of y inside its 90% interval, by quarter of the prediction, from the lowest:
+lowest_first = (0...150).sort_by { |i| y_train[i] - regions.errors[i] }      # by the predictions of the folds (the same seed: the same folds)
+p lowest_first.each_slice(38).map { |quarter| quarter.count { |i| inside[i] }.fdiv(quarter.size).round(2) }
 puts fit_chains.check_extrapolation(x_train, x_test).table["flagged"].count(true)     # new rows unlike the training data
 puts fit_chains.log_predictive_density(nil, new_data: x_test, new_y: y_test).table["mean"].first     # to compare models
 puts survival.check_survival_predictions(x, k_folds: 3, seed: 1)                 # concordance, Brier score, observed and expected events by group of risk

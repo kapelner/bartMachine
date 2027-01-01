@@ -100,6 +100,10 @@ try (CvFit<BartModel> byDensity = Bart.bartMachineCV(train, yTrain, options, den
 
 ## 4. Which predictors matter
 
+Three questions. What do the trees split on most: `investigateVarImportance`, shares and no test, in which a factor's share is spread over its dummies. Which few predictors stand out from noise:
+`varSelectionByPermute`, a strict rule, so that *not selected does not mean unimportant*. Does this column matter, given the others: `covImportanceTest`, which permutes a factor as a whole. Use the last before
+you drop a column or say that it has no effect, and compare the held-out error without it.
+
 ```java
 VariableImportance importance = Bart.investigateVarImportance(train, yTrain, options, 5, run);       // R's investigate_var_importance
 System.out.println(importance.featureNames() + " " + Arrays.toString(importance.mean()));
@@ -218,6 +222,10 @@ assert Arrays.stream(h.get("prob_zero")).allMatch(p -> 0 <= p && p <= 1);
 
 ## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
+`pdPlot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `interactionInvestigator` don't take these options either: use models without them there.
+Whether the noise varies: compare both models by `heteroskedasticCvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
+Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
+
 ```java
 ExtendedOptions parts = ExtendedOptions.builder().linearCovariates("x3").randomIntercepts("g").build();  // the trees split on neither
 ExtendedModel mixed = Bart.bartMachineExtended(train, yTrain, options, parts, run);
@@ -273,6 +281,9 @@ assert IntStream.range(0, test.rows()).allMatch(i -> c.get("pi_lower")[i] <= c.g
 Every model has `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive`, `checkSurvivalPredictions`, `checkCausalAssumptions`,
 `checkSystematicErrorRegions` and `checkExtrapolation`; those that a check is not for are refused with R's reason. The first argument is the training data (null for a loaded model, with new data).
 
+A passed `checkCalibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
+coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic(true)`, recipe 12).
+
 ```java
 CheckOptions outOfFold = CheckOptions.builder().kFolds(3).seed(1).build();                       // or newData(test).newY(yTest) instead of folds
 ModelCheck calibration = model.checkCalibration(train, outOfFold, run);
@@ -283,7 +294,13 @@ ModelCheck ownStatistic = model.checkPosteriorPredictive(train,
 System.out.println(ownStatistic.table().texts("statistic") + " " + Arrays.toString(ownStatistic.table().numbers("p_value")));
 Boolean[] far = model.checkExtrapolation(train, test).table().truths("flagged");                 // rows unlike the training data
 assert far.length == test.rows();
-System.out.print(model.checkSystematicErrorRegions(train, outOfFold, run));                       // where the predictions are too low or too high
+ModelCheck regions = model.checkSystematicErrorRegions(train, outOfFold, run);
+System.out.print(regions);                                                                       // where the predictions are too low or too high
+int[] lowestFirst = IntStream.range(0, 150).boxed().sorted(Comparator.comparingDouble(i -> y[i] - regions.errors()[i])).mapToInt(i -> i).toArray();  // the same seed: the same folds
+for (int q = 0; q < 4; q++) {                                                                     // the share of y inside its 90% interval, by quarter of the prediction, from the lowest
+    System.out.printf("%.2f ", Arrays.stream(lowestFirst, q * 150 / 4, (q + 1) * 150 / 4).mapToDouble(i -> Math.abs(calibration.pit()[i] - 0.5) <= 0.45 ? 1 : 0).average().getAsDouble());
+}
+System.out.println();
 System.out.print(model.logPredictiveDensity(train, outOfFold, run));                              // to compare models, with the same seed: larger is better
 System.out.print(survival.checkSurvivalPredictions(x, outOfFold, run));                           // concordance, Brier score, observed and expected events by risk
 System.out.print(causal.checkCausalAssumptions(x, CheckOptions.builder().seed(1).build(), run));  // overlap, balance, and how strong a confounder would explain the effect away

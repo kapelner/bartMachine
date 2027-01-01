@@ -81,6 +81,10 @@ io:format("~p~n", [DensityStats]).                                              
 
 ## 4. Which predictors matter
 
+Three questions. What do the trees split on most: `investigate_var_importance`, shares and no test, in which a factor's share is spread over its dummies. Which few predictors stand out from noise:
+`var_selection_by_permute`, a strict rule, so that *not selected does not mean unimportant*. Does this column matter, given the others: `cov_importance_test`, which permutes a factor as a whole. Use the last before
+you drop a column or say that it has no effect, and compare the held-out error without it.
+
 ```erlang
 {ok, Importance} = bartmachine:investigate_var_importance(Xtr, Ytr, #{num_replicates => 5, seed => 1}),    % R's investigate_var_importance
 io:format("~p~n", [lists:zip(maps:get(features, Importance), maps:get(mean, Importance))]),
@@ -194,6 +198,10 @@ true = lists:all(fun(V) -> V >= 0 andalso V =< 1 end, Zero).
 
 R's `linear_covariates`, `random_intercepts`, `censored` / `y_upper` and `heteroskedastic` of `bartMachine()`, which can be combined, and its ordered factors:
 
+`pd_plot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `interaction_investigator` don't take these options either: use models without them there.
+Whether the noise varies: compare both models by `heteroskedastic_cvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
+Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
+
 ```erlang
 {ok, Grouped} = bartmachine:bart_machine_extended(Xtr, Ytr, #{linear_covariates => [x2], random_intercepts => g, seed => 1, num_trees => 50}),
 {ok, #{beta := Beta, random_intercepts := _, tau_sq := _}} = bartmachine:get_linear_part(Grouped),
@@ -242,6 +250,9 @@ true = lists:all(fun({M, U}) -> M =< U end, lists:zip(MeanCounts, Most)).
 
 ## 15. Checking a model before its numbers are reported
 
+A passed `check_calibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
+coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic => true`, recipe 12).
+
 ```erlang
 OfNew = #{new_data => Xte, new_y => Yte, seed => 1},                                   % without new data: cross-validation
 {ok, Calibration} = bartmachine:check_calibration(Model, Xtr, OfNew),
@@ -250,6 +261,13 @@ bartmachine:print(Calibration),                                                 
 Statistics = [mean, {largest, fun lists:max/1}],                                       % R's, and a function of your own
 {ok, Simulated} = bartmachine:check_posterior_predictive(Model, Xtr, #{statistics => Statistics, num_draws => 200, seed => 1}),
 {ok, Regions} = bartmachine:check_systematic_error_regions(Model, Xtr, OfNew),
+#{pit := Pit} = Calibration,
+#{errors := RegionErrors} = Regions,
+LowestFirst = lists:sort(lists:zip3([A - B || {A, B} <- lists:zip(Yte, RegionErrors)], Pit, lists:seq(1, 50))),         % by the prediction
+[begin                                                                                 % the share of y inside its 90% interval, by quarter of the prediction, from the lowest
+     Quarter = lists:sublist(LowestFirst, From, 13),
+     io:format("~.2f ", [length([P || {_, P, _} <- Quarter, abs(P - 0.5) =< 0.45]) / length(Quarter)])
+ end || From <- [1, 14, 27, 40]],
 {ok, #{table := #{flagged := Unlike}}} = bartmachine:check_extrapolation(Model, Xtr, Xte),    % rows unlike the training data
 io:format("~ts~n~ts~n~p~n", [maps:get(text, Simulated), maps:get(text, Regions), Unlike]),
 {ok, OfSurvival} = bartmachine:check_survival_predictions(Survival, X, #{new_data => X, new_time => ObservedTime, new_event => Event}),    % better: other data

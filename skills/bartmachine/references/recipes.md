@@ -97,6 +97,10 @@ predict(fit_missing, X_missing[test, ])[1:5]   # new data may have missing value
 
 ## 6. Which predictors matter
 
+Three questions. What do the trees split on most: `investigate_var_importance`, shares and no test, in which a factor's share is spread over its dummies. Which few predictors stand out from noise:
+`var_selection_by_permute`, a strict rule, so that *not selected does not mean unimportant*. Does this column matter, given the others: `cov_importance_test`, which permutes a factor as a whole. Use the last before
+you drop a column or say that it has no effect, and compare the held-out error without it.
+
 ```r
 imp <- investigate_var_importance(fit, num_replicates = 3, plot = FALSE, verbose = FALSE)
 imp$avg_var_props                          # share of splits per predictor (factors appear as dummies)
@@ -238,6 +242,9 @@ head(cp$summary)                                          # y_hat, ci_* (of the 
 Each check judges the model by rows it did not see: 5 folds of the training data, for which it is refitted (each check takes about 5 fits), or
 `new_data` with `new_y`. Small p-values speak against the model; the plots (`plot = TRUE`, the default) show how much it matters.
 
+A passed `check_calibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
+coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic = TRUE`, recipe 18).
+
 ```r
 fit <- bartMachine(X[train, ], y[train], seed = 1)
 calibration <- check_calibration(fit, seed = 1, plot = FALSE)     # do prediction intervals (of classes: the probabilities) contain the share that they state?
@@ -246,6 +253,9 @@ subset(attr(calibration, "coverage"), level %in% c(0.5, 0.8, 0.95))   # the cove
 check_calibration(fit, new_data = X[test, ], new_y = y[test], seed = 1, plot = FALSE)      # with held-out rows nothing is refitted
 regions <- check_systematic_error_regions(fit, seed = 1, plot = FALSE)   # where are the predictions too low (mean_error > 0) or too high?
 regions
+predicted <- y[train] - attr(regions, "errors")           # the predictions of the folds, which are those of the calibration (the same seed)
+inside <- abs(attr(calibration, "pit") - 0.5) <= 0.45     # the share of y inside its 90% interval, by quarter of the prediction, from the lowest:
+tapply(inside, cut(rank(predicted), 4, labels = FALSE), mean)
 beyond <- check_extrapolation(fit, new_data = transform(X[test, ], x1 = x1 + 1), plot = FALSE)   # which new rows are unlike the training data?
 table(beyond$flagged)                                     # do not trust the predictions of the flagged ones
 poisson <- bart_machine_count(X[train, ], claims[train], exposure = years[train], num_trees = 50, seed = 1)
@@ -284,6 +294,10 @@ stopifnot(early$num_iterations_after_burn_in < 1e6, length(predict(early, X[test
 Arguments of `bartMachine()` (2.3.0), most of which can be combined: an effect known to be linear whose size you want (`linear_covariates`), repeated measures or sites
 (`random_intercepts`), times of which some are only known to be longer (`censored`), ordered levels (an ordered factor `y`), and prediction intervals whose width
 depends on `x` (`heteroskedastic`). The trees do not split on a column of `linear_covariates` or `random_intercepts`.
+
+`pd_plot`, `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute` and `cov_importance_test` refuse these models, but the ordinal ones: use a model without the additions for them.
+Whether the noise varies: compare both models by `heteroskedastic_cvs` (recipe 3) or by the coverage in recipe 16. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
+Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
 
 ```r
 grouped <- bartMachine(X[train, ], y[train], linear_covariates = "x3", random_intercepts = "x4", num_trees = 50, seed = 1)

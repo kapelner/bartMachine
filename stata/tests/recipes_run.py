@@ -944,6 +944,17 @@ class Stata:
         if not np.all(true):
             raise Exit(9, f"assertion is false: {rest}")
 
+    def do_sort(self, rest, frame):
+        keys = [np.where(np.isnan(v), np.inf, v) if v.dtype != object else v for v in (column(matches(name)[0]) for name in rest.split())]
+        take(sorted(range(state().obs), key=lambda i: tuple(k[i] for k in keys)))
+
+    def do_tabstat(self, rest, frame):
+        """tabstat var, by(group): the means"""
+        name, group = re.fullmatch(r"(\w+), by\((\w+)\)", rest).groups()
+        values, groups = column(name), column(group)
+        for g in np.unique(groups):
+            self.say(f"{number_text(g):>12} | {np.nanmean(values[groups == g]):.4f}")
+
     def do_count(self, rest, frame):
         self.r = {"N": float(len(self.chosen(rest)[1]))}
         self.say(f"  {self.r['N']:.0f}")

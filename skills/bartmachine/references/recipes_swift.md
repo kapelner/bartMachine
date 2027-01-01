@@ -114,6 +114,10 @@ print(try byDensity.cvStats.vector("heteroskedastic"))       // best first; for 
 
 ## 4. Which predictors matter
 
+Three questions. What do the trees split on most: `investigateVarImportance`, shares and no test, in which a factor's share is spread over its dummies. Which few predictors stand out from noise:
+`varSelectionByPermute`, a strict rule, so that *not selected does not mean unimportant*. Does this column matter, given the others: `covImportanceTest`, which permutes a factor as a whole. Use the last before
+you drop a column or say that it has no effect, and compare the held-out error without it.
+
 ```swift
 let importance = try Bart.investigateVarImportance(train, yTrain, options: options, numReplicates: 5, run: run)   // investigate_var_importance
 print(zip(importance.featureNames, importance.mean).map { "\($0) \($1)" })
@@ -227,6 +231,10 @@ check(try h.vector("prob_zero").allSatisfy { (0...1).contains($0) })
 
 ## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
+`pdPlot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `interactionInvestigator` don't take these options either: use models without them there.
+Whether the noise varies: compare both models by `heteroskedasticCvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
+Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
+
 ```swift
 var parts = ExtendedOptions()
 (parts.linearCovariates, parts.randomIntercepts) = (["x3"], "g")                 // the trees split on neither
@@ -287,6 +295,9 @@ check(try zip(c.vector("mean"), c.vector("pi_upper")).allSatisfy { $0 <= $1 })
 Every model has `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive`, `checkSurvivalPredictions`, `checkCausalAssumptions`,
 `checkSystematicErrorRegions` and `checkExtrapolation`; those that a check is not for are refused with R's reason. A loaded model has no training data: give new data.
 
+A passed `checkCalibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
+coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic = true`, recipe 12).
+
 ```swift
 let calibration = try model.checkCalibration(training: train, kFolds: 3, seed: 1, run: run)   // or newData: test, newY: yTest instead of folds
 print(calibration)                                             // R's table: small p-values speak against the model
@@ -296,7 +307,13 @@ let predictive = try model.checkPosteriorPredictive(training: train, statistics:
 print(try predictive.table!.texts("statistic"), try predictive.table!.numbers("p_value"))
 let far = try model.checkExtrapolation(training: train, newData: test, run: run).table!.truths("flagged")   // rows unlike the training data
 check(far.count == test.rowCount)
-print(try model.checkSystematicErrorRegions(training: train, kFolds: 3, seed: 1, run: run))   // where the predictions are too low or too high
+let regions = try model.checkSystematicErrorRegions(training: train, kFolds: 3, seed: 1, run: run)
+print(regions)                                                 // where the predictions are too low or too high
+let lowestFirst = (0..<150).sorted { y[$0] - regions.errors![$0] < y[$1] - regions.errors![$1] }   // by the predictions of the folds (the same seed: the same folds)
+for q in 0..<4 {                                                // the share of y inside its 90% interval, by quarter of the prediction, from the lowest
+    let quarter = lowestFirst[(q * 150 / 4)..<((q + 1) * 150 / 4)]
+    print(Double(quarter.filter { abs(calibration.pit![$0] - 0.5) <= 0.45 }.count) / Double(quarter.count))
+}
 print(try model.logPredictiveDensity(training: train, kFolds: 3, seed: 1, run: run))          // to compare models, with the same seed: larger is better
 print(try survival.checkSurvivalPredictions(training: x, kFolds: 3, seed: 1, run: run))       // concordance, Brier score, observed and expected events by risk
 print(try causal.checkCausalAssumptions(training: x, seed: 1, run: run))                      // overlap, balance, and how strong a confounder would explain the effect away
