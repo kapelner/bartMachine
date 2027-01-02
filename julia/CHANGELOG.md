@@ -30,6 +30,11 @@ Added since the first draft:
 - The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `summary_values` has the number, `sampling_error`.
 - The convergence diagnostics of a model with random intercepts also check the variance between the groups, as R's: `tau_sq` in the text, quantity 5 in the results.
 - The plot of `var_selection_by_permute` drawn by Plots.jl shows the variables that were not selected as open marks; they were filled like the selected ones.
+- `bart_machine_bcf` takes missing values of the covariates: with `impute = true` (the default) each covariate that has some is predicted from the other covariates, never from the treatment or the
+  response, by a model of its own, also in new data. With `impute = false` they are an error.
+- A covariate of numbers with the name of a column that the model adds (`time`, `num_previous`, `time_since`, `treatment`, `propensity_score`, `propensity`) is called `x_<name>` in the trees, with a
+  warning, and is no longer an error. New data keep the name. The groups of `interaction_constraints` may also have numbers of columns.
+- New data of every kind of model but those of `bart_machine_extended` and `bart_machine_ordinal`: a column in which everything is missing is of the type that it had in the training data.
 - `sparse_covariates_only = true` for `bart_machine_causal`, as in R: the sparse prior for the covariates, but not for the treatment and the propensity score, whose small effects it would shrink. For observational studies
   with a numeric response and many covariates of which few matter; off by default.
 - Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear

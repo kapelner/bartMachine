@@ -55,6 +55,8 @@ class, `investigateVarImportance` by forest, and `MulticlassModel.covImportanceT
 
 `ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `quantile`, `nonparametric_errors` (`getErrorDensity()`), or an ordered factor
 as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `Results`, and `Bart.bartMachineLoad` reads their files too.
+Missing values of the covariates of a causal forest, also of new rows, are predicted from the other covariates; with `BcfOptions.Builder.impute` false they are an error.
+A covariate of numbers with the name of a column that a model adds, such as `time`, is called `x_time` in the trees, with a warning; new data keep the name.
 Only `Bart.bartMachineExtended` takes nonparametric errors (`BartOptions.Builder.nonparametricErrors`): `Bart.bartMachine` and all other functions refuse them.
 A quantile of the response instead of its mean (`BartOptions.Builder.quantile`) is for `Bart.bartMachineExtended` and `Bart.kFoldCv`, whose errors are then the check loss; it has credible but no prediction intervals.
 

@@ -50,6 +50,15 @@ In the plot, the red bars correspond to the standard error of the variable inclu
 
 Ordinal models (an ordered factor with three or more levels) have one forest, so their proportions mean what they do for regression and binary classification.
 They are about the trees: \code{linear_covariates} and the column of \code{random_intercepts} are not predictors of the trees and have no proportion.
+
+A factor has a proportion per level: add them up for that of the column. A small proportion does not say that a predictor is unimportant, as strong
+predictors take splits from the others, nor a larger one that it matters: a predictor that goes along with a strong one is split on too. Three
+functions, three questions: \code{\link{investigate_var_importance}} describes how often the trees split on each predictor and tests nothing;
+\code{\link{var_selection_by_permute}} selects the variables that are split on more often than if nothing mattered; \code{\link{cov_importance_test}}
+tests whether the response depends on a column, or a whole factor, given the others. To ask whether a column matters, use the last, and for how much,
+the error of \code{\link{k_fold_cv}} with and without the column. Heteroskedastic models (\code{heteroskedastic = TRUE}) are not supported: build a
+model of the same data with a constant variance for this function, \code{\link{var_selection_by_permute}} and \code{\link{cov_importance_test}}, and
+compare errors out of sample with the heteroskedastic one.
 }
 \note{
 This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.

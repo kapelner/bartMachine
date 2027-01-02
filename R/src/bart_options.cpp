@@ -33,7 +33,7 @@ void check(const Options& o) {
           "mh_prob_steps must be three positive numbers");
   require(std::all_of(o.predictor_weights.begin(), o.predictor_weights.end(), [](double w) { return w > 0 && std::isfinite(w); }),
           "covariate prior vector has to have all its elements be positive");
-  require(o.prior_variance.from != PriorVariance::From::given || o.prior_variance.given > 0, "sig_sq_est must be positive");
+  require(o.prior_variance.from != PriorVariance::From::given || (o.prior_variance.given > 0 && std::isfinite(o.prior_variance.given)), "sig_sq_est must be positive and finite");
   require(o.num_chains >= 0, "num_chains must be at least 1");
   require(o.thin >= 1, "thin must be at least 1");
   require(o.num_warm_start >= 0 && o.num_warm_start <= o.num_burn_in, "num_warm_start must be between 0 and num_burn_in");

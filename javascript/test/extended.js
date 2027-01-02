@@ -269,8 +269,7 @@ export function extendedSuite(name, bart, { threaded }) {
 
     test("refusals, stopping a fit, and the defaults", async () => {
       await refused(bart.bartMachineBcf(X, treatment.map(() => 1), Y, OPTIONS), /both values/);
-      await refused(bart.bartMachineBcf({ ...X, x1: [NaN, ...X.x1.slice(1)] }, treatment, Y, OPTIONS), /missing/);
-      await refused(bart.bartMachineBcf({ ...X, propensity: X.x1 }, treatment, Y, OPTIONS), /propensity/);
+      await refused(bart.bartMachineBcf({ ...X, x1: [NaN, ...X.x1.slice(1)] }, treatment, Y, { ...OPTIONS, impute: false }), /missing/);
       await refused(fit(true, { overlapRule: "max" }), /overlapRule/);
       await refused(fit(true, { effectK: "2" }), /effectK must be a number/, TypeError);
       await refused(fit(true, { numSamples: 100000, onProgress: () => false }), /stopped/, "INTERRUPTED");

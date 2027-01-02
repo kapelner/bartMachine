@@ -74,7 +74,11 @@ pip install ./python
 | `bart_machine_extended`, `bart_machine_ordinal`, `ExtendedModel` | a linear part, random intercepts, censored and ordinal responses, noise that varies (below; `bart_machine` makes them too) |
 | `bart_machine_bcf`, `BcfModel` | Bayesian causal forests, R's `bart_machine_bcf()` (below) |
 
-The options of a model have the engine's defaults (`bartmachine.default_options()`). Python's global lock is released while the engine works,
+A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
+predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+
+The options of a model have the engine's defaults (`bartmachine.default_options()`, where 0 in `num_samples` and `num_chains` and -1 in `sparse` and `sample_k` mean that the kind of model decides; see `Options`). Python's global lock is released while the engine works,
 Ctrl+C stops every long call, models can be pickled, and the package has type hints.
 
 `bart_machine_save(path, version=1)` writes the layout of bartMachine 2.2 instead of version 2 (compact trees, the default); `bart_machine_load` reads both.
@@ -155,6 +159,8 @@ counts = bartmachine.bart_machine_count(X, claims, exposure=years, family="negat
 counts.predict(X_new, exposure=10)                                         # mean, lower, upper, pi_lower, pi_upper, prob_zero of a new count
 ```
 
+A covariate of numbers with the name of a column that the model adds, such as `time`, is called `x_time` in the trees, with a warning; new data keep the name.
+
 `bart_machine_competing_risks` takes event codes 1, 2, ... (0: censored); `bart_machine_recurrent(X, event_times, end_time)` takes each subject's event times. No
 plots are offered for these models yet.
 
@@ -210,7 +216,8 @@ errors = model.get_error_density()                                         # gri
 ### Bayesian causal forests
 
 `bart_machine_bcf`, as in R: the effect of a binary treatment has a forest of its own. Its defaults are R's of this model (200 and 50 trees, 500
-iterations of burn-in), and the propensity scores are estimated if they are not given.
+iterations of burn-in), and the propensity scores are estimated if they are not given. Missing values of the covariates, also of new rows, are predicted from the other
+covariates; with `impute=False` they are an error.
 
 ```python
 bcf = bartmachine.bart_machine_bcf(X, treatment, y, seed=1, num_chains=4)           # or propensity=scores

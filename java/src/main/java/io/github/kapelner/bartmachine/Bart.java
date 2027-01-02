@@ -676,7 +676,7 @@ public final class Bart {
     /**
      * Builds a Bayesian causal forest, R's {@code bart_machine_bcf()}.
      *
-     * @param covariates the covariates, without missing values and without a column named {@code propensity}
+     * @param covariates the covariates; missing values are imputed unless {@link BcfOptions.Builder#impute} says otherwise
      * @param treatment 0 or 1 per row, both present
      * @param y the response
      * @param options the settings of the forest of mu and of the sampler: {@link BcfModel#defaultOptions()}, changed as needed
@@ -693,7 +693,7 @@ public final class Bart {
      * {@link #bartMachineBcf} in the background, as {@link #bartMachineNoWait}.
      * A stop while the propensity scores are estimated leaves no model; one after that only shortens the outcome model.
      *
-     * @param covariates the covariates, without missing values and without a column named {@code propensity}
+     * @param covariates the covariates; missing values are imputed unless {@link BcfOptions.Builder#impute} says otherwise
      * @param treatment 0 or 1 per row, both present
      * @param y the response
      * @param options the settings of the forest of mu and of the sampler: {@link BcfModel#defaultOptions()}, changed as needed
@@ -985,6 +985,9 @@ public final class Bart {
     /**
      * Tests whether some columns help to predict the response: the model is compared with models of data whose rows of these columns are permuted
      * together.
+     * This is the test for whether a column matters given the others; a factor is permuted as a whole. The p-value
+     * does not say how much it matters: for that, compare the error out of sample (kFoldCv) with and without the
+     * column.
      *
      * @param data the predictors
      * @param response what to predict
@@ -1172,6 +1175,9 @@ public final class Bart {
      * in classification 40-65%, where the local rule found 60-90%. The error rates kept to {@code alpha} in every setting. This is a property of
      * the procedures, not of their implementation (run with the models of the R package dbarts they found the same): the global rules guard
      * against any false selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter.
+     * Not selected does not mean unimportant. The proportions sum to 1, so a few strong features, which take most of
+     * the splits, push the others below their own proportions under permuted responses, however much they matter; and
+     * every level of a factor is judged by itself. To ask whether a column matters, use covImportanceTest.
      *
      * @param data the predictors
      * @param response what to predict
@@ -1302,6 +1308,9 @@ public final class Bart {
 
     /**
      * How much models of the same data use each feature, by their splits, with R's 20 trees in every model.
+     * The proportions say how the trees use the features, not whether a feature matters: a factor has a proportion
+     * per level (add them up for the column), and strong features take splits from the others. To ask whether a
+     * column matters, use covImportanceTest.
      *
      * @param data the predictors
      * @param response what to predict

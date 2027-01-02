@@ -153,8 +153,8 @@ bart_ols_residuals_cpp <- function(x, y) {
     .Call(`_bartMachine_bart_ols_residuals_cpp`, x, y)
 }
 
-bart_largest_residual_cpp <- function(x, y, impute, variance_only) {
-    .Call(`_bartMachine_bart_largest_residual_cpp`, x, y, impute, variance_only)
+bart_largest_residual_cpp <- function(x, y, impute, s_sq_y) {
+    .Call(`_bartMachine_bart_largest_residual_cpp`, x, y, impute, s_sq_y)
 }
 
 bart_settings_cpp <- function(options, matrix, classification, sample_var_y, num_cores) {
@@ -429,8 +429,8 @@ bart_hurdle_scores_cpp <- function(zero_model, positive_model, log_transform, fe
     .Call(`_bartMachine_bart_hurdle_scores_cpp`, zero_model, positive_model, log_transform, features, columns, n, y, num_cores)
 }
 
-bart_held_out_cpp <- function(x, y, settings, prior, variance_only, augment, log_response, soft_bandwidth, fold, num_folds, num_replicates, seed, times, log_time, num_cores, verbose) {
-    .Call(`_bartMachine_bart_held_out_cpp`, x, y, settings, prior, variance_only, augment, log_response, soft_bandwidth, fold, num_folds, num_replicates, seed, times, log_time, num_cores, verbose)
+bart_held_out_cpp <- function(x, y, settings, prior, augment, log_response, soft_bandwidth, fold, num_folds, num_replicates, seed, times, log_time, num_cores, verbose) {
+    .Call(`_bartMachine_bart_held_out_cpp`, x, y, settings, prior, augment, log_response, soft_bandwidth, fold, num_folds, num_replicates, seed, times, log_time, num_cores, verbose)
 }
 
 bart_multiclass_held_out_cpp <- function(x, y, settings, num_classes, method, class_order, reference_class, fold, num_mc, num_cores) {

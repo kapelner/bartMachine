@@ -12,6 +12,11 @@ The first release, with the engine of bartMachine 2.4 and its model file. Versio
   posterior draws of a row, for `predict`, `bartPredictForTestData` and `Bart::kFoldCv`, whose errors are then those of these predictions. Use the median for a
   model of log(y) with heteroskedastic noise, of which a few extreme draws can make the mean far too large: `unreliable_means` of the results counts the rows where they
   do, and with `verbose: true` R's warning says so.
+- `Bart::bartMachineBcf` takes missing values of the covariates, as R's `bart_machine_bcf()`: with `new BcfOptions(impute: true)` (the default) each covariate that has some is predicted from the other covariates, never from the
+  treatment or the response, by a model of its own, also in new data.
+- A covariate of numbers may have the name of a column that the model adds (`time`, `num_previous`, `time_since`, `treatment`, `propensity_score`, or `propensity` of `Bart::bartMachineBcf`): it is called
+  `x_<name>` in the trees, with a warning (`E_USER_WARNING`); the data, also new data, keep the name.
+- `Options::$interactionConstraints` takes the numbers of columns (from 0) besides their names; the columns that a model adds are numbered after those of the data.
 - Models built in the background, as in R: `wait: false` of all the functions of `Bart` that build a model (`bartMachine` and its relatives, `bartMachineCV`, and those for causal effects,
   survival, competing risks, recurrent events, hurdle models and counts) returns a `BartMachineBuild` at once. Its `bartMachineProgress` tells how far it is, with the convergence of the chains
   and the sampling error of the mean prediction so far, `bartMachineStop` ends it early with the draws that there are, and `bartMachineWait` returns the model.

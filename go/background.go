@@ -165,7 +165,7 @@ func completeWrapper(o *Options) func(s *session, build *C.bart_build) (*Wrapper
 		if err := s.check(C.bart_build_wrapper(build, &model)); err != nil {
 			return nil, err
 		}
-		return fittedWrapper(model, o), nil
+		return s.fittedWrapper(model, o)
 	}
 }
 
@@ -407,9 +407,7 @@ func BartMachineBcfNoWait(x *Table, treatment, y []float64, opts *Options, b *BC
 			if err := s.check(C.bart_build_bcf(build, &model)); err != nil {
 				return nil, err
 			}
-			m := new(BCFModel)
-			m.set(model, o.NumThreads, o.Verbose)
-			return m, nil
+			return s.fittedBCF(model, o)
 		})
 		return err
 	})

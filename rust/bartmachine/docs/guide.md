@@ -365,6 +365,10 @@ it is for, takes the data that the model was fitted to and its options, and give
 | `check_survival_predictions` | are the survival curves right? |
 | `check_causal_assumptions` | overlap, balance, and how strong an unobserved confounder would have to be |
 
+A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
+predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+
 ```
 use bartmachine::{guide, CalibrationOptions, ExtrapolationOptions, Options, PosteriorPredictiveOptions, Statistic, Table};
 # let d = guide::data();

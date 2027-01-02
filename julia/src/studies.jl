@@ -135,6 +135,9 @@ With three or more classes in `y` (and no `target`) the fits are the in-sample m
 An ordinal response is one given with its `levels`, from the lowest to the highest; the keywords `ordinal_link`, `linear_covariates` and `random_intercepts` of
 [`bart_machine_ordinal`](@ref) can then be given too. The fits are then the in-sample ranked probability scores, small for a good fit, `covariates` can also be linear ones and the column
 of the random intercepts, and the result has `ordinal = true` and the `columns`.
+
+This is the test for whether a column matters given the others; a factor is permuted as a whole. The p-value does not say how much
+it matters: for that, compare the error out of sample (`k_fold_cv`) with and without the column.
 """
 function cov_importance_test(X, y; covariates = String[], num_permutations::Integer = 100, stop_alpha = nothing, target = nothing, progress = nothing,
         stop = nothing, options...)
@@ -196,6 +199,10 @@ global SE rule; then, for plots, the choices as a matrix with a column per rule,
 An ordinal response is one given with its `levels`, from the lowest to the highest; the keywords `ordinal_link`, `linear_covariates` and `random_intercepts` of
 [`bart_machine_ordinal`](@ref) can then be given too. The selection is among the features of the trees; the linear part and the random intercepts are in every model. As in R the
 models then have a chain per thread, so the result depends on `num_threads`.
+
+Not selected does not mean unimportant. The proportions sum to 1, so a few strong features, which take most of the splits, push
+the others below their own proportions under permuted responses, however much they matter; and every level of a factor is judged
+by itself. To ask whether a column matters, use `cov_importance_test`.
 """
 function var_selection_by_permute(X, y; num_replicates::Integer = 10, num_permutations::Integer = 100, num_trees::Integer = 20,
         alpha::Real = 0.05, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, options::NamedTuple = (;), more...)
@@ -261,6 +268,9 @@ The share of every feature among the splits (`type = :trees`: among the trees th
 
 An ordinal response is one given with its `levels`, from the lowest to the highest; the keywords `ordinal_link`, `linear_covariates` and `random_intercepts` of
 [`bart_machine_ordinal`](@ref) can then be given too. Linear covariates and the column of the random intercepts are no features.
+
+The proportions say how the trees use the features, not whether a feature matters: a factor has a proportion per level (add them
+up for the column), and strong features take splits from the others. To ask whether a column matters, use `cov_importance_test`.
 """
 function investigate_var_importance(X, y; num_replicates::Integer = 5, num_trees::Integer = 20, type::Symbol = :splits, target = nothing, progress = nothing,
         stop = nothing, options...)

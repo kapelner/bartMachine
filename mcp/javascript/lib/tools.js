@@ -776,7 +776,7 @@ export class Session {
       note = `y_hat = expected count${exposure === undefined ? " for an exposure of 1" : ""} with credible (ci_) and prediction (pi_, of a new count) intervals, prob_zero = P(y = 0 | x)`;
     } else {
       const r = await m.predict(X, defined({ rmstHorizon: a.rmst_horizon, confLevel }));
-      return this.#curves(f, a, X, extra, r, "survival curves: survival[row][time] at the grid times; also median survival (null: the curve stays above 1/2) and RMST per row");
+      return this.#curves(f, a, X, extra, r, "survival curves: survival[row][time] at the grid times, each value up to the next one; also median survival (null: the curve stays above 1/2) and RMST per row, and average_survival and average_rmst over the rows");
     }
     if (a.output_csv_path !== undefined) {
       writeCsv(a.output_csv_path, rows);
@@ -812,11 +812,11 @@ export class Session {
         ...Object.fromEntries(causes.map((c) => [`incidence_cause_${c + 1}`, r.incidence_mean.get(j, c * n + i)])),
       })));
       writeCsv(a.output_csv_path, rows);
-      const { median_survival, rmst, rmst_horizon } = out;
+      const { average_survival, average_incidence, median_survival, rmst, average_rmst, rmst_horizon } = out;
       return {
         rows: rows.length, columns: Object.keys(rows[0]), written_to: a.output_csv_path,
         prediction_is: isExtended(f) ? "survival curves, a line per row and time" : "survival curves, a line per row and grid time",
-        median_survival, rmst, rmst_horizon, ...extra,
+        average_survival, ...(average_incidence && { average_incidence }), median_survival, rmst, average_rmst, rmst_horizon, ...extra,
       };
     }
     return { ...out, ...extra };
@@ -1122,8 +1122,11 @@ export class Session {
     const check = await f.model.checkCausalAssumptions(f.X ?? null, given);
     const answer = {
       overlap: check.overlap, balance: check.balance, sensitivity: check.sensitivity, benchmarks: check.benchmarks,
-      note: "bias_estimate and bias_interval: the bias that would move the estimate, or the end of its interval, to 0 (0: the interval contains it); compare them with the bias " +
-        "that leaving out each covariate would give (benchmarks)",
+      note: "overlap: effective_n is the number of units after weighting, outside the number with a propensity score beyond the range of the other arm, " +
+        "flagged the number that the overlap rule of the fit flags (num_flagged). bias_estimate and bias_interval, in units of the effect: the bias " +
+        "that would move the estimate, or the end of its interval, to 0 (0: the interval contains it); compare their sizes with the bias that leaving " +
+        "out each covariate would give (benchmarks: difference between the arms and effect on the response, in standard deviations; a positive bias " +
+        "means that the effect would be estimated too large, a negative one too small)",
     };
     return withPlots(a, answer, check, 350, Math.max(350, 100 + 25 * check.balance.length), 350);
   }

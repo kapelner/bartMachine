@@ -26,6 +26,8 @@ pub const BART_INTERRUPTED: bart_status = 3;
 pub const BART_OLS: i32 = 0;
 /// for `s_sq_y`
 pub const BART_VARIANCE: i32 = 1;
+/// for `s_sq_y`
+pub const BART_OLS_DF: i32 = 2;
 
 /// for `response_transform`
 pub const BART_TRANSFORM_NONE: i32 = 0;
@@ -324,6 +326,8 @@ pub struct bart_bcf_options {
     pub overlap_cut: c_double,
     pub exclude_flagged: i32,
     pub conf_level: c_double,
+    /// 1 (default): missing values of a covariate are predicted from the other covariates, also in new data; 0: they are refused
+    pub impute: i32,
 }
 
 /// Return 0 to go on. It must not unwind.
@@ -1221,6 +1225,8 @@ extern "C" {
         out: *mut *mut bart_results,
     ) -> bart_status;
     pub fn bart_bcf_summary_text(model: *const bart_bcf, buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_bcf_fit_warning(model: *const bart_bcf, buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_wrapper_fit_warning(model: *const bart_wrapper, buffer: *mut c_char, size: *mut usize) -> bart_status;
     pub fn bart_bcf_new_data_warning(model: *const bart_bcf, covariates: *const bart_table, buffer: *mut c_char, size: *mut usize) -> bart_status;
 
     pub fn bart_summary_values(model: *const bart_model, prob_rule: c_double, out: *mut *mut bart_results) -> bart_status;

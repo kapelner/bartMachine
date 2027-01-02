@@ -19,6 +19,9 @@ Added since the first draft:
   posterior draws of a row, for `predict_via`, `bart_predict_for_test_data_via` and `Options::k_fold_cv_via`, whose errors are then those of these predictions. Use the median for a
   model of log(y) with heteroskedastic noise, of which a few extreme draws can make the mean far too large: `unreliable_means` of the results counts the rows where they
   do, and with `verbose` R's warning says so.
+- `bart_machine_bcf` imputes missing values of the covariates, also of new rows, from the other covariates (`BcfOptions::impute`, by default true), as in R.
+- A covariate of numbers with the name of a column that the model adds (`time`, `treatment`, `propensity`, ...) is called `x_<name>` in the trees, with a warning on the standard error, as in R:
+  `fit_warning` of the model gives the text. In `interaction_constraints` such a name is the covariate; the added column is given by its number.
 - Models built in the background, R's `wait = FALSE`: every function that builds a model, `bart_machine_cv` and its relatives included, has one whose name ends in `_no_wait`
   (`Options::bart_machine_no_wait`, `bart_machine_multiclass_no_wait`, `bart_machine_causal_no_wait`, ...), which returns a `BartMachineBuild` at once. Its `bart_machine_progress`
   tells how far it is, with the convergence of the chains and the sampling error of the mean prediction so far (`bart_machine_progress_with(false)`: without them),

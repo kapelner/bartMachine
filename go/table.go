@@ -2,6 +2,7 @@ package bartmachine
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -123,6 +124,9 @@ func (t *Table) positionsAdding(names, added []string) ([]int32, error) {
 		j := t.position(name)
 		if a := slices.Index(added, name); j < 0 && a >= 0 {
 			j = len(t.columns) + a
+		}
+		if number, err := strconv.Atoi(name); j < 0 && err == nil && number >= len(t.columns) && number < len(t.columns)+len(added) {
+			j = number // of an added column, whose name a covariate can have
 		}
 		if j < 0 {
 			return nil, invalid("the data have no column %q", name)

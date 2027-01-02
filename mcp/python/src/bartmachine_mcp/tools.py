@@ -863,7 +863,7 @@ class Session:
                     "prob_zero = P(y = 0 | x)")
         else:
             r = m.predict(X, rmst_horizon=a.get("rmst_horizon"), conf_level=conf_level_of(a), **self.threads)
-            return self._curves(f, a, X, extra, r, "survival curves: survival[row][time] at the grid times; also median survival (null: the curve stays above 1/2) and RMST per row")
+            return self._curves(f, a, X, extra, r, "survival curves: survival[row][time] at the grid times, each value up to the next one; also median survival (null: the curve stays above 1/2) and RMST per row, and average_survival and average_rmst over the rows")
         if "output_csv_path" in a:
             write_csv(a["output_csv_path"], rows)
             extra.pop("records", None)
@@ -895,7 +895,7 @@ class Session:
                     for i in range(n) for j, t in enumerate(times)]
             write_csv(a["output_csv_path"], [{k: v if isinstance(v, int) else float(v) for k, v in row.items()} for row in rows])
             return {"rows": len(rows), "columns": list(rows[0]), "written_to": a["output_csv_path"], "prediction_is": "survival curves, a line per row and time" if f.extended else "survival curves, a line per row and grid time",
-                    **{name: out[name] for name in ("median_survival", "rmst", "rmst_horizon")}, **extra}
+                    **{name: out[name] for name in ("average_survival", "average_incidence", "median_survival", "rmst", "average_rmst", "rmst_horizon") if name in out}, **extra}
         return {**out, **extra}
 
     def hazard_ratio(self, a: Arguments) -> Any:
@@ -1188,8 +1188,11 @@ class Session:
         f = self._get(a, "check_causal_assumptions", ("causal",))
         check = f.model.check_causal_assumptions(f.X, estimand=a.get("estimand", "ATE"), **{**self._settings_of_check(a), "conf_level": a.get("conf_level")})
         answer = {name: table_rows(**check.results[name]) for name in ("overlap", "balance", "sensitivity", "benchmarks")}
-        note = ("bias_estimate and bias_interval: the bias that would move the estimate, or the end of its interval, to 0 (0: the interval contains it); compare them with the bias "
-                "that leaving out each covariate would give (benchmarks)")
+        note = ("overlap: effective_n is the number of units after weighting, outside the number with a propensity score beyond the range of the other arm, "
+                "flagged the number that the overlap rule of the fit flags (num_flagged). bias_estimate and bias_interval, in units of the effect: the bias "
+                "that would move the estimate, or the end of its interval, to 0 (0: the interval contains it); compare their sizes with the bias that leaving "
+                "out each covariate would give (benchmarks: difference between the arms and effect on the response, in standard deviations; a positive bias "
+                "means that the effect would be estimated too large, a negative one too small)")
         return with_plots(a, {**answer, "note": note}, check, 350, max(350, 100 + 25 * len(answer["balance"])), 350)
 
     def check_systematic_error_regions(self, a: Arguments) -> Any:

@@ -79,7 +79,8 @@ final class Options
     /** @var ?array<int|string, float> how often the columns of the data are tried for splits, relative to each other: a positive weight per
      * column, in their order or by their names. The features of a factor share its weight. null: equal weights. */
     public readonly ?array $covPriorVec;
-    /** @var ?list<list<string>> groups of names of columns: columns interact only within groups. A column may be in several. */
+    /** @var ?list<list<string|int>> groups of columns, by their names or their numbers from 0: columns interact only within groups. A column may be in several. The columns that
+     * a model built on the fits adds are numbered after those of the data; a name that a column of the data has too is that column. */
     public readonly ?array $interactionConstraints;
 
     public function __construct(
@@ -284,6 +285,13 @@ final class Options
             $members = [];
             foreach ($this->interactionConstraints as $group) {
                 foreach ($group as $name) {
+                    if (is_int($name)) {
+                        if ($name < 0 || $name >= count($names) + count($added)) {
+                            throw new \InvalidArgumentException("there is no column $name");
+                        }
+                        $members[] = $name;
+                        continue;
+                    }
                     $at = array_search($name, $added, true);
                     $members[] = in_array($name, $names, true) || $at === false ? $data->indexOf($name) : count($names) + $at;
                 }

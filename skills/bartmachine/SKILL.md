@@ -9,7 +9,7 @@ license: MIT
 bartMachine fits BART: a sum of many small regression trees with a prior that keeps each tree weak, sampled by MCMC. Every
 prediction comes with a posterior, so intervals, variable importance and tests come with it. From version 2.0.0 the engine is
 C++ (no Java). This skill is for 2.4.0. What came
-after 2.1.0 is marked with its version: in R, recipes 10-13 need 2.3.0 and recipes 14-18 need 2.4.0; the packages for the other languages start with 2.4.0.
+after 2.1.0 is marked with its version: in R, recipes 10-13, 18, 19 and 22 need 2.3.0 and recipes 14-17 need 2.4.0; the packages for the other languages start with 2.4.0.
 
 ## When BART is a good choice
 
@@ -20,6 +20,8 @@ after 2.1.0 is marked with its version: in R, recipes 10-13 need 2.3.0 and recip
 - More than two classes (`?bartMachine_multiclass`, recipe 2), effects of a binary treatment (`bart_machine_causal`, `bart_machine_bcf`), time-to-event
   data with censoring, competing risks or recurrent events, and responses with many exact zeros (2.3.0, recipes 11-13).
 - Quantiles of the response, and counts with or without exposures (2.4.0, recipes 14 and 15).
+- Groups of rows (random intercepts), an effect known to be linear, censored times, ordered levels, noise that varies (2.3.0, recipe 18), and positive responses whose effects
+  multiply (2.3.0, recipe 19).
 
 Prefer something else when a linear model is clearly adequate.
 
@@ -29,11 +31,16 @@ that variation (`variance_prior_sd`), `sparse_covariates_only` for causal effect
 
 ## Working rules
 
-1. **Threads**: call `set_bart_machine_num_cores(n)` once per session. The default is one thread. With `seed` set, results are
+The names and calls are R's; where another language differs, the rule says so.
+
+1. **Threads**: call `set_bart_machine_num_cores(n)` once per session. R's default is one thread; most of the other packages use every
+   processor unless the call says otherwise (`num_threads`, `numThreads`; PHP: one). With `seed` set, results are
    identical for any thread count, compiler and platform.
 2. **Reproducibility**: always pass `seed = ...` to `bartMachine()` and `bartMachineCV()`.
-3. **Classification**: `y` must be a factor. With two levels `predict(fit, X, type = "prob")` gives the probability of the
-   **first** level (the package prints which), and `type = "class"` gives labels. With more levels it gives an n x K matrix of
+3. **Classification**: in R `y` must be a factor. With two levels `predict(fit, X, type = "prob")` gives the probability of the
+   **first** level (the package prints which), so of "no" for no/yes: put the level you want first, `factor(y, levels = c("yes", "no"))`. In the other languages
+   it is the class that you name or, by default, the **second** in sorted order ("yes"; in Stata the larger value). Check it: the mean prediction is close to
+   the share of that class. `type = "class"` gives labels. With more levels it gives an n x K matrix of
    class probabilities; `multiclass_method` picks sequential binary models or a multinomial probit.
 4. **Missing values**: don't impute. Use `use_missing_data = TRUE`, and also `missing_indicators = TRUE` when whether a value
    is missing may say something about the response. New data passed to `predict()` may contain `NA` too.
@@ -42,11 +49,12 @@ that variation (`variance_prior_sd`), `sparse_covariates_only` for causal effect
    4.0.0. Never write them in new code. Arguments after `...` must be written in full.
 6. **Intervals**: `calc_credible_intervals()` is for f(x), the mean, with columns `ci_lower`, `ci_upper`.
    `calc_prediction_intervals()` is for a new y, with columns `pi_lower`, `pi_upper`. Use the prediction interval when the
-   question is where a new observation will fall.
+   question is where a new observation will fall. For a difference between rows, or the probability of one, use the posterior draws (recipe 21).
 7. **Convergence**: for anything you will report, fit with `num_chains = 4` and look at the R-hat of f(x) in
-   `bart_machine_convergence_diagnostics(fit)` or `summary(fit)`. Above 1.01 is common for BART. Do not raise `num_burn_in` for
-   that alone, as it can predict better or worse: compare settings by held-out error, `summary(fit, new_data = , new_y = )` (2.3.0) or
-   `k_fold_cv()`. `sampling_error` in `summary()` (2.4.0) says how much the mean prediction would differ in another run, as a share of the variance of `y`: more
+   `bart_machine_convergence_diagnostics(fit)` or `summary(fit)`. Above 1.01 is usual for BART: with 4 chains of the default length the largest was typically 1.3 to 1.8
+   in regressions on real data and 1.15 in binary classification. No value separates good fits from bad ones. Worry if your predictions, or the held-out error
+   (`summary(fit, new_data = , new_y = )` (2.3.0) or `k_fold_cv()`), change with the `seed`: then take more chains or draws. Do not raise `num_burn_in` for R-hat
+   alone, as it can predict better or worse: compare the held-out error. `sampling_error` in `summary()` (2.4.0) says how much the mean prediction would differ in another run, as a share of the variance of `y`: more
    draws or chains lower it. It is no sign of convergence.
 8. **Tuning**: `bartMachineCV()` cross-validates the prior (`k`, `nu`/`q`) and the number of trees, and returns the refit best
    model. The defaults (`bartMachine()` with 50 trees) are good. Tune when accuracy matters most. When the prediction intervals matter more than the
@@ -58,10 +66,12 @@ that variation (`variance_prior_sd`), `sparse_covariates_only` for causal effect
     `verbose = FALSE`. Error messages say which argument to change and how: read them before retrying.
 11. **Results as data** (2.3.0): `summary(fit, verbose = FALSE)` returns the printed numbers as a list; `generics::glance(fit)` gives
     one row (size, fit, R-hat) and `generics::tidy(fit)` a row per predictor (share of the splits).
-12. **Constant noise variance** (2.3.0): `check_assumption_homoskedasticity(fit)` tests it three ways (Breusch-Pagan: variance linear in the
-    predictors; White: variance that follows the mean; a BART permutation test: any dependence, also on a predictor not in the mean). If one
-    rejects, or its residual plot fans out (`check_assumption_error_normality(fit)` checks normal noise), refit with `heteroskedastic = TRUE` for honest
-    prediction intervals. For a positive, right-skewed `y` also try `response_transform = "log"`, which models `log(y)` and predicts on the scale of `y`: it wins
+12. **Noise that varies** (2.3.0): fit `heteroskedastic = TRUE` whenever prediction intervals matter: its intervals follow the noise, and it costs little where the noise is
+    constant. With constant noise assumed, intervals can be right on average and too wide for small, too narrow for large predictions. `check_assumption_homoskedasticity(fit)` tests a plain
+    model three ways (Breusch-Pagan: variance linear in the predictors; White: variance that follows the mean; a BART permutation test: any dependence, also on a predictor not in
+    the mean); `check_assumption_error_normality(fit)` checks normal noise. Of a heteroskedastic model, `bart_machine_get_sd_posterior()` gives the noise per row; the "avg sigsq" of
+    its summary is a constant, the squared range of `y`, and no sign of a bad fit. `investigate_var_importance()`, `var_selection_by_permute()`, `cov_importance_test()` and
+    `pd_plot()` refuse it: use a plain model of the same data for them. For a positive, right-skewed `y` also try `response_transform = "log"`, which models `log(y)` and predicts on the scale of `y`: it wins
     when effects are multiplicative and loses when they are additive, which the tests cannot tell, so compare by `k_fold_cv(...)$rmse` (on the scale of `y` for both).
     With both options at once pass `summarize_posterior_via = "median"` (2.4.0) to `predict()`, `bart_predict_for_test_data()` and `k_fold_cv()`: the posterior mean of that model does not
     exist, and a few extreme draws can make the average of the draws absurdly large. A warning of `predict()` about extreme draws means the same.
@@ -76,7 +86,7 @@ that variation (`variance_prior_sd`), `sparse_covariates_only` for causal effect
     interval that contains a new `y` with probability 0.9, fit `quantile = 0.05` and `quantile = 0.95`, and check the
     coverage on held-out rows: with few rows (some hundreds) it can be well below.
 15. **Check the model before you report its numbers** (2.4.0), by rows it did not see (out-of-fold by default, or `new_data`): `check_calibration(fit)` before probabilities or
-    prediction intervals, `check_systematic_error_regions(fit)` for where it predicts too low or too high, `check_extrapolation(fit, new_data)` before predicting rows that may be
+    prediction intervals (an average over the rows: also compute the coverage by quarters of the predictions, on held-out rows), `check_systematic_error_regions(fit)` for where it predicts too low or too high, `check_extrapolation(fit, new_data)` before predicting rows that may be
     unlike the training data, `check_posterior_predictive(fit)` for whether the kind of model suits the response (the zeros and the spread of counts), `log_predictive_density()` to
     choose between models of the same response, `check_survival_predictions()` for survival models and `check_causal_assumptions()` before an effect is reported. Each refits the
     model 5 times, but the extrapolation and posterior predictive checks. Report what a check finds, also when it is against the model: with many rows a small p-value can be a deviation too small
@@ -84,6 +94,11 @@ that variation (`variance_prior_sd`), `sparse_covariates_only` for causal effect
 16. **Long fits** (2.4.0): if a fit may take longer than your tool call or the user can wait, build it in the background (`wait = FALSE`, recipe 17): look at
     `bart_machine_progress()`, tell the user how far it is, and use `bart_machine_stop()` if the draws so far are enough. The build lives in the R session and ends with it, so start it
     in a session that stays open, not in one `Rscript -e` call. Do not stop as soon as R-hat looks good: that makes it too optimistic.
+
+17. **Does this column matter?** Use `cov_importance_test(fit, covariates = "x")`, which takes a factor as a whole, and for how much, the `k_fold_cv()` error with and without the
+    column. `investigate_var_importance()` only describes how often the trees split on each predictor (a factor has a share per level: add them up). `var_selection_by_permute()`
+    selects among many predictors, by any of its rules. **Not selected does not mean unimportant**: a few strong predictors take most of the splits and push others below the cutoffs,
+    and each level of a factor is judged alone.
 
 ## Recipes
 
@@ -94,10 +109,10 @@ checks, so they match the current version:
 |---|---|---|
 | Fit, predict, intervals | 1 | `bartMachine`, `predict`, `calc_credible_intervals`, `calc_prediction_intervals` |
 | Binary and multiclass classification | 2 | `bartMachine` with a factor `y`, `predict(type = "prob" / "class")`, `multiclass_method` |
-| Tune | 3 | `bartMachineCV` |
+| Tune, also for the prediction intervals | 3 | `bartMachineCV`, `loss_function = "log_density"`, `heteroskedastic_cvs`, `sample_k_cvs` (2.4.0) |
 | Out-of-sample error | 4 | `k_fold_cv` |
 | Missing predictors | 5 | `use_missing_data`, `missing_indicators` |
-| Importance, selection, tests | 6 | `investigate_var_importance`, `var_selection_by_permute`, `cov_importance_test` |
+| Importance, selection, tests | 6 | `investigate_var_importance`, `var_selection_by_permute`, `var_selection_by_permute_cv`, `cov_importance_test` |
 | Convergence | 7 | `num_chains`, `bart_machine_convergence_diagnostics` |
 | Partial dependence | 8 | `pd_plot` |
 | Save, load, export | 9, 10 | `saveRDS`, `bart_machine_export`, `bart_machine_import`; `bart_machine_save`, `bart_machine_load` (2.3.0) |
@@ -108,7 +123,14 @@ checks, so they match the current version:
 | Counts, with exposures | 15 | `bart_machine_count` (2.4.0) |
 | Check a model before its numbers are reported | 16 | `check_calibration`, `check_systematic_error_regions`, `check_extrapolation`, `check_posterior_predictive`, `log_predictive_density`, `check_survival_predictions`, `check_causal_assumptions` (2.4.0) |
 | A long fit in the background, with its progress, stopped early | 17 | `bartMachine(wait = FALSE)`, `bart_machine_progress`, `bart_machine_stop`, `bart_machine_wait` (2.4.0) |
-| A positive, right-skewed response with varying noise | 18 | `response_transform`, `heteroskedastic`, `predict(summarize_posterior_via = "median")` (2.4.0) |
+| Groups, linear terms, censored and ordinal responses, noise that varies | 18 | `random_intercepts`, `linear_covariates`, `censored`, an ordered factor `y`, `heteroskedastic`, `bart_machine_aft_survival` (2.3.0) |
+| A positive response with multiplicative effects | 19 | `response_transform = "log"` (2.3.0) |
+| Interactions, constraints on them, is a linear model enough | 20 | `interaction_investigator`, `interaction_constraints`, `cov_prior_vec`, `linearity_test` |
+| Posterior draws, averaged models, the training rows behind a prediction | 21 | `bart_machine_get_posterior`, `bartMachineArr`, `get_projection_weights` |
+| Predict many rows on a GPU | 22 | `set_bart_machine_gpu`, `bart_machine_gpu_status`, `bart_machine_gpu_devices` (2.3.0) |
+
+Without a recipe, but with a help page: the error by the number of trees (`rmse_by_num_trees`), the plots `plot_y_vs_yhat`, `plot_convergence_diagnostics` and
+`bart_machine_watch`, the draws of the noise variance (`get_sigsqs`), and the trees themselves (`extract_raw_node_data`).
 
 ## Other languages
 
@@ -120,7 +142,7 @@ few things only R has, and where each function lives. R's functions have R's nam
 `wait = FALSE` is the option `wait` in Python, Julia, JavaScript (Node only), MATLAB, Ruby, PHP and Erlang, `nowait` in Stata, and a function of its own in Java, C#, Swift, Go and Rust (`bartMachineNoWait`).
 `summary` is the text that R prints, `summary_values` the numbers. The arguments have R's names too.
 
-Tested recipes for the same tasks, run by the repository's checks (`scripts/dev/run test-lang LANG`):
+Tested recipes for the same tasks, run by the repository's checks on GitHub. All 13 files have the same recipes under the same numbers, which are not R's: go by the titles:
 
 | Language | Recipes |
 |---|---|

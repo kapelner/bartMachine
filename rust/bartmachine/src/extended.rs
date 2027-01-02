@@ -230,7 +230,8 @@ impl Options {
 
     /// A Bayesian causal forest (R's `bart_machine_bcf()`; Hahn, Murray and Carvalho 2020): y = mu(x, propensity) + b(x) treatment + noise, with a forest for
     /// mu, whose settings are these options (start from [`Options::for_bcf`]), and one of shallower trees for the effect b. `treatment` is 0 or 1 per
-    /// row; the covariates must not have missing values.
+    /// row. Missing values of the covariates are imputed ([`BcfOptions::impute`](BcfOptions#structfield.impute)). A covariate of numbers called `propensity`, as the
+    /// column that the model adds, is called `x_propensity` in the trees, with a warning on the standard error; new data keep the name.
     ///
     /// ```
     /// use bartmachine::{BcfOptions, Options, Table};
@@ -292,6 +293,7 @@ impl<'a> RawBcf<'a> {
         }
         b.exclude_flagged = bcf.exclude_flagged.into();
         b.conf_level = bcf.conf_level;
+        b.impute = bcf.impute.into();
         Ok(RawBcf { table, options: o, bcf: b, _scores: std::marker::PhantomData })
     }
     /// Prints what R prints before the sampler starts: nothing if the scores are given
@@ -356,7 +358,7 @@ impl Run<'_> {
         with_progress(&mut self.progress, |progress, user| unsafe {
             ffi::bart_fit_bcf(raw.table.as_ptr(), treatment.as_ptr(), y.as_ptr(), &raw.options.options, &raw.bcf, raw.options.num_threads, progress, user, &mut model)
         })?;
-        BcfModel::from_raw(model, self.options.num_threads, self.options.verbose)
+        BcfModel::fitted(model, self.options)
     }
 }
 
@@ -584,6 +586,8 @@ impl ExtendedModel {
 
     /// R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise at the rows of `data`, which only a model with
     /// `heteroskedastic` noise has: a row per row of the data and a column per draw. R's `sd_hat` is the mean over the draws.
+    /// This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the
+    /// responses, so it can be far above their variance.
     pub fn bart_machine_get_sd_posterior(&self, data: &Table<'_>) -> Result<Matrix<f64>> {
         if !self.is_heteroskedastic() {
             return invalid("This model was not built with heteroskedastic = true.");
@@ -704,6 +708,12 @@ pub struct BcfOptions {
     pub exclude_flagged: bool,
     /// The level of the intervals at the training rows
     pub conf_level: f64,
+    /// Whether missing values of a covariate are imputed (the default): each covariate that has some is predicted from the other covariates by a model (of 250 samples) of the rows that
+    /// have it, a number by its posterior mean and a factor by its most probable level among the 10 most frequent. Never from the treatment or the response, which would bias the effects. These
+    /// models also impute new data. The uncertainty of the imputed values is not part of that of the effects. If false, missing values are an error. The models are in
+    /// the [`BcfModel`], not in its file: a model read from it needs new data without missing values. ([`Options::bart_machine_causal`] can also let the trees use the
+    /// missing values: [`use_missing_data`](Options#structfield.use_missing_data).)
+    pub impute: bool,
 }
 
 fn raw_bcf() -> (ffi::bart_options, ffi::bart_bcf_options) {
@@ -728,6 +738,7 @@ impl Default for BcfOptions {
             overlap_cut: Some(b.overlap_cut).filter(|c| !c.is_nan()),
             exclude_flagged: b.exclude_flagged != 0,
             conf_level: b.conf_level,
+            impute: b.impute != 0,
         }
     }
 }
@@ -738,7 +749,7 @@ impl BcfOptions {
         BcfOptions::default()
     }
     setters!(BcfOptions; num_effect_trees: usize, effect_alpha: f64, effect_beta: f64, effect_k: f64, overlap_rule: OverlapRule, exclude_flagged: bool,
-        conf_level: f64);
+        conf_level: f64, impute: bool);
     /// Sets [`propensity`](BcfOptions#structfield.propensity).
     #[must_use]
     pub fn propensity(mut self, scores: impl Into<Vec<f64>>) -> Self {
@@ -771,6 +782,17 @@ impl std::fmt::Debug for BcfModel {
 }
 
 impl BcfModel {
+    /// The model of a fit, with its warning
+    pub(crate) fn fitted(pointer: *mut ffi::bart_bcf, options: &Options) -> Result<Self> {
+        let model = BcfModel::from_raw(pointer, options.num_threads, options.verbose)?;
+        warn(model.fit_warning()?);
+        Ok(model)
+    }
+    /// What a fit warns of on the standard error, always: a covariate of numbers with the name of a column that the model adds is called `x_<name>` in the trees; new data
+    /// keep the name. `None`: there is none
+    pub fn fit_warning(&self) -> Result<Option<String>> {
+        some_text(|buffer, size| unsafe { ffi::bart_bcf_fit_warning(self.raw(), buffer, size) })
+    }
     pub fn kind(&self) -> Kind {
         Kind::Bcf
     }
@@ -815,7 +837,7 @@ impl BcfModel {
     pub fn fit_results(&self) -> Result<Results> {
         results(|out| unsafe { ffi::bart_bcf_fit_results(self.raw(), out) })
     }
-    /// The effects at new rows (R's `bcf_effects()`): `ate_draws` (the draws of the mean effect over them), `cate_draws` (rows x draws), `cate_mean`, `cate_sd`,
+    /// The effects at new rows (R's `bcf_effects()`), whose missing values are imputed if the fit imputed those of the same covariates: `ate_draws` (the draws of the mean effect over them), `cate_draws` (rows x draws), `cate_mean`, `cate_sd`,
     /// `cate_lower`, `cate_upper`, `mu_0`, `mu_1`, `sd_0`, `sd_1`. `propensity`: the rows' if the model was given scores, else `None`.
     pub fn bcf_effects(&self, covariates: &Table<'_>, propensity: Option<&[f64]>, conf_level: f64) -> Result<Results> {
         if propensity.is_some_and(|s| s.len() != covariates.num_rows()) {

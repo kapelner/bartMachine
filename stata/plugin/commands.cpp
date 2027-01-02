@@ -626,6 +626,15 @@ void say_unreliable_means(const Options& options, const Results& r, std::size_t 
   });
 }
 
+// The warning of a fit, always: covariates that have the name of a column that the model adds have another in the trees
+void say_fit_warning(const Fitted& fitted) {
+  if (fitted.wrapper != nullptr) {
+    say_text([&](char* buffer, std::size_t* bytes) { return bart_wrapper_fit_warning(fitted.wrapper.get(), buffer, bytes); });
+  } else if (fitted.bcf != nullptr) {
+    say_text([&](char* buffer, std::size_t* bytes) { return bart_bcf_fit_warning(fitted.bcf.get(), buffer, bytes); });
+  }
+}
+
 // R's messages before the sampler starts. The level whose probability is predicted is named by its value label, if it has one.
 void say_fit_messages(const Table& table, const EngineOptions& engine, const std::string& target) {
   const int32_t whole = engine.get()->response_transform == BART_TRANSFORM_NONE && session().get("integer") == "1" ? 1 : 0;  // the storage type of the response
@@ -1770,13 +1779,14 @@ struct NewData {
   int skipped = 0;
 };
 
-// Without use_missing_data the model cannot predict where a predictor is missing: those observations get missing values, as predict does in Stata
+// Without use_missing_data the model cannot predict where a predictor is missing: those observations get missing values, as predict does in Stata. A causal forest imputes the
+// predictors, or refuses them
 NewData new_data(const Fitted& fitted) {
   need_all(fitted.indepvars, {}, fitted.factorvars);
   NewData out;
   out.rows = estimation_rows();
   out.x = predictors_of(fitted, out.rows);
-  if (fitted.use_missing() || !out.x.any_incomplete()) {
+  if (fitted.use_missing() || fitted.bcf != nullptr || !out.x.any_incomplete()) {
     out.keep.resize(out.rows.size());
     std::iota(out.keep.begin(), out.keep.end(), 0);
   } else {
@@ -2617,12 +2627,7 @@ void wrapper_fit(const std::string& kind) {
   } else if (kind != "hurdle" && kind != "count") {
     added = {"time"};
   }
-  for (const std::string& v : added) {
-    if (contains(indepvars, v)) {
-      throw Fail(198, "a covariate is called " + v + ", as a column that the model adds: rename it");
-    }
-    names.push_back(v);
-  }
+  names.insert(names.end(), added.begin(), added.end());  // a covariate of such a name comes first, and the added column then has its number only
 
   const std::string scores_variable = options.word("propensity", "");
   const std::string exposure_variable = options.word("exposure", "");
@@ -2681,6 +2686,7 @@ void wrapper_fit(const std::string& kind) {
                              : bart_fit_events(table.get(), y.data(), events.data(), &o, &w, threads, &Progress::report, &progress, &out));
   }
   fitted->wrapper.reset(out);
+  say_fit_warning(*fitted);
   keep_model(name, fitted);
   wrapper_results(name, *fitted);
   if (!new_names.empty()) {
@@ -2720,12 +2726,7 @@ void recurrent() {
     }
   }
   Texts names = indepvars;
-  for (const char* added : {"time", "num_previous", "time_since"}) {
-    if (contains(indepvars, added)) {
-      throw Fail(198, std::string("a covariate is called ") + added + ", as a column that the model adds: rename it");
-    }
-    names.emplace_back(added);
-  }
+  names.insert(names.end(), {"time", "num_previous", "time_since"});  // a covariate of such a name comes first, and the added column then has its number only
   bart_wrapper_options w;
   bart_wrapper_options_default(&w, sizeof w);
   if (options.has("level")) {
@@ -2774,6 +2775,7 @@ void recurrent() {
                              &Progress::report, &progress, &out));
   }
   fitted->wrapper.reset(out);
+  say_fit_warning(*fitted);
   keep_model(name, fitted);
   wrapper_results(name, *fitted);
 }
@@ -2873,7 +2875,7 @@ void bcf() {
   const std::string depvar = s.get("depvar"), treatment = s.get("secondvar");
   const Texts indepvars = s.words("indepvars"), factorvars = s.words("factorvars");
   const Options options = read_options(with({{"propensity", "word"}, {"num_effect_trees", "int"}, {"effect_alpha", "real"}, {"effect_beta", "real"}, {"effect_k", "real"},
-                                             {"overlap_rule", "word"}, {"overlap_cut", "real"}, {"exclude_flagged", "flag"}, {"level", "real"}, {"generate", "word"},
+                                             {"overlap_rule", "word"}, {"overlap_cut", "real"}, {"exclude_flagged", "flag"}, {"noimpute", "flag"}, {"level", "real"}, {"generate", "word"},
                                              {"name", "word"}, {"verbose", "flag"}, {"nowait", "flag"}}, COMMON));
   const std::string name = new_model_name(options), scores_variable = options.word("propensity", ""), stub = options.word("generate", "");
   if (indepvars.empty()) {
@@ -2908,6 +2910,7 @@ void bcf() {
   b.overlap_chisq = rule == "chisq" ? 1 : 0;
   b.overlap_cut = options.number("overlap_cut", b.overlap_cut);
   b.exclude_flagged = options.has("exclude_flagged") ? 1 : b.exclude_flagged;
+  b.impute = options.has("noimpute") ? 0 : b.impute;
   if (options.has("level")) {
     b.conf_level = options.conf_level();
   }
@@ -2917,9 +2920,6 @@ void bcf() {
   const Numbers y = response(depvar, rows), z = response(treatment, rows);
   if (y.empty()) {
     throw Fail(2000, "no observations");
-  }
-  if (x.any_incomplete()) {
-    throw Fail(416, "missing values in the covariates: " + join(x.where_missing, ", ") + ". A causal forest does not take them: leave those observations out with if");
   }
   const Numbers scores = scores_variable.empty() ? Numbers() : response(scores_variable, rows);
   b.propensity_scores = scores.empty() ? nullptr : scores.data();
@@ -2947,6 +2947,7 @@ void bcf() {
     check(bart_fit_bcf(table.get(), z.data(), y.data(), engine.get(), &b, options.threads(), &Progress::report, &progress, &out));
   }
   fitted->bcf.reset(out);
+  say_fit_warning(*fitted);
   keep_model(name, fitted);
   bcf_results(name, *fitted, 100 * b.conf_level);
   if (!new_names.empty()) {
@@ -3106,6 +3107,7 @@ void build_wait() {
   check(bart_build_wait(b.build.get(), -1, nullptr));
   if (!b.complete) {
     take_model(b);
+    say_fit_warning(*b.fitted);
   }
   Fitted& fitted = *b.fitted;
   models()[name] = b.fitted;

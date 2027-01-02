@@ -22,7 +22,7 @@ k_fold_cv(
 An ordered factor with three or more levels gives an ordinal model, which may have \code{linear_covariates} and \code{random_intercepts} (in \code{\dots}).}
 
 \item{\dots}{Additional arguments to be passed to \code{build_bart_machine}, with its defaults: \code{k}, the prior's, is 2 by default, and 5 when \code{quantile} is
-given; a \code{k} that you give is always used as it is.}
+given; a \code{k} that you give is always used as it is. \code{linear_covariates}, \code{random_intercepts}, a censored response and \code{nonparametric_errors = TRUE} are refused, unless the response is ordinal.}
 
 \item{k_folds}{Number of folds to cross-validate over. This argument is ignored if \code{folds_vec} is non-null.
 Write its name, as that of every argument after \code{y}: \code{k} is the prior's.}
@@ -41,7 +41,7 @@ draws, as in \code{\link{predict.bartMachine}}. The errors are those of these pr
 For regression models, a list with the following components is returned:
   \item{y_hat}{Predictions for the observations computed on the fold for which the observation was omitted from the training set.}
   \item{L1_err}{Aggregate L1 error across the folds.}
-  \item{L2_err}{Aggregate L1 error across the folds.}
+  \item{L2_err}{Aggregate L2 error across the folds.}
   \item{rmse}{Aggregate RMSE across the folds.}
   \item{folds}{Vector of indices specifying which fold each observation belonged to.}
 
@@ -60,7 +60,7 @@ responses at most their predictions, about \code{quantile} for a good model).
 For classification models, a list with the following components is returned:
 
   \item{y_hat}{Class predictions for the observations computed on the fold for which the observation was omitted from the training set.}
-    \item{p_hat}{Probability estimates for the observations computed on the fold for which the observation was omitted from the training set.}
+    \item{phat}{Probability estimates of the first level of \code{y} (or of \code{"1"} when the levels are 0 and 1) for the observations computed on the fold for which the observation was omitted from the training set. Other measures, such as the area under the ROC curve, which is not among the components, can be computed from them, e.g. with the package \pkg{pROC}.}
   \item{confusion_matrix}{Aggregate confusion matrix across the folds.}
     \item{misclassification_error}{Total misclassification error across the folds (rounded to three decimals).}
     \item{brier_score}{Mean squared difference between the out-of-fold probability and the indicator of the level it is the probability of (the Brier score). That level is the first level of \code{y}, or \code{"1"} when the levels of \code{y} are 0 and 1, as in \code{\link{predict.bartMachine}}.}

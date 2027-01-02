@@ -311,7 +311,7 @@ Bayesian causal forest (bartMachine) with 10 trees for mu(x) and 5 for the effec
 training rows: 80  treated: 34 
 ATE (mean of b(x) over the training rows): 1.587, 95% interval [1.406, 1.742]
 == bcf.md5
-0724e8d7caba86f3faaca3f2d5976059
+b0b3298d21d683cf0f1422190f43b0c7
 == bcf_given.fit
 Bayesian causal forest (bartMachine) with 10 trees for mu(x) and 5 for the effect b(x)
 training rows: 80  treated: 34 

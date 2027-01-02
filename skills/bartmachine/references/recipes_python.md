@@ -68,9 +68,17 @@ print(pd.DataFrame(tuned.cv_stats))                                      # the s
 assert tuned.model.num_trees == tuned.cv_stats["num_trees"][0]           # tuned.model is a model of all rows, like any other
 searched = bartmachine.bart_machine_cv(X.iloc[train], y[train], num_trees_cvs=[20, 50], k_cvs=[2, 5], k_folds=3, search="random", search_budget=4, seed=1)
 print(pd.DataFrame(searched.cv_trials))                                  # also search="halving" or "bayesopt"
+# choose by the whole predictive distribution, not by the mean alone: is the noise constant (heteroskedastic), and should k be drawn with the trees (sample_k)?
+by_density = bartmachine.bart_machine_cv(X.iloc[train], y[train], num_trees_cvs=[20], k_cvs=[2], nu_q_cvs=[(3, 0.9)], sample_k_cvs=[False, True],
+                                         heteroskedastic_cvs=[False, True], loss_function="log_density", k_folds=3, seed=1)
+print(pd.DataFrame(by_density.cv_stats))                                 # for prediction intervals: its RMSE can be worse
 ```
 
 ## 4. Which predictors matter
+
+Three questions. What do the trees split on most: `investigate_var_importance`, shares and no test, in which a factor's share is spread over its dummies. Which few predictors stand out from noise:
+`var_selection_by_permute`, a strict rule, so that *not selected does not mean unimportant*. Does this column matter, given the others: `cov_importance_test`, which permutes a factor as a whole. Use the last before
+you drop a column or say that it has no effect, and compare the held-out error without it.
 
 ```python
 imp = bartmachine.investigate_var_importance(X.iloc[train], y[train], num_replicates=5, seed=1)
@@ -148,6 +156,8 @@ causal = bartmachine.bart_machine_causal(X, z, y_obs, seed=1, num_trees=50)
 print(causal.estimates)                                        # ATE, ATT, ATC: estimate, sd, lower, upper, n
 cate = causal.predict(X.iloc[test])["cate_mean"]               # effects at new rows
 assert len(cate) == len(test)
+# many covariates of which few matter, numeric response, not a randomized trial: the sparse prior, but not for the treatment
+print(bartmachine.bart_machine_causal(X, z, y_obs, sparse_covariates_only=True, seed=1, num_trees=50).estimates)
 ```
 
 ## 10. Survival, competing risks and recurrent events
@@ -181,22 +191,27 @@ assert np.all((0 <= hp["prob_zero"]) & (hp["prob_zero"] <= 1))
 
 R's `linear_covariates`, `random_intercepts`, `censored` / `y_upper` and `heteroskedastic` of `bartMachine()`, which can be combined, and its ordered factors:
 
+`pd_plot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `interaction_investigator` don't take these options either: use models without them there.
+Whether the noise varies: compare both models by `heteroskedastic_cvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
+Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
+
 ```python
 grouped = bartmachine.bart_machine(X.iloc[train], y[train], linear_covariates=["x2"], random_intercepts="g", seed=1, num_trees=50)
 print(grouped.get_linear_part()["beta"].mean(axis=0))              # the coefficient of x2; also random_intercepts and tau_sq
 gp = grouped.predict(X.iloc[test])                             # mean, lower, upper, prediction_lower, prediction_upper, sd_mean
 assert np.all(gp["prediction_lower"] <= gp["lower"])
-noisy = bartmachine.bart_machine(X.iloc[train], y[train], heteroskedastic=True, seed=1, num_trees=50)
+noisy = bartmachine.bart_machine(X.iloc[train], y[train], heteroskedastic=True, seed=1, num_trees=50)   # variance_prior_sd=0.75 (default 1.5) lets the noise vary less
 print(noisy.bart_machine_get_sd_posterior(X.iloc[test[:3]]).mean(axis=1))   # the noise's standard deviation at each row (from rows x draws)
 free = bartmachine.bart_machine(X.iloc[train], y[train], nonparametric_errors=True, seed=1, num_trees=50)   # errors of any distribution, the same at every x
 print(free.get_error_density()["density"].max())                              # their density at ["grid"]; the prediction intervals are of the same mixture
-aft = bartmachine.bart_machine(X, np.log(obs_time), censored=event == 0, seed=1, num_trees=50)       # an accelerated failure time model
+aft = bartmachine.bart_machine(X, np.log(obs_time), censored=event == 0, seed=1, num_trees=50)       # an accelerated failure time model; y_upper= for intervals
 assert aft.bart_machine_aft_survival(X.iloc[test], [5, 10, 20])["survival_mean"].shape == (3, len(test))
 ordered = bartmachine.bart_machine_ordinal(X.iloc[train], y3[train], ["low", "mid", "high"], seed=1, num_trees=50)   # the levels from the lowest
 assert np.allclose(ordered.predict(X.iloc[test])["class_probs"].sum(axis=1), 1) and ordered.get_cutpoints().shape[1] == 2
 print(ordered.predict_class(X.iloc[test[:5]]))                 # bart_machine() does the same with an ordered pandas categorical
 q90 = bartmachine.bart_machine(X.iloc[train], y[train], quantile=0.9, seed=1, num_trees=50)    # the 0.9 quantile of y instead of its mean; k is 5 by default here
-tested = q90.bart_predict_for_test_data(X.iloc[test], y[test])  # y_hat, and check_loss, PseudoR1 and share_below instead of rmse; no prediction intervals
+tested = q90.bart_predict_for_test_data(X.iloc[test], y[test])  # y_hat, and check_loss, PseudoR1 and share_below instead of rmse; no prediction intervals:
+# models of two quantiles give an interval for a new y, but check its coverage on held-out rows: with few rows it can be well below
 assert tested["check_loss"] > 0
 ```
 
@@ -222,13 +237,20 @@ assert np.all((cp["pi_lower"] <= cp["mean"]) & (cp["mean"] <= cp["pi_upper"]))
 
 ## 15. Checking a model before its numbers are reported
 
+A passed `check_calibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
+coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic=True`, recipe 12).
+
 ```python
 fit = bartmachine.bart_machine(X.iloc[train], y[train], seed=1, num_trees=50)
 calibration = fit.check_calibration(X.iloc[train], seed=1, plot=False)     # by 5 folds, for which the model is refitted: do its prediction intervals contain
 print(calibration)                                                         # the share that they state? Of classes: are the probabilities right? Small p-values: no
 print(pd.DataFrame(calibration.coverage).query("level in (0.5, 0.8, 0.95)"))
 fit.check_calibration(new_data=X.iloc[test], new_y=y[test], plot=False)    # with held-out rows nothing is refitted
-print(fit.check_systematic_error_regions(X.iloc[train], seed=1, plot=False))   # where the predictions are too low (mean_error > 0) or too high
+regions = fit.check_systematic_error_regions(X.iloc[train], seed=1, plot=False)
+print(regions)                                                             # where the predictions are too low (mean_error > 0) or too high
+lowest_first = np.argsort(y[train] - regions.errors)                       # by the predictions of the folds, which are those of the calibration (the same seed)
+inside = np.abs(calibration.pit - 0.5) <= 0.45                             # the share of y inside its 90% interval, by quarter of the prediction, from the lowest:
+print([round(inside[quarter].mean(), 2) for quarter in np.array_split(lowest_first, 4)])
 beyond = fit.check_extrapolation(X.iloc[train], X.iloc[test].assign(x1=2.0), plot=False)   # which new rows are unlike the training data
 assert all("x1" in names for names in beyond.table["outside"])
 poisson = bartmachine.bart_machine_count(X.iloc[train], claims[train], exposure=years[train], seed=1, num_trees=50)
@@ -257,4 +279,83 @@ print(now.progress, now.convergence.diagnostics["rhat"])                   # R-h
 build.bart_machine_stop()                                                  # enough; leave it out for all draws
 early = build.bart_machine_wait()                                          # waits for the end, and gives the model
 assert 0 < early.num_samples < 1_000_000 and len(early.predict(X.iloc[test])) == len(test)
+```
+
+## 17. Missing predictor values: no imputation needed
+
+Don't impute and don't drop rows: a split sends missing values to one side, or splits on whether a value is missing. Without `use_missing_data` a missing value is an error, but in
+`bart_machine_bcf`, which has no such option and predicts missing covariates from the others by default.
+`missing_indicators` adds a column per predictor with missing values, for when being missing may itself say something about the response.
+
+```python
+X_missing = X.copy()
+X_missing.loc[rng.choice(n, size=40, replace=False), "x1"] = np.nan        # None and pd.NA are missing too, also in a factor
+fit_missing = bartmachine.bart_machine(X_missing.iloc[train], y[train], use_missing_data=True, missing_indicators=True, seed=1, num_trees=50)
+print(fit_missing.features)                                                # M_x1 is the indicator
+assert np.all(np.isfinite(fit_missing.predict(X_missing.iloc[test])))      # new data may have missing values too
+```
+
+## 18. A positive response with multiplicative effects: a model of its logarithm
+
+For prices, costs or durations, where effects and noise are percentages. `response_transform="log"` models `log(y)`, and predictions and intervals are of `y` itself: don't take
+`exp` of them, and don't model `log(y)` yourself and take `exp` of the prediction, which is no mean of `y`. Where effects add up it predicts worse, so compare.
+
+```python
+price = np.exp(1 + 2 * X.x1 + X.x2 + rng.normal(scale=0.3, size=n)).to_numpy()
+fit_log = bartmachine.bart_machine(X.iloc[train], price[train], response_transform="log", seed=1, num_trees=50)
+of_price = fit_log.predict(X.iloc[test])                                   # mean (of price, not of its logarithm), lower, upper, prediction_lower, prediction_upper, ...
+assert np.all(of_price["mean"] > 0) and np.all(of_price["prediction_lower"] > 0)
+for transform in ("log", "none"):                                          # both errors are on the scale of price
+    print(transform, bartmachine.k_fold_cv(X, price, k_folds=3, response_transform=transform, seed=1, num_trees=50).errors["rmse"])
+price_median = fit_log.predict(X.iloc[test], summarize_posterior_via="median")["y_hat"]
+# with heteroskedastic=True as well always take the median of the draws, also in k_fold_cv and bart_predict_for_test_data: a few extreme draws can make the mean far too large
+```
+
+## 19. Interactions, constraints on them, and whether a linear model is enough
+
+Constraints and weights are for what you know before you see the data (an additive model, a predictor that must not interact), not for what a first fit suggested.
+
+```python
+pairs = bartmachine.interaction_investigator(X.iloc[train], y[train], num_replicates=3, seed=1)
+i, j = np.unravel_index(np.nanargmax(pairs.mean), pairs.mean.shape)        # .mean: features x features, the upper triangle
+print("split on together most often:", pairs.features[i], pairs.features[j])    # counts, no test; .plot() draws them
+# x1 and x2 may interact, the others only add up; a group per column gives an additive model
+constrained = bartmachine.bart_machine(X.iloc[train], y[train], interaction_constraints=[["x1", "x2"], ["x3"], ["g"]], seed=1, num_trees=50)
+# prior weights of the predictors in the splits, one per column of the data; the dummies of a factor share its weight (in R: one per dummy). By default the
+# data change them (sparse=True); sparse=False keeps them as they are
+weighted = bartmachine.bart_machine(X.iloc[train], y[train], cov_prior_vec=[3, 3, 1, 1], sparse=False, seed=1, num_trees=50)
+print([m.bart_predict_for_test_data(X.iloc[test], y[test])["rmse"] for m in (constrained, weighted)])
+linear = bartmachine.linearity_test(X.iloc[train], y[train], num_permutations=20, seed=1)
+print(linear.p_value)                                                      # small: y depends on X in a way that a linear model misses. Large: a linear model may do
+assert 0 < linear.p_value <= 1
+```
+
+## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+
+The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
+
+```python
+draws = fit.bart_machine_get_posterior(X.iloc[test])                       # rows x draws of f(x)
+difference = draws[0] - draws[1]
+print(np.quantile(difference, [0.025, 0.975]), (difference > 0).mean())    # a credible interval of f(row 0) - f(row 1), and the posterior probability that it is positive
+several = bartmachine.bart_machine_arr(X.iloc[train], y[train], 3, seed=1, num_trees=50)     # 3 models of the same data: predictions that depend less on the seed
+averaged = bartmachine.predict_bart_machine_arr(several, X.iloc[test])     # for intervals use num_chains=4 instead: more draws of one model
+weights = fit.get_projection_weights(X.iloc[train], X.iloc[test[:3]])      # new rows x training rows: how much each training row counts in a prediction
+print(np.argsort(-weights[0])[:5])                                         # the training rows that the prediction of the first row leans on most
+assert draws.shape[0] == len(averaged) == len(test) and weights.shape == (3, len(train))
+```
+
+## 21. Predicting on a GPU
+
+Only for predictions (also draws and credible intervals) of many rows: below 1,000 the CPU does it, and models are always fitted on the CPU. It needs a library that is not part of the
+package: `gpu/README.md` of the repository says how to build it, and the environment variable `BARTMACHINE_GPU_LIBRARY` is its path, set before the program starts. Whenever the GPU
+cannot be used, the CPU predicts and no error says so: look at the status.
+
+```python
+bartmachine.set_bart_machine_gpu("auto")                                   # or "nvidia", "amd", "intel", "apple"; for all models of the process
+print(bartmachine.bart_machine_gpu_devices())                              # the GPUs found: empty without the library
+yhat_gpu = fit.predict(X.iloc[test])
+print(bartmachine.bart_machine_gpu_status())                               # the GPU that the last prediction used, or "CPU" and why: no library, no GPU, too few rows ...
+bartmachine.set_bart_machine_gpu("off")                                    # the default
+assert np.allclose(yhat_gpu, fit.predict(X.iloc[test]), rtol=1e-5)
 ```

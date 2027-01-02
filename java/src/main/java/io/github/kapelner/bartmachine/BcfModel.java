@@ -52,14 +52,24 @@ public final class BcfModel implements SavedModel {
 
     /** {@link Bart#bartMachineBcf}. */
     static BcfModel fit(DataTable covariates, double[] treatment, double[] y, BartOptions options, BcfOptions bcfOptions, RunOptions run) {
-        return new BcfModel(fitOrStart(covariates, treatment, y, options, bcfOptions, run, false));
+        return fitted(fitOrStart(covariates, treatment, y, options, bcfOptions, run, false));
     }
 
     /** {@link Bart#bartMachineBcfNoWait}. */
     static BartMachineBuild<BcfModel> start(DataTable covariates, double[] treatment, double[] y, BartOptions options, BcfOptions bcfOptions, RunOptions run) {
         run.refuseProgress();
         return new BartMachineBuild<>(fitOrStart(covariates, treatment, y, options, bcfOptions, run, true), run.verbose(),
-                done -> new BcfModel(BartModel.modelOf(done, Native.BUILD_BCF)));
+                done -> fitted(BartModel.modelOf(done, Native.BUILD_BCF)));
+    }
+
+    /** A model that was fitted here, not loaded: warns of a covariate that has another name in the trees. */
+    private static BcfModel fitted(MemorySegment fit) {
+        BcfModel done = new BcfModel(fit);
+        done.handle.use(model -> {
+            Native.warning((buffer, size) -> (int) Native.BCF_FIT_WARNING.invokeExact(model, buffer, size));
+            return null;
+        });
+        return done;
     }
 
     /** The engine's model or, with start, its build. */
@@ -193,7 +203,7 @@ public final class BcfModel implements SavedModel {
     /**
      * R's {@code bcf_effects()}: the effects at new rows.
      *
-     * @param covariates new rows
+     * @param covariates new rows; missing values are imputed as those of the training data were ({@link BcfOptions.Builder#impute})
      * @param propensity the rows' propensity scores, needed if the model was given its scores; else null
      * @param confLevel the probability of the intervals, such as 0.95
      * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})

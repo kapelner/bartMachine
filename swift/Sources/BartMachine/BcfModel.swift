@@ -21,6 +21,12 @@ public struct BcfOptions: Sendable {
     public var excludeFlagged: Bool
     /// The probability of the intervals of the average effects.
     public var confLevel: Double
+    /// Whether missing values of a covariate are imputed (the default): each covariate that has some is predicted from the other covariates by a ``BartModel`` of 250 samples of
+    /// the rows that have it, a number by its posterior mean and a factor by its most probable level, among its 10 most frequent ones. Never from the treatment or the response, which would bias
+    /// the effects. These models also impute new data. The uncertainty of the imputed values is not part of that of the effects. If `false`, missing values are
+    /// an error. The models are not in the file of ``BcfModel/bartMachineSave(to:)``: a model read from it needs new data without missing values.
+    /// (`Bart.bartMachineCausal` can also let the trees use the missing values: ``BartOptions/useMissingData``.)
+    public var impute: Bool
 
     static func defaults() -> (bart_options, bart_bcf_options) {
         var o = bart_options(), b = bart_bcf_options()
@@ -39,6 +45,7 @@ public struct BcfOptions: Sendable {
         overlapCut = b.overlap_cut.isNaN ? nil : b.overlap_cut
         excludeFlagged = b.exclude_flagged != 0
         confLevel = b.conf_level
+        impute = b.impute != 0
     }
 
     static func checkScores(_ scores: [Double]?, rows: Int) throws {
@@ -59,6 +66,7 @@ public struct BcfOptions: Sendable {
         b.overlap_cut = overlapCut ?? .nan
         b.exclude_flagged = excludeFlagged ? 1 : 0
         b.conf_level = confLevel
+        b.impute = impute ? 1 : 0
         let given = propensity != nil
         return try ((propensity ?? []) + [0]).withUnsafeBufferPointer { scores in
             b.propensity_scores = given ? scores.baseAddress : nil
@@ -100,6 +108,13 @@ public final class BcfModel: @unchecked Sendable {
 
     deinit {
         bart_bcf_free(model)
+    }
+
+    /// A model that was fitted here, not loaded: warns of a covariate that has another name in the trees.
+    static func fitted(_ model: OpaquePointer) throws -> BcfModel {
+        let fitted = BcfModel(model)
+        try printWarning(true) { bart_bcf_fit_warning(model, $0, $1) }
+        return fitted
     }
 
     /// ``ModelKind/bcf``.
@@ -150,7 +165,7 @@ public final class BcfModel: @unchecked Sendable {
     /// R's `bcf_effects()`: the effects at new rows: `ate_draws` (the mean effect over the rows, per draw), `cate_draws` (rows x draws), `cate_mean`,
     /// `cate_sd`, `cate_lower`, `cate_upper`, `mu_0`, `mu_1`, `sd_0`, `sd_1`.
     /// - Parameters:
-    ///   - covariates: new rows
+    ///   - covariates: new rows; missing values are imputed as those of the training data were (``BcfOptions/impute``)
     ///   - propensity: the rows' propensity scores, needed if the model was given its scores; else `nil`
     ///   - confLevel: the probability of the intervals
     ///   - threads: the most threads the engine uses; `nil`: one per processor
@@ -188,7 +203,7 @@ extension BcfModel: CustomStringConvertible {
 extension Bart {
     /// R's `bart_machine_bcf()`: builds a Bayesian causal forest.
     /// - Parameters:
-    ///   - covariates: the covariates, without missing values and without a column named `propensity`
+    ///   - covariates: the covariates; missing values are imputed unless ``BcfOptions/impute`` is `false`
     ///   - treatment: 0 or 1 per row, both present
     ///   - y: the response
     ///   - options: the settings of the forest of mu and of the sampler: ``BcfModel/defaultOptions``, changed as needed
@@ -196,7 +211,7 @@ extension Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineBcf(_ covariates: DataTable, treatment: [Double], y: [Double], options: BartOptions = BcfModel.defaultOptions,
                            bcfOptions: BcfOptions = BcfOptions(), run: RunOptions = RunOptions()) throws -> BcfModel {
-        BcfModel(try bcf(covariates, treatment, y, options, bcfOptions, run, inBackground: false))
+        try BcfModel.fitted(bcf(covariates, treatment, y, options, bcfOptions, run, inBackground: false))
     }
 
     /// The engine's model or, in the background, its build

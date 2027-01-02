@@ -102,6 +102,10 @@ averages, err := forest.SummaryValues()                                         
 effects, err := forest.BcfEffects(ctx, newRows, nil, 0.95)                        // effects.Values("cate_mean")
 ```
 
+A causal forest imputes missing values of the covariates, also of new rows, from the other covariates (`BCFOptions.Impute`, on in `DefaultBCFOptions`). In it and in the other causal
+models, those of survival and those of recurrent events, a covariate of numbers with the name of a column that the model adds, such as `time`, is called `x_time` in the trees, with a
+warning on the standard error; new data keep the name.
+
 What R does with many ordinal models has functions with `Ordinal` in their names, which take the labels, the levels and the additions as `BartMachineOrdinal` does:
 `KFoldCvOrdinal`, `BartMachineOrdinalCV`, `CovImportanceTestOrdinal`, `InvestigateVarImportanceOrdinal`, `InteractionInvestigatorOrdinal`,
 `VarSelectionByPermuteOrdinal` and `VarSelectionByPermuteCvOrdinal`. They compare models by the ranked probability score, which is aware of the order of the levels.
@@ -154,6 +158,10 @@ use, err := model.Tidy(bartmachine.CountSplits)                                 
 
 R's `check_calibration()`, `log_predictive_density()`, `check_posterior_predictive()`, `check_survival_predictions()`, `check_causal_assumptions()`,
 `check_systematic_error_regions()` and `check_extrapolation()`, methods of the kinds of model that each is for. Printed, a result is what R prints; `Figure` (or `Figures`) is R's plot.
+
+A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
+predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
 
 ```go
 calibration, err := model.CheckCalibration(ctx, x, nil)                        // by cross-validation; or NewData and NewY in the options

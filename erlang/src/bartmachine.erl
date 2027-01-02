@@ -111,8 +111,8 @@ its mean, such as 0.5 for the median, for `bart_machine/3`, `bart_machine_extend
 it; not to be confused with `q`), `nonparametric_errors` (`true`: the errors of a regression are a Dirichlet-process mixture of normals, estimated with the
 trees, instead of normal; for `bart_machine/3` and `bart_machine_extended/3`, with `linear_covariates` or without; the other functions refuse it), `error_prior`
 (`undefined`, or with `nonparametric_errors` a map of any of the parts of its prior: `nu` (10; above 2), `q` (0.95), `mean_scale` (10), `max_clusters` (a tenth of the
-number of rows, rounded down, at least 2), `power` (0.5), `concentration` (sampled unless it is given)), `s_sq_y` (`ols` or `variance`), `sig_sq_est` (`undefined`: computed), `seed` (`undefined`: a different model every time),
-`cov_prior_vec` (`undefined`, or a weight per column), `interaction_constraints` (groups of names of columns that may interact; `[]`: all may) and
+number of rows, rounded down, at least 2), `power` (0.5), `concentration` (sampled unless it is given)), `s_sq_y` (`ols`: the mean squared residual of a linear regression or, if that leaves fewer than a fifth of the rows as degrees of freedom, the variance of the response; `ols_df`: the squared residuals of a linear regression divided by its degrees of freedom; `variance`: the variance of the response), `sig_sq_est` (`undefined`: computed), `seed` (`undefined`: a different model every time),
+`cov_prior_vec` (`undefined`, or a weight per column), `interaction_constraints` (groups of names of columns, or numbers from 1, that may interact; `[]`: all may) and
 `num_threads` (the threads of the engine; by default the logical processors). The names are those of the R package bartMachine, whose help says
 what each does.
 
@@ -1528,6 +1528,9 @@ sequential method reports its progress only at the end.
 With the option `levels`, the values of an ordinal `Y` from the lowest to the highest, the fits are in-sample ranked probability scores, so the smaller the better, and `covariates` can also name linear covariates
 and the column of the random intercepts. The options `ordinal_link`, `linear_covariates` and
 `random_intercepts` are those of `bart_machine_ordinal/4`.
+
+This is the test for whether a column matters given the others; a factor is permuted as a whole. The p-value does not say how much
+it matters: for that, compare the error out of sample (`k_fold_cv`) with and without the column.
 """.
 -spec cov_importance_test(table(), response(), options()) -> result(#{fit := float(), permuted_fits := [float()], p_value := float()}).
 cov_importance_test(X, Y, #{levels := Levels} = Opts) -> ordinal_permutation_test(X, Y, Levels, Opts);
@@ -1655,6 +1658,11 @@ is an error.
 Of a model of `bart_machine_extended/3` or `bart_machine_ordinal/4`, f(x) is that of the whole model, with the linear part and the random intercepts (whose columns
 `Training` needs), unlike that of `extended_trees/1`: the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y), for which
 `log_response` is 1.
+
+R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically 1.3 to 1.8 in regressions
+on real data and 1.15 in binary classification. No value separates good fits from bad ones. Worry if the predictions, or their
+error out of sample, change from seed to seed; then use more chains or draws. The sigsq of a heteroskedastic model is a constant,
+so it has no R-hat (not a number); look at that of f(x).
 """.
 -spec bart_machine_convergence_diagnostics(model() | multiclass() | extended(), table() | undefined, options()) -> result(#{results := results(), text := binary()}).
 bart_machine_convergence_diagnostics(Model, Training, Opts) ->
@@ -1824,6 +1832,10 @@ Returns a map with `features`, their `inclusion`, the names chosen by the rules 
 
 With the option `levels`, the values of an ordinal `Y` from the lowest to the highest, the models are ordinal, with a chain per thread as in R; the selection is among the features of the trees. The options `ordinal_link`, `linear_covariates` and
 `random_intercepts` are those of `bart_machine_ordinal/4`.
+
+Not selected does not mean unimportant. The proportions sum to 1, so a few strong features, which take most of the splits, push
+the others below their own proportions under permuted responses, however much they matter; and every level of a factor is judged
+by itself. To ask whether a column matters, use `cov_importance_test`.
 """.
 -spec var_selection_by_permute(table(), response(), options()) -> result(map()).
 var_selection_by_permute(X, Y, #{levels := Levels} = Opts) -> ordinal_selection(X, Y, Levels, Opts);
@@ -1908,6 +1920,9 @@ trees (here 20 by default, as in R), as R's `investigate_var_importance()`. Retu
 
 With the option `levels`, the values of an ordinal `Y` from the lowest to the highest, the models are ordinal; linear covariates and random intercepts are no features. The options `ordinal_link`, `linear_covariates` and
 `random_intercepts` are those of `bart_machine_ordinal/4`.
+
+The proportions say how the trees use the features, not whether a feature matters: a factor has a proportion per level (add them
+up for the column), and strong features take splits from the others. To ask whether a column matters, use `cov_importance_test`.
 """.
 -spec investigate_var_importance(table(), response(), options()) -> result(map()).
 investigate_var_importance(X, Y, #{levels := Levels} = Given) -> ordinal_importance(X, Y, Levels, Given);
@@ -2205,6 +2220,9 @@ warning(Error) -> throw_error(Error).
 
 warn_new_data(Ref, Columns, N) -> warning(bartmachine_nif:new_data_warning(Ref, Columns, N)).
 
+%% always, whatever verbose is: a covariate has the name of a column that the model adds, and so another one in the trees
+fit_warning(Ref) -> warning(bartmachine_nif:fit_warning(Ref)).
+
 %% the options of a call that only gives a text
 quiet(Opts) -> maps:without([progress], Opts).
 
@@ -2361,7 +2379,11 @@ engine_options(Opts, Names, Classification, Added) ->
               end,
     Groups = maps:get(interaction_constraints, Options),
     is_list(Groups) andalso lists:all(fun is_list/1, Groups) orelse invalid("interaction_constraints must be groups of names, such as [[x1], [x2, x3]]"),
-    Members = [[position(Name, Names ++ Added) || Name <- Group] || Group <- Groups],
+    All = Names ++ Added,  % a name that is in both is the covariate; the added column then has its number
+    Member = fun(I) when is_integer(I) -> I >= 1 andalso I =< length(All) orelse invalid(io_lib:format("interaction_constraints: there is no column ~b", [I])), I - 1;
+                (Name) -> position(Name, All)
+             end,
+    Members = [[Member(Column) || Column <- Group] || Group <- Groups],
     Starts = lists:foldl(fun(Group, [Last | _] = Acc) -> [Last + length(Group) | Acc] end, [0], Members),
     Steps = case maps:get(mh_prob_steps, Options) of
                 [A, B, C] -> {A, B, C};
@@ -2450,7 +2472,7 @@ models take both in their map of options.
 
 `conf_level` (the level of the intervals computed at fitting time, as R's), `added_weights` (`undefined`, or a prior weight per column the model
 adds, which needs `cov_prior_vec`: causal `treatment` and, with a propensity score, `propensity_score`; survival and competing risks `time`;
-recurrent `time`, `num_previous`, `time_since`; hurdle none; `interaction_constraints` may name these columns too), `binary` (causal: a 0/1
+recurrent `time`, `num_previous`, `time_since`; hurdle none; `interaction_constraints` may name these columns too, or number them after those of the table), `binary` (causal: a 0/1
 response), `propensity` (causal: `true`, a propensity score is estimated and added to the covariates; `false`, none is; or a list of given scores, one per row), `overlap_rule` (`sd` or `chisq`) and
 `overlap_cut` (`undefined`: 1 for `sd`, 0.05 for `chisq`), `exclude_flagged`, `event_level` (`undefined` or a binary), `num_time_points` (survival,
 competing risks, recurrent events: the times of the grid; 0: every distinct time), `log_transform` (hurdle: the positive part on the log scale),
@@ -2466,6 +2488,9 @@ default_wrapper_options() -> (maps:remove(propensity_scores, bartmachine_nif:def
 Individual and average treatment effects (R's `bart_machine_causal()`): `Treatment` is 0 or 1 per row, `Y` the response (0 or 1 with
 `binary => true`). Options: those of `default_options/0` (`sparse` is off here unless it is given) and `default_wrapper_options/0`, and `progress`, `stop` and `wait` as for `bart_machine/3`. Like every
 fit it runs on a dirty CPU scheduler and ends when the caller dies; with `wait => false` it gives a build at once.
+
+A covariate of numbers with the name of a column that the model adds (`treatment`, `propensity_score`; `time`, `num_previous`, `time_since` of the models below) is called `x_<name>` in the
+trees, with a warning by `logger`, whatever `verbose` is. New data keep the name; `interaction_constraints` name the covariate by it, and the added column by its number.
 """.
 -spec bart_machine_causal(table(), [number()], [number()], options()) -> result(wrapper() | build()).
 bart_machine_causal(X, Treatment, Y, Opts) ->
@@ -2560,7 +2585,7 @@ fit_wrapper(X, Opts, W, Added, Responses) ->
                   prior_sd => case maps:get(prior_sd, W) of undefined -> undefined; S -> number(prior_sd, S) end,
                   dispersion_prior => doubles(dispersion_prior, maps:get(dispersion_prior, W))},
     Made = bartmachine_nif:fit_wrapper(length(Added), Columns, N, Responses(N), Options, WOptions, progress_or_background(Opts), caller_flag(), user_flag(Opts)),
-    made(Made, Opts, fun(Ref) -> {bartmachine_wrapper, Ref, maps:get(num_threads, Options)} end).
+    made(Made, Opts, fun(Ref) -> fit_warning(Ref), {bartmachine_wrapper, Ref, maps:get(num_threads, Options)} end).
 
 optional_doubles(_, undefined) -> undefined;
 optional_doubles(Name, Values) -> doubles(Name, Values).
@@ -3115,6 +3140,9 @@ bart_machine_get_sd_posterior(Model, NewData) -> bart_machine_get_sd_posterior(M
 -doc """
 R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise, for every row of `NewData` the list of its draws, whose mean is
 R's `sd_hat`. Only for a model of `bart_machine_extended/3` with `heteroskedastic => true`. Options: `stop`, `verbose`.
+
+This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the responses, so it
+can be far above their variance.
 """.
 -spec bart_machine_get_sd_posterior(extended(), table(), options()) -> result([[float()]]).
 bart_machine_get_sd_posterior(Model, NewData, Opts) ->
@@ -3215,6 +3243,11 @@ The options of `bart_machine_bcf/4` with the engine's defaults: those of `defaul
 `num_samples` (1000) are others here; `num_effect_trees`, `effect_alpha`, `effect_beta` and `effect_k` of the forest of the effect, which is of fewer and
 shallower trees; `propensity` (`undefined`: the scores are estimated by a probit model of the treatment; else one per row); and `overlap_rule`, `overlap_cut`,
 `exclude_flagged` and `conf_level` of the average effects, as in `default_wrapper_options/0`.
+
+`impute` (`true`): missing values of a covariate are imputed: each covariate that has some is predicted from the other covariates by a `bart_machine/3` model of the rows that have it, a
+number by its posterior mean and a factor by its most probable level. Never from the treatment or the response, which would bias the effects. These models also impute new data. The
+uncertainty of the imputed values is not part of that of the effects. With `false`, missing values are an error. The models are not in the file of `bart_machine_save/2`: a model read from
+it needs new data without missing values. (`bart_machine_causal/4` can also let the trees use the missing values: `use_missing_data => true`.)
 """.
 -spec default_bcf_options() -> options().
 default_bcf_options() ->
@@ -3222,7 +3255,8 @@ default_bcf_options() ->
 
 -doc """
 A Bayesian causal forest (Hahn, Murray and Carvalho 2020; R's `bart_machine_bcf()`): Y = mu(x, propensity) + b(x) treatment + noise, with a forest for mu and one
-for the effect b. `Treatment` is 0 or 1 per row, both present, and `Y` numbers. `X` must have no missing values and no column named `propensity`. Options: those
+for the effect b. `Treatment` is 0 or 1 per row, both present, and `Y` numbers. Missing values of `X` are imputed unless `impute => false`. A covariate of numbers
+named `propensity`, as the column that the model adds, is called `x_propensity` in the trees, with a warning; new data keep the name. Options: those
 of `default_bcf_options/0`, `progress`, `stop`, `verbose` (R's messages, off by default) and `wait` (`false` gives a build at once, as for `bart_machine/3`).
 """.
 -spec bart_machine_bcf(table(), [0 | 1], [number()], options()) -> result(bcf() | build()).
@@ -3237,12 +3271,12 @@ bart_machine_bcf(X, Treatment, Y, Opts) ->
         lists:member(maps:get(overlap_rule, All), [sd, chisq]) orelse invalid("overlap_rule must be sd or chisq"),
         Options = maps:merge(engine_options(All, Names, false, []), #{
             num_effect_trees => int(num_effect_trees, maps:get(num_effect_trees, All)), effect_alpha => Number(effect_alpha), effect_beta => Number(effect_beta),
-            effect_k => Number(effect_k), overlap_rule => maps:get(overlap_rule, All), exclude_flagged => flag(exclude_flagged, All, false),
+            effect_k => Number(effect_k), overlap_rule => maps:get(overlap_rule, All), exclude_flagged => flag(exclude_flagged, All, false), impute => flag(impute, All, true),
             conf_level => Number(conf_level), overlap_cut => case maps:get(overlap_cut, All) of undefined -> undefined; Cut -> number(overlap_cut, Cut) end,
             propensity_scores => case maps:get(propensity, All) of undefined -> undefined; S -> rows_of(propensity, S, N) end}),
         verbose(Opts) andalso message(bartmachine_nif:bcf_fit_messages(maps:get(propensity, All) =/= undefined)),
         Made = bartmachine_nif:fit_bcf(Columns, N, rows_of(treatment, Treatment, N), rows_of(y, Y, N), Options, progress_or_background(Opts), caller_flag(), user_flag(Opts)),
-        made(Made, Opts, fun(Ref) -> {bartmachine_bcf, Ref, maps:get(num_threads, Options)} end)
+        made(Made, Opts, fun(Ref) -> fit_warning(Ref), {bartmachine_bcf, Ref, maps:get(num_threads, Options)} end)
     end).
 
 -doc """
@@ -3265,7 +3299,8 @@ bcf_fit_results(M) -> guarded(fun() -> bcf_call(M, fit_results, #{}) end).
 -doc """
 R's `bcf_effects()`: the effects at the rows of `X`, with the names of a causal model (`predict/3`): `cate_draws` (a row per row, of the draws), `cate_mean`, `cate_sd`,
 `cate_lower`, `cate_upper`, `mu_0`, `mu_1`, `sd_0`, `sd_1`, and `ate_draws`, the draws of their mean over the rows. Options: `propensity` (the rows', if the
-model was given scores), `conf_level` (0.95), `stop`, `verbose`.
+model was given scores), `conf_level` (0.95), `stop`, `verbose`. Missing values are imputed by the models of the fit (`impute` of `default_bcf_options/0`); an error for a covariate that
+had none there, and for a model read from a file.
 """.
 -spec bcf_effects(bcf(), table(), options()) -> result(results()).
 bcf_effects(M, X, Opts) ->
@@ -3453,6 +3488,10 @@ again, and its tables as maps of columns by R's names, which are themselves tabl
 - of others `pit`, the probability integral transform of every response, uniform for a calibrated model, `histogram` (`from`, `to`, `density`, `lower`, `upper`) and `coverage`
   (`level`, `coverage`, `lower`, `upper`), the share of the responses in the prediction intervals of the levels 0.01 to 0.99;
 - `folds`, the fold of every training row, from 1, unless there are new data; and `figure`, R's plot, for `figure_png/2`, unless `plot` is `false`.
+
+A check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow
+for large ones can pass it. If the noise may grow with the prediction, also compute the coverage on held-out records by the size
+of the prediction (by quarters of the predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
 """.
 -spec check_calibration(model() | multiclass() | extended() | wrapper(), table() | undefined, options()) -> result(map()).
 check_calibration(Model, Training, Opts) ->

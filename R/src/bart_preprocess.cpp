@@ -77,13 +77,22 @@ ModelMatrix model_matrix(const std::vector<DataColumn>& columns, int n, bool mis
       asked_for[name]++;
     }
   }
+  std::unordered_map<std::string, int> numbers;  // how often each name is that of a column of numbers
+  for (const Source& s : sources) {
+    numbers[s.name]++;
+  }
   for (const DataColumn& c : columns) {
     if (c.is_factor) {
       const int num_levels = static_cast<int>(c.levels.size());
       int orders = num_levels > 2 ? factor_orders : 0;
       if (features != nullptr) {  // as in the training data
+        const auto has_order = [&](int order) {  // a column of numbers can have the name of an order
+          const std::string name = name_of_order(c, order);
+          const auto asked = asked_for.find(name), number = numbers.find(name);
+          return asked != asked_for.end() && asked->second > (number == numbers.end() ? 0 : number->second);
+        };
         orders = 0;
-        while (asked_for.count(name_of_order(c, orders + 1)) > 0) {
+        while (has_order(orders + 1)) {
           orders++;
         }
       }
@@ -173,6 +182,54 @@ ModelMatrix model_matrix(const std::vector<DataColumn>& columns, int n, bool mis
     for (int i = 0; i < n; i++) {
       const double v = wanted[j]->value(i);
       col[i] = wanted[j]->missing_indicator ? (std::isnan(v) ? 1 : 0) : v;
+    }
+  }
+  return out;
+}
+
+namespace {
+
+std::string name_beside(const std::string& name, const std::vector<DataColumn>& columns) {
+  std::string out = name;
+  do {
+    out = "x_" + out;
+  } while (std::any_of(columns.begin(), columns.end(), [&](const DataColumn& c) { return c.name == out; }));
+  return out;
+}
+
+bool has(const std::vector<std::string>& names, const std::string& name) { return std::find(names.begin(), names.end(), name) != names.end(); }
+
+}  // namespace
+
+std::vector<DataColumn> beside_added_columns(std::vector<DataColumn> columns, const std::vector<std::string>& reserved) {
+  const std::vector<DataColumn> given = columns;
+  for (DataColumn& c : columns) {
+    if (!c.is_factor && has(reserved, c.name)) {
+      c.name = name_beside(c.name, given);
+    }
+  }
+  return columns;
+}
+
+std::vector<DataColumn> beside_added_columns_as_in(std::vector<DataColumn> columns, const std::vector<std::string>& features) {
+  const std::vector<DataColumn> given = columns;
+  for (DataColumn& c : columns) {
+    if (!c.is_factor && !has(features, c.name)) {
+      const std::string name = name_beside(c.name, given);
+      if (has(features, name)) {
+        c.name = name;
+      }
+    }
+  }
+  return columns;
+}
+
+std::string renamed_columns_warning(const std::vector<DataColumn>& columns, const std::vector<DataColumn>& renamed) {
+  std::string out;
+  for (std::size_t j = 0; j < columns.size(); j++) {
+    if (columns[j].name != renamed[j].name) {
+      out += (out.empty() ? "" : "\n") + ("The model adds a column \"" + columns[j].name + "\" of its own, so the covariate \"" + columns[j].name + "\" is called \"" + renamed[j].name +
+                                         "\" in the model (its trees and variable importances). New data keep the name \"" + columns[j].name + "\".");
     }
   }
   return out;

@@ -138,7 +138,10 @@ stored_bcf = function(object){
 		forests$propensity = stored_forest(list(forest = pm$fit$forest, kept_sigsqs = double(0), num_chains = bart_machine_get_num_chains(pm),
 			seed = pm$engine_settings$seed), pm$training_data_features_with_missing_features)
 	}
-	covariates = without_columns(object$X, "propensity")
+	covariates = as_given(object$X, -ncol(object$X)) #without the propensity
+	if (!is.null(object$covariate_names)){
+		names(covariates) = object$covariate_names #as the user has them
+	}
 	list(kind = MODEL_KINDS[["bcf"]], use_missing_data = FALSE, missing_indicators = FALSE, columns = stored_columns(covariates), forests = forests,
 		numbers = c(augmented_numbers(object$fit$augmented), list(num_units = bcf_count(object, "units"), num_treated = bcf_count(object, "treated"),
 			ate_draws = as.numeric(object$ate_draws), num_effect_trees = as.numeric(object$num_effect_trees))),
@@ -153,11 +156,14 @@ forest_num_chains = function(object){
 loaded_bcf = function(model){
 	numbers = model$numbers
 	X = stored_X(model$columns)
+	covariate_names = names(X)
+	names(X) = names_beside_added(names(X), !vapply(X, is.factor, NA), features = setdiff(model$texts$features, "propensity")) #which is the column that the model adds
 	X$propensity = numeric(0)
 	propensity_model = NULL
 	if (!is.null(model$forests$propensity)){
 		propensity = model
 		propensity$forests = list(model = model$forests$propensity)
+		propensity$columns = Map(function(column, name) replace(column, "name", name), model$columns, names(X)[seq_along(covariate_names)])
 		propensity_model = loaded_bart_machine(propensity, c("1", "0"), 0.5)
 	}
 	mu = model$forests$mu
@@ -168,7 +174,7 @@ loaded_bcf = function(model){
 		engine_settings = list(num_chains = mu$num_chains, seed = mu$seed, num_trees = mu$fit$forest$num_trees), X = X,
 		propensity_model = propensity_model, training_data_features = model$texts$features, use_missing_data = FALSE,
 		use_missing_data_dummies_as_covars = FALSE, num_trees = mu$fit$forest$num_trees, num_effect_trees = as.integer(numbers$num_effect_trees),
-		num_units = as.integer(numbers$num_units), num_treated = as.integer(numbers$num_treated), ate_draws = numbers$ate_draws, loaded = TRUE),
+		num_units = as.integer(numbers$num_units), num_treated = as.integer(numbers$num_treated), ate_draws = numbers$ate_draws, covariate_names = covariate_names, loaded = TRUE),
 		class = "bartMachineBCF")
 }
 
@@ -177,14 +183,15 @@ loaded_bcf = function(model){
 ##the propensity model, if the propensities were estimated. Made through the engine's model file, so that both hold the same.
 export_list_bcf = function(object){
 	model = bart_model_load_cpp(bart_model_save_cpp(stored_bcf(object), 2L))
-	model$columns = c(model$columns, list(list(name = "propensity", is_factor = FALSE, levels = NULL)))
+	model$columns = Map(function(column, name) replace(column, "name", name), model$columns, names(object$X)[-ncol(object$X)])
+	model$columns = c(unname(model$columns), list(list(name = "propensity", is_factor = FALSE, levels = NULL)))
 	exported = exported_of_file(model, model$forests$mu, c("1", "0"), 0.5, "regression")
 	exported$format_version = 2L
 	exported$written_by = list(package = "bartMachine", version = as.character(utils::packageVersion("bartMachine")), R_version = R.version.string,
 		date = format(Sys.time(), "%Y-%m-%d %H:%M:%S", tz = "UTC", usetz = TRUE))
 	exported$additions = list(
 		description = list(bcf = TRUE, num_effect_trees = as.integer(object$num_effect_trees), num_units = bcf_count(object, "units"),
-			num_treated = bcf_count(object, "treated")),
+			num_treated = bcf_count(object, "treated"), covariate_names = object$covariate_names),
 		fit = object$fit$augmented,
 		second_trees = second_trees_component(object$fit$second_forest),
 		propensity_model = if (!is.null(object$propensity_model)) export_list(object$propensity_model),
@@ -214,7 +221,7 @@ import_bcf = function(exported){
 		X = mu$X, propensity_model = if (!is.null(a$propensity_model)) bart_machine_import(a$propensity_model), training_data_features = mu$training_data_features,
 		use_missing_data = FALSE, use_missing_data_dummies_as_covars = FALSE, num_trees = as.integer(exported$model$num_trees),
 		num_effect_trees = as.integer(a$description$num_effect_trees), num_units = as.integer(a$description$num_units),
-		num_treated = as.integer(a$description$num_treated), ate_draws = a$ate_draws, imported = TRUE), class = "bartMachineBCF")
+		num_treated = as.integer(a$description$num_treated), ate_draws = a$ate_draws, covariate_names = a$description$covariate_names, imported = TRUE), class = "bartMachineBCF")
 }
 
 ##private: the number of training units or of treated ones of a Bayesian causal forest, fitted or read from a file

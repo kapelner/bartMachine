@@ -58,7 +58,7 @@ Where a procedure selects nothing in a fold, the mean of the fold's training res
 shares of the levels). The \code{linear_covariates} and \code{random_intercepts} of an ordinal model are kept in every model, also in that of a procedure that selects nothing.
 
 The cutoffs are those of \code{\link{var_selection_by_permute}}, so with \code{num_permutations} below \code{1 / alpha - 1} (19 for
-\code{alpha = 0.05}) no variable can be selected, and there is a warning.
+\code{alpha = 0.05}) no variable can be selected, and there is a warning. A variable that is not selected can matter (see there).
 }
 \note{
 This function can have substantial run-time. Both regression and classification models are supported.

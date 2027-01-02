@@ -9,6 +9,9 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
   posterior draws of a row, for `predict`, `bart_predict_for_test_data` and `k_fold_cv`, whose errors are then those of these predictions. Use the median for a
   model of log(y) with heteroskedastic noise, of which a few extreme draws can make the mean far too large, which R's
   warning says with `verbose`.
+- `bart_machine_bcf` imputes missing values of the covariates, also in `predict`, from the other covariates, as in R; `noimpute` makes them an error.
+- A covariate of numbers with the name of a column that the model adds (`time`, `treatment`, `propensity`, ...) is called `x_<name>` in the trees, with a warning, as in R. In
+  `interaction_constraints()` such a name is the covariate; the added column is given by its number.
 - Models built in the background, R's `wait = FALSE`: with the option `nowait` every command that builds a model returns at once, also of three or more classes, `bart_machine_cv` and the models of causal
   effects, survival, competing risks, recurrent events, hurdle models and counts. `bart_machine_progress` shows how far the model is and how well its chains agree so far (`r(convergence)`,
   `r(sampling_error)`; not with `noconvergence`), `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` waits for it, makes it the current model and posts in `e()` what its

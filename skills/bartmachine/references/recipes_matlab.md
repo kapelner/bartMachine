@@ -69,9 +69,17 @@ disp(search.CvStats)                                                         % t
 assert(tuned.NumTrees == search.CvStats.num_trees(1))                        % tuned is a model of all rows, like any other
 [~, search] = bartmachine.bartMachineCV(Xtr, y(train), 'NumTreesCvs', [20 50], 'KCvs', [2 5], 'KFolds', 3, 'Search', 'random', 'SearchBudget', 4, 'Seed', 1);
 disp(search.CvTrials.oos_error')                                             % also 'halving' and 'bayesopt'
+% choose by the whole predictive distribution, not by the mean alone: is the noise constant (heteroskedastic), and should k be drawn with the trees (sample_k)?
+[~, search] = bartmachine.bartMachineCV(Xtr, y(train), 'NumTreesCvs', 20, 'KCvs', 2, 'NuQCvs', [3 0.9], 'SampleKCvs', [false true], ...
+    'HeteroskedasticCvs', [false true], 'LossFunction', 'log_density', 'KFolds', 3, 'Seed', 1);
+disp(search.CvStats)                                                         % for prediction intervals: its RMSE can be worse
 ```
 
 ## 4. Which predictors matter
+
+Three questions. What do the trees split on most: `investigateVarImportance`, shares and no test, in which a factor's share is spread over its dummies. Which few predictors stand out from noise:
+`varSelectionByPermute`, a strict rule, so that *not selected does not mean unimportant*. Does this column matter, given the others: `covImportanceTest`, which permutes a factor as a whole. Use the last before
+you drop a column or say that it has no effect, and compare the held-out error without it.
 
 ```matlab
 importance = bartmachine.investigateVarImportance(Xtr, y(train), 'NumReplicates', 5, 'Seed', 1);      % R's investigate_var_importance
@@ -149,6 +157,8 @@ causal = bartmachine.bartMachineCausal(X, z, observed, 'Seed', 1, 'NumTrees', 50
 disp(estimates(causal))                                                      % ATE, ATT, ATC: estimate, sd, lower, upper, n
 effects = predict(causal, Xte);
 assert(numel(effects.cate_mean) == numel(test))
+% many covariates of which few matter, numeric response, not a randomized trial: the sparse prior, but not for the treatment
+disp(estimates(bartmachine.bartMachineCausal(X, z, observed, 'SparseCovariatesOnly', true, 'Seed', 1, 'NumTrees', 50)))
 ```
 
 ## 10. Survival, competing risks and recurrent events
@@ -183,15 +193,21 @@ assert(all(h.prob_zero >= 0 & h.prob_zero <= 1))
 
 R's `linear_covariates`, `random_intercepts`, `censored` / `y_upper` and `heteroskedastic` of `bartMachine()`, which can be combined, and its ordered factors:
 
+`pdPlot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `interactionInvestigator` don't take these options either: use models without them there.
+Whether the noise varies: compare both models by `HeteroskedasticCvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
+Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
+
 ```matlab
 grouped = bartmachine.bartMachineExtended(Xtr, y(train), 'LinearCovariates', 'x2', 'RandomIntercepts', 'g', 'Seed', 1, 'NumTrees', 50);
 part = getLinearPart(grouped);
 fprintf('coefficient of x2: %.2f\n', mean(part.beta));                         % also random_intercepts and tau_sq
 r = predict(grouped, Xte);                                                    % mean, lower, upper, prediction_lower, prediction_upper, sd_mean
 assert(all(r.prediction_lower <= r.lower))
-aft = bartmachine.bartMachineExtended(X, log(observedTime), 'Censored', event == 0, 'Seed', 1, 'NumTrees', 50);      % an accelerated failure time model
+aft = bartmachine.bartMachineExtended(X, log(observedTime), 'Censored', event == 0, 'Seed', 1, 'NumTrees', 50);      % an accelerated failure time model; 'YUpper' for intervals
 curves = bartMachineAftSurvival(aft, Xte, [5 10 20]);
 assert(isequal(size(curves.survival_mean), [3 numel(test)]))
+noisy = bartmachine.bartMachineExtended(Xtr, y(train), 'Heteroskedastic', true, 'Seed', 1, 'NumTrees', 50);      % 'VariancePriorSd', 0.75 (default 1.5) lets the noise vary less
+disp(mean(bartMachineGetSdPosterior(noisy, rows(Xte, 1:3)), 2)')                % the noise's standard deviation at each row (from rows x draws)
 free = bartmachine.bartMachine(Xtr, y(train), 'NonparametricErrors', true, 'Seed', 1, 'NumTrees', 50);     % errors of any distribution, the same at every x
 e = getErrorDensity(free);                                                    % e.density at e.grid; the prediction intervals are of the same mixture
 assert(numel(e.density) == 201)
@@ -199,7 +215,8 @@ ordered = bartmachine.bartMachineOrdinal(Xtr, three(train), 'Levels', {'low', 'm
 r = predict(ordered, Xte);
 assert(all(abs(sum(r.class_probs, 2) - 1) < 1e-9) && size(getCutpoints(ordered), 2) == 2)
 q90 = bartmachine.bartMachine(Xtr, y(train), 'Quantile', 0.9, 'Seed', 1, 'NumTrees', 50);      % the 0.9 quantile of y instead of its mean; K is 5 by default here
-tested = bartPredictForTestData(q90, Xte, y(test));                           % check_loss instead of rmse; no prediction intervals
+tested = bartPredictForTestData(q90, Xte, y(test));                           % check_loss instead of rmse; no prediction intervals:
+% models of two quantiles give an interval for a new y, but check its coverage on held-out rows: with few rows it can be well below
 assert(tested.check_loss > 0)
 ```
 
@@ -222,9 +239,12 @@ c = predict(counts, Xte, 'Exposure', 10);                      % of a new count 
 assert(all(c.pi_lower <= c.mean & c.mean <= c.pi_upper))
 ```
 
-## 15. Checking a fitted model
+## 15. Checking a model before its numbers are reported
 
 R's checks of 2.4.0. `X` is the training data, which a model does not keep; with `'NewData'` and `'NewY'` it is not needed.
+
+A passed `checkCalibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
+coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`'Heteroskedastic', true`, recipe 12).
 
 ```matlab
 model = bartmachine.bartMachine(Xtr, y(train), 'Seed', 1, 'NumTrees', 50);
@@ -234,7 +254,12 @@ density = logPredictiveDensity(model, 'NewData', Xte, 'NewY', y(test));      % t
 disp(density.Table.log_density)
 simulated = checkPosteriorPredictive(model, Xtr, 'Statistics', struct('top', 'max', 'range', @(v) max(v) - min(v)), 'Seed', 1, 'Plot', false);
 assert(isequal(simulated.Table.statistic, {'top'; 'range'}))
-disp(checkSystematicErrorRegions(model, Xtr, 'Seed', 1, 'Plot', false))      % where the model errs in one direction
+regions = checkSystematicErrorRegions(model, Xtr, 'Seed', 1, 'Plot', false);
+disp(regions)                                                                % where the model errs in one direction
+[~, lowestFirst] = sort(y(train) - regions.Errors(:));                       % by the predictions of the folds, which are those of the calibration (the same seed)
+inside = abs(calibration.Pit(lowestFirst) - 0.5) <= 0.45;                    % the share of y inside its 90% interval, by quarter of the prediction, from the lowest:
+ends = round((0:4) * numel(inside) / 4);
+for q = 1:4, fprintf('%.2f ', mean(inside(ends(q) + 1:ends(q + 1)))); end, fprintf('\n');
 new = checkExtrapolation(model, Xtr, Xte, 'Plot', false);                    % new rows unlike the training data
 assert(numel(new.Table.flagged) == numel(test))
 disp(checkCausalAssumptions(causal, X, 'Seed', 1, 'Plot', false))            % overlap, balance, sensitivity
@@ -259,4 +284,90 @@ fprintf('%.4f done, sampling error %.4f\n', p.Progress, p.SamplingError);
 bartMachineStop(build);                                                      % enough; leave it out for all draws
 early = bartMachineWait(build);                                              % waits for the end, and gives the model
 assert(early.NumSamples > 0 && early.NumSamples < 1000000 && numel(predict(early, Xte)) == numel(test))
+```
+
+## 17. Missing predictor values: no imputation needed
+
+Don't impute and don't drop rows: a split sends missing values to one side, or splits on whether a value is missing. Without `'UseMissingData'` a missing value is an error, but in
+`bartMachineBcf`, which has no such option and predicts missing covariates from the others by default.
+`'MissingIndicators'` adds a column per predictor with missing values, for when being missing may itself say something about the response.
+
+```matlab
+Xmissing = X;
+Xmissing.x1(rand(n, 1) < 0.2) = NaN;                                          % in a factor '' is missing
+ofMissing = bartmachine.bartMachine(rows(Xmissing, train), y(train), 'UseMissingData', true, 'MissingIndicators', true, 'Seed', 1, 'NumTrees', 50);
+disp(ofMissing.Features)                                                      % M_x1 is the indicator
+assert(all(isfinite(predict(ofMissing, rows(Xmissing, test)))))               % new data may have missing values too
+```
+
+## 18. A positive response with multiplicative effects: a model of its logarithm
+
+For prices, costs or durations, where effects and noise are percentages. `'ResponseTransform', 'log'` models `log(y)`, and predictions and intervals are of `y` itself: don't take
+`exp` of them, and don't model `log(y)` yourself and take `exp` of the prediction, which is no mean of `y`. Where effects add up it predicts worse, so compare.
+
+```matlab
+price = exp(1 + 2 * X.x1 + X.x2 + 0.3 * randn(n, 1));
+ofLog = bartmachine.bartMachine(Xtr, price(train), 'ResponseTransform', 'log', 'Seed', 1, 'NumTrees', 50);
+r = predict(ofLog, Xte);                                                      % mean (of price, not of its logarithm), lower, upper, prediction_lower, ...
+assert(all(r.mean > 0) && all(r.prediction_lower > 0))
+for transform = {'log', 'none'}                                               % both errors are on the scale of price
+    cv = bartmachine.kFoldCv(X, price, [], 'KFolds', 3, 'ResponseTransform', transform{1}, 'Seed', 1, 'NumTrees', 50);
+    fprintf('%s: %.2f\n', transform{1}, cv.rmse);
+end
+r = predict(ofLog, Xte, 'SummarizePosteriorVia', 'median');   % in r.y_hat
+% with 'Heteroskedastic', true as well always take the median of the draws, also in kFoldCv and bartPredictForTestData: a few extreme draws can make the mean far too large
+```
+
+## 19. Interactions, constraints on them, and whether a linear model is enough
+
+Constraints and weights are for what you know before you see the data (an additive model, a predictor that must not interact), not for what a first fit suggested.
+
+```matlab
+pairs = bartmachine.interactionInvestigator(Xtr, y(train), 'NumReplicates', 3, 'Seed', 1);
+[~, top] = max(pairs.Mean(:));                                                % Mean: features x features, the upper triangle
+[i, j] = ind2sub(size(pairs.Mean), top);
+fprintf('split on together most often: %s %s\n', pairs.Features{i}, pairs.Features{j});      % counts, no test; bartmachine.plot(pairs) draws them
+% x1 and x2 may interact, the others only add up; a group per column gives an additive model
+constrained = bartmachine.bartMachine(Xtr, y(train), 'InteractionConstraints', {{'x1', 'x2'}, {'x3'}, {'g'}}, 'Seed', 1, 'NumTrees', 50);
+% prior weights of the predictors in the splits, one per column of the data; the dummies of a factor share its weight (in R: one per dummy). By default
+% the data change them ('Sparse', true); 'Sparse', false keeps them as they are
+weighted = bartmachine.bartMachine(Xtr, y(train), 'CovPriorVec', [3 3 1 1], 'Sparse', false, 'Seed', 1, 'NumTrees', 50);
+a = bartPredictForTestData(constrained, Xte, y(test));
+b = bartPredictForTestData(weighted, Xte, y(test));
+fprintf('test RMSE %.2f and %.2f\n', a.rmse, b.rmse);
+linear = bartmachine.linearityTest(Xtr, y(train), 'NumPermutations', 20, 'Seed', 1);
+disp(linear.PValue)                                                           % small: y depends on X in a way that a linear model misses. Large: a linear model may do
+assert(linear.PValue > 0 && linear.PValue <= 1)
+```
+
+## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+
+The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
+
+```matlab
+draws = bartMachineGetPosterior(model, Xte);                                  % rows x draws of f(x)
+difference = sort(draws(1, :) - draws(2, :));
+disp(difference(round([0.025 0.975] * numel(difference))))                    % a credible interval of f(row 1) - f(row 2)
+disp(mean(difference > 0))                                                    % the posterior probability that f(row 1) is the larger
+several = bartmachine.bartMachineArr(Xtr, y(train), 3, 'Seed', 1, 'NumTrees', 50);      % 3 models of the same data: predictions that depend less on the seed
+averaged = bartmachine.predictBartMachineArr(several, Xte);                   % for intervals use 'NumChains', 4 instead: more draws of one model
+weights = getProjectionWeights(model, Xtr, rows(Xte, 1:3));                   % new rows x training rows: how much each training row counts in a prediction
+[~, order] = sort(weights(1, :), 'descend');
+disp(order(1:5))                                                              % the training rows that the prediction of the first row leans on most
+assert(size(draws, 1) == numel(test) && numel(averaged) == numel(test) && isequal(size(weights), [3 numel(train)]))
+```
+
+## 21. Predicting on a GPU
+
+Only for predictions (also draws and credible intervals) of many rows: below 1,000 the CPU does it, and models are always fitted on the CPU. It needs a library that is not part of the
+package: `gpu/README.md` of the repository says how to build it, and the environment variable `BARTMACHINE_GPU_LIBRARY` is its path, set before the program starts. Whenever the GPU
+cannot be used, the CPU predicts and no error says so: look at the status.
+
+```matlab
+bartmachine.setBartMachineGpu('auto');                                        % or 'nvidia', 'amd', 'intel', 'apple'; for all models of the session
+disp(bartmachine.bartMachineGpuDevices())                                     % the GPUs found: empty without the library
+yhatGpu = predict(model, Xte);
+disp(bartmachine.bartMachineGpuStatus())                                      % the GPU that the last prediction used, or 'CPU' and why: no library, no GPU, too few rows ...
+bartmachine.setBartMachineGpu('off');                                         % the default
+assert(max(abs(yhatGpu - predict(model, Xte))) < 1e-4)
 ```

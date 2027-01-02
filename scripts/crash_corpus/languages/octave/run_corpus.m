@@ -9,8 +9,9 @@ starts = find(strncmp(lines, sprintf('case\t'), 5));
 ends = [starts(2:end) - 1, numel(lines)];
 loaded = '';
 for i = 1:numel(starts)
+    head = fieldsOf(lines{starts(i)});
+    if str2double(head{2}) < first, continue, end
     c = readCase(lines(starts(i):ends(i)));
-    if str2double(c.id) < first, continue, end
     if ~strcmp(loaded, c.dataset)
         data = readLines(fullfile(corpus, 'data', [c.dataset '.txt']));
         [X, ~] = readTable(data, 2);
@@ -57,8 +58,8 @@ value = [];
 try
     value = action();
     ok = true;
-catch e   % the package's own errors have identifiers that start with bartmachine; a crash ends the process
-    if strncmp(e.identifier, 'bartmachine:', 12) && ~strcmp(e.identifier, 'bartmachine:internal')
+catch e   % the package's own errors have identifiers that start with bartmachine (one about an unknown argument is the runner's); a crash ends the process
+    if strncmp(e.identifier, 'bartmachine:', 12) && ~strcmp(e.identifier, 'bartmachine:internal') && ~strncmp(e.message, 'there is no option', 18)
         say(out, what, 'refused', e.message);
     else
         say(out, what, 'error', [e.identifier ': ' e.message]);

@@ -59,7 +59,8 @@ classdef BcfModel < bartmachine.CheckedModel
         function r = bcfEffects(obj, X, varargin)
             %BCFEFFECTS R's bcf_effects(): the effects at the rows of X, with the names of a model of bartmachine.bartMachineCausal: cate_draws (rows x draws), cate_mean, cate_sd, cate_lower,
             %   cate_upper, mu_0, mu_1, sd_0, sd_1; and ate_draws, the draws of the mean effect over the rows. 'Propensity': the scores of the rows, which a
-            %   model that was given its scores needs. 'ConfLevel' (0.95), 'NumThreads', 'Verbose'.
+            %   model that was given its scores needs. 'ConfLevel' (0.95), 'NumThreads', 'Verbose'. Missing values are imputed by the models of the fit ('Impute' of
+            %   bartmachine.bartMachineBcf); an error for a covariate that had none there, and for a model read from a file.
             call = bartmachine.internal.ownOptions(varargin, struct('Propensity', [], 'ConfLevel', 0.95, 'NumThreads', [], 'Verbose', false));
             data = bartmachine.internal.newData(obj.Id, X, obj.Info, call.Verbose);
             r = bartmachine.internal.bartmex('beffects', obj.Id, data, double(call.Propensity(:)), double(call.ConfLevel), call.NumThreads);

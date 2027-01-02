@@ -148,7 +148,7 @@ IndependenceTest group_test(const std::vector<double>& residuals, const std::vec
   }
   const double msb = ssb / (occupied - 1), msw = (sst - ssb) / (n - occupied), n0 = (n - sum_sq_sizes / n) / (occupied - 1);
   out.statistic = (msb - msw) / (msb + (n0 - 1) * msw);
-  const double slack = 1e-12 * std::max(1.0, sst);
+  const double slack = 1e-12 * sst;
   Rng rng(seed);
   std::vector<double> shuffled = residuals;
   int at_least = 0;
@@ -226,7 +226,7 @@ IndependenceTest morans_i(const std::vector<double>& residuals, const double* co
   const double scale = static_cast<double>(n) / (2.0 * edges.size()) * 2.0 / ss;  // (n / W) / sum z^2, with W = 2 * edges and 2 per edge
   const double observed = edge_cross_products(z, edges);
   out.statistic = scale * observed;
-  const double slack = 1e-12 * std::max(1.0, ss);
+  const double slack = 1e-12 * ss;
   Rng rng(seed);
   int at_least = 0;
   for (int b = 0; b < num_permutations; b++) {

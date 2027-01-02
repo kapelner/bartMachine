@@ -12,6 +12,10 @@ The first release, with the engine of bartMachine 2.4 and its model file. Versio
   posterior draws of a row, for `predict`, `bartPredictForTestData` and `Bart.kFoldCv`, whose errors are then those of these predictions. Use the median for a
   model of log(y) with heteroskedastic noise, of which a few extreme draws can make the mean far too large: `unreliable_means` of the results counts the rows where they
   do, and with `RunOptions.withVerbose` R's warning says so.
+- `Bart.bartMachineBcf` takes missing values of the covariates: each covariate that has some is predicted from the other covariates, never from the treatment or the response, by a model of its
+  own, also in new data. With `BcfOptions.Builder.impute` false they are an error. A loaded model has not these models and needs new data without missing values.
+- A numeric covariate with the name of a column that the model adds (`time`, `num_previous`, `time_since`, `treatment`, `propensity_score`, and `propensity` of a causal forest) is no longer an
+  error: it is called `x_<name>` in the trees and variable importances, with a warning on the standard error. The data, also new data, keep the name.
 - Models built in the background, R's `wait = FALSE`: `Bart.bartMachineNoWait` and such a method for every other kind of model and the cross-validations
   (`bartMachineMulticlassNoWait`, `bartMachineCausalNoWait`, `bartMachineCVNoWait`, ...) return a `BartMachineBuild` at once. Its `bartMachineProgress` tells how far it is and,
   for plain, extended and ordinal models, how well the chains agree so far (`convergence()`, `samplingError()`); `bartMachineStop` ends it early with the draws that there are, and

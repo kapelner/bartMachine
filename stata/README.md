@@ -99,13 +99,17 @@ The commands have the names of R's functions, without a prefix; the one that fit
 | `bart_machine_hurdle depvar covariates` | a two-part model of a response with zeros (R's `bart_machine_hurdle()`); `predict`: `mean`, `credible`, `prediction`, `probzero`, `positive` |
 | `bart_machine_count depvar covariates, exposure() family()` | Poisson and negative binomial counts (R's `bart_machine_count()`); `predict`: `mean`, `credible`, `prediction`, `probzero`, `draws`, with `exposure()` |
 | `bart_machine_recurrent timevar eventvar covariates, id()` | recurrent events (R's `bart_machine_recurrent()`), an observation per event and one at the end of the follow-up; `predict`: `expected`, `credible`; `bartmachine_records` writes the intensities by subject and time |
-| `bart_machine_bcf depvar treatvar covariates` | Bayesian causal forests (R's `bart_machine_bcf()`): `e(estimates)`; `predict` as after `bart_machine_causal` |
+| `bart_machine_bcf depvar treatvar covariates` | Bayesian causal forests (R's `bart_machine_bcf()`), which impute missing covariates (not with `noimpute`): `e(estimates)`; `predict` as after `bart_machine_causal` |
 | `bart_machine depvar predictors, linear_covariates() random_intercepts() censored() y_upper() heteroskedastic ordinal` | a linear part, random intercepts, censored and ordinal responses, unequal variances; `predict` also has `sd` and, for an ordinal response, a probability per category |
 | `bart_machine depvar predictors, quantile(p) linear_covariates() random_intercepts()` | a regression of the `p` quantile of the response instead of its mean; `predict` and `credible` are of it, there are no prediction intervals, and `bart_predict_for_test_data` and `k_fold_cv` give the check loss |
 | `bart_machine_cv depvar predictors, ordinal` | an ordinal model tuned by the ranked probability score; `k_fold_cv`, `cov_importance_test`, `pd_plot`, the importance and the selection commands work after it |
 | `bartmachine_curves` | survival curves, cumulative incidences, median and restricted mean survival times, after `bart_machine_survival` and `bart_machine_competing_risks` |
 | `bart_machine_aft_survival, times()` | survival curves of a censored model (R's `bart_machine_aft_survival()`) |
 | `bart_machine_hazard_ratio, over(varname)` | the hazard ratio of two sets of observations after `bart_machine_survival` and `bart_machine_competing_risks` (R's `bart_machine_hazard_ratio()`) |
+
+A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
+predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
 
 The guide is the help file, `help bartmachine` ([bartmachine.sthlp](bartmachine.sthlp)): the commands, a worked regression with
 intervals and checks of convergence, classification, missing values, importance and selection, cross-validation, partial dependence, saving and
@@ -138,7 +142,7 @@ lets the plugin fill them. [plugin/host.hpp](plugin/host.hpp) describes the call
 - **The Break key** ends every call of the engine within a fraction of a second, with return code 1.
 - **Factors**: the levels are texts, the value labels of a variable where it has them, else its numbers without trailing zeros, else its strings.
   They are sorted by their bytes, as in every language of bartMachine.
-- **Missing values**: `.`, `.a` to `.z` and the empty string. They are an error without `use_missing_data`; with it the trees split on them.
+- **Missing values**: `.`, `.a` to `.z` and the empty string. They are an error without `use_missing_data`; with it the trees split on them. `bart_machine_bcf` imputes them.
 - **Model files** are the engine's. They hold the names of the classes. The values that value labels stand for and the roles of the Stata variables, which the format does
   not hold, are in a small JSON file beside the model, `<file>.json`. Other languages read the model file and ignore the JSON file;
   `bart_machine_load` reads a model of another language with `depvar()`, and with `classes()` if the names of its classes are not numbers.

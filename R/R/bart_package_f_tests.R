@@ -30,6 +30,10 @@
 #' For an ordinal model, \code{covariates} can also name \code{linear_covariates} and the column of the \code{random_intercepts}. The rows of the latter are permuted as
 #' those of a covariate, which tests whether the groups matter given the other covariates. Without \code{covariates} the response is permuted against
 #' everything, the groups included.
+#'
+#' This is the test for whether a column matters given the others. The \eqn{p}-value does not say how much it matters: for that, compare the error of
+#' \code{\link{k_fold_cv}} with and without the column. \code{\link{var_selection_by_permute}} asks another question, and can leave out a column whose
+#' test rejects.
 #' @param bart_machine An object of class ``bart_machine''.
 #' @param covariates A vector of names of covariates of interest to be tested for having an effect on the response. A value of NULL
 #'   indicates an omnibus test for all covariates having an effect on the response. If the name of a covariate is a factor,
@@ -66,7 +70,7 @@
 #' \doi{10.2202/1544-6115.1585}
 #'
 #' @seealso
-#' \code{\link{bartMachine_multiclass}}
+#' \code{\link{var_selection_by_permute}}, \code{\link{investigate_var_importance}}, \code{\link{bartMachine_multiclass}}
 #'
 #' @author
 #' Adam Kapelner
@@ -120,6 +124,7 @@ importance_test_of = function(bart_machine, covariates, num_permutations, plot, 
 	stop_if_sampler_additions(bart_machine, "cov_importance_test", ordinal_ok = TRUE)
 	is_ordinal = bart_machine$pred_type == "ordinal"
 	need_training_data(bart_machine, "cov_importance_test()")
+	if (!is_ordinal) need_in_sample_fit(bart_machine, "cov_importance_test()")
 	#be able to handle regular expressions to find the covariates
 	
 	all_covariates = bart_machine$training_data_features_with_missing_features
@@ -352,6 +357,9 @@ linearity_test = function(lin_mod = NULL, X = NULL, y = NULL, ..., num_permutati
 
   assert_number(stop_alpha, lower = 0, upper = 1, null.ok = TRUE)
 
+	if (!is.null(X) && !is.null(y) && length(y) != nrow(X)){
+		stop("y has ", length(y), " values but X has ", nrow(X), " rows: give one response per row.", call. = FALSE)
+	}
 	#the design of the linear model, on whose columns (and an intercept) the null draws are projected
 	if (is.null(lin_mod)){
 		design = unname(pre_process_training_data(X)$data)

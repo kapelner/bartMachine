@@ -309,7 +309,8 @@ module BartMachine
     # @param options those of {bart_machine} ({default_options}), for every forest; sparse is off here unless it is given, factor_orders is not taken, and `verbose:` prints nothing, as R does not for
     #   these models. The groups of interaction_constraints may
     #   name the columns the model adds ("treatment", "propensity_score"; "time"; "time", "num_previous", "time_since"), or number them after the
-    #   covariates; an added column that no group names interacts with every column.
+    #   covariates; an added column that no group names interacts with every column. A covariate of numbers may have the name of such a column: it is called "x_<name>" in the features of
+    #   the model, with a warning, and new data keep the name. In interaction_constraints the name is then the covariate, and the added column is given by its number.
     # @param wait as in {bart_machine}: false returns a {BartMachineBuild} at once, here and in the functions below
     # @return [CausalModel, BartMachineBuild]
     def bart_machine_causal(x, treatment, y, binary: nil, propensity: nil, sparse_covariates_only: nil, overlap_rule: nil, overlap_cut: nil, exclude_flagged: nil,
@@ -415,13 +416,11 @@ module BartMachine
 
     private
 
-    # added: the columns the model adds after the covariates, which interaction_constraints may name (or number, after the covariates)
+    # added: the columns the model adds after the covariates, which interaction_constraints may name (or number, after the covariates; a name that a covariate has
+    # too is the covariate)
     def covariates(x, options, added = [])
       table = Data.training(x)
       names = table.map(&:first)
-      clash = names & added
-      raise ArgumentError, "a covariate is called \"#{clash.first}\", as a column that the model adds: rename it" unless clash.empty?
-
       [table, Data.size(table), Data.options(options.except(:verbose), names + added)]
     end
 
@@ -452,9 +451,16 @@ module BartMachine
 
     # The model of one of the functions of the engine, or its build
     def fit_wrapper(kind, function, arguments, progress, wait)
-      return BartMachineBuild.new(Core::Build.public_send(function, *arguments)) { |core| kind.new(core) } unless wait
+      return BartMachineBuild.new(Core::Build.public_send(function, *arguments)) { |core| just_fitted(kind, core) } unless wait
 
-      kind.new(Core::Wrapper.public_send(function, *arguments, progress))
+      just_fitted(kind, Core::Wrapper.public_send(function, *arguments, progress))
+    end
+
+    # The model, with R's warning of covariates that have the name of a column that the model adds
+    def just_fitted(kind, core)
+      text = core.fit_warning
+      warn(text) unless text.empty?
+      kind.new(core)
     end
   end
 end

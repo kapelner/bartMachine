@@ -517,7 +517,9 @@ public sealed unsafe class ExtendedModel : ISavedModel
     }
 
     /// <summary>R's bart_machine_get_sd_posterior() of a heteroskedastic model: every posterior draw of the standard deviation of the noise at every row. R returns
-    /// their mean over the draws as sd_hat too: <see cref="Bart.RowMeans"/>.</summary>
+    /// their mean over the draws as sd_hat too: <see cref="Bart.RowMeans"/>.
+    /// This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the responses,
+    /// so it can be far above their variance.</summary>
     /// <param name="data">New data.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
@@ -549,7 +551,8 @@ public sealed unsafe class ExtendedModel : ISavedModel
 
     /// <summary>R's <c>bart_machine_convergence_diagnostics()</c> and its <c>print()</c>, as of a <see cref="BartModel"/>, with f(x) of the whole model: the linear
     /// part and the random intercepts are in it, unlike in that of <see cref="Trees"/>. It is the latent mean of an ordinal model, and on the scale of log(y) for
-    /// a model of log(y), for which the result "log_response" is 1.</summary>
+    /// a model of log(y), for which the result "log_response" is 1.
+    /// The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of f(x).</summary>
     /// <param name="training">The data the model was fitted to with all their columns (a model does not keep them), to check f(x) at training rows; null not to.</param>
     /// <param name="options">The rows, thresholds and Geweke fractions; null for R's defaults.</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>

@@ -94,7 +94,7 @@ check_causal_assumptions = function(object, estimand = "ATE", propensity = NULL,
 	assert_flag(plot)
 	n = nrow(object$X)
 	z = object$treatment
-	X = object$X
+	X = if (is.null(object$bcf)) object$X else bcf_training_covariates(object$bcf) #whose missing values were imputed
 	for (j in which(vapply(X, is.character, TRUE))){
 		X[[j]] = factor(X[[j]])
 	}

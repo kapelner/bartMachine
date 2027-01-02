@@ -5,6 +5,7 @@
 #include "bart_extended_models.hpp"
 #include "bart_internal.hpp"
 #include "bart_plot.hpp"
+#include "bart_wrapper_models.hpp"
 
 #include "bart_augment.h"
 #include "bart_checks.h"
@@ -1917,6 +1918,7 @@ std::string ignored_features_warning(const Table& data, const std::vector<Traini
     }
     d.levels = kept;
   }
+  table.columns = beside_added_columns_as_in(std::move(table.columns), features);
   const std::vector<std::string> ignored = model_matrix(table.columns, table.n, missing_indicators, &features).ignored;
   if (ignored.empty()) {
     return "";
@@ -3159,8 +3161,7 @@ ExtendedProblem::ExtendedProblem(const Table& data, const double* y, const std::
     set(a.errors.concentration, e.concentration);
     // the scale of the clusters' means, from the residuals of the regression behind sig_sq_est, as in R
     const ModelMatrix& m = trees->matrix;
-    a.errors.largest_residual = largest_residual(Columns(m.x.data(), n, static_cast<int>(m.names.size())), trees->data.y, o.prior_variance.impute,
-                                                 o.prior_variance.from == PriorVariance::From::variance);
+    a.errors.largest_residual = largest_residual(Columns(m.x.data(), n, static_cast<int>(m.names.size())), trees->data.y, o.prior_variance.impute, o.prior_variance.s_sq_y);
   }
 }
 
@@ -3896,7 +3897,242 @@ std::string ExtendedModel::new_data_warning(const Table& data) const {
   return data_->trees.new_data_warning(without_columns(data, not_of_the_trees(*data_), nullptr));
 }
 
+namespace {
+
+// The covariates of a causal forest without their missing values: each is predicted from the other covariates, missing values among them included, by a model of the rows that have
+// it (R's bart_machine_bcf(impute = TRUE)): a number by the posterior mean, a factor by its most probable level
+class Imputer {
+ public:
+  Imputer(const Table& data, const FitOptions& causal, int num_threads) : num_threads_(num_threads) {
+    for (std::size_t j = 0; j < data.columns.size(); j++) {
+      const Column& c = data.columns[j];
+      std::vector<int> given;
+      for (int i = 0; i < data.num_rows; i++) {
+        if (!missing(c, i)) {
+          given.push_back(i);
+        }
+      }
+      if (given.size() == static_cast<std::size_t>(data.num_rows)) {
+        continue;
+      }
+      require(!given.empty(), "the covariate \"" + c.name + "\" has only missing values: leave it out");
+      const int num_missing = data.num_rows - static_cast<int>(given.size());
+      models_.push_back(model_of(data, j, std::move(given), causal));
+      models_.back().num_missing = num_missing;
+    }
+  }
+
+  bool any() const { return !models_.empty(); }
+
+  std::shared_ptr<const internal::FilledTable> fill(const Table& data) const {
+    auto out = std::make_shared<internal::FilledTable>();
+    out->table = data;
+    for (Column& c : out->table.columns) {
+      std::vector<int> rows;
+      for (int i = 0; i < data.num_rows; i++) {
+        if (missing(c, i)) {
+          rows.push_back(i);
+        }
+      }
+      const auto model = std::find_if(models_.begin(), models_.end(), [&](const OfColumn& m) { return m.name == c.name; });
+      if (rows.empty()) {
+        continue;
+      }
+      require(model != models_.end(), "the covariate \"" + c.name + "\" has missing values here and had none in the training data, so that there is no model to impute them");
+      const std::vector<double> values = model->predict(data, num_threads_);
+      if (c.numbers != nullptr) {
+        out->numbers.emplace_back(c.numbers, c.numbers + data.num_rows);
+        for (int i : rows) {
+          out->numbers.back()[i] = values[i];
+        }
+        c.numbers = out->numbers.back().data();
+        continue;
+      }
+      out->codes.emplace_back(c.codes, c.codes + data.num_rows);
+      for (int i : rows) {
+        const std::string& level = model->levels[static_cast<int>(values[i])];
+        auto at = std::find(c.levels.begin(), c.levels.end(), level);
+        if (at == c.levels.end()) {
+          at = c.levels.insert(c.levels.end(), level);
+        }
+        out->codes.back()[i] = static_cast<std::int32_t>(at - c.levels.begin());
+      }
+      c.codes = out->codes.back().data();
+    }
+    return out;
+  }
+
+  std::string text() const {  // for print()
+    std::string out;
+    for (const OfColumn& m : models_) {
+      out += (out.empty() ? "" : ", ") + std::to_string(m.num_missing) + " of " + m.name;
+    }
+    return "missing values imputed: " + out + "\n";
+  }
+
+ private:
+  struct OfColumn {
+    std::string name;
+    int num_missing = 0;
+    std::vector<std::string> levels;  // of a factor: those that some row has
+    double constant = NaN;            // without a model: the only value (of a factor the number of the level), or without other covariates the mean or the most frequent level
+    std::shared_ptr<const BartModel> model;  // of a number, or of the first of two levels
+    std::shared_ptr<const Multiclass> several;
+
+    std::vector<double> predict(const Table& data, int num_threads) const {
+      std::vector<double> out(data.num_rows, constant);
+      if (model != nullptr) {
+        model->predict(data, num_threads, out.data());
+        for (double& v : out) {
+          v = levels.empty() ? v : v > 0.5 ? 0 : 1;
+        }
+      } else if (several != nullptr) {
+        const int K = static_cast<int>(levels.size());
+        std::vector<double> p(static_cast<std::size_t>(data.num_rows) * K);
+        several->probabilities(data, num_threads, p.data());
+        for (int i = 0; i < data.num_rows; i++) {
+          int best = 0;
+          for (int k = 1; k < K; k++) {
+            best = p[i + static_cast<std::size_t>(k) * data.num_rows] > p[i + static_cast<std::size_t>(best) * data.num_rows] ? k : best;
+          }
+          out[i] = best;
+        }
+      }
+      return out;
+    }
+  };
+
+  static bool missing(const Column& c, int i) { return c.numbers != nullptr ? std::isnan(c.numbers[i]) : c.codes[i] < 0; }
+
+  static constexpr std::size_t MOST_LEVELS = 10;
+  static constexpr int SAMPLES = 250;  // enough for a posterior mean
+
+  OfColumn model_of(const Table& data, std::size_t j, std::vector<int> given, const FitOptions& causal) const {
+    const Column& c = data.columns[j];
+    OfColumn out;
+    out.name = c.name;
+    std::vector<double> y;
+    std::vector<std::int32_t> classes;
+    if (c.numbers != nullptr) {
+      for (int i : given) {
+        y.push_back(c.numbers[i]);
+      }
+    } else {
+      std::vector<int> count(c.levels.size(), 0), number(c.levels.size(), -1), of_level;
+      for (int i : given) {
+        count[c.codes[i]]++;
+      }
+      // a model has a forest per level: of many levels, only the most frequent ones are imputed
+      std::vector<int> by_count(count.size());
+      std::iota(by_count.begin(), by_count.end(), 0);
+      std::stable_sort(by_count.begin(), by_count.end(), [&](int a, int b) { return count[a] > count[b]; });
+      for (std::size_t l = MOST_LEVELS; l < by_count.size(); l++) {
+        count[by_count[l]] = 0;
+      }
+      given.erase(std::remove_if(given.begin(), given.end(), [&](int i) { return count[c.codes[i]] == 0; }), given.end());
+      for (std::size_t l = 0; l < count.size(); l++) {
+        if (count[l] > 0) {
+          number[l] = static_cast<int>(out.levels.size());
+          out.levels.push_back(c.levels[l]);
+          of_level.push_back(count[l]);
+        }
+      }
+      for (int i : given) {
+        classes.push_back(number[c.codes[i]]);
+        y.push_back(number[c.codes[i]] == 0 ? 1 : 0);
+      }
+      if (out.levels.size() == 1 || data.columns.size() == 1) {
+        out.constant = static_cast<double>(std::max_element(of_level.begin(), of_level.end()) - of_level.begin());
+        return out;
+      }
+    }
+    if (out.levels.empty() && (data.columns.size() == 1 || std::all_of(y.begin(), y.end(), [&](double v) { return v == y[0]; }))) {
+      out.constant = reduce_matrix(y.data(), static_cast<int>(y.size()), 1, false, true, false)[0];
+      return out;
+    }
+    internal::FilledTable others;  // the other covariates in the rows that have this one
+    others.table.num_rows = static_cast<int>(given.size());
+    for (std::size_t k = 0; k < data.columns.size(); k++) {
+      if (k == j) {
+        continue;
+      }
+      Column other = data.columns[k];
+      if (other.numbers != nullptr) {
+        others.numbers.emplace_back();
+        for (int i : given) {
+          others.numbers.back().push_back(other.numbers[i]);
+        }
+        other.numbers = others.numbers.back().data();
+      } else {
+        others.codes.emplace_back();
+        for (int i : given) {
+          others.codes.back().push_back(other.codes[i]);
+        }
+        other.codes = others.codes.back().data();
+      }
+      others.table.columns.push_back(std::move(other));
+    }
+    const LevelsInUse in_use(others.table);  // as R's bartMachine() makes them: some levels may be only in the rows that are left out
+    Table predictors = in_use.table;         // and a factor that is missing in all of these rows has none, and so no column in the matrix
+    predictors.columns.erase(std::remove_if(predictors.columns.begin(), predictors.columns.end(), [](const Column& other) { return other.codes != nullptr && other.levels.empty(); }),
+                             predictors.columns.end());
+    const auto with_defaults = [&](FitOptions& o) {
+      o.num_samples = SAMPLES;
+      o.use_missing_data = true;
+      o.has_seed = causal.has_seed;
+      o.seed = causal.seed;
+      o.num_chains = causal.num_chains;
+    };
+    try {
+      if (out.levels.size() > 2) {
+        MulticlassFitOptions o;
+        with_defaults(o);
+        out.several = std::make_shared<const Multiclass>(Multiclass::fit(predictors, classes.data(), out.levels, o, num_threads_));
+      } else {
+        FitOptions o;
+        with_defaults(o);
+        o.classification = !out.levels.empty();
+        out.model = std::make_shared<const BartModel>(BartModel::fit(predictors, y.data(), o, num_threads_));
+      }
+    } catch (const std::invalid_argument& e) {
+      throw std::invalid_argument("the missing values of the covariate \"" + c.name + "\" cannot be imputed: " + e.what());
+    }
+    return out;
+  }
+
+  int num_threads_;
+  std::vector<OfColumn> models_;
+};
+
+bool any_missing_value(const Table& data) {
+  return std::any_of(data.columns.begin(), data.columns.end(), [&](const Column& c) {
+    return c.numbers != nullptr ? std::any_of(c.numbers, c.numbers + data.num_rows, [](double v) { return std::isnan(v); })
+                                : std::any_of(c.codes, c.codes + data.num_rows, [](std::int32_t code) { return code < 0; });
+  });
+}
+
+// The covariates with the names that they have in the forests, beside the column "propensity"
+const char* const PROPENSITY = "propensity";
+
+std::vector<std::string> features_of_covariates(std::vector<std::string> features) {
+  features.erase(std::remove(features.begin(), features.end(), PROPENSITY), features.end());  // not last: the indicators of factors follow the numbers
+  return features;
+}
+
+template <class Rename>
+Table renamed_beside(const Table& covariates, Rename rename) {
+  Table out = covariates;
+  const std::vector<DataColumn> renamed = rename(EngineTable(covariates).columns);
+  for (std::size_t j = 0; j < renamed.size(); j++) {
+    out.columns[j].name = renamed[j].name;
+  }
+  return out;
+}
+
+}  // namespace
+
 struct BcfModel::Data {
+  std::shared_ptr<const Imputer> imputer;  // of a model of this program whose covariates have missing values; else null
   StoredModel stored;
   std::vector<TrainingColumn> columns;  // of the covariates
   BartModel mu;                         // the last of its columns is the propensity
@@ -3909,8 +4145,6 @@ struct BcfModel::Data {
 };
 
 namespace {
-
-const char* const PROPENSITY = "propensity";
 
 // The covariates and the column "propensity" after them
 Table with_propensity(const Table& covariates, const std::vector<double>& scores) {
@@ -3944,24 +4178,25 @@ BcfModel BcfModel::fit(const Table& covariates, const double* treatment, const d
   return build(covariates, treatment, y, options, num_threads, progress, nullptr);
 }
 
-BcfModel BcfModel::build(const Table& covariates, const double* treatment, const double* y, const BcfFitOptions& options, int num_threads,
+BcfModel BcfModel::build(const Table& data, const double* treatment, const double* y, const BcfFitOptions& options, int num_threads,
                          const ShareDone& progress, const internal::Followed* followed) {
-  const int n = covariates.num_rows;
-  require(n > 0 && !covariates.columns.empty(), "the data are empty");
+  const int n = data.num_rows;
+  require(n > 0 && !data.columns.empty(), "the data are empty");
   require(treatment != nullptr && y != nullptr, "there is no treatment or no response");
   require(!options.classification, "a Bayesian causal forest is a regression: classification must be false");
   internal::refuse_quantile(options);
   require(!options.use_missing_data, "bart_machine_bcf does not take missing values in X.");
   require(options.conf_level > 0 && options.conf_level < 1, "conf_level must be between 0 and 1");
-  for (const Column& c : covariates.columns) {
-    require(c.name != PROPENSITY, "a covariate cannot be named \"propensity\": the model adds a column of that name");
-  }
   double num_treated = 0;
   for (int i = 0; i < n; i++) {
     require(treatment[i] == 0 || treatment[i] == 1, "treatment must be 0 or 1, with both values present.");
     num_treated += treatment[i];
   }
   require(num_treated > 0 && num_treated < n, "treatment must be 0 or 1, with both values present.");
+  require(options.impute || !any_missing_value(data), "the covariates have missing values: with impute = TRUE they are predicted from the other covariates");
+  const Imputer imputer = options.impute ? Imputer(data, options, num_threads) : Imputer(Table(), options, num_threads);
+  const std::shared_ptr<const internal::FilledTable> filled = imputer.any() ? imputer.fill(data) : nullptr;
+  const Table covariates = renamed_beside(filled != nullptr ? filled->table : data, [](std::vector<DataColumn> c) { return beside_added_columns(std::move(c), {PROPENSITY}); });
 
   const bool estimate = options.propensity_scores.empty();
   std::unique_ptr<BartModel> propensity_model;
@@ -4016,7 +4251,9 @@ BcfModel BcfModel::build(const Table& covariates, const double* treatment, const
       propensity_model = std::make_unique<BartModel>(
           BartModel::fit(covariates, treatment, p, num_threads, progress ? ShareDone([&](double share) { return progress(share * share_before); }) : nullptr));
     }
-    scores = ModelAssembly::in_sample(*propensity_model);
+    // as effects() computes those of new rows: the in-sample ones differ in the last bits, and a split at the score of a row would send it the other way in new data
+    scores.resize(static_cast<std::size_t>(n));
+    propensity_model->predict(covariates, num_threads, scores.data());
   }
   require(static_cast<int>(scores.size()) == n, "there must be one propensity score per row");
   check_scores(scores.data(), n);
@@ -4058,6 +4295,10 @@ BcfModel BcfModel::build(const Table& covariates, const double* treatment, const
   Data d(ModelAssembly::make(problem, o, std::move(m.result), num_threads));
   d.columns = d.mu.columns();
   d.columns.pop_back();
+  for (std::size_t j = 0; j < d.columns.size(); j++) {
+    d.columns[j].name = data.columns[j].name;  // as the user has them, also in new data
+  }
+  d.imputer = imputer.any() ? std::make_shared<const Imputer>(imputer) : nullptr;
   StoredModel& s = d.stored;
   s.kind = ModelKind::bcf;
   s.columns = columns_to_store(d.columns);
@@ -4114,7 +4355,21 @@ BcfModel BcfModel::deserialize(const unsigned char* bytes, std::size_t size) {
   require(bytes != nullptr, "this is not a file of a bartMachine model");
   StoredModel s = deserialize_model(bytes, size);
   require(static_cast<int>(s.kind) == KIND_BCF, "the file holds another kind of model, not a Bayesian causal forest");
+  const auto features = s.texts.find("features");
   std::vector<StoredColumn> columns = s.columns;
+  {
+    std::vector<DataColumn> names;
+    for (const StoredColumn& c : columns) {
+      names.emplace_back();
+      names.back().name = c.name;
+      names.back().is_factor = c.is_factor;
+    }
+    names = beside_added_columns_as_in(names, features_of_covariates(features != s.texts.end() ? features->second : s.forest("mu").features));
+    for (std::size_t j = 0; j < names.size(); j++) {
+      columns[j].name = names[j].name;
+    }
+  }
+  const std::vector<StoredColumn> of_covariates = columns;
   columns.push_back({PROPENSITY, false, {}});
   Data d(ModelAssembly::of_stored(s.forest("mu"), columns, false, false));
   const StoredForest &mu = s.forest("mu"), &effect = s.forest("effect");
@@ -4123,7 +4378,7 @@ BcfModel BcfModel::deserialize(const unsigned char* bytes, std::size_t size) {
     d.columns.push_back({c.name, c.is_factor, c.levels});
   }
   if (s.has_forest("propensity")) {
-    d.propensity = std::make_unique<BartModel>(ModelAssembly::of_stored(s.forest("propensity"), s.columns, false, false));
+    d.propensity = std::make_unique<BartModel>(ModelAssembly::of_stored(s.forest("propensity"), of_covariates, false, false));
   }
   for (const char* name : {"num_units", "num_treated", "ate_draws"}) {
     const auto found = s.numbers.find(name);
@@ -4142,10 +4397,21 @@ const std::vector<TrainingColumn>& BcfModel::columns() const { return data_->col
 const Results& BcfModel::summary() const { return data_->summary; }
 const Results& BcfModel::fit_results() const { return data_->fit_results; }
 
-Results BcfModel::effects(const Table& covariates, const double* propensity_scores, double conf_level, int num_threads) const {
+Results BcfModel::effects(const Table& given, const double* propensity_scores, double conf_level, int num_threads) const {
   const Data& d = *data_;
-  const int n = covariates.num_rows;
+  const int n = given.num_rows;
   require(n > 0, "the data are empty");
+  Table of_model;  // the columns of the model alone: others could take a name that one of these has in the forests
+  of_model.num_rows = n;
+  for (const TrainingColumn& c : d.columns) {
+    of_model.columns.push_back(column_named(given, c.name));
+  }
+  require(d.imputer != nullptr || !any_missing_value(of_model), "the covariates have missing values, and this model has no models to impute them: it was read from a file, was "
+                                                               "fitted with impute = FALSE, or its training data had none");
+  const std::shared_ptr<const internal::FilledTable> filled = d.imputer != nullptr ? d.imputer->fill(of_model) : nullptr;
+  const Table covariates = renamed_beside(filled != nullptr ? filled->table : of_model, [&](std::vector<DataColumn> c) {
+    return beside_added_columns_as_in(std::move(c), features_of_covariates(d.mu.features()));
+  });
   require(conf_level >= 0 && conf_level <= 1, "conf_level must be between 0 and 1");
   std::vector<double> scores(static_cast<std::size_t>(n));
   if (propensity_scores != nullptr) {
@@ -4155,8 +4421,7 @@ Results BcfModel::effects(const Table& covariates, const double* propensity_scor
     d.propensity->predict(covariates, num_threads, scores.data());
   }
   check_scores(scores.data(), n);
-  Table table = without_columns(covariates, {PROPENSITY}, nullptr);
-  table = with_propensity(table, scores);
+  const Table table = with_propensity(covariates, scores);
   const std::vector<double> x = ModelAssembly::encode(d.mu, table);
   const StoredForest& mu = d.stored.forest("mu");
   Results r;
@@ -4181,13 +4446,21 @@ std::string BcfModel::summary_text() const {
   std::snprintf(line, sizeof line, "ATE (mean of b(x) over the training rows): %.4g, 95%% interval [%.4g, %.4g]\n", mean, quantile7(ate, 0.025), quantile7(ate, 0.975));
   return "Bayesian causal forest (bartMachine) with " + std::to_string(num_trees()) + " trees for mu(x) and " + std::to_string(num_effect_trees()) +
          " for the effect b(x)\ntraining rows: " + r_cat(find(d.summary, "num_units").values[0]) + "  treated: " + r_cat(find(d.summary, "num_treated").values[0]) +
-         " \n" + line;
+         " \n" + (d.imputer != nullptr ? d.imputer->text() : "") + line;
+}
+
+std::string BcfModel::fit_warning() const {
+  std::vector<DataColumn> columns;
+  for (const TrainingColumn& c : data_->columns) {
+    columns.emplace_back();
+    columns.back().name = c.name;
+    columns.back().is_factor = c.is_factor;
+  }
+  return renamed_columns_warning(columns, beside_added_columns(columns, {PROPENSITY}));
 }
 
 std::string BcfModel::new_data_warning(const Table& covariates) const {
-  std::vector<std::string> features = data_->mu.features();
-  features.erase(std::remove(features.begin(), features.end(), PROPENSITY), features.end());  // not last: the indicators of factors follow the numbers
-  return internal::ignored_features_warning(covariates, data_->columns, features, false);
+  return internal::ignored_features_warning(covariates, data_->columns, features_of_covariates(data_->mu.features()), false);
 }
 
 // ---- The list of R's summary(), and the assumptions about the noise ----------------------------------------------------------------------
@@ -5610,7 +5883,6 @@ static internal::CheckSubject subject_of_trees(const BartModel& model, bool log_
     data.x = std::make_shared<const Predictors>(d.encode_training(training), d.num_rows_, static_cast<int>(d.features_.size()), num_threads);
     data.y = d.y_;
     data.prior_variance = d.prior_variance_;
-    data.variance_only = d.prior_variance_.from == PriorVariance::From::variance;
     data.log_response = log_response;
     return held_out(spec, data, o, num_threads, builds_done(progress, o.num_folds));
   };
@@ -5716,7 +5988,6 @@ internal::CheckSubject ExtendedModel::check_subject() const {
     data.x = problem.trees->data.x;
     data.y = problem.trees->data.y;
     data.prior_variance = problem.trees->data.prior_variance;
-    data.variance_only = data.prior_variance.from == PriorVariance::From::variance;
     data.parts = problem.parts;
     data.log_response = shared->fitted->options.log_response;
     return held_out(spec_of(problem), data, o, num_threads, builds_done(progress, o.num_folds));
@@ -5762,6 +6033,9 @@ internal::CheckSubject ExtendedModel::check_subject() const {
 internal::CausalSubject BcfModel::causal_subject() const {
   internal::CausalSubject s = data_->fitted;
   s.columns = data_->columns;
+  if (data_->imputer != nullptr) {
+    s.impute = [imputer = data_->imputer](const Table& data) { return imputer->fill(data); };
+  }
   if (s.has_fit) {
     s.propensity = find(data_->fit_results, "propensity").values;
     s.flagged = find(data_->fit_results, "flagged").values;

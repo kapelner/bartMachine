@@ -62,6 +62,10 @@ module BartMachine
   # The check of the sampler's convergence, of {Model}, {MulticlassModel} and {ExtendedModel}
   module Diagnosable
     # R's `bart_machine_convergence_diagnostics()`, with R's defaults; `puts` of the result prints R's text.
+    # R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically 1.3 to
+    # 1.8 in regressions on real data and 1.15 in binary classification. No value separates good fits from bad ones.
+    # Worry if the predictions, or their error out of sample, change from seed to seed; then use more chains or draws.
+    # The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of f(x).
     # @param x the training data, needed to check f(x), or the probabilities of the classes, at its rows (a model does not
     #   keep them); without them that is not checked
     # @param num_rows [Integer, nil] so many evenly spaced rows of x to check (R's default 50, and 0 without x)

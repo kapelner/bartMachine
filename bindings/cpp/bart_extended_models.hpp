@@ -206,11 +206,13 @@ struct BcfFitOptions : FitOptions {
   double overlap_cut = NaN;
   bool exclude_flagged = false;
   double conf_level = 0.95;
+  // added in 2.4.0: missing values of a covariate are predicted from the other covariates by a model of its own (never from the treatment or the response); else they are refused
+  bool impute = true;
 };
 
 class BcfModel {
  public:
-  // treatment: 0 or 1 per row, both present; the covariates must not miss values
+  // treatment: 0 or 1 per row, both present
   static BcfModel fit(const Table& covariates, const double* treatment, const double* y, const BcfFitOptions& options, int num_threads,
                       const ShareDone& progress = nullptr);
   static std::string fit_messages(const BcfFitOptions& options);  // what R prints when it is fitted; "": nothing
@@ -234,6 +236,7 @@ class BcfModel {
   Results effects(const Table& covariates, const double* propensity_scores, double conf_level, int num_threads) const;
   std::string summary_text() const;  // R's print()
   std::string new_data_warning(const Table& covariates) const;
+  std::string fit_warning() const;  // of a covariate with the name of the column that the model adds; "": none
   internal::CausalSubject causal_subject() const;  // for bart_model_checks.hpp
 
   struct Data;

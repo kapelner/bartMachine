@@ -158,6 +158,21 @@ public final class BcfOptions {
         }
 
         /**
+         * Whether missing values of a covariate are imputed (the default): each covariate that has some is predicted from the other covariates by a
+         * {@link BartModel} of 250 samples of the rows that have it, a number by its posterior mean and a factor by its most probable level, among its 10 most frequent ones. Never from the treatment or the
+         * response, which would bias the effects. These models also impute new data. The uncertainty of the imputed values is not part of that of the effects.
+         * If not, missing values are an error. The models are not in the file of {@link BcfModel#bartMachineSave}: a model read from it needs new data without
+         * missing values. ({@link Bart#bartMachineCausal} can also let the trees use the missing values: {@link BartOptions.Builder#useMissingData}.)
+         *
+         * @param impute yes or no
+         * @return this builder
+         */
+        public Builder impute(boolean impute) {
+            values.set(JAVA_INT, at("impute"), impute ? 1 : 0);
+            return this;
+        }
+
+        /**
          * The settings.
          *
          * @return the settings

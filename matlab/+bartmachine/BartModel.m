@@ -233,6 +233,12 @@ classdef BartModel < bartmachine.CheckedModel
             %     'GewekeZThreshold'  |z| above it is flagged (1.96)
             %     'NumThreads'        by default the number of processors
             %   text(d, 'MaxRowsShown', n) is R's print(d, max_rows_shown = n).
+            %
+            %   R-hat above 1.01 is usual for BART: with 4 chains of the default length,
+            %   the largest one was typically 1.3 to 1.8 in regressions on real data and
+            %   1.15 in binary classification. No value separates good fits from bad ones.
+            %   Worry if the predictions, or their error out of sample, change from seed
+            %   to seed; then use more chains or draws.
             [columns, count, rows, call] = bartmachine.internal.diagnosticsCall(varargin, obj.Info);
             results = bartmachine.internal.bartmex('convergence_diagnostics', obj.number(), columns, count, rows, double(call.RhatThreshold), ...
                                                    double(call.GewekeFrac1), double(call.GewekeFrac2), double(call.GewekeZThreshold), call.NumThreads);

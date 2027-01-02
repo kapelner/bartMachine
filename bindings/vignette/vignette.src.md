@@ -37,7 +37,7 @@ plain form, not in {{lang}}'s layout. Please report what fails, and what works, 
 <!-- end only -->
 This is the counterpart in {{lang}} of the vignette of the R package bartMachine, *bartMachine: Machine Learning with Bayesian Additive Regression
 Trees* (Kapelner and Bleich 2016, Journal of Statistical Software 70(4), [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04), brought
-up to date with version 2.3.0). Please cite that article. It has the same sections, data, settings and seeds, with the {{go rust java csharp php
+up to date with version 2.4.0). Please cite that article. It has the same sections, data, settings and seeds, with the {{go rust java csharp php
 erlang ruby javascript swift python matlab: code,}} {{stata: commands and}} outputs {{go rust java csharp php erlang ruby javascript swift python
 matlab: and figures}} of the {{go: package `github.com/kapelner/bartMachine/go/v2`.}} {{rust: crate `bartmachine`.}} {{java: package
 `io.github.kapelner:bartmachine`.}} {{csharp swift: package `BartMachine`.}} {{php: package `kapelner/bartmachine`.}} {{erlang: application
@@ -109,12 +109,6 @@ The test builds a few hundred models, so it is not run by `cargo test` unless as
 The test builds a few hundred models, so it runs only when asked for, from `erlang/` in a checkout of the repository:
 <!-- end only -->
 
-<!-- only matlab stata -->
-Where the {{matlab: toolbox}} {{stata: package}} has no counterpart of an R function, this page says so; where a few {{matlab: lines of}} {{lang}}
-{{stata: commands}} make one, they are shown. Left out, as they concern R alone: the changes since the original publication, backwards compatibility
-with the Java versions of bartMachine, and the interoperability with other R packages and with AI assistants. The calibration study of R's
-vignette, which compares bartMachine with other R packages, is in the repository's `calibration-report.md` (see *Calibration and other packages*).
-<!-- end only -->
 <!-- only erlang -->
 ```sh
 BARTMACHINE_VIGNETTE=1 rebar3 eunit --module=bartmachine_vignette_tests
@@ -146,14 +140,8 @@ hand.}} {{javascript: the appendix.}}
 <!-- only ruby javascript matlab stata -->
 
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript swift python -->
-Where the {{go java csharp php javascript swift python: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} has no counterpart of an R
-function, this page says so; where a few lines of {{lang}} make one, they are shown. Left out, as they concern R alone: the changes since the original
-publication, backwards compatibility with the Java versions of bartMachine, and the interoperability with other R packages and with AI assistants.
-The calibration study of R's vignette, which compares bartMachine with other R packages, is in the repository's `calibration-report.md` (see
-*Calibration and other packages*).
+Where the {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} has no counterpart of an R function, this page says so; where a few {{go rust java csharp php erlang ruby javascript swift python matlab: lines of {{lang}}}} {{stata: {{lang}} commands}} make one, they are shown. Only what needs R itself is left out: how R's package is installed, and the R packages bartMan and bartXViz.
 
-<!-- end only -->
 <!-- only swift -->
 ## Introduction
 <!-- end only -->
@@ -163,7 +151,7 @@ The calibration study of R's vignette, which compares bartMachine with other R p
 
 Ensemble-of-trees methods have become popular choices for forecasting in both regression and classification problems. Bayesian additive regression
 trees (BART; Chipman, George and McCulloch 2010) depart from random forests (Breiman 2001) and stochastic gradient boosting (Friedman 2002) in that
-they rely on an underlying Bayesian probability model rather than a pure algorithm. bartMachine was written for R; its engine is in C++, and this {{go
+they rely on an underlying Bayesian probability model rather than a pure algorithm. BART has done well in many simulations and applications, such as predicting avalanches on mountain roads (Blattenberger and Fowles 2014), how transcription factors interact with DNA (Zhou and Liu 2008) and the revenues of movies (Eliashberg, Hui and Zhang 2010). bartMachine was written for R; its engine is in C++, and this {{go
 java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} calls the same
 engine from {{go: {{lang}} through cgo.}} {{rust javascript: {{lang}}.}} {{java: {{lang}} through the Foreign Function and Memory API.}} {{csharp: {{lang}} through P/Invoke.}} {{php: {{lang}} through the FFI extension.}} {{erlang: {{lang}}, as a NIF on the dirty CPU schedulers.}} {{ruby: {{lang}}
 through a C++ extension.}} {{swift: {{lang}} through its C interface.}} {{python: {{lang}} through a compiled extension module.}} {{matlab: {{lang}}
@@ -171,6 +159,29 @@ and Octave through a MEX file.}} {{stata: {{lang}}, as a plugin.}} Models are bu
 model with a seed and a number of chains is the same, bit for bit, in every language. Beside the model itself bartMachine offers credible and
 prediction intervals, plots for checking convergence, variable importance with permutation tests and interaction detection, variable selection (Bleich
 et al. 2014), informed priors on the predictors, and missing values handled inside the trees (Kapelner and Bleich 2015).
+
+<!-- part languages -->
+bartMachine is a fast, easy-to-use machine learning package, rich in plots. It uses as many cores as desired: models are built in parallel, and so are predictions, cross-validation, variable selection and many other features.
+
+The engine does not depend on any language, and since version 2.3.0 it has a package in fourteen of them, with a C interface for any other. Every package gives the same models for the same data, settings and seed, and all of them read and write the same model file, so a model fitted in one language can be used in any other (see *Other languages*). The table lists the registry where each package is or will be published. Until then, each is installed from its folder of the repository <https://github.com/kapelner/bartMachine>, named after its language. Each package has this vignette on the website, <https://kapelner.github.io/bartMachine/>.
+
+| Language | Package | Registry |
+|---|---|---|
+| [R](https://kapelner.github.io/bartMachine/) | `bartMachine` | CRAN |
+| [Python](https://kapelner.github.io/bartMachine/python/) | `bartmachine` | PyPI |
+| [JavaScript](https://kapelner.github.io/bartMachine/javascript/) | `bartmachine` | npm |
+| [MATLAB, Octave](https://kapelner.github.io/bartMachine/matlab/) | `bartmachine` | MATLAB File Exchange, Octave Packages |
+| [Julia](https://kapelner.github.io/bartMachine/julia/) | `BartMachine` | the General registry |
+| [Java](https://kapelner.github.io/bartMachine/java/) | `io.github.kapelner:bartmachine` | Maven Central |
+| [Ruby](https://kapelner.github.io/bartMachine/ruby/) | `bartmachine` | RubyGems.org |
+| [C#](https://kapelner.github.io/bartMachine/csharp/) | `BartMachine` | NuGet |
+| [Rust](https://kapelner.github.io/bartMachine/rust/) | `bartmachine` | crates.io |
+| [Go](https://kapelner.github.io/bartMachine/go/) | `github.com/kapelner/bartMachine/go/v2` | the Go module proxy |
+| [PHP](https://kapelner.github.io/bartMachine/php/) | `kapelner/bartmachine` | Packagist |
+| [Stata](https://kapelner.github.io/bartMachine/stata/) | `bartmachine` | GitHub (`net install`), SSC later |
+| [Erlang, Elixir](https://kapelner.github.io/bartMachine/erlang/) | `bartmachine` | Hex |
+| [Swift](https://kapelner.github.io/bartMachine/swift/) | `BartMachine` | the Swift Package Index |
+<!-- end part -->
 
 <!-- only stata -->
 [bartmachine](help:bartmachine) describes the commands of the {{lang}} package; it needs {{lang}} 14.1 or later. Run the do-file from the folder
@@ -263,32 +274,31 @@ The {{go: first}} build compiles the {{go rust: engine,}} {{erlang: engine with 
 and}} nothing else.
 <!-- end only -->
 
-<!-- only stata -->
-# Overview of BART
-<!-- end only -->
 <!-- only matlab -->
 ```
 addpath('/path/to/bartMachine/matlab')
 make
 ```
+
 <!-- end only -->
 <!-- only python -->
 From a checkout of the repository, with a C++17 compiler and CMake: `python3 bindings/vendor.py python/engine`, then `pip install ./python`.
+
 <!-- end only -->
 <!-- only swift -->
 **Math.** DocC shows no formulas, so the overview of BART and the appendix, which are mostly formulas, are in
 [theory.md](https://github.com/kapelner/bartMachine/blob/master/swift/docs/theory.md), and the formulas of this article are written as plain text.
+
 <!-- end only -->
 <!-- only ruby -->
 From a checkout of the repository: `cd ruby; bundle install; bundle exec rake compile` (see the README).
-<!-- end only -->
-<!-- only erlang -->
-<!-- theory.md: overview (copied by guides/vignette_tool.py from bindings/vignette/theory.md: do not edit by hand) -->
+
 <!-- end only -->
 <!-- only php -->
 The [README](../README.md) says where the native library comes from, and the [guide](guide.md) is a shorter introduction; this vignette is the long
 one. The code below is one script that uses
-`Kapelner\BartMachine\{Bart, DataTable, Interactions, Matrix, Model, Options, Plots, Response, VariableImportance}`, run with `php -d ffi.enable=1`.
+`Kapelner\BartMachine\{AssumptionChecks, Bart, BcfModel, BcfOptions, CountType, CvOptions, DataTable, ExtendedModel, ExtendedOptions, Interactions, Matrix, Model, MulticlassModel, MulticlassOptions, Options, Plots, Response, ResponseTransform, VariableImportance, WrapperOptions}`, run with `php -d ffi.enable=1`.
+
 <!-- end only -->
 <!-- only java -->
 ```xml
@@ -298,8 +308,55 @@ one. The code below is one script that uses
   <version>2.4.0</version>
 </dependency>
 ```
+
 <!-- end only -->
-<!-- only java php ruby swift python matlab stata -->
+<!-- only java -->
+The jar holds the engine for Linux, macOS and Windows. Start {{lang}} with `--enable-native-access=ALL-UNNAMED`. The [guide](guide.md) is a shorter
+introduction; this vignette is the long one.
+
+<!-- end only -->
+<!-- only csharp -->
+The package holds the engine for Linux, macOS and Windows. The [guide](guide.md) is a shorter introduction; this vignette is the long one. The code
+below is a program with top-level statements (it uses `System.Globalization` and `BartMachine`).
+
+<!-- end only -->
+
+<!-- part changes -->
+The original article (Kapelner and Bleich 2016) has been cited by about 400 works. Those that used the R package applied it, for instance, to choosing between psychotherapies for depression (Cohen et al. 2020), dosing warfarin (Steiner et al. 2021), predicting childhood asthma (Ahmadiankalati et al. 2024), gait analysis in children with cerebral palsy (Schwartz et al. 2024), forecasting peak electricity load (Chen et al. 2016), the reliability of power grids (Dehghani, Zamanian and Shafieezadeh 2021), energy savings in buildings (Touzani et al. 2019), the recovery of forests after fire (Sun et al. 2021), measuring soil carbon (Goodwin et al. 2022), non-response in surveys (Küfner, Sakshaug and Zins 2022), the success of crowdfunding campaigns (Blanchard et al. 2023), the effects of contact between ethnic groups (Asimovic, Ditlmann and Samii 2024) and the arrival time of solar storms (Chen et al. 2025).
+
+*Changes since the original publication* summarizes what is new since then. *Overview of BART* introduces the model, and *How bartMachine works* its speed, its handling of missing data and its method of variable selection. *Fitting and checking a regression model* fits a model step by step and checks its assumptions and convergence, and *Understanding a model* explores what the model has learned. *Missing data and variable selection* fits data with missing values and selects variables, *Priors and interactions* shapes the prior and finds interactions, *Extensions of the model* extends the model, and *Saving and reproducing* saves and reproduces models. *Features for classification* turns to classification, and *Models built on the fits* to causal effects, survival, competing risks, recurrent events and responses with many zeros. *Calibration and other packages* introduces other BART packages and summarizes a study that compares them, and *Interoperability* shows how models move between the languages and how AI assistants can use the package. We conclude, with our plans, in the *Discussion*.
+
+<!-- only swift -->
+### Changes since the original publication
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
+## Changes since the original publication
+<!-- end only -->
+
+The original article describes version 1.2.1 of the R package, whose engine was written in Java. This is what has changed since. The {{go java csharp php javascript swift python stata julia: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} for {{lang}} came with version 2.3.0 and has all of it; the file `NEWS.md` of the R package has the full record.
+
+- **A new engine.** Since version 2.0 the engine is written in C++, and needs no other software. Since version 2.1.0 all computation is done in the engine, which is why it could be given to other languages. The model is the same: before its random number generator was replaced, the new engine reproduced the trees of the old one exactly, on 32 models that cover all settings. The license is MIT.
+- **Speed.** The engine has been rewritten for speed and memory (see *Speed improvements and parallelization*); in version 2.2.0 a fit takes half to four fifths of the time of version 2.1.0. Every function that builds many models (cross-validation, the permutation tests, variable selection, and the averages over replicates) builds them in parallel.
+- **Corrected tests.** Version 2.1.0 corrected the omnibus test of all covariates for regression and the linearity test, which had rejected always in versions 1.4.2 to 2.0.0, the tests of several covariates, which are now permuted as a unit, the covariate tests for classification, the counts and standard errors of the interactions, and, for data with factors, which predictors the interaction constraints apply to.
+- **Several chains and convergence diagnostics.** The number of chains does not have to equal the number of cores, and chains can start from trees drawn from the prior. The diagnostics report the split $\hat{R}$, the bulk and tail effective sample sizes (Vehtari et al. 2021) and Geweke's (1992) $z$-scores, and the summary of a model shows its $\hat{R}$ (see *Multiple chains*).
+- **Building in the background.** A build can return at once while the chains run; the model can be followed, stopped early and then used (see *Building in the background*). New in version 2.4.0.
+- **Reproducibility.** A seed makes a model reproducible on any number of cores and every platform, and also everything that is computed with it, such as the folds of cross-validation and the permutations of the tests (see *Reproducibility*).
+- **Interaction constraints** restrict which predictors may interact, along the whole path from the root of a tree to a leaf (see *Interaction constraints*).
+- **New priors and starts.** Since version 2.2.0 the sparse prior learns which predictors to split on (see *Informed prior information on covariates*), and $k$ can be drawn along with the trees (see *Model building*); since version 2.3.0 both are defaults, the latter for classification with two classes only. Off by default: chains that start from good trees, and splits that separate sets of levels of a factor. Turn both off for the models of version 2.2.0.
+- **Cross-validation.** The hyperparameters can be searched over ranges instead of trying every point of a grid, and covariate tests can stop early. For classification, they are chosen by the out-of-fold Brier score by default, with a new default grid for $k$. The tree prior's $\alpha$ can be cross-validated too. Since version 2.4.0 a drawn $k$ can be compared with fixed ones, models with the sparse prior with models without it, and a constant with a varying noise variance, and a regression can be judged by the log predictive density.
+- **Sampler options.** Chains can be thinned (see *Multiple chains*), and split values can be drawn from an evenly spaced grid (see *Split values from a grid*). The change proposal can alter any split of a tree (see *Sampling to Modify Tree Structure*).
+- **Saving models.** Since version 2.3.0 a model is saved to a file, a fraction of the former size, that every language reads (see *Model persistence across sessions and languages*).
+- **Tree proposals.** Version 1.4.5 corrected the Metropolis-Hastings ratios of the grow and prune steps and the tree prior: the grow step's leaf count is now the number of terminal nodes it can split, the probability of proposing a grow at a single root node is 1, and a terminal node that cannot be split has prior split probability zero. On a small problem whose posterior over trees can be enumerated, the total variation distance between the sampler's draws and the posterior fell from 0.18 to 0.004, and in an exact simulation-based calibration the share of extreme ranks of $f(\mathbf{x})$ moved from 0.193 to 0.199 (0.200 expected), removing a small excess spread of the posterior draws.
+- **New models (2.3.0; in this package with 2.4.0 at the latest).** More than two classes; models built on the fits for causal effects, survival, competing risks, recurrent events and responses with many zeros; a linear part and random intercepts, censored and ordinal responses, heteroskedastic BART, Bayesian causal forests, quantiles, errors of any shape and counts.
+- **Other languages (2.3.0).** Packages for thirteen languages besides R on the same engine, which read and write the same model file (see *Other languages*).
+- **Checks of the predictions (2.4.0).** Calibration, simulated against observed responses, regions of systematic error and extrapolation (see *Checking the predictions*), the assumptions behind a causal effect (see *Causal effects*) and survival predictions (see *Survival times*).
+- **Priors (2.4.0).** The standard deviation of random intercepts has a half-Cauchy prior, which changes the results of all models with them (see *A linear part and random intercepts*). {{variance_prior_sd}} sets how much the noise of a heteroskedastic model may vary a priori. The model of a causal effect can keep the treatment out of the sparse prior ({{arg sparse_covariates_only}}, see *Causal effects*).
+- **Sampling error (2.4.0).** The summary of a model shows how far the mean prediction is still off because the draws are finite, if there are two chains or more (see *Model building*).
+- **Exact prediction intervals.** Since version 2.2.0 they are the quantiles of the posterior predictive distribution instead of those of a simulation from it (see *Credible intervals and prediction intervals*).
+<!-- end part -->
+
+<!-- only stata -->
+# Overview of BART
 
 <!-- end only -->
 <!-- only stata -->
@@ -309,35 +366,36 @@ response ($k$ sets how much), and put an inverse gamma prior on the variance $\s
 in turn, given the others, by Metropolis-Hastings steps that grow, prune or change it, and then $\sigma^2$. The draws after a burn-in are the
 posterior: their average is the prediction, and their spread gives credible intervals. For two classes the trees model the probit of the probability
 of one of them.
-<!-- end only -->
-<!-- only python matlab -->
-<!-- theory overview -->
-<!-- end only -->
-<!-- only swift -->
-## Overview of BART
-<!-- end only -->
-<!-- only java -->
-The jar holds the engine for Linux, macOS and Windows. Start {{lang}} with `--enable-native-access=ALL-UNNAMED`. The [guide](guide.md) is a shorter
-introduction; this vignette is the long one.
-<!-- end only -->
-<!-- only csharp -->
-The package holds the engine for Linux, macOS and Windows. The [guide](guide.md) is a shorter introduction; this vignette is the long one. The code
-below is a program with top-level statements (it uses `System.Globalization` and `BartMachine`).
-<!-- end only -->
-<!-- only java csharp ruby javascript swift stata -->
 
 <!-- end only -->
 <!-- only stata -->
 SMCL shows no typeset formulas. The overview of BART of R's vignette, with its formulas, is in the Markdown file
 [bartmachine_vignette_theory.md](https://github.com/kapelner/bartMachine/blob/master/stata/bartmachine_vignette_theory.md), beside this file in the
 repository (copied there from R's vignette by a script), together with the appendix on the Metropolis-Hastings steps.
+
+<!-- end only -->
+<!-- only swift -->
+## Overview of BART
+
 <!-- end only -->
 <!-- only swift -->
 The overview of BART (the model, its priors, the posterior and classification) is in
 [theory.md](https://github.com/kapelner/bartMachine/blob/master/swift/docs/theory.md), its first part, with its formulas.
+
 <!-- end only -->
-<!-- only ruby -->
+<!-- only ruby javascript -->
 # Overview of BART
+
+<!-- end only -->
+<!-- only ruby javascript -->
+See [vignette_theory.md](vignette_theory.md), sections "Overview of BART", "Priors and Likelihood", "Posterior Distribution and Prediction" and "BART
+for Classification". In short: y = T_1(x) + ... + T_m(x) + e, a sum of m regression trees plus normal noise with variance sigma^2; priors keep every
+tree small, and a Metropolis-within-Gibbs sampler draws the trees and sigma^2 from their posterior, one tree at a time on the residuals of the others.
+For a response with two classes the sum of trees is the probit of the probability of one of them.
+
+<!-- end only -->
+<!-- only python matlab -->
+<!-- theory overview -->
 <!-- end only -->
 <!-- only java csharp php -->
 <!-- theory part 1 -->
@@ -347,6 +405,9 @@ The overview of BART (the model, its priors, the posterior and classification) i
 <!-- end only -->
 <!-- only go -->
 <!-- theory.md: overview (copied by docs/vignette_tool.py from bindings/vignette/theory.md: do not edit by hand) -->
+<!-- end only -->
+<!-- only erlang -->
+<!-- theory.md: overview (copied by guides/vignette_tool.py from bindings/vignette/theory.md: do not edit by hand) -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang python matlab -->
 <!-- generated -->
@@ -360,26 +421,18 @@ The overview of BART (the model, its priors, the posterior and classification) i
 <!-- only go rust erlang -->
 <!-- end of theory.md -->
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby swift python matlab stata -->
 
-<!-- end only -->
-<!-- only stata -->
-
-<!-- end only -->
-<!-- only ruby -->
-See [vignette_theory.md](vignette_theory.md), sections "Overview of BART", "Priors and Likelihood", "Posterior Distribution and Prediction" and "BART
-for Classification". In short: y = T_1(x) + ... + T_m(x) + e, a sum of m regression trees plus normal noise with variance sigma^2; priors keep every
-tree small, and a Metropolis-within-Gibbs sampler draws the trees and sigma^2 from their posterior, one tree at a time on the residuals of the others.
-For a response with two classes the sum of trees is the probit of the probability of one of them.
-
-<!-- end only -->
 <!-- only swift -->
 ## How bartMachine works
+
+The package divides its work among threads at the level of the chains, the predictions and the models of the functions that build many. A model holds the entire posterior distribution of the tree ensembles, so predictions and everything else about the trees need no new run of the Gibbs sampler, and it can be saved (see *Model persistence across sessions and languages*). *Calibration and other packages* reports its predictive accuracy on many data sets.
 
 ### Speed improvements and parallelization
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
 # How bartMachine works
+
+The package divides its work among threads at the level of the chains, the predictions and the models of the functions that build many. A model holds the entire posterior distribution of the tree ensembles, so predictions and everything else about the trees need no new run of the Gibbs sampler, and it can be saved (see *Model persistence across sessions and languages*). *Calibration and other packages* reports its predictive accuracy on many data sets.
 
 ## Speed improvements and parallelization
 <!-- end only -->
@@ -431,8 +484,8 @@ this:
   number of threads and on every machine.
 <!-- end only -->
 
-<!-- only go rust java csharp php erlang ruby javascript swift matlab -->
-R's `mem_cache_for_speed` is not an option of the engine, which no longer needs it. A machine that runs several programs with bartMachine at once
+<!-- only go rust java csharp php erlang ruby javascript swift matlab python stata -->
+A machine that runs several programs with bartMachine at once
 should give each of them a thread or two.
 <!-- end only -->
 <!-- only java csharp php swift -->
@@ -442,6 +495,35 @@ the same numbers.
 <!-- only go rust java csharp php erlang ruby javascript swift matlab -->
 
 <!-- end only -->
+<!-- part speed -->
+With the default 250 burn-in iterations, 1,000 posterior samples and four chains, each chain draws 500 samples: 250 for its burn-in and 250 that are kept. This has the drawback that the burn-in is repeated in every chain (which suffers from Amdahl's law), but the chains are independent, so their pooled samples are less correlated, which may predict better. Prediction and the other features scale with the number of cores without such diminishing returns.
+
+The threads are provided by OpenMP (Dagum and Menon 1998), the standard interface for shared-memory parallelism in C++. Work is split into independent units: a Gibbs chain when models are built, and a block of records for predictions and intervals. Each thread takes the next unit as soon as it has finished one, so the cores stay busy even if some units take longer than others. A function that builds many models puts the chains of all of them in one such queue. All threads read the same copy of the training data, and each chain has its own random number generator, so the results do not depend on which thread does what. The threads work in slices of about 0.1 seconds, between which the engine checks whether the user has asked to stop. If the engine was compiled without OpenMP, everything runs on one core with the same results.
+
+A number of computational shortcuts make the sampler fast:
+
+- The unfitted responses of each tree (Equation (4) of *Overview of BART*) need not be computed from all trees: a running vector is updated as the Gibbs sampler goes from tree to tree, and the residuals for the draw of $\sigma^2$ come from it too.
+- The likelihood ratios are functions of the squared sums of the responses only, and do not need the sum of the squares (see *Sampling to Modify Tree Structure*).
+- A tree proposal is made on the tree itself and undone if rejected, instead of on a copy. Candidate split values are found from ranks computed once per model. The running vectors are updated for one tree and prepared for the next in a single pass over the data, for which each tree stores the leaf of every observation in two bytes.
+- The inner loops use the vector instructions of the processor, chosen when the program runs, in a way that gives the same results on every processor. The engine has its own exponential and logarithm, so that a model with a given seed has the same numbers on every platform.
+- The roots of all trees share one list of the records. Folds of cross-validation and permuted predictors derive their ranks from those of the data instead of sorting again, and a permutation copies only the columns it permutes. Whether a proposed leaf could be split further is settled by a few of its records instead of their list, which makes fits for data with ties (integers, rounded values and the dummies of factors) about twice as fast.
+- Prediction passes blocks of 64 records down a tree at a time. Most trees keep their splits from one posterior sample to the next; their records are not routed again, and for the posterior mean of a regression model such a run of trees is replaced by one tree with averaged leaf values, so that the predictions take a third of the time or less.
+
+With these, a fit of version 2.2.0 takes 0.58 to 0.79 of the time of version 2.1.0 on one core, and 0.12 to 0.47 for data with ties. R keeps the data of a prediction in memory for the next call, which its option `keep_in_memory` controls; here nothing of the data is kept between predictions, so there is no such option.
+
+The in-sample statistics of a model are its predictions of the training data $\hat{y}$, the residuals $e = y - \hat{y}$, the $L_1$ error $\sum |e_i|$, the $L_2$ error $\sum e_i^2$, the pseudo-$R^2$, which is $1 - L_2 / \sum (y_i - \bar{y})^2$, and the root mean squared error $\sqrt{L_2 / n}$.
+
+{{go rust java csharp php erlang ruby javascript python julia: The two figures show}} {{swift matlab stata: [One figure](https://raw.githubusercontent.com/kapelner/bartMachine/master/R/vignettes/speed_full4.png) shows, and [another](https://raw.githubusercontent.com/kapelner/bartMachine/master/R/vignettes/speed_zoomed4.png) for small samples,}} the time to build a model by the number of records $n$, for a linear regression with 20 normal covariates and $m = 50$ trees. The timings are those of the original article, for version 1.2.1 in Java on a computer with four cores, and are kept for the record; current versions are considerably faster. The engine no longer needs the options of that version that they compare (`mem_cache_for_speed` and `run_in_sample`).
+
+<!-- only go rust java csharp php erlang ruby javascript python julia -->
+![Time to build a model, large samples](https://raw.githubusercontent.com/kapelner/bartMachine/master/R/vignettes/speed_full4.png)
+
+![Time to build a model, small samples](https://raw.githubusercontent.com/kapelner/bartMachine/master/R/vignettes/speed_zoomed4.png)
+
+<!-- end only -->
+The time is approximately linear in $n$, and largely unaffected by the number of predictors (Chipman, George and McCulloch 2010). In version 1.2.1 four cores instead of one saved about 30% of it, and leaving out the in-sample statistics about half.
+<!-- end part -->
+
 <!-- only swift -->
 ### Missing data in bartMachine
 <!-- end only -->
@@ -449,7 +531,15 @@ the same numbers.
 ## Missing data in bartMachine
 <!-- end only -->
 
-R's vignette describes here how the engine incorporates missing values into the trees, by Missing Incorporated in Attributes (Twala, Jones and Hand 2008): a splitting rule also sends the missing values of its predictor to the left or to the right, or splits on whether the value is missing, and indicators of missingness can be added as predictors. *Incorporating missing data* below shows it.
+<!-- part missing -->
+The engine incorporates missing data natively into both model building and prediction (Kapelner and Bleich 2015). Of the ways to do so in tree-based methods (reviewed by Ding and Simonoff 2010) it uses "Missing Incorporated in Attributes" (MIA; Twala, Jones and Hand 2008), which extends the splitting rules to (a) also send the missing values to the left or to the right and (b) use missingness itself as a variable to split on. For a predictor $j$ and a split value $x^*_{ij}$ the rules are:
+
+- If $x_{ij}$ is missing, send it to the left; if it is present and $x_{ij} \le x^*_{ij}$, send it to the left, otherwise to the right.
+- If $x_{ij}$ is missing, send it to the right; if it is present and $x_{ij} \le x^*_{ij}$, send it to the left, otherwise to the right.
+- If $x_{ij}$ is missing, send it to the left; if it is present, send it to the right.
+
+These rules are drawn uniformly during the grow and change steps. To split on missingness itself, dummy vectors of length $n$ are made for the $p$ attributes, $M_1, \ldots, M_p$, which are 1 where the entry is missing and 0 where it is present. The training matrix is augmented with them, which can increase the number of predictors by up to a factor of 2; but BART's run time increases only negligibly in the number of covariates (Chipman, George and McCulloch 2010, Section 6), which has been our experience with the augmented matrix too. *Incorporating missing data* below builds such a model.
+<!-- end part -->
 
 <!-- only swift -->
 ### Variable selection by permutation
@@ -458,7 +548,17 @@ R's vignette describes here how the engine incorporates missing values into the 
 ## Variable selection by permutation
 <!-- end only -->
 
-R's vignette also describes here the selection of variables by permutation (Bleich et al. 2014), which compares the inclusion proportions of the predictors with their null distribution from models of permuted responses. *Selecting variables* below shows it, with its three rules.
+<!-- part selection -->
+The variable selection of Bleich et al. (2014) suits problems where few of many covariates influence the response. It uses the *variable inclusion proportions*: the proportion of times each predictor is chosen for a splitting rule among all splitting rules of the model (see *Variable importance*). First the model's proportions are computed. Then the response is permuted, which breaks its relationship with the covariates, and the model is built again; its proportions are "null" ones. Repeated many times, this gives a null distribution. Three rules, in the order of their stringency, select from it:
+
+- **Local**: select a predictor if its proportion exceeds the $1 - \alpha$ quantile of its own null distribution, the observed proportion counted as one of its values.
+- **Global SE**: select it if its proportion exceeds a threshold from the mean and the standard deviation of its own null distribution with a multiplier shared by all predictors. (Since version 2.2.0 the multiplier comes from null proportions that are standardized as the observed ones are, by all other values, so that this rule too selects any useless predictor with probability at most $\alpha$.)
+- **Global Max**: select it if its proportion exceeds the $1 - \alpha$ quantile of the maximum of the null proportions over all predictors, the observed proportion again counted as one of its values.
+
+With $B$ permutations, the local and the global max rule select a proportion if at most $\alpha(B + 1) - 1$ of the null values are at least as large, e.g., 4 of 100 for $\alpha = 0.05$. At least $1/\alpha - 1$ permutations are therefore needed to select anything, 19 for $\alpha = 0.05$. Bleich et al. (2014) and versions before 2.1.0 use the quantile of the null values alone, which can select a useless predictor slightly more often than $\alpha$ (Phipson and Smyth 2010).
+
+The global SE rule is a compromise, but behaves more similarly to the global max rule. The best rule depends on how sparse the problem is, which is often unknown, so cross-validation can choose it. That performs favorably compared to variable selection by the "importance scores" of random forests, which rely on the loss of out-of-bag accuracy when the values of a predictor are shuffled (Bleich et al. 2014). *Selecting variables* below shows all of this.
+<!-- end part -->
 
 <!-- only stata -->
 <!-- smcl: {marker regression}{...} -->
@@ -666,17 +766,6 @@ final class Report
             return $lo + 1 < count($s) ? $s[$lo] + ($h - $lo) * ($s[$lo + 1] - $s[$lo]) : $s[$lo];
         }, $probabilities);
         return array_values(array_unique($at, SORT_REGULAR));
-    }
-
-    /** A matrix of rows, as the results of the package hold them */
-    public static function matrix(array $rows): Matrix
-    {
-        $rows = array_map(array_values(...), array_values($rows)); // rows keyed by name are rows too
-        $columns = [];
-        foreach (array_keys($rows[0]) as $j) {
-            array_push($columns, ...array_column($rows, $j));
-        }
-        return new Matrix(count($rows), count($rows[0]), pack('d*', ...$columns));
     }
 }
 ```
@@ -3013,6 +3102,28 @@ System.out.println(Arrays.stream(firstSeven).mapToObj(v -> Report.round(v, 6)).c
 New data are matched to the training columns by name, and their factors by the names of the levels.
 
 <!-- end only -->
+<!-- part more-model-building -->
+The line of the summary after the $\hat{R}$ of $f(\mathbf{x})$ is the sampling error of the mean prediction: how far, on average over the same 50 rows, the posterior means are from those of infinitely many such chains, as a squared difference and a share of the variance of $y$. It is estimated from the variance between the chains, and falls as chains or draws are added. It is not a sign of convergence, as it does not see what is left of the burn-in.
+
+We recommend 50 trees as a starting point rather than the 200 of Chipman, George and McCulloch (2010): the performance is often similar, and time and memory are much less. Large values of $m$ do no harm, as the prior shrinks each tree more when there are more of them, but they bring little. For two classes $k$ is drawn with the trees by default, and for every model the probabilities with which the predictors are chosen for splits are learned from the data (see *Informed prior information on covariates*). A model that takes long can be built in the background (see *Building in the background*).
+
+**Cross-validation with less work.** With {{arg cv_chain_share}} of 1/3, the models that only compare settings have chains of a third of the length, and only the chosen model gets full chains. {{arg share_models}}, when turned off, builds a model for every setting, also for those that differ only in $(\nu, q)$. They are also built where too few of the reweighted draws would count.
+
+**Searches.** A grid grows quickly with the number of hyperparameters. {{arg search}} searches the ranges of the values given instead, with a fixed amount of work: a random search draws settings at random (Bergstra and Bengio 2012), successive halving starts many settings with short chains and keeps the best third twice (Jamieson and Talwalkar 2016), and Bayesian optimization tries next what a Gaussian process fitted to the errors so far expects to improve most (Jones, Schonlau and Welch 1998). {{arg search_budget}} is the work in settings, by default the size of the grid. In our experiments the searches did not choose better than the grid within its own ranges, where the noise of the cross-validated error is what limits the choice, but they did when more was searched.
+
+**Drawing $k$.** With {{arg sample_k}} the variance $\sigma_\mu^2$ of the leaf values, which $k$ otherwise fixes, has an inverse gamma prior and is drawn in every Gibbs iteration (He and Hahn 2023). The prior is conjugate, so given the trees and the values $\mu_1, \ldots, \mu_L$ of all their $L$ leaves
+
+$$\sigma_\mu^2 \sim \mathrm{InvGamma}\left(3,\, \beta_\mu\right), \qquad \sigma_\mu^2 \mid \mu_1, \ldots, \mu_L \sim \mathrm{InvGamma}\left(3 + \frac{L}{2},\, \beta_\mu + \frac{1}{2} \sum_{j=1}^{L} \mu_j^2\right).$$
+
+Large leaf values thus raise $\sigma_\mu^2$, which lowers $k$. Each draw corresponds to a $k$, which is $3 / (\sigma_\mu \sqrt{m})$ for classification and $0.5 / (\sigma_\mu \sqrt{m})$ for regression, whose response is scaled to a range of 1. For regression $\beta_\mu$ is the variance of that response divided by $2m$. For classification it is $18 / (k^2 m)$ with the $k$ given, so that the prior mean of $\sigma_\mu^2$ is the variance that this $k$ sets. For two classes a further step moves $k$ and all leaf values together, as $k$ alone mixes slowly. On real classification data drawing $k$ lowered the Brier score about as much as cross-validating $k$ did, in a few percent of the time. For regression it made little difference, so it is the default for two classes only.
+
+**More to cross-validate (since version 2.4.0).** {{arg sample_k_cvs}} adds a drawn $k$ to the fixed values, and {{arg sparse_cvs}} compares models with and without the sparse prior. Neither is in the default grid: in a study on 31 simulated and real problems (`calibration/cv_grid_study` in the repository), adding them, or $k = 7$, lowered the held-out error by at most 0.6% on average, within two standard errors of nothing, for 1.3 to 3.5 times the work. {{predict}} and {{cross_validate_all}} can give the median or the mode of the posterior draws instead of their mean ({{summarize_via}}; *Transforming the response*).
+
+**The loss.** By default a regression is judged by the out-of-fold RMSE, which sees only the predicted mean. With the log density as {{arg loss_function}} (since version 2.4.0) it is judged by the whole predictive distribution, by the mean log predictive density of the held-out responses. On 29 simulated and real problems (`calibration/cv_log_density`) this chose models whose held-out density was 5% higher on average, with a standard error as large, so the RMSE remains the default. Neither loss can see credible intervals for $f(\mathbf{x})$ that are too narrow.
+
+When the responses of new data are known, {{fn bart_predict_for_test_data}} gives the predictions and their errors in one call.
+<!-- end part -->
+
 <!-- only swift -->
 ### Assumption checking
 <!-- end only -->
@@ -3421,6 +3532,21 @@ check_assumption error_normality, name(normality)
 The mean of the residuals is not significantly different from zero, and the Shapiro-Wilk test just rejects normality at the 5% level; the QQ-plot
 shows a mild departure, mostly in the lower tail. Its dashed line passes through the quartiles, as that of R's `qqline` does.
 
+<!-- part more-mean-zero-and-normal-noise -->
+The residuals are not the noise: BART shrinks them, and they depend on each other. In simulations with normal noise the Shapiro-Wilk test nevertheless keeps its level, and loses little power against the same test applied to the noise itself, which only a simulation can do (`calibration/normality/` in the repository). The $t$-test says nothing about the noise: the residuals of a BART model average almost exactly zero by construction, and it did not reject once in these 1,400 data sets. The table has the percentage of data sets in which the Shapiro-Wilk test rejected at the 5% level:
+
+| Noise | Residuals, n = 200 | Residuals, n = 500 | The noise itself, n = 200 | The noise itself, n = 500 |
+|---|---|---|---|---|
+| normal (should be about 5%) | 5.0 | 6.0 | 4.5 | 6.0 |
+| t, 5 degrees of freedom | 69.0 | 95.0 | 80.0 | 97.0 |
+| t, 3 degrees of freedom | 95.0 | 100.0 | 99.0 | 100.0 |
+| skewed (chi-squared with 4 degrees of freedom, centered) | 100.0 | 100.0 | 100.0 | 100.0 |
+| 5% of the records with 4 times the sd | 92.0 | 100.0 | 96.0 | 100.0 |
+| uniform | 98.0 | 100.0 | 100.0 | 100.0 |
+
+The mean of these data is $5x_1 + 3x_2$ with $x_1, x_2, x_3$ uniform, the noise has variance 1, and the models have one chain. There were 200 data sets with normal noise and 100 with each other noise. The standard error is at most 1.7 points for normal noise and 4.6 otherwise.
+<!-- end part -->
+
 <!-- only swift -->
 #### Constant variance
 <!-- end only -->
@@ -3612,6 +3738,14 @@ permutations. There were 200 data sets for each $n$ under constant variance, and
 Choosing {{heteroskedastic}} because a test rejects uses the data twice, once to choose and once to fit, and a test can miss a moderate
 heteroskedasticity when $n$ is small. Since the heteroskedastic model contains the model with one $\sigma^2$, fitting it whenever prediction intervals
 matter is a simpler rule, at the cost of its longer run time; the tests and the residual plot then serve to see why the two models' intervals differ.
+
+<!-- part more-constant-variance -->
+Cross-validation can make the choice between one $\sigma^2$ and a varying one (since version 2.4.0): {{arg heteroskedastic_cvs}} compares both kinds of models by their out-of-fold log predictive density. In a study on simulated and real data (`calibration/cv_log_density` in the repository) it took the heteroskedastic model in every replicate where the noise varied clearly, in 25% where it varied little and in 1% where it was constant, and the 95% prediction intervals covered 93% of the responses in the third of the rows with the most noise, against 85% with one $\sigma^2$.
+
+The predicted mean can get worse or better. Where a small group of rows has responses far from the rest, the heteroskedastic model can explain them by a large noise variance instead of a jump of the mean, and then gives them little weight. At the same settings its held-out RMSE was about 20% to 25% higher on 2 of 10 real data sets and 29% lower on another, so compare the RMSE of both kinds of model when the predicted mean matters. A smaller {{arg variance_prior_sd}} (since version 2.4.0) can then help. It is the prior standard deviation of $\log s^2(\mathbf{x})$, 1.5 by default, so that $s(\mathbf{x})$ lies a priori with a probability of about 95% within a factor of $\exp(1.5) = 4.5$ of the prior estimate of $\sigma$; a smaller value pulls $s(\mathbf{x})$ towards a constant. In a study on 78 problems (`calibration/variance_prior_sd`) the held-out RMSE at 0.75 was 5% lower than at 1.5 on average and 2% lower on the real data sets, but the 95% prediction intervals covered 92.8% instead of 94% of the responses in the third of the rows with the most noise.
+
+For a positive, right-skewed response, a model of its logarithm is another remedy (see *Transforming the response*). The heteroskedastic model is not for a response with many equal values, such as many zeros: where all responses of a region are equal, $s(\mathbf{x})$ can shrink to almost 0 there, and new responses that differ then have practically no density (`calibration/hetero_noise_collapse`). Use a hurdle model (see *Responses with many zeros*), a model of counts (see *Counts*) or, for few ordered levels, an ordinal model (see *Ordinal responses*).
+<!-- end part -->
 
 <!-- only swift -->
 #### Independence of the rows
@@ -4326,6 +4460,22 @@ Every test rejects. In R's plots the autocorrelations leave their 95% band at th
 residuals rise with those of their neighbours. For an order or coordinates, adding the time or the coordinates as predictors lets the model follow a
 drift or a surface; bartMachine has no model of autocorrelated noise.
 
+<!-- part more-independence-of-the-rows -->
+This table has the percentage of data sets in which each test rejected at the 5% level in the study named above:
+
+| Structure | Test | Independent, n = 200 | Independent, n = 500 | Strong, n = 200 | Strong, n = 500 | Weak, n = 200 | Weak, n = 500 |
+|---|---|---|---|---|---|---|---|
+| order | `durbin_watson` | 4.5 | 6.5 | 100 | 100 | 72.6 | 98.6 |
+| order | `ljung_box` | 4.0 | 5.5 | 100 | 100 | 35.8 | 83.5 |
+| order | `bart_order` | 4.5 | 4.5 | 99 | 100 | 44.5 | 59.0 |
+| groups | `groups` | 4.0 | 3.5 | 97 | 100 | 32.0 | 63.3 |
+| groups | `bart_groups` | 4.5 | 3.0 | 94 | 100 | 28.3 | 55.1 |
+| coordinates | `morans_i` | 6.5 | 2.5 | 100 | 100 | 75.1 | 98.4 |
+| coordinates | `bart_coordinates` | 1.5 | 5.0 | 98 | 100 | 61.8 | 93.9 |
+
+Independent noise should give about 5 (200 data sets). Strong dependence (100 data sets) is an autocorrelation of 0.5, an intraclass correlation of 0.2, and a spatial Gaussian process with half of the variance. Weak dependence (1,000 data sets) is 0.2, 0.05 and a fifth of the variance. The standard error is at most 1.8 points for independent noise, 2.4 for strong and 1.6 for weak dependence. For these designs the first test of each structure was the most powerful; the BART tests are meant for other shapes too, such as a drift in time, which the designs do not contain.
+<!-- end part -->
+
 <!-- only stata -->
 ### Is a linear model enough?
 
@@ -4774,7 +4924,7 @@ System.out.print(bartMachineFr.bartMachineConvergenceDiagnostics(xFr, Convergenc
 
 <!-- end only -->
 Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so $\hat{R}$ is often
-above 1.01 at the default chain lengths. A longer burn-in and longer chains lower it, but need not lower the error, so compare settings by their error on held-out data. The plot of the draws of $\sigma^2$ shows their slow
+above 1.01 at the default chain lengths. A longer burn-in and longer chains lower it, but need not lower the error, so compare settings by their error on held-out data. In our calibration study (4 chains of the default lengths) the largest $\hat{R}$ of a fit, over $\sigma^2$, the number of leaves and $f(x)$, had a median of 1.8 and 1.3 in two collections of real regressions and of 1.15 in binary classification. No value separates good fits from bad ones. Worry if the predictions you report, or the held-out error, change noticeably with the seed, and then use more chains or more draws. The plot of the draws of $\sigma^2$ shows their slow
 descent in the first {{go rust java csharp php erlang ruby javascript swift python matlab: chain:}} {{stata: chain.}}
 
 <!-- only matlab -->
@@ -5102,6 +5252,1027 @@ $\hat{R}$ of the number of leaves fell from 1.29 to 1.05): the chains still do n
 `num_warm_start(5)`, the first 5 burn-in iterations instead draw every tree from the root down, scoring the split values of all predictors (He and Hahn
 2023), which can be a much faster way to a good start.
 <!-- end only -->
+
+<!-- part more-multiple-chains -->
+Chains that all start from stumps could in principle agree and still share the same bias. In our study on the data sets of *Calibration and other packages*, however, chains started from stumps forgot their start within about 25 iterations, and {{arg dispersed_starts}}, used here, neither improved accuracy nor made non-convergence more visible.
+
+A longer burn-in brings the chains to the posterior, but that posterior need not predict better. On Friedman data with $n = 200$ and the defaults, $\sigma^2$ keeps falling for 10,000 to 25,000 iterations and then stays near 0.56, although the true $\sigma^2$ is 1 (eight chains of 200,000 iterations, chain means 0.52 to 0.59). The trees do not grow meanwhile (about 124 leaves in all throughout); they fit more of the noise. This is the posterior of the model, not a fault of the sampler: the sampler passes an exact check of $\sigma^2$ and of several trees on a small problem, and the R packages dbarts and BART drift the same way, to a level that depends on the candidate split values (dbarts 0.69 with its grid of 100 cut points and 0.61 with all data values as cut points, bartMachine 0.67 with {{arg num_cuts}} of 100).
+
+Over 20 such data sets, 20,000 burn-in iterations instead of 250 lowered the mean of $\sigma^2$ from 0.96 to 0.59 and the coverage of 95% prediction intervals from 0.964 to 0.922 (standard error of the difference 0.005), and made the RMSE of $f$ 2.5% worse. With $n = 1{,}000$ the RMSE was 13.5% worse and the coverage fell from 0.972 to 0.940 (10 data sets; BART on one of them: 18% worse). With $n = 200$, 200 trees or the more informative prior on $\sigma^2$ of $\nu = 10$ and $q = 0.75$ made the burn-in matter little (coverage 0.958 and 0.955, and 0.980 and 0.972), but not with $n = 1{,}000$ (RMSE 9% and 11% worse). So the default burn-in of 250 iterations is not raised: a large $\hat{R}$ of $\sigma^2$ at the default chain lengths is expected, and what to check is the held-out error and the coverage. The code and results are in the repository, `calibration/sigma_drift/`. Why bartMachine does not find the end of the burn-in by itself, and what to do instead, is told in [a page of its own](https://kapelner.github.io/bartMachine/articles/burn-in.html).
+
+Where 250 iterations are far too few, the start from good trees ({{arg num_warm_start}}) helped as much as thousands more or beyond that: on a data set with 1,000 predictors, of which three matter, the RMSE fell from 7.1 to 1.3, against 5.3 with 2,000 burn-in iterations.
+<!-- end part -->
+
+<!-- only swift -->
+### Building in the background
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+## Building in the background
+<!-- end only -->
+
+Long chains on a large data set can take minutes or hours. The engine can run them on threads of its own, so {{lang}} need not wait for the model: you can see how far it is, end it early once there are enough draws, or do something else in the meantime. These are the {{go rust java csharp php erlang ruby javascript swift python matlab: functions}} {{stata: commands}} for it, in the order in which you may need them:
+
+- {{bart_machine_no_wait}} starts the chains and returns at once.
+- {{bart_machine_progress}} tells how many draws there are, how long the rest will take and how well the chains agree so far.
+- {{bart_machine_watch}} plots the draws and renews the plot until the build has ended.
+- {{bart_machine_stop}} ends the chains early and keeps their draws.
+- {{bart_machine_wait}} waits for the end and {{go rust java csharp php erlang ruby javascript swift python matlab: returns the model.}} {{stata: makes the model the active one.}}
+
+We build the same model of the automobile data twice: once we let it end by itself, and once we stop it by hand. With {{thin_100}} each chain runs for 100,250 iterations, which gives us some seconds to watch.
+
+<!-- only swift -->
+#### A natural end
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+### A natural end
+<!-- end only -->
+
+The call returns after a moment, long before the draws are made:
+
+<!-- only go -->
+```go
+start := func() *bartmachine.BartMachineBuild[*bartmachine.Model] {
+	return Must(bartmachine.BartMachineNoWait(x, bartmachine.Values(y), options(1, 4, func(o *bartmachine.Options) { o.NumSamples, o.Thin = 4000, 100 })))
+}
+naturalBuild := start()
+```
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let start = || options.clone().num_samples(4000).thin(100).num_chains(4).seed(1).bart_machine_no_wait(&x, &y);
+let natural = start()?;
+```
+
+<!-- end only -->
+<!-- only java -->
+```java
+BartOptions longChains = BartOptions.builder().numSamples(4000).thin(100).numChains(4).seed(1).build();
+BartMachineBuild<BartModel> naturalBuild = Bart.bartMachineNoWait(x, Response.numeric(y), longChains, run);
+```
+
+<!-- end only -->
+<!-- only csharp -->
+```csharp
+var longChains = new BartOptions { NumSamples = 4000, Thin = 100, NumChains = 4, Seed = 1 };
+var naturalBuild = Bart.BartMachineNoWait(x, y, longChains, threads);
+```
+
+<!-- end only -->
+<!-- only php -->
+```php
+$longChains = new Options(numSamples: 4000, thin: 100, numChains: 4, seed: 1);
+$natural = Bart::bartMachine($x, $y, $longChains, $threads, wait: false);
+```
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+Start = fun() -> bartmachine:bart_machine(X, Y, Options(1, 4, #{num_samples => 4000, thin => 100, wait => false})) end,
+{ok, NaturalBuild} = Start().
+```
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+start = -> { BartMachine.bart_machine(x, y, num_samples: 4000, thin: 100, num_chains: 4, seed: 1, num_threads: THREADS, wait: false) }
+natural = start.call
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const sleep = (seconds) => new Promise((resolve) => setTimeout(resolve, 1000 * seconds));
+const start = () => bm.bartMachine(X, y, { numSamples: 4000, thin: 100, numChains: 4, seed: 1, wait: false });
+const naturalBuild = await start();
+```
+
+<!-- end only -->
+<!-- only swift -->
+```swift
+var longChains = options   // four chains, seed 1
+(longChains.numSamples, longChains.thin) = (4000, 100)
+let naturalBuild = try Bart.bartMachineNoWait(x, .numeric(y), options: longChains, run: run)
+```
+
+<!-- end only -->
+<!-- only python -->
+```python
+import time
+
+def start():
+    return bm.bart_machine(X, y, num_samples=4000, thin=100, num_chains=4, seed=1, wait=False)
+
+natural = start()
+```
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+start = @() bartmachine.bartMachine(X, y, 'NumSamples', 4000, 'Thin', 100, 'NumChains', 4, 'Seed', 1, 'Wait', false);
+naturalBuild = start();
+```
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+import delimited using "`data'/automobile.csv", clear
+egen nmiss = rowmiss(_all)
+drop if nmiss > 0
+drop nmiss
+local long num_samples(4000) thin(100) num_chains(4) seed(1)
+bart_machine log_price `predictors', `long' threads(`threads') name(natural) nolog nowait
+```
+<!-- R: background_start -->
+
+<!-- end only -->
+{{bart_machine_progress}} can be called at any time. Here we look every two seconds until the chains are done:
+
+<!-- only go -->
+```go
+for {
+	time.Sleep(2 * time.Second)                     // ... do something else ...
+	now := Must(naturalBuild.BartMachineProgress()) // now.Progress, now.NumSamplesCompleted, now.Convergence, ...; naturalBuild.String() is R's message
+	if now.Done {
+		break
+	}
+}
+```
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+loop {
+    std::thread::sleep(std::time::Duration::from_secs(2)); // ... do something else ...
+    let now = natural.bart_machine_progress()?; // now.progress, now.num_samples_completed, now.convergence, ...; format!("{natural}") is R's message
+    if now.done {
+        break;
+    }
+}
+```
+
+<!-- end only -->
+<!-- only java -->
+```java
+while (true) {
+    Thread.sleep(2000);   // ... do something else ...
+    BuildProgress now = naturalBuild.bartMachineProgress();   // now.progress(), now.numSamplesCompleted(), ...; println(naturalBuild) prints R's message
+    if (now.done()) {
+        break;
+    }
+}
+```
+
+<!-- end only -->
+<!-- only csharp -->
+```csharp
+while (true)
+{
+    Thread.Sleep(2000);   // ... do something else ...
+    BuildProgress now = naturalBuild.BartMachineProgress();   // now.Progress, now.NumSamplesCompleted, now.Convergence, ...; naturalBuild.ToString() is R's message
+    if (now.Done)
+    {
+        break;
+    }
+}
+```
+
+<!-- end only -->
+<!-- only php -->
+```php
+do {
+    sleep(2);   // ... do something else ...
+    $now = $natural->bartMachineProgress();   // $now->progress, $now->numSamplesCompleted, $now->convergence, ...; verbose: true prints R's message
+} while (!$now->done);
+```
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+Look = fun Again() ->
+    timer:sleep(2000),   % ... do something else ...
+    {ok, #{done := Done}} = bartmachine:bart_machine_progress(NaturalBuild),   % also progress, convergence, ...; verbose => true prints R's message
+    Done orelse Again()
+end,
+true = Look().
+```
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+loop do
+  sleep 2 # ... do something else ...
+  now = natural.bart_machine_progress # now.progress, now.num_samples_completed, now.convergence, ...; verbose: true prints R's message
+  break if now.done
+end
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+for (;;) {
+  await sleep(2); // ... do something else ...
+  const now = naturalBuild.bartMachineProgress(); // now.progress, now.numSamplesCompleted, now.convergence, ...; { verbose: true } prints R's message
+  if (now.done) break;
+}
+```
+
+<!-- end only -->
+<!-- only swift -->
+```swift
+while true {
+    Thread.sleep(forTimeInterval: 2)   // ... do something else ...
+    let now = try naturalBuild.bartMachineProgress()   // now.progress, now.numSamplesCompleted, now.convergence, ...; verbose: true prints R's message
+    if now.done { break }
+}
+```
+
+<!-- end only -->
+<!-- only python -->
+```python
+while True:
+    time.sleep(2)   # ... do something else ...
+    now = natural.bart_machine_progress()   # now.progress, now.num_samples_completed, now.convergence, ...; verbose=True prints R's message
+    if now.done:
+        break
+```
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+done = false;
+while ~done
+    pause(2);   % ... do something else ...
+    now_ = bartMachineProgress(naturalBuild);   % now_.Progress, now_.NumSamplesCompleted, now_.Convergence, ...; 'Verbose', true prints R's message
+    done = now_.Done;
+end
+```
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+local done 0
+while !`done' {
+    sleep 2000
+    quietly bart_machine_progress, name(natural)
+    local done = r(done)
+}
+```
+<!-- R: background_progress -->
+
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript swift python matlab -->
+The build also has a text for each look, the one that R prints. These were R's first and last:
+
+```
+833 / 4000 draws after the burn-in, 21.1% of the iterations in 2 seconds.
+Estimated time until completion: 8 seconds.
+Split R-hat (ESS): f(x) 1.036 (177), sigma^2 1.025 (269); 4 chains of 201 draws.
+Sampling error of the mean prediction: 0.000047 of the variance of y (4 chains).
+...
+4000 / 4000 draws after the burn-in, 100% of the iterations in 10 seconds (done).
+Split R-hat (ESS): f(x) 1.009 (867), sigma^2 1.005 (1188); 4 chains of 1000 draws.
+Sampling error of the mean prediction: 0.0000076 of the variance of y (4 chains).
+```
+
+<!-- end only -->
+<!-- only stata -->
+`bart_machine_progress` prints a message for each look (here `quietly` hides it, as its times differ from run to run): the draws so far, the time that is left, the convergence and the sampling error.
+
+<!-- end only -->
+What a start in the background returns is not yet a model: the fitted values and errors are calculated from all the draws, so there is nothing to predict with before {{bart_machine_wait}} has given the model. Instead of looking again and again, we could have called it at once. If you interrupt it, only the waiting ends: the model is still being built.
+
+<!-- only go -->
+```go
+natural := Must(naturalBuild.BartMachineWait(ctx))
+```
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let natural = natural.bart_machine_wait()?;
+```
+
+<!-- end only -->
+<!-- only java -->
+```java
+BartModel natural = naturalBuild.bartMachineWait();
+```
+
+<!-- end only -->
+<!-- only csharp -->
+```csharp
+BartModel natural = naturalBuild.BartMachineWait();
+```
+
+<!-- end only -->
+<!-- only php -->
+```php
+$natural = $natural->bartMachineWait();
+```
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, Natural} = bartmachine:bart_machine_wait(NaturalBuild).
+```
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+natural = natural.bart_machine_wait
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const natural = await naturalBuild.bartMachineWait();
+```
+
+<!-- end only -->
+<!-- only swift -->
+```swift
+let natural = try naturalBuild.bartMachineWait()
+```
+
+<!-- end only -->
+<!-- only python -->
+```python
+natural = natural.bart_machine_wait()
+```
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+natural = bartMachineWait(naturalBuild);
+```
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+quietly bart_machine_wait, name(natural)
+estimates store natural
+```
+<!-- R: background_wait -->
+
+<!-- end only -->
+<!-- only swift -->
+#### Convergence in the meantime
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+### Convergence in the meantime
+<!-- end only -->
+
+The last two lines of each message are about the draws made after the burn-in so far. The first gives the split $\hat{R}$ and the effective sample size (ESS) of *Multiple chains*, with the same number of draws from every chain: for $f(\mathbf{x})$ at 50 training rows, of which it shows the largest $\hat{R}$ and the smallest ESS, and for $\sigma^2$. The second is the sampling error of the mean prediction. When the build is done, as in the last message above, the $\hat{R}$ of $f(\mathbf{x})$ and the sampling error are those of the summary of the model. (While a long build runs, $\hat{R}$ is of at most 20,000 of its draws.)
+
+<!-- only rust -->
+<!-- helper -->
+```rust
+// as R prints a number in powers of ten, with 7 significant digits
+fn power(v: f64) -> String {
+    let text = format!("{v:.6e}");
+    let (mantissa, exponent) = text.split_once('e').unwrap();
+    let exponent: i32 = exponent.parse().unwrap();
+    format!("{mantissa}e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs())
+}
+```
+
+<!-- end only -->
+<!-- only go -->
+```go
+naturalValues := Must(natural.SummaryValues(0.5)).Values
+fmt.Printf("rhat %.6e sampling_error %.6e\n", naturalValues.Values("rhat")[0], naturalValues.Values("sampling_error")[0])
+```
+<!-- output -->
+<!-- R: 1553 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let natural_values = natural.summary_values(0.5)?.values;
+let errors = [natural_values["rhat"].values[0], natural_values["sampling_error"].values[0]];
+println!("rhat {} sampling_error {}", power(errors[0]), power(errors[1]));
+```
+<!-- output -->
+<!-- R: 1553 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 1553 -->
+```java
+Results naturalValues = natural.summaryValues().values();
+System.out.printf("rhat %.6e, sampling_error %.6e%n", naturalValues.scalar("rhat"), naturalValues.scalar("sampling_error"));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 1553 -->
+```csharp
+NamedArrays naturalValues = natural.SummaryValues().Values;
+Console.WriteLine($"rhat {naturalValues.Scalar("rhat"):0.000000e+00}, sampling_error {naturalValues.Scalar("sampling_error"):0.000000e+00}");
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 1553 -->
+```php
+$naturalValues = $natural->summaryValues()->values;
+printf("rhat %.6e, sampling_error %.6e\n", $naturalValues->scalar('rhat'), $naturalValues->scalar('sampling_error'));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, #{rhat := NaturalRHat, sampling_error := NaturalError, rmse := NaturalRmse}} = bartmachine:summary_values(Natural),
+io:format("rhat ~s sampling_error ~s~n", [float_to_list(V, [{scientific, 6}]) || V <- [NaturalRHat, NaturalError]]).
+```
+<!-- output -->
+<!-- R: 1553 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+errors_natural = natural.summary_values.slice("rhat", "sampling_error")
+check(1553, **errors_natural.transform_keys(&:to_sym))
+p errors_natural.transform_values { |v| format("%.6e", v) }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const { rhat: naturalRhat, sampling_error: naturalError } = natural.summaryValues();
+check(1553, { rhat: naturalRhat, sampling_error: naturalError });
+console.log({ rhat: signif7(naturalRhat), sampling_error: signif7(naturalError) });
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 1553 -->
+```swift
+let naturalValues = try natural.summaryValues().values
+print(String(format: "rhat %.6e, sampling_error %.6e", try naturalValues.scalar("rhat"), try naturalValues.scalar("sampling_error")))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+values = natural.summary_values()
+check(1553, rhat=values["rhat"], sampling_error=values["sampling_error"])
+{name: float(f"{values[name]:.7g}") for name in ("rhat", "sampling_error")}
+```
+<!-- R: 1553 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+naturalValues = summaryValues(natural);
+fprintf('rhat %.6e, sampling_error %.6e\n', naturalValues.rhat, naturalValues.sampling_error);
+check(1553, 'rhat', naturalValues.rhat); check(1553, 'sampling_error', naturalValues.sampling_error);
+```
+<!-- R: 1553 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+quietly bart_machine_progress, name(natural)
+matrix C = r(convergence)
+display "R-hat of f(x): " %10.6f C[1,1] "   sampling error: " %13.11f r(sampling_error)
+```
+<!-- R: 1553 -->
+
+<!-- end only -->
+{{bart_machine_progress}} also returns these numbers. {{bart_machine_watch}} plots the draws of $\sigma^2$ so far and renews the plot every five seconds until the build has ended{{go rust csharp php erlang ruby javascript swift: ; your function gets each plot, here to save it:}}{{java: ; your function gets each plot, and here the last one is saved:}}{{python matlab stata: :}}
+
+<!-- only go -->
+```go
+build := Must(bartmachine.BartMachineNoWait(x, bartmachine.Values(y), options(1, 4, func(o *bartmachine.Options) { o.NumSamples = 4000 })))
+Must(build.BartMachineWatch(ctx, 5*time.Second, func(now *bartmachine.BuildProgress) error {
+	SavePNG("background_watch.png", now.Figure, nil, 1000, 570)
+	return nil
+}))
+```
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let build = options.clone().num_samples(4000).num_chains(4).seed(1).bart_machine_no_wait(&x, &y)?;
+build.bart_machine_watch(Some(5.0), |now| {
+    if let Some(figure) = &now.figure {
+        std::fs::write("background_watch.png", figure.png(1000, 570, 1.0).unwrap()).unwrap();
+    }
+    std::ops::ControlFlow::Continue(())
+})?;
+```
+
+<!-- end only -->
+<!-- only java -->
+```java
+BartOptions unthinned = BartOptions.builder().numSamples(4000).numChains(4).seed(1).build();
+try (BartMachineBuild<BartModel> build = Bart.bartMachineNoWait(x, Response.numeric(y), unthinned, run)) {
+    BuildProgress last = build.bartMachineWatch(5.0, now -> true);   // a window of yours could show now.figure() here
+    last.figure().orElseThrow().savePng(figures.resolve("background_watch.png"), 1000, 570);
+}
+```
+
+<!-- end only -->
+<!-- only csharp -->
+```csharp
+using (var build = Bart.BartMachineNoWait(x, y, new BartOptions { NumSamples = 4000, NumChains = 4, Seed = 1 }, threads))
+{
+    build.BartMachineWatch(5, now =>
+    {
+        now.Figure?.SavePng(Path.Combine(figures, "background_watch.png"), 1000, 570);
+        return true;
+    });
+}
+```
+
+<!-- end only -->
+<!-- only php -->
+```php
+$build = Bart::bartMachine($x, $y, new Options(numSamples: 4000, numChains: 4, seed: 1), $threads, wait: false);
+$build->bartMachineWatch(5.0, function ($now) use ($figures): void { $now->figure->savePng("$figures/background_watch.png", 1000, 570); });
+```
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, WatchedBuild} = bartmachine:bart_machine(X, Y, Options(1, 4, #{num_samples => 4000, wait => false})),
+{ok, #{done := true}} = bartmachine:bart_machine_watch(WatchedBuild, #{time_delay_in_seconds => 5,
+    on_plot => fun(#{figure := Plot}) -> Save("background_watch.png", {ok, Plot}, 1000, 570) end}).
+```
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+build = BartMachine.bart_machine(x, y, num_samples: 4000, num_chains: 4, seed: 1, num_threads: THREADS, wait: false)
+build.bart_machine_watch { |now| picture(now.figure, "background_watch", width: 1000, height: 570) }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const build = await bm.bartMachine(X, y, { numSamples: 4000, numChains: 4, seed: 1, wait: false });
+await build.bartMachineWatch({ onPlot: (now) => now.figure.save("images/background_watch.png", { width: 1000, height: 570 }) });
+```
+
+<!-- end only -->
+<!-- only swift -->
+```swift
+var unthinned = options
+unthinned.numSamples = 4000
+let build = try Bart.bartMachineNoWait(x, .numeric(y), options: unthinned, run: run)
+_ = try build.bartMachineWatch(timeDelayInSeconds: 5) { now in
+    if let figure = now.figure { try Report.save(figure, "background_watch.png", 1000, 570) }
+    return true
+}
+```
+
+<!-- end only -->
+<!-- only python -->
+```python
+build = bm.bart_machine(X, y, num_samples=4000, num_chains=4, seed=1, wait=False)
+build.bart_machine_watch();
+```
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+build = bartmachine.bartMachine(X, y, 'NumSamples', 4000, 'NumChains', 4, 'Seed', 1, 'Wait', false);
+bartMachineWatch(build);
+```
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+quietly bart_machine log_price `predictors', num_samples(4000) num_chains(4) seed(1) threads(`threads') name(watched) nolog nowait
+quietly bart_machine_watch, name(watched)
+```
+<!-- R: background_watch -->
+
+<!-- end only -->
+<!-- only go rust erlang -->
+![Draws of a build in the background](vignette/background_watch.png)
+
+<!-- end only -->
+<!-- only java csharp php -->
+![Draws of a build in the background](vignette-figures/background_watch.png)
+
+<!-- end only -->
+<!-- only swift -->
+![Draws of a build in the background](background_watch.png)
+
+<!-- end only -->
+<!-- only javascript -->
+![Draws of a build in the background](images/background_watch.png)
+
+<!-- end only -->
+<!-- only ruby -->
+![Draws of a build in the background](images/vignette_background_watch.png)
+
+<!-- end only -->
+The figure is its last plot: $\sigma^2$ by iteration, one line per chain. The gray line marks the end of the burn-in, and the subtitle gives the $\hat{R}$ and the effective sample size of the draws after it. While the chains run, the lines grow to the right. These chains are not thinned, so their 1,000 draws each agree less well ($\hat{R}$ of $f(\mathbf{x})$ 1.31) than those of the model above, which are 100 iterations apart. Interrupting the watching does not end the build.
+
+These numbers only inform; nothing stops by itself. The sampling error does not see what is left of the burn-in. A small $\hat{R}$ does not prove convergence, and a large one, which is common for BART, does not mean that the model predicts badly. In our study, rules that ended the burn-in by the convergence of the chains hardly ever ended it except where the chains were already good after 250 iterations, and where they did not, the longer burn-in made the predictions worse for one function and better for another (the [vignette on the burn-in](https://kapelner.github.io/bartMachine/articles/burn-in.html), whose studies were run in R on the same engine, has the details). If you stop when $\hat{R}$ looks good, that is optional stopping: the $\hat{R}$ of the stopped model is then too optimistic.
+
+<!-- only swift -->
+#### A manual stop
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+### A manual stop
+<!-- end only -->
+
+The same model again, but now we do not have the patience:
+
+<!-- only go -->
+```go
+manualBuild := start()
+time.Sleep(2 * time.Second)
+if err := manualBuild.BartMachineStop(); err != nil {
+	panic(err)
+}
+manual := Must(manualBuild.BartMachineWait(ctx))
+if manual.NumSamples() < 1 || manual.NumSamples() >= 4000 {
+	panic("the model is not shorter")
+}
+```
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let manual = start()?;
+std::thread::sleep(std::time::Duration::from_secs(2));
+manual.bart_machine_stop()?;
+let manual = manual.bart_machine_wait()?;
+assert!((1..4000).contains(&manual.num_samples()));
+```
+
+<!-- end only -->
+<!-- only java -->
+```java
+BartMachineBuild<BartModel> manualBuild = Bart.bartMachineNoWait(x, Response.numeric(y), longChains, run);
+Thread.sleep(2000);
+BartModel manual = manualBuild.bartMachineStop().bartMachineWait();
+if (manual.numDraws() < 1 || manual.numDraws() >= 4000) {
+    throw new IllegalStateException("the model is not shorter");
+}
+```
+
+<!-- end only -->
+<!-- only csharp -->
+```csharp
+var manualBuild = Bart.BartMachineNoWait(x, y, longChains, threads);
+Thread.Sleep(2000);
+BartModel manual = manualBuild.BartMachineStop().BartMachineWait();
+if (manual.NumDraws is < 1 or >= 4000)
+{
+    throw new InvalidOperationException("the model is not shorter");
+}
+```
+
+<!-- end only -->
+<!-- only php -->
+```php
+$manual = Bart::bartMachine($x, $y, $longChains, $threads, wait: false);
+sleep(2);
+$manual = $manual->bartMachineStop()->bartMachineWait();
+if ($manual->numDraws < 1 || $manual->numDraws >= 4000) {
+    throw new \RuntimeException('the model is not shorter');
+}
+```
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, ManualBuild} = Start(),
+timer:sleep(2000),
+ok = bartmachine:bart_machine_stop(ManualBuild),
+{ok, Manual} = bartmachine:bart_machine_wait(ManualBuild),
+{ok, #{num_samples := ManualSamples, num_chains := ManualChains}} = bartmachine:info(Manual),
+true = ManualSamples > 0 andalso ManualSamples < 4000.
+```
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+manual = start.call
+sleep 2
+manual.bart_machine_stop
+manual = manual.bart_machine_wait
+raise "the model is not shorter" unless (1...4000).cover?(manual.num_samples)
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const manualBuild = await start();
+await sleep(2);
+const manual = await manualBuild.bartMachineStop().bartMachineWait();
+if (!(manual.numSamples > 0 && manual.numSamples < 4000)) throw new Error("the model is not shorter");
+```
+
+<!-- end only -->
+<!-- only swift -->
+```swift
+let manualBuild = try Bart.bartMachineNoWait(x, .numeric(y), options: longChains, run: run)
+Thread.sleep(forTimeInterval: 2)
+_ = try manualBuild.bartMachineStop()
+let manual = try manualBuild.bartMachineWait()
+precondition((1..<4000).contains(manual.numDraws))
+```
+
+<!-- end only -->
+<!-- only python -->
+```python
+manual = start()
+time.sleep(2)
+manual.bart_machine_stop()
+manual = manual.bart_machine_wait()
+assert 0 < manual.num_samples < 4000
+```
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+manualBuild = start();
+pause(2);
+bartMachineStop(manualBuild);
+manual = bartMachineWait(manualBuild);
+assert(manual.NumSamples > 0 && manual.NumSamples < 4000);
+```
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+quietly bart_machine log_price `predictors', `long' threads(`threads') name(manual) nolog nowait
+sleep 2000
+quietly bart_machine_stop, name(manual)
+quietly bart_machine_wait, name(manual)
+assert e(num_samples) > 0 & e(num_samples) < 4000
+estimates store manual
+```
+<!-- R: background_stop -->
+
+<!-- end only -->
+The draws made after the burn-in stay, the same number from every chain: those that are a little behind first catch up with the furthest one. Chains that are less than half as far, such as those still waiting for a free core, are left out. A model that is stopped during the burn-in has no draws, so {{bart_machine_wait}} then gives an error.
+
+<!-- only swift -->
+#### The two models
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+### The two models
+<!-- end only -->
+
+The model that ended by itself has all 4,000 draws. Here are their number, the $\hat{R}$ and the effective sample size of $\sigma^2$, and the error in the training data:
+
+<!-- only go -->
+```go
+sigsq := Must(natural.Convergence())
+fmt.Println("draws  rhat  ess_bulk  rmse_train")
+fmt.Printf(" %d  %.2f   %.2f       %.3f\n", natural.NumSamples(), sigsq.RHat, sigsq.ESSBulk, naturalValues.Values("rmse")[0])
+```
+<!-- output -->
+<!-- R: 1622 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let sigsq = natural.convergence()?;
+println!("draws  rhat  ess_bulk  rmse_train");
+println!(" {}  {:.2}   {:.2}       {:.3}", natural.num_samples(), sigsq.rhat, sigsq.ess_bulk, natural_values["rmse"].values[0]);
+```
+<!-- output -->
+<!-- R: 1622 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 1622 -->
+```java
+Convergence sigsq = natural.convergence();
+System.out.println("draws rhat ess_bulk rmse_train");
+System.out.printf("%5d %.2f %8.2f %10.3f%n", natural.numDraws(), sigsq.rhat(), sigsq.essBulk(), naturalValues.scalar("rmse"));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 1622 -->
+```csharp
+Convergence sigsq = natural.Convergence();
+Console.WriteLine("draws rhat ess_bulk rmse_train");
+Console.WriteLine($"{natural.NumDraws,5} {sigsq.Rhat:F2} {sigsq.EssBulk,8:F2} {naturalValues.Scalar("rmse"),10:F3}");
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 1622 -->
+```php
+$sigsq = $natural->convergence();
+echo "draws rhat ess_bulk rmse_train\n";
+printf("%5d %.2f %8.2f %10.3f\n", $natural->numDraws, $sigsq->rhat, $sigsq->essBulk, $naturalValues->scalar('rmse'));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, #{num_samples := NaturalSamples}} = bartmachine:info(Natural),
+{ok, #{rhat := SigsqRHat, ess_bulk := SigsqBulk}} = bartmachine:convergence(Natural),
+io:format("draws  rhat ess_bulk rmse_train~n ~b  ~s  ~s      ~s~n", [NaturalSamples, Fixed(SigsqRHat, 2), Fixed(SigsqBulk, 2), Fixed(NaturalRmse, 3)]).
+```
+<!-- output -->
+<!-- R: 1622 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+sigsq = natural.convergence
+rmse_train = natural.summary_values["rmse"]
+check(1622, natural: [natural.num_samples, sigsq.rhat, sigsq.ess_bulk, rmse_train])
+p [natural.num_samples, sigsq.rhat.round(2), sigsq.ess_bulk.round(2), rmse_train.round(3)]
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const naturalSigsq = natural.convergence();
+const naturalRmse = natural.summaryValues().rmse;
+check(1622, { natural: [natural.numSamples, naturalSigsq.rhat, naturalSigsq.essBulk, naturalRmse] });
+console.log({ draws: natural.numSamples, rhat: round(naturalSigsq.rhat, 2), essBulk: round(naturalSigsq.essBulk, 2), rmseTrain: round(naturalRmse, 3) });
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 1622 -->
+```swift
+let sigsq = try natural.convergence()
+print("draws rhat ess_bulk rmse_train")
+print(String(format: " %d %.2f  %.2f      %.3f", natural.numDraws, sigsq.rhat, sigsq.essBulk, try naturalValues.scalar("rmse")))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+sigsq = natural.convergence()
+rmse_train = natural.summary_values()["rmse"]
+check(1622, natural=[natural.num_samples, sigsq.rhat, sigsq.ess_bulk, rmse_train])
+natural.num_samples, round(sigsq.rhat, 2), round(sigsq.ess_bulk, 2), round(rmse_train, 3)
+```
+<!-- R: 1622 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+c = convergence(natural);
+fprintf('draws %d, rhat %.2f, ess_bulk %.2f, rmse_train %.3f\n', natural.NumSamples, c.Rhat, c.EssBulk, naturalValues.rmse);
+check(1622, 'natural', [natural.NumSamples, c.Rhat, c.EssBulk, naturalValues.rmse]);
+```
+<!-- R: 1622 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+estimates restore natural
+predict yhat_natural
+bart_predict_for_test_data log_price yhat_natural
+display "draws " e(num_samples) "   R-hat " %4.2f e(rhat) "   ESS bulk " %7.2f e(ess_bulk) "   RMSE " %5.3f r(rmse)
+```
+<!-- R: 1622 -->
+
+<!-- end only -->
+When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an $\hat{R}$ of 1.02 and an effective sample size of 314, and the same error in the training data. So its intervals are a little less precise. How many draws there are at a manual stop depends on how fast the computer is and on when you stop, so this page does not print them. But a stopped model is not lost to reproducibility: it is exactly the one that a run with that many draws gives.
+
+<!-- only go -->
+```go
+shorter := func(o *bartmachine.Options) { o.NumSamples, o.Thin = manual.NumSamples(), 100 }
+again := Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, manual.NumChains(), shorter)))
+fmt.Println(slices.Equal(Must(again.Predict(ctx, x)), Must(manual.Predict(ctx, x))))
+```
+<!-- output -->
+<!-- R: 1646 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let again = options.clone().num_samples(manual.num_samples()).thin(100).num_chains(manual.num_chains()).seed(1).bart_machine(&x, &y)?;
+println!("{}", again.predict(&x)? == manual.predict(&x)?);
+```
+<!-- output -->
+<!-- R: 1646 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 1646 -->
+```java
+BartModel again = Bart.bartMachine(x, Response.numeric(y), longChains.toBuilder().numSamples(manual.numDraws()).numChains(manual.numChains()).build(), run);
+System.out.println(Arrays.equals(again.predict(x), manual.predict(x)));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 1646 -->
+```csharp
+BartModel again = Bart.BartMachine(x, y, longChains with { NumSamples = manual.NumDraws, NumChains = manual.NumChains }, threads);
+Console.WriteLine(again.Predict(x).SequenceEqual(manual.Predict(x)));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 1646 -->
+```php
+$again = Bart::bartMachine($x, $y, $longChains->with(numSamples: $manual->numDraws, numChains: $manual->numChains()), $threads);
+var_dump($again->predict($x) === $manual->predict($x));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, AgainModel} = bartmachine:bart_machine(X, Y, Options(1, ManualChains, #{num_samples => ManualSamples, thin => 100})),
+{{ok, OfAgain}, {ok, OfManual}} = {bartmachine:predict(AgainModel, X), bartmachine:predict(Manual, X)},
+io:format("~p~n", [OfAgain =:= OfManual]).
+```
+<!-- output -->
+<!-- R: 1646 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+again = BartMachine.bart_machine(x, y, num_samples: manual.num_samples, thin: 100, num_chains: manual.num_chains, seed: 1, num_threads: THREADS)
+same = again.predict(x) == manual.predict(x)
+check(1646, same: same)
+p same
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const again = await bm.bartMachine(X, y, { numSamples: manual.numSamples, thin: 100, numChains: manual.samplerRecord().numChains, seed: 1 });
+const ofAgain = await again.predict(X), ofManual = await manual.predict(X);
+const sameModel = ofAgain.every((v, i) => v === ofManual[i]);
+check(1646, { same: sameModel });
+console.log(sameModel);
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 1646 -->
+```swift
+var shorter = longChains
+(shorter.numSamples, shorter.numChains) = (manual.numDraws, manual.numChains)
+let again = try Bart.bartMachine(x, .numeric(y), options: shorter, run: run)
+print(try again.predict(x) == manual.predict(x))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+again = bm.bart_machine(X, y, num_samples=manual.num_samples, thin=100, num_chains=manual.num_chains, seed=1)
+same = np.array_equal(again.predict(X), manual.predict(X))
+check(1646, same=same)
+same
+```
+<!-- R: 1646 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+manualValues = summaryValues(manual);
+again = bartmachine.bartMachine(X, y, 'NumSamples', manual.NumSamples, 'Thin', 100, 'NumChains', manualValues.num_chains, 'Seed', 1);
+same = isequal(predict(again, X), predict(manual, X));
+fprintf('the same predictions: %d\n', same);
+check(1646, 'same', same);
+```
+<!-- R: 1646 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+estimates restore manual
+predict yhat_manual
+local shorter num_samples(`e(num_samples)') thin(100) num_chains(`e(num_chains)') seed(1)
+quietly bart_machine log_price `predictors', `shorter' threads(`threads') name(again) nolog
+predict yhat_again
+count if yhat_again != yhat_manual
+```
+<!-- R: 1646 -->
+
+<!-- end only -->
+Four more things are good to know:
+
+- A model can be saved when {{bart_machine_wait}} has returned it, not while it is built. The chains end with the program.
+- The threads of the chains are those of the call that started them. Leave one or two cores free if you want to go on working in the meantime.
+- Building in the background works for the other kinds of models too: responses with more than two classes, the cross-validation of hyperparameters and the models of *Models built on the fits*. If a model has several forests, a stop leaves all of them with the same draws. Where one step needs the result of another, a stop before the last step is an error, because there is nothing to use yet: the folds of a cross-validation come before the final model, and the propensity scores before the effects.
+- Only {{cross_validate_all}} cannot run in the background: it returns errors, not a model, and some of the folds alone would give none.
 
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
 ## Credible intervals and prediction intervals
@@ -5730,10 +6901,14 @@ SavePNG("y_vs_yhat_prediction.png", figure, err, 800, 600)
 
 <!-- end only -->
 **Use several chains for intervals.** With a single chain and the default of 50 trees, credible intervals are too narrow: over 40 simulated data sets
-of the Friedman function, 95% credible intervals from one chain contained the true $f(\mathbf{x})$ only 89% of the time for $n = 250$ and 85% for
-$n = 1{,}000$; with four chains and the same number of draws, 97% for both. In R a model has one chain per core unless `num_chains` is set; in this
+of the Friedman function, 95% credible intervals from one chain contained the true $f(\mathbf{x})$ only 91% of the time for $n = 250$ and 86% for
+$n = 1{,}000$; with four chains and the same number of draws, 98% and 97%. In R a model has one chain per core unless `num_chains` is set; in this
 {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} one per
 thread. Set {{num_chains}} or more whenever intervals matter; the chains do not need several threads, although they run faster on them.
+
+<!-- part more-credible-intervals-and-prediction-intervals -->
+In the sample, prediction intervals cover too often, since the model was fit to the same responses; that is why new observations are used here. *Calibration and other packages* reports the coverage over many data sets. One chain explores only part of the posterior, and the larger the data set, the smaller that part. With one chain, prediction intervals also covered somewhat too little (92% and 94%, against 96% and 97% with four chains).
+<!-- end part -->
 
 <!-- only swift -->
 ### Checking the predictions
@@ -5865,7 +7040,7 @@ check_calibration, seed(1) threads(`threads') noplot nolog
 <!-- end only -->
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 53.1%, 81.2% and 91.9% of the prices.
 
-The check does not depend on the kind of noise, so it also serves for models with censored responses, unequal noise, quantiles or nonparametric errors, where a test of normal residuals does not apply, and for counts. We use counts to show a model that fails. {{bart_machine_count}} fits Poisson and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts drawn by R with `set.seed(1)` (in `data/counts.csv`), vary more than a Poisson distribution allows:
+The check does not depend on the kind of noise, so it also serves for models with censored responses, unequal noise or nonparametric errors, where a test of normal residuals does not apply, and for counts. Models of a quantile have no predictive distribution and are refused. We use counts to show a model that fails. {{bart_machine_count}} fits Poisson and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts drawn by R with `set.seed(1)` (in `data/counts.csv`), vary more than a Poisson distribution allows:
 
 <!-- only go -->
 ```go
@@ -6754,15 +7929,13 @@ This section explores the model of the automobile data built above: which predic
 <!-- only go rust java csharp php erlang ruby javascript swift python matlab -->
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on {{go rust csharp php erlang ruby javascript swift python matlab: it.}} {{java: it; `getVarPropsOverChain()` gives
-them for one model.}} It varies from model to model, so R's `investigate_var_importance` averages it over 20 {{go rust erlang ruby javascript python
-matlab: models (here}} {{java: models: here the model itself and 19 new ones}} {{csharp php swift: models (here the model itself and 19 new ones}}
-with {{go: 20 trees each and the other settings of the cross-validated model). `InvestigateVarImportance` builds those models, and its `Plot`}} {{rust: 20 trees each and the other settings of the cross-validated model). [`Options::investigate_var_importance`] builds those models, and `plot::investigate_var_importance`}}
-{{java: its settings, which `Bart.investigateVarImportance` builds. `Plots.investigateVarImportance`}} {{csharp: its settings, those of the cross-validated
-model). `Bart.InvestigateVarImportance` builds the new ones, and `Plots.InvestigateVarImportance`}} {{php: its settings). `Bart::investigateVarImportance` builds the
-new ones, and `Plots::investigateVarImportance`}} {{erlang: 20 trees each and the other settings of the cross-validated model).
+them for one model.}} It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here with {{go: 20 trees each and the other settings of the cross-validated model). `InvestigateVarImportance` builds those models, and its `Plot`}} {{rust: 20 trees each and the other settings of the cross-validated model). [`Options::investigate_var_importance`] builds those models, and `plot::investigate_var_importance`}}
+{{java: 20 trees each and the other settings of the cross-validated model). `Bart.investigateVarImportance` builds those models, and `Plots.investigateVarImportance`}} {{csharp: 20 trees each and the other settings of the cross-validated model).
+`Bart.InvestigateVarImportance` builds those models, and `Plots.InvestigateVarImportance`}} {{php: 20 trees each and the other settings of the cross-validated model). `Bart::investigateVarImportance` builds
+those models, and `Plots::investigateVarImportance`}} {{erlang: 20 trees each and the other settings of the cross-validated model).
 `bartmachine:investigate_var_importance/3` builds those models, and `bartmachine:plot_investigate_var_importance/2`}} {{ruby: 20 trees each and the other settings of the
 cross-validated model). `BartMachine.investigate_var_importance` builds those models, and its `figure`}} {{javascript: 20 trees each and the other settings of the
-cross-validated model). `bm.investigateVarImportance` builds those models, and its `figure()`}} {{swift: its settings). `Bart.investigateVarImportance` builds those
+cross-validated model). `bm.investigateVarImportance` builds those models, and its `figure()`}} {{swift: 20 trees each and the other settings of the cross-validated model). `Bart.investigateVarImportance` builds those
 models, and `Plots.investigateVarImportance`}} {{python: 20 trees each and the other settings of the cross-validated model). `bm.investigate_var_importance` builds
 those models, and its `plot`}} {{matlab: 20 trees each and the other settings of the cross-validated model). `bartmachine.investigateVarImportance` builds those
 models, and `bartmachine.plot`}} draws the averages with 95% confidence intervals:
@@ -6805,9 +7978,7 @@ importance.plot(num_var_plot=len(importance.features)).set_size_inches(12, 5)
 <!-- end only -->
 <!-- only swift -->
 ```swift
-let replicates = try Bart.investigateVarImportance(x, .numeric(y), options: cvOptions, numReplicates: 19, numTrees: cvOptions.numTrees, run: run)
-let shares = [try bartMachineCv.getVarPropsOverChain()] + (0..<19).map { replicates.inclusion.row($0) }
-let importance = VariableImportance(featureNames: replicates.featureNames, inclusion: Matrix(rows: shares))
+let importance = try Bart.investigateVarImportance(x, .numeric(y), options: cvOptions, numReplicates: 20, run: run)
 try Report.save(try Plots.investigateVarImportance(importance), "variable_importance.png", 1000, 500)
 ```
 <!-- end only -->
@@ -6834,41 +8005,19 @@ Save("var_importance.png", bartmachine:plot_investigate_var_importance(Inclusion
 <!-- end only -->
 <!-- only php -->
 ```php
-$replicates = Bart::investigateVarImportance($x, $y, $cvOptions, 19, $cvOptions->numTrees, CountType::Splits, $threads);
-$shares = [$bartMachineCv->getVarPropsOverChain()];
-foreach (range(0, 18) as $r) {
-    $shares[] = $replicates->inclusion->row($r);
-}
-$importance = new VariableImportance($replicates->featureNames, Report::matrix($shares));
+$importance = Bart::investigateVarImportance($x, $y, $cvOptions, 20, 20, CountType::Splits, $threads);
 Plots::investigateVarImportance($importance)->savePng("$figures/variable_importance.png", 1000, 500);
 ```
 <!-- end only -->
 <!-- only csharp -->
 ```csharp
-VariableImportance replicates = Bart.InvestigateVarImportance(x, y, cvOptions, 19, cvOptions.NumTrees, CountType.Splits, threads);
-double[] own = bartMachineCv.GetVarPropsOverChain();
-var shares = new double[20, own.Length];
-for (int j = 0; j < own.Length; j++)
-{
-    shares[0, j] = own[j];
-    for (int r = 0; r < 19; r++)
-    {
-        shares[r + 1, j] = replicates.Inclusion[r, j];
-    }
-}
-var importance = new VariableImportance(replicates.FeatureNames, shares);
+VariableImportance importance = Bart.InvestigateVarImportance(x, y, cvOptions, 20, 20, CountType.Splits, threads);
 Plots.InvestigateVarImportance(importance).SavePng(Path.Combine(figures, "variable_importance.png"), 1000, 500);
 ```
 <!-- end only -->
 <!-- only java -->
 ```java
-VariableImportance replicates = Bart.investigateVarImportance(x, Response.numeric(y), cvOptions, 19, cvOptions.numTrees(), CountType.SPLITS, run);
-double[][] shares = new double[20][];
-shares[0] = bartMachineCv.getVarPropsOverChain();
-for (int r = 0; r < 19; r++) {
-    shares[r + 1] = replicates.inclusion().row(r);
-}
-VariableImportance importance = new VariableImportance(replicates.featureNames(), Matrix.of(shares));
+VariableImportance importance = Bart.investigateVarImportance(x, Response.numeric(y), cvOptions, 20, run);
 Plots.investigateVarImportance(importance, 0).savePng(figures.resolve("variable_importance.png"), 1000, 500);
 ```
 <!-- end only -->
@@ -6927,18 +8076,11 @@ end
 check(2053, 'props', shares(1:5)); check(2053, 'names', vi.Features(order(1:5)));
 ```
 <!-- end only -->
-<!-- only go rust java php erlang ruby javascript python -->
+<!-- only go rust java csharp php erlang ruby javascript swift python -->
 The predictors whose inclusion proportions are zero have a single value after the rows with missing values were dropped. Counting instead, for each
-predictor, the trees that use it in at least one splitting {{go rust java php erlang ruby javascript: rule,}} {{python: rule (`type="trees"`, R's
-`type = "trees"`),}} a predictor that a tree splits on many times (to fit a nonlinear effect, say) counts {{go rust java php erlang python: once:}}
+predictor, the trees that use it in at least one splitting {{go rust java php erlang ruby javascript: rule,}} {{csharp: rule (`CountType.Trees`),}} {{swift: rule (`type: .trees`),}} {{python: rule (`type="trees"`, R's
+`type = "trees"`),}} a predictor that a tree splits on many times (to fit a nonlinear effect, say) counts {{go rust java csharp php erlang swift python: once:}}
 {{ruby: once (`type: "trees"`, R's `type = "trees"`):}} {{javascript: once (`type: "trees"`, R's `type = "trees"`):}}
-<!-- end only -->
-<!-- only csharp swift -->
-The predictors whose inclusion proportions are zero have a single value after the rows with missing values were dropped. Counting instead, for each
-predictor, the trees that use it in at least one splitting rule ({{csharp: `CountType.Trees`}}{{swift: `type: .trees`}}), a predictor that a tree splits on many times (to fit a nonlinear
-effect, say) counts once. R's vignette averages five models, the first of them the model itself; this package counts trees only in new models (a
-model's own counts are by splits), so the average below is over five new models and differs from R's (horsepower 0.089, curb_weight 0.089, width
-0.074, city_mpg 0.067, length 0.061):
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift python matlab -->
 
@@ -6952,8 +8094,9 @@ pd.Series(vi.mean).sort_values(ascending=False, kind="stable").head(5).round(3)
 ```
 <!-- end only -->
 <!-- only swift -->
+<!-- R: 2053 -->
 ```swift
-let byTrees = try Bart.investigateVarImportance(x, .numeric(y), options: cvOptions, numReplicates: 5, numTrees: cvOptions.numTrees, type: .trees, run: run)
+let byTrees = try Bart.investigateVarImportance(x, .numeric(y), options: cvOptions, numReplicates: 5, type: .trees, run: run)
 let meanByTrees = byTrees.mean
 print(meanByTrees.indices.sorted { meanByTrees[$0] > meanByTrees[$1] }.prefix(5)
     .map { "\(byTrees.featureNames[$0]) \(Report.round(meanByTrees[$0], 3))" }.joined(separator: "  "))
@@ -6984,8 +8127,9 @@ io:format("~s~n~s~n", [lists:join(" ", [F || {_, F} <- Top5]), lists:join(" ", [
 ```
 <!-- end only -->
 <!-- only php -->
+<!-- R: 2053 -->
 ```php
-$byTrees = Bart::investigateVarImportance($x, $y, $cvOptions, 5, $cvOptions->numTrees, CountType::Trees, $threads);
+$byTrees = Bart::investigateVarImportance($x, $y, $cvOptions, 5, 20, CountType::Trees, $threads);
 $meanByTrees = array_combine($byTrees->featureNames, $byTrees->mean());
 arsort($meanByTrees);
 foreach (array_slice($meanByTrees, 0, 5) as $feature => $share) {
@@ -6995,8 +8139,9 @@ echo "\n";
 ```
 <!-- end only -->
 <!-- only java -->
+<!-- R: 2053 -->
 ```java
-VariableImportance byTrees = Bart.investigateVarImportance(x, Response.numeric(y), cvOptions, 5, cvOptions.numTrees(), CountType.TREES, run);
+VariableImportance byTrees = Bart.investigateVarImportance(x, Response.numeric(y), cvOptions, 5, CountType.TREES, run);
 double[] meanByTrees = byTrees.mean();
 IntStream.range(0, meanByTrees.length).boxed().sorted((a, b) -> Double.compare(meanByTrees[b], meanByTrees[a])).limit(5)
         .forEach(j -> System.out.print(byTrees.featureNames().get(j) + " " + Report.round(meanByTrees[j], 3) + "  "));
@@ -7038,8 +8183,9 @@ fmt.Println(strings.Join(shares, " "))
 
 <!-- end only -->
 <!-- only csharp -->
+<!-- R: 2053 -->
 ```csharp
-VariableImportance byTrees = Bart.InvestigateVarImportance(x, y, cvOptions, 5, cvOptions.NumTrees, CountType.Trees, threads);
+VariableImportance byTrees = Bart.InvestigateVarImportance(x, y, cvOptions, 5, 20, CountType.Trees, threads);
 double[] meanByTrees = byTrees.Mean();
 Console.WriteLine(string.Join("  ", Enumerable.Range(0, meanByTrees.Length).OrderByDescending(j => meanByTrees[j]).Take(5)
     .Select(j => $"{byTrees.FeatureNames[j]} {Report.Round(meanByTrees[j], 3)}")));
@@ -7051,10 +8197,6 @@ Console.WriteLine(string.Join("  ", Enumerable.Range(0, meanByTrees.Length).Orde
 <!-- end only -->
 <!-- only csharp swift -->
 <!-- output -->
-<!-- end only -->
-<!-- only java php -->
-R's vignette averages five {{java: models,}} {{php: models for these counts,}} the first of them the model itself; this package counts trees ({{java: `CountType.TREES`}}{{php: `CountType::Trees`}}) only in new models (a model's own counts are by splits), so the average above is over five new models and differs from R's
-(horsepower 0.089, curb_weight 0.089, width 0.074, city_mpg 0.067, length 0.061).
 <!-- end only -->
 <!-- only java csharp php swift -->
 
@@ -7375,6 +8517,10 @@ R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test can
 `stopAlpha`.}} {{erlang: `cov_importance_test/3` with `stop_alpha`.}} {{ruby: `BartMachine.cov_importance_test` with `stop_alpha:`.}} {{javascript: `bm.covImportanceTest` with `stopAlpha`.}} {{swift: `Bart.covImportanceTest` with `stopAlpha:`.}} {{python: `bm.cov_importance_test` with `stop_alpha`.}}
 {{matlab: `bartmachine.covImportanceTest` with `'StopAlpha'`.}} {{stata: `cov_importance_test` with `stop_alpha()`.}} The tests above build all the null
 models, as R's vignette does.
+
+<!-- part more-does-a-variable-matter -->
+These tests are roughly analogous to those of least squares: that of one variable to the $t$-test, that of a set to the partial $F$-test, and that of all covariates to the omnibus $F$-test, without the constraint of linearity. With the ten variables permuted, the median pseudo-$R^2$ is still 0.97, against 0.98 without. Their importance is much clearer out of sample, where permuting them raises the RMSE of 10-fold cross-validation by 38% (from 0.122 to 0.169). A $p$ value near 1, as for `width`, is no error: a permuted column is unrelated to the other predictors and so can give the trees more ways to fit the training data than a predictor that repeats what others say.
+<!-- end part -->
 
 <!-- only swift -->
 #### Is a linear model enough?
@@ -8529,6 +9675,7 @@ print(by_share(vs.global_se))
 <!-- R: 2524 -->
 <!-- end only -->
 <!-- only swift -->
+<!-- R: 2524 2534 2540 -->
 ```swift
 var selectionOptions = missingOptions
 selectionOptions.numChains = 1
@@ -8582,6 +9729,7 @@ Save("var_selection.png", bartmachine:plot_var_selection_by_permute(VS, #{}), 12
 ```
 <!-- end only -->
 <!-- only php -->
+<!-- R: 2524 2534 2540 -->
 ```php
 $vs = Bart::varSelectionByPermute($xAll, $yAll, new Options(numChains: 1, seed: 1, useMissingData: true), 10, 100, 20, 0.05, $threads);
 Plots::varSelectionByPermute($vs)->savePng("$figures/variable_selection.png", 1000, 800);
@@ -8594,6 +9742,7 @@ echo 'local:      ', $byInclusion($vs->local), "\nglobal max: ", $byInclusion($v
 ```
 <!-- end only -->
 <!-- only csharp -->
+<!-- R: 2524 2534 2540 -->
 ```csharp
 VariableSelection vs = Bart.VarSelectionByPermute(xAll, yAll, new BartOptions { NumChains = 1, Seed = 1, UseMissingData = true }, 10, 100, 20, 0.05, threads);
 Plots.VarSelectionByPermute(vs).SavePng(Path.Combine(figures, "variable_selection.png"), 1000, 800);
@@ -8604,6 +9753,7 @@ Console.WriteLine($"global SE:  {string.Join(", ", ByInclusion(vs.GlobalSe))}");
 ```
 <!-- end only -->
 <!-- only java -->
+<!-- R: 2524 2534 2540 -->
 ```java
 VariableSelection vs = Bart.varSelectionByPermute(xAll, Response.numeric(yAll), BartOptions.builder().numChains(1).seed(1).useMissingData(true).build(),
         new SelectionOptions(10, 100, 20, 0.05), run);
@@ -8648,6 +9798,7 @@ SavePNG("var_selection.png", figure, err, 1200, 900)
 <!-- end only -->
 <!-- only go rust erlang -->
 <!-- output -->
+<!-- R: 2524 2534 2540 -->
 <!-- end only -->
 <!-- only go rust erlang ruby javascript python matlab stata -->
 
@@ -8706,18 +9857,138 @@ permutation distribution, and not (an open dot) otherwise. In the bottom panel, 
 those of the global SE rule: a solid dot passes the first, an asterisk only the second, and an open dot neither.
 
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript swift matlab -->
+<!-- only go rust java csharp php erlang ruby javascript swift python matlab stata -->
 How much the rules find depends on the data, and not always in the expected direction. In the calibration study of R's package
 (`calibration/inference/var_selection_study.R`, 50 data sets per setting), the local rule found all five useful predictors of Friedman's function with
 250 and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the weakest useful predictor
 fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful predictors and in classification
 40-65%, where the local rule found 60-90%. The error rates kept to $\alpha$ in every setting. This is a property of the rules, not of their
 implementation (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection,
-which costs power for weak effects, so the local rule is the one to use when weak effects matter.
+which costs power for weak effects, so the local rule is the one to use when weak effects matter. Not selected does not mean unimportant: a few strong predictors take most of the splits and push the others below the cutoffs, however much these matter. To ask whether a predictor matters, use the test of *Does a variable matter?*.
 
 <!-- end only -->
-Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
-cross-validation, and here it chooses the local rule. The {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} has it as {{go: `VarSelectionByPermuteCv`,}} {{rust: [`Options::var_selection_by_permute_cv`],}} {{java swift: `Bart.varSelectionByPermuteCv`,}} {{csharp: `Bart.VarSelectionByPermuteCv`,}} {{php: `Bart::varSelectionByPermuteCv`,}} {{erlang: `bartmachine:var_selection_by_permute_cv`,}} {{ruby: `BartMachine.var_selection_by_permute_cv`,}} {{javascript: `bm.varSelectionByPermuteCv`,}} {{python: `bm.var_selection_by_permute_cv`,}} {{matlab: `bartmachine.varSelectionByPermuteCv`,}} {{stata: [`var_selection_by_permute_cv`](help:var_selection_by_permute_cv),}} with R's results; it repeats the selection in every fold, so this page does not run it.
+Which rule is best depends on how sparse the problem is, which is usually unknown. {{go: `VarSelectionByPermuteCv`}} {{rust: [`Options::var_selection_by_permute_cv`]}} {{java swift: `Bart.varSelectionByPermuteCv`}} {{csharp: `Bart.VarSelectionByPermuteCv`}} {{php: `Bart::varSelectionByPermuteCv`}} {{erlang: `bartmachine:var_selection_by_permute_cv`}} {{ruby: `BartMachine.var_selection_by_permute_cv`}} {{javascript: `bm.varSelectionByPermuteCv`}} {{python: `bm.var_selection_by_permute_cv`}} {{matlab: `bartmachine.varSelectionByPermuteCv`}} {{stata: [`var_selection_by_permute_cv`](help:var_selection_by_permute_cv)}} (R's `var_selection_by_permute_cv`) chooses the rule by cross-validation
+on the out-of-sample RMSE (for classification, the number of misclassifications): in each of 5 folds, every rule selects predictors without the rows of the fold, and a
+model of 50 trees of those predictors predicts these rows. The best rule then selects from all rows:
+
+<!-- only java -->
+<!-- R: 2587 -->
+```java
+VariableSelectionCv vsCv = Bart.varSelectionByPermuteCv(xAll, Response.numeric(yAll), BartOptions.builder().numChains(4).seed(1).useMissingData(true).build(),
+        SelectionCvOptions.defaults(), run);
+System.out.println("best method: " + vsCv.bestMethod().name().toLowerCase());
+System.out.println("important variables: " + String.join(" ", vsCv.importantVars()));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 2587 -->
+```csharp
+VariableSelectionCv vsCv = Bart.VarSelectionByPermuteCv(xAll, yAll, new BartOptions { NumChains = 4, Seed = 1, UseMissingData = true }, numThreads: threads);
+Console.WriteLine($"best method: {vsCv.BestMethod.ToString().ToLowerInvariant()}");
+Console.WriteLine($"important variables: {string.Join(" ", vsCv.ImportantVars)}");
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 2587 -->
+```php
+$vsCv = Bart::varSelectionByPermuteCv($xAll, $yAll, new Options(numChains: 4, seed: 1, useMissingData: true), numThreads: $threads);
+echo "best method: $vsCv->bestMethod\nimportant variables: ", implode(' ', $vsCv->importantVars), "\n";
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 2587 -->
+```swift
+selectionOptions.numChains = 4
+let vsCv = try Bart.varSelectionByPermuteCv(xAll, .numeric(yAll), options: selectionOptions, run: run)
+print("best method: \(vsCv.bestMethod.rawValue)")
+print("important variables: \(vsCv.importantVars.joined(separator: " "))")
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only go -->
+```go
+vsCV := Must(bartmachine.VarSelectionByPermuteCv(ctx, xAll, bartmachine.Values(yAll), options(1, 4, missingData), bartmachine.DefaultSelectionCV()))
+fmt.Println("best method:", vsCV.BestMethod)
+fmt.Println("important variables:", strings.Join(vsCV.ImportantVarsCV, " "))
+```
+<!-- output -->
+<!-- R: 2587 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let selection_cv = bartmachine::SelectionCv::default();
+let vs_cv = options.clone().use_missing_data(true).seed(1).num_chains(4).var_selection_by_permute_cv(&x_all, &y_all, &selection_cv)?;
+println!("best method: {}", format!("{:?}", vs_cv.best_method).to_lowercase());
+println!("important variables: {}", vs_cv.important_vars_cv.join(" "));
+```
+<!-- output -->
+<!-- R: 2587 -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, #{best_method := BestMethod, important_vars_cv := ImportantVars}} =
+    bartmachine:var_selection_by_permute_cv(XAll, YAll, Options(1, 4, #{use_missing_data => true})),
+io:format("best method: ~s~nimportant variables: ~s~n", [BestMethod, lists:join(" ", ImportantVars)]).
+```
+<!-- output -->
+<!-- R: 2587 -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+vs_cv = bm.var_selection_by_permute_cv(X, y, options=dict(use_missing_data=True, seed=1, num_chains=4))
+check(2587, best_method=[vs_cv.best_method], names=vs_cv.important_vars_cv)
+print(vs_cv.best_method)
+print(vs_cv.important_vars_cv)
+```
+<!-- R: 2587 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+vsCv = bartmachine.varSelectionByPermuteCv(X, y, 'Model', {'UseMissingData', true, 'Seed', 1, 'NumChains', 4});
+fprintf('best method: %s\nimportant variables: %s\n', vsCv.BestMethod, strjoin(vsCv.ImportantVars, ' '));
+check(2587, 'best_method', {vsCv.BestMethod}); check(2587, 'names', vsCv.ImportantVars);
+```
+<!-- R: 2587 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+var_selection_by_permute_cv, nolog
+```
+<!-- R: 2587 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+vs_cv = BartMachine.var_selection_by_permute_cv(x, y, num_threads: THREADS, options: { use_missing_data: true, seed: 1, num_chains: 4 })
+check(2587, best_method: [vs_cv.best_method], names: vs_cv.important_vars_cv)
+p vs_cv.best_method
+p vs_cv.important_vars_cv
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const vsCv = await bm.varSelectionByPermuteCv(X, y, { model: { useMissingData: true, seed: 1, numChains: 4 } });
+check(2587, { best_method: [vsCv.bestMethod], names: vsCv.importantVarsCv });
+console.log(vsCv.bestMethod);
+console.log(vsCv.importantVarsCv);
+```
+
+<!-- end only -->
+On these data the best approach, as defined by the out-of-sample error, is the local rule. The models on permuted responses are built in parallel and use the settings of
+the model and its prior on $\sigma^2$; with a seed, the selection is reproducible.
 
 <!-- only swift -->
 ## Priors and interactions
@@ -9041,24 +10312,11 @@ fprintf('%.6f\n', rmseOf(bart_machine_sparse, Xtest, ytest));
 check(2707, 'rmse', rmseOf(bart_machine_sparse, Xtest, ytest));
 ```
 <!-- end only -->
-<!-- only ruby javascript -->
-The inclusion proportions of the sparse model show which predictors it uses:
-<!-- end only -->
 <!-- only java csharp php swift -->
 <!-- output -->
 <!-- end only -->
 <!-- only java csharp php ruby javascript swift matlab -->
 
-<!-- end only -->
-<!-- only javascript -->
-```js
-console.log(Object.fromEntries(Object.entries(bartMachineSparse.getVarPropsOverChain()).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([name, v]) => [name, round(v, 3)])));
-```
-<!-- end only -->
-<!-- only ruby -->
-```ruby
-p bart_machine_sparse.get_var_props_over_chain.sort_by.with_index { |(_, share), j| [-share, j] }.first(7).to_h.transform_values { |v| v.round(3) }
-```
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python stata -->
 Both models turn off the sparse {{go rust java csharp php erlang swift: prior,}} {{python: prior (`sparse=False`),}} {{stata: prior (`nosparse`),}}
@@ -9139,47 +10397,158 @@ System.out.println(Report.signif(Report.errors(yInfTest, bartMachineSparse.predi
 <!-- only go rust erlang python matlab stata -->
 
 <!-- end only -->
-<!-- only python matlab -->
-In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
-and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; the {{python: package}} {{matlab: toolbox}} does not return
-them. {{python: The}} {{matlab: Their}} inclusion proportions {{python: of the model}} tell the same story:
-<!-- end only -->
 <!-- only java csharp php swift -->
 <!-- output -->
+
 <!-- end only -->
-<!-- only java csharp php swift python matlab -->
+The posterior means of the weights{{go rust java csharp php erlang ruby javascript swift python matlab: , which {{fn split_probabilities}} gives (R's `bart_machine_sparse$fit$split_probs`),}} {{stata: (R's `bart_machine_sparse$fit$split_probs`), the
+second column of the matrix of `get_var_props_over_chain` with the option `splitprobs`,}} single out the five predictors that matter:
+
+<!-- only java -->
+<!-- R: 2714 -->
+```java
+double[] splitWeights = bartMachineSparse.splitProbabilities();
+List<Integer> byWeight = IntStream.range(0, splitWeights.length).boxed().sorted((a, b) -> Double.compare(splitWeights[b], splitWeights[a])).limit(7).toList();
+System.out.println(byWeight.stream().map(j -> bartMachineSparse.featureNames().get(j)).collect(Collectors.joining(" ")));
+System.out.println(byWeight.stream().map(j -> Report.round(splitWeights[j], 3)).collect(Collectors.joining(" ")));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 2714 -->
+```csharp
+double[] splitWeights = bartMachineSparse.SplitProbabilities();
+int[] byWeight = Enumerable.Range(0, splitWeights.Length).OrderByDescending(j => splitWeights[j]).Take(7).ToArray();
+Console.WriteLine(string.Join(" ", byWeight.Select(j => bartMachineSparse.FeatureNames[j])));
+Console.WriteLine(string.Join(" ", byWeight.Select(j => Report.Round(splitWeights[j], 3))));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 2714 -->
+```php
+$splitWeights = $bartMachineSparse->splitProbabilities();
+arsort($splitWeights);
+$splitWeights = array_slice($splitWeights, 0, 7);
+echo implode(' ', array_keys($splitWeights)), "\n", implode(' ', array_map(static fn (float $w): string => Report::round($w, 3), $splitWeights)), "\n";
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 2714 -->
+```swift
+let splitWeights = try bartMachineSparse.splitProbabilities()
+let byWeight = splitWeights.indices.sorted { splitWeights[$0] > splitWeights[$1] }.prefix(7)
+print(byWeight.map { bartMachineSparse.featureNames[$0] }.joined(separator: " "))
+print(byWeight.map { Report.round(splitWeights[$0], 3) }.joined(separator: " "))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only go -->
+```go
+splitWeights := Must(bartMachineSparse.SplitProbabilities())
+byWeight := Seq(0, len(splitWeights))
+slices.SortStableFunc(byWeight, func(a, b int) int { return cmp.Compare(splitWeights[b], splitWeights[a]) })
+names, shares = nil, nil
+for _, j := range byWeight[:7] {
+	names, shares = append(names, bartMachineSparse.FeatureNames()[j]), append(shares, fmt.Sprint(Round(splitWeights[j], 3)))
+}
+fmt.Println(strings.Join(names, " "))
+fmt.Println(strings.Join(shares, " "))
+```
+<!-- output -->
+<!-- R: 2714 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let mut weights = bart_machine_sparse.split_probabilities()?;
+weights.sort_by(|a, b| b.1.total_cmp(&a.1));
+let names: Vec<&str> = weights[..7].iter().map(|(name, _)| name.as_str()).collect();
+let shares: Vec<String> = weights[..7].iter().map(|(_, w)| round(*w, 3).to_string()).collect();
+println!("{}\n{}", names.join(" "), shares.join(" "));
+```
+<!-- output -->
+<!-- R: 2714 -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, SplitWeights} = bartmachine:split_probabilities(Sparse),
+Top7 = lists:sublist(lists:sort(fun({_, A}, {_, B}) -> A >= B end, SplitWeights), 7),
+io:format("~s~n~s~n", [lists:join(" ", [F || {F, _} <- Top7]), lists:join(" ", [Show(Round(Weight, 3)) || {_, Weight} <- Top7])]).
+```
+<!-- output -->
+<!-- R: 2714 -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+weights = pd.Series(bart_machine_sparse.split_probabilities()).sort_values(ascending=False, kind="stable").head(7)
+check(2714, weights=weights, names=list(weights.index))
+weights.round(3)
+```
+<!-- R: 2714 -->
 
 <!-- end only -->
 <!-- only matlab -->
 ```matlab
-shares = getVarPropsOverChain(bart_machine_sparse);
-[shares, order] = sort(shares, 'descend');
+[weights, order] = sort(splitProbabilities(bart_machine_sparse), 'descend');
+names = bart_machine_sparse.Features(order(1:7));
 for i = 1:7
-    fprintf('%-4s %.3f\n', bart_machine_sparse.Features{order(i)}, shares(i));
+    fprintf('%-4s %.3f\n', names{i}, weights(i));
 end
+check(2714, 'weights', weights(1:7)); check(2714, 'names', names);
 ```
+<!-- R: 2714 -->
+
 <!-- end only -->
-<!-- only python -->
-```python
-pd.Series(bart_machine_sparse.get_var_props_over_chain()).sort_values(ascending=False, kind="stable").head(7).round(3)
+<!-- only stata -->
+```stata
+quietly get_var_props_over_chain, splitprobs
+matrix W = r(importance)
+svmat double W, names(w)
+generate feature = "x" + string(_n) if _n <= 100
+gsort -w2
+list feature w2 in 1/7
 ```
+<!-- R: 2714 -->
+
 <!-- end only -->
-<!-- only python matlab -->
+<!-- only ruby -->
+```ruby
+weights = bart_machine_sparse.split_probabilities.sort_by.with_index { |(_, weight), j| [-weight, j] }.first(7).to_h
+check(2714, weights: weights.values, names: weights.keys)
+p weights.transform_values { |weight| weight.round(3) }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const splitWeights = Object.entries(bartMachineSparse.splitProbabilities()).sort((a, b) => b[1] - a[1]).slice(0, 7);
+check(2714, { weights: splitWeights.map(([, v]) => v), names: splitWeights.map(([name]) => name) });
+console.log(Object.fromEntries(splitWeights.map(([name, v]) => [name, round(v, 3)])));
+```
 
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift stata -->
-In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
-and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; the {{go java csharp php javascript swift stata: package}}
-{{rust: crate}} {{erlang: application}} {{ruby: gem}} does not return them. By default the weights of the indicators of a factor's levels are divided
-by the number of levels, so that a factor has the weight of a numeric column. With {{factor_orders}}, every factor with more than two levels is
-represented by 30 numeric predictors instead, each with the levels in a random order, so that a split separates two random sets of levels, as in
-flexBART (Deshpande 2025).
+By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric
+column. With {{factor_orders}}, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a
+random order, so that a split separates two random sets of levels, as in flexBART (Deshpande 2025).
 <!-- end only -->
 <!-- only python matlab -->
 By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric
 column. With {{factor_orders_30}}, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a
 random order, so that a split separates two random sets of levels, as in flexBART (Deshpande 2025).
 <!-- end only -->
+
+<!-- part more-informed-prior-information-on-covariates -->
+In our experiments the sparse prior lowered the RMSE by a third when 5 of 200 predictors matter, and did no harm when all do. A split on an indicator separates one level of a factor from all others, which is slow when there are many levels that behave alike; in simulations with 200 levels {{arg factor_orders}} lowered the RMSE by about 40%.
+<!-- end part -->
 
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
 ## Interaction effect detection
@@ -9190,9 +10559,9 @@ random order, so that a split separates two random sets of levels, as in flexBAR
 
 <!-- end only -->
 Two variables interact in a tree if they appear together on a path from the root to a leaf: for each splitting rule on $x_j$ we count the rules on
-$x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 {{go rust csharp php
-erlang ruby javascript swift: models,}} {{java: models (here the model itself and 24 new ones, whose averages and standard deviations are combined
-with the model's own counts),}} {{python: models of 20 trees (`bm.interaction_investigator`, R's `interaction_investigator`),}} {{matlab: models (of 20 trees, by
+$x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 {{go rust erlang ruby javascript: models of 20 trees,}} {{java swift: models of 20 trees (`Bart.interactionInvestigator`, R's
+`interaction_investigator`),}} {{csharp: models of 20 trees (`Bart.InteractionInvestigator`, R's `interaction_investigator`),}} {{php: models of 20 trees
+(`Bart::interactionInvestigator`, R's `interaction_investigator`),}} {{python: models of 20 trees (`bm.interaction_investigator`, R's `interaction_investigator`),}} {{matlab: models (of 20 trees, by
 `bartmachine.interactionInvestigator`, R's `interaction_investigator`),}} {{stata: models (of 20 trees, with
 [`interaction_investigator`](help:interaction_investigator)),}} they show which interactions the model {{go rust java csharp php erlang ruby swift
 python matlab stata: uses.}} {{javascript: uses (`bm.interactionInvestigator`, R's `interaction_investigator`).}} On the Friedman function with 10 covariates
@@ -9261,26 +10630,9 @@ $xIt = $interTrain->without('y')->table();
 $yIt = $interTrain->numbers('y');
 $itOptions = new Options(numChains: 4, seed: 1);
 $bartMachineIt = Bart::bartMachine($xIt, $yIt, $itOptions, $threads);
-$others = Bart::interactionInvestigator($xIt, $yIt, $itOptions, 24, $itOptions->numTrees, $threads);
-$own = $bartMachineIt->interactionCounts();
-$p = count($own);
-$mean = $sd = [];
-foreach (range(0, $p - 1) as $i) {
-    foreach (range(0, $p - 1) as $j) {
-        $m = $others->mean->get($i, $j);
-        $s = $others->sd->get($i, $j);
-        $sum = 24 * $m + $own[$i][$j];
-        $squares = 23 * $s * $s + 24 * $m * $m + $own[$i][$j] ** 2;
-        $mean[$i][$j] = $sum / 25;   // NAN below the diagonal, as $m
-        $sd[$i][$j] = sqrt(($squares - $sum * $sum / 25) / 24);
-    }
-}
-$interactions = new Interactions($others->featureNames, Report::matrix($mean), Report::matrix($sd), 25);
+$interactions = Bart::interactionInvestigator($xIt, $yIt, $itOptions, 25, 20, $threads);
 Plots::interactionInvestigator($interactions, 10)->savePng("$figures/interactions.png", 1000, 500);
 ```
-<!-- end only -->
-<!-- only csharp swift -->
-As in R, the 25 models are the model itself and 24 new ones, whose averages and standard deviations are combined with the model's own counts:
 <!-- end only -->
 <!-- only java -->
 ```java
@@ -9289,23 +10641,7 @@ DataTable xIt = interTrain.without("y").table();
 double[] yIt = interTrain.numbers("y");
 BartOptions itOptions = BartOptions.builder().numChains(4).seed(1).build();
 BartModel bartMachineIt = Bart.bartMachine(xIt, Response.numeric(yIt), itOptions, run);
-Interactions others = Bart.interactionInvestigator(xIt, Response.numeric(yIt), itOptions, 24, itOptions.numTrees(), run);
-int[][] own = bartMachineIt.interactionCounts();
-int p = own.length;
-double[][] mean = new double[p][p], sd = new double[p][p];
-for (int i = 0; i < p; i++) {
-    for (int j = 0; j < p; j++) {
-        double m = others.mean().get(i, j), s = others.sd().get(i, j);
-        if (Double.isNaN(m)) {
-            mean[i][j] = sd[i][j] = Double.NaN;
-            continue;
-        }
-        double sum = 24 * m + own[i][j], squares = 23 * s * s + 24 * m * m + (double) own[i][j] * own[i][j];
-        mean[i][j] = sum / 25;
-        sd[i][j] = Math.sqrt((squares - sum * sum / 25) / 24);
-    }
-}
-Interactions interactions = new Interactions(others.featureNames(), Matrix.of(mean), Matrix.of(sd), 25);
+Interactions interactions = Bart.interactionInvestigator(xIt, Response.numeric(yIt), itOptions, 25, run);
 Plots.interactionInvestigator(interactions, 10).savePng(figures.resolve("interactions.png"), 1000, 500);
 ```
 <!-- end only -->
@@ -9336,20 +10672,7 @@ let interTrain = try Frame.read(data.appendingPathComponent("friedman_interactio
 let xIt = try interTrain.without("y").table()
 let yIt = interTrain.numbers("y")
 let bartMachineIt = try Bart.bartMachine(xIt, .numeric(yIt), options: options, run: run)
-let others = try Bart.interactionInvestigator(xIt, .numeric(yIt), options: options, numReplicates: 24, numTrees: options.numTrees, run: run)
-let own = try bartMachineIt.interactionCounts()
-var mean: [[Double]] = [], sd: [[Double]] = []
-for i in own.indices {
-    mean.append([])
-    sd.append([])
-    for j in own.indices {
-        let (m, s, o) = (others.mean[i, j], others.sd[i, j], Double(own[i][j]))
-        let sum = 24 * m + o, squares = 23 * s * s + 24 * m * m + o * o
-        mean[i].append(sum / 25)   // NaN below the diagonal, as m
-        sd[i].append(((squares - sum * sum / 25) / 24).squareRoot())
-    }
-}
-let interactions = Interactions(featureNames: others.featureNames, mean: Matrix(rows: mean), sd: Matrix(rows: sd), numReplicates: 25)
+let interactions = try Bart.interactionInvestigator(xIt, .numeric(yIt), options: options, numReplicates: 25, run: run)
 try Report.save(try Plots.interactionInvestigator(interactions, numVarPlot: 10), "interactions.png", 1000, 500)
 ```
 <!-- end only -->
@@ -9366,21 +10689,7 @@ BartData xIt = interTrain.Without("y").Table();
 double[] yIt = interTrain.Numbers("y");
 var itOptions = new BartOptions { NumChains = 4, Seed = 1 };
 BartModel bartMachineIt = Bart.BartMachine(xIt, yIt, itOptions, threads);
-Interactions others = Bart.InteractionInvestigator(xIt, yIt, itOptions, 24, itOptions.NumTrees, threads);
-int[,] ownCounts = bartMachineIt.InteractionCounts();
-int p = ownCounts.GetLength(0);
-double[,] mean = new double[p, p], sd = new double[p, p];
-for (int i = 0; i < p; i++)
-{
-    for (int j = 0; j < p; j++)
-    {
-        double m = others.Mean[i, j], s = others.Sd[i, j];
-        double sum = 24 * m + ownCounts[i, j], squares = 23 * s * s + 24 * m * m + (double)ownCounts[i, j] * ownCounts[i, j];
-        mean[i, j] = sum / 25;   // NaN below the diagonal, as m
-        sd[i, j] = Math.Sqrt((squares - sum * sum / 25) / 24);
-    }
-}
-var interactions = new Interactions(others.FeatureNames, mean, sd, 25);
+Interactions interactions = Bart.InteractionInvestigator(xIt, yIt, itOptions, 25, numThreads: threads);
 Plots.InteractionInvestigator(interactions, 10).SavePng(Path.Combine(figures, "interactions.png"), 1000, 500);
 ```
 <!-- end only -->
@@ -9401,12 +10710,12 @@ The interaction between $x_1$ and $x_2$ is by far the most important one: the mo
 intervals; `pairs.Mean` and `pairs.Sd` have the numbers.}} Which of these interactions are *significant* is not addressed here. {{python: The segments
 atop the bars are 95% confidence intervals; `interactions.mean` and `interactions.sd` have the numbers.}}
 
+<!-- part more-interaction-effect-detection -->
+Damien, Dellaportas, Polson and Stephens (2013) first considered two variables to interact if both appeared in a tree; here they must appear on one downward path. A variable may interact with itself, for instance when the trees fit a linear effect.
+<!-- end part -->
+
 <!-- only swift -->
 ### Interaction constraints
-<!-- end only -->
-<!-- only php -->
-As in R, the 25 models are the model itself and 24 new ones (`Bart::interactionInvestigator`); the code combines the averages and standard deviations of the new
-ones with the model's own counts.
 <!-- end only -->
 <!-- only php swift -->
 
@@ -9602,6 +10911,10 @@ System.out.println(Report.signif(Report.errors(yItTest, bartMachineConstrained.p
 <!-- end only -->
 The noise predictors $x_6, \ldots, x_{10}$ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed
 prior does.
+
+<!-- part more-interaction-constraints -->
+A predictor may appear in several groups, and a factor stands for all of its indicators. A group for every predictor alone gives a generalized additive model, $\sum_j f_j(x_j)$.
+<!-- end part -->
 
 <!-- only swift -->
 ### Split values from a grid
@@ -9814,7 +11127,11 @@ System.out.println(Report.signif(Report.errors(yHeavyTest, bartMachineGrid.predi
 
 <!-- end only -->
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was
-3% *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
+4% *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
+
+<!-- part more-split-values-from-a-grid -->
+The grid lowered the average RMSE of these 20 data sets by 23%. Many other implementations of BART use such a grid, usually with 100 cuts. It has few cuts where the values are dense and many among the extreme values.
+<!-- end part -->
 
 <!-- only swift -->
 ## Extensions of the model
@@ -9823,9 +11140,3178 @@ Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is do
 # Extensions of the model
 <!-- end only -->
 
-Version 2.3.0 of R's package extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses and
-noise whose variance depends on the predictors (the subsections "A Linear Part and Random Intercepts", "Censored Responses" and "Heteroskedastic BART"
-of R's vignette). The {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} has them too: {{go: `BartMachineExtended` gives}} {{rust: [`Options::bart_machine_extended`] gives}} {{java swift: `Bart.bartMachineExtended` gives}} {{csharp: `Bart.BartMachineExtended` gives}} {{php: `Bart::bartMachineExtended` gives}} {{erlang: `bartmachine:bart_machine_extended` gives}} {{ruby: `BartMachine.bart_machine_extended` gives}} {{javascript: `bm.bartMachineExtended` gives}} {{python: `bm.bart_machine_extended` gives}} {{matlab: `bartmachine.bartMachineExtended` gives}} {{stata: options of [`bart_machine`](help:bart_machine) give}} models with these additions, with R's numbers. Their examples are in R's vignette; here several models are averaged, as in R's last subsection.
+This section extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses, noise whose variance depends on the predictors, a transformed response, quantiles, errors of any shape and counts; and several models can be averaged.
+
+<!-- only swift -->
+### A linear part and random intercepts
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+## A linear part and random intercepts
+<!-- end only -->
+
+The model can have a linear part and random intercepts beside the sum of trees, as stan4bart (Dorie et al. 2022) does with Stan: $Y = X_{\text{lin}}\beta + b_g + f(\mathbf{x}) + \varepsilon$, with $\beta \sim N(0, \mathbf{I})$ on standardized covariates, $b_g \sim N(0, \tau^2)$ and a half-Cauchy prior on $\tau$. This prior is new in version 2.4.0. The inverse gamma prior of $\tau^2$ that version 2.3.0 had kept $\tau^2$ too large: in simulations with 20 groups its 95% interval held the true value in about 78% of the data sets, now in 92 to 97%. With many small groups that differ little $\tau^2$ mixes slowly, so look at its effective sample size ({{convergence_diagnostics}} reports it) before you use its interval.
+
+Each iteration adds conjugate Gibbs steps after the trees, so no Stan is needed. The columns named in {{linear_covariates}} and {{random_intercepts}} are then not predictors of the trees, which keeps $\beta$ identified. Predictions, credible and prediction intervals include both parts; a group that is not in the training data gets the intercept 0, and its prediction interval the extra variance $\tau^2$. Here `x1` is linear and `g` has eight groups (300 rows drawn by R with `set.seed(1)`; {{linear_part}} gives the draws of both parts):
+
+<!-- only go -->
+<!-- helper -->
+```go
+// Quantiles are R's quantile(), type 7.
+func Quantiles(values []float64, at ...float64) []float64 {
+	sorted := slices.Sorted(slices.Values(values))
+	var out []float64
+	for _, p := range at {
+		h := float64(len(sorted)-1) * p
+		low := int(h)
+		high := min(low+1, len(sorted)-1)
+		out = append(out, sorted[low]+(h-float64(low))*(sorted[high]-sorted[low]))
+	}
+	return out
+}
+
+func Mean(values []float64) float64 {
+	sum := 0.0
+	for _, v := range values {
+		sum += v
+	}
+	return sum / float64(len(values))
+}
+
+func Correlation(a, b []float64) float64 {
+	meanA, meanB := Mean(a), Mean(b)
+	var ab, aa, bb float64
+	for i := range a {
+		ab += (a[i] - meanA) * (b[i] - meanB)
+		aa += (a[i] - meanA) * (a[i] - meanA)
+		bb += (b[i] - meanB) * (b[i] - meanB)
+	}
+	return ab / math.Sqrt(aa*bb)
+}
+
+// PrintRounded prints columns as R prints round(data.frame(...), digits). The names of the columns and, if given, of the rows come first.
+func PrintRounded(digits int, names, rows []string, columns ...[]float64) {
+	text := make([][]string, len(columns))
+	for j, c := range columns {
+		text[j] = RColumn(c, digits, false)
+	}
+	fmt.Print(strings.Repeat(" ", 16*min(1, len(rows))))
+	for _, name := range names {
+		fmt.Printf(" %10s", name)
+	}
+	fmt.Println()
+	for i := range columns[0] {
+		if len(rows) > 0 {
+			fmt.Printf("%-16s", rows[i])
+		}
+		for j := range columns {
+			fmt.Printf(" %10s", text[j][i])
+		}
+		fmt.Println()
+	}
+}
+
+// Share is the share of the rows for which a condition holds.
+func Share(n int, holds func(i int) bool) float64 {
+	count := 0
+	for i := range n {
+		if holds(i) {
+			count++
+		}
+	}
+	return float64(count) / float64(n)
+}
+```
+
+<!-- end only -->
+<!-- only rust -->
+<!-- helper -->
+```rust
+// R's quantile(), type 7
+fn quantiles(values: &[f64], at: &[f64]) -> Vec<f64> {
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let quantile = |p: f64| {
+        let h = (sorted.len() - 1) as f64 * p;
+        let (low, high) = (h as usize, (h as usize + 1).min(sorted.len() - 1));
+        sorted[low] + (h - low as f64) * (sorted[high] - sorted[low])
+    };
+    at.iter().map(|&p| quantile(p)).collect()
+}
+fn correlation(a: &[f64], b: &[f64]) -> f64 {
+    let (mean_a, mean_b) = (bartmachine::mean(a), bartmachine::mean(b));
+    let sum = |u: &[f64], mu: f64, v: &[f64], mv: f64| u.iter().zip(v).map(|(x, y)| (x - mu) * (y - mv)).sum::<f64>();
+    sum(a, mean_a, b, mean_b) / (sum(a, mean_a, a, mean_a) * sum(b, mean_b, b, mean_b)).sqrt()
+}
+// columns as R prints round(data.frame(...), digits), after the names of the rows, if there are any
+fn rounded_table(digits: usize, row_names: &[&str], columns: &[(&str, &[f64])]) -> String {
+    let texts: Vec<Vec<String>> = columns.iter().map(|(_, values)| column(values, digits, false)).collect();
+    let indent = if row_names.is_empty() { 0 } else { 16 };
+    let mut lines = vec![" ".repeat(indent) + &columns.iter().map(|(name, _)| format!("{name:>10}")).collect::<Vec<_>>().join(" ")];
+    for i in 0..columns[0].1.len() {
+        let name = row_names.get(i).copied().unwrap_or("");
+        lines.push(format!("{name:<indent$}") + &texts.iter().map(|t| format!("{:>10}", t[i])).collect::<Vec<_>>().join(" "));
+    }
+    lines.join("\n")
+}
+// the share of the rows for which a condition holds
+fn share(rows: impl ExactSizeIterator<Item = bool>) -> f64 {
+    let n = rows.len() as f64;
+    rows.filter(|&holds| holds).count() as f64 / n
+}
+```
+
+<!-- end only -->
+<!-- only java -->
+<!-- helper -->
+```java
+/** Numbers printed as R prints round(data.frame(...), digits), after the names of the rows, if there are any */
+class Rounded {
+    static void print(int digits, List<String> names, List<String> rowNames, double[]... columns) {
+        String indent = rowNames.isEmpty() ? "" : " ".repeat(16);
+        System.out.println(indent + names.stream().map(n -> String.format("%11s", n)).collect(Collectors.joining()));
+        for (int i = 0; i < columns[0].length; i++) {
+            StringBuilder line = new StringBuilder(rowNames.isEmpty() ? "" : String.format("%-16s", rowNames.get(i)));
+            for (double[] column : columns) {
+                line.append(String.format("%11s", Report.round(column[i], digits)));
+            }
+            System.out.println(line);
+        }
+    }
+    static String vector(int digits, double... values) {
+        return Arrays.stream(values).mapToObj(v -> Report.round(v, digits)).collect(Collectors.joining(" "));
+    }
+    /** The share of the rows for which a condition holds */
+    static double share(int[] rows, IntPredicate holds) {
+        return (double) Arrays.stream(rows).filter(holds).count() / rows.length;
+    }
+    static double correlation(double[] a, double[] b) {
+        double meanA = Arrays.stream(a).average().orElseThrow(), meanB = Arrays.stream(b).average().orElseThrow(), ab = 0, aa = 0, bb = 0;
+        for (int i = 0; i < a.length; i++) {
+            ab += (a[i] - meanA) * (b[i] - meanB);
+            aa += (a[i] - meanA) * (a[i] - meanA);
+            bb += (b[i] - meanB) * (b[i] - meanB);
+        }
+        return ab / Math.sqrt(aa * bb);
+    }
+}
+IntFunction<BartOptions> oneChain = seed -> BartOptions.builder().numChains(1).seed(seed).build();
+```
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- helper -->
+```csharp
+// declarations
+/// <summary>Numbers printed as R prints round(data.frame(...), digits), after the names of the rows, if there are any</summary>
+static class Rounded
+{
+    public static void Print(int digits, IReadOnlyList<string> names, params double[][] columns)
+    {
+        Console.WriteLine(string.Concat(names.Select(n => $"{n,11}")));
+        for (int i = 0; i < columns[0].Length; i++)
+        {
+            Console.WriteLine(string.Concat(columns.Select(c => $"{Report.Round(c[i], digits),11}")));
+        }
+    }
+    public static string Vector(int digits, IEnumerable<double> values) => string.Join(" ", values.Select(v => Report.Round(v, digits)));
+    /// <summary>The share of the rows for which a condition holds</summary>
+    public static double Share(IReadOnlyList<int> rows, Func<int, bool> holds) => (double)rows.Count(holds) / rows.Count;
+    public static double Correlation(double[] a, double[] b)
+    {
+        double meanA = a.Average(), meanB = b.Average();
+        double Sum(Func<double, double, double> f) => a.Zip(b, (u, v) => f(u - meanA, v - meanB)).Sum();
+        return Sum((u, v) => u * v) / Math.Sqrt(Sum((u, _) => u * u) * Sum((_, v) => v * v));
+    }
+}
+```
+
+<!-- end only -->
+<!-- only php -->
+<!-- helper -->
+```php
+/** Numbers printed as R prints round(data.frame(...), digits) */
+final class Rounded
+{
+    public static function print(int $digits, array $columns): void
+    {
+        echo implode(' ', array_map(static fn (string $name): string => sprintf('%10s', $name), array_keys($columns))), "\n";
+        foreach (array_keys(reset($columns)) as $i) {
+            echo implode(' ', array_map(static fn (array $c): string => sprintf('%10s', Report::round($c[$i], $digits)), $columns)), "\n";
+        }
+    }
+
+    public static function vector(int $digits, array $values): string
+    {
+        return implode(' ', array_map(static fn (float $v): string => Report::round($v, $digits), $values));
+    }
+
+    /** The share of the rows for which a condition holds */
+    public static function share(array $rows, callable $holds): float
+    {
+        return count(array_filter($rows, $holds)) / count($rows);
+    }
+
+    public static function correlation(array $a, array $b): float
+    {
+        [$meanA, $meanB] = [array_sum($a) / count($a), array_sum($b) / count($b)];
+        $sum = static fn (callable $f): float => array_sum(array_map(static fn (float $u, float $v): float => $f($u - $meanA, $v - $meanB), $a, $b));
+        return $sum(static fn ($u, $v) => $u * $v) / sqrt($sum(static fn ($u, $v) => $u * $u) * $sum(static fn ($u, $v) => $v * $v));
+    }
+}
+```
+
+<!-- end only -->
+<!-- only erlang -->
+<!-- helper -->
+```erlang
+Mean = fun(Values) -> Sum(Values) / length(Values) end,
+Means = fun(Lists) -> [Mean(L) || L <- Lists] end,
+Transposed = fun(Lists) -> [[lists:nth(J, L) || L <- Lists] || J <- lists:seq(1, length(hd(Lists)))] end,
+Correlation = fun(As, Bs) ->
+    {DA, DB} = {[A - Mean(As) || A <- As], [B - Mean(Bs) || B <- Bs]},
+    Products = fun(U, V) -> Sum([P * Q || {P, Q} <- lists:zip(U, V)]) end,
+    Products(DA, DB) / math:sqrt(Products(DA, DA) * Products(DB, DB))
+end,
+%% columns as R prints round(data.frame(...), Digits), after the names of the rows, if there are any
+PrintRounded = fun(Digits, Names, RowNames, Columns) ->
+    Cells = Transposed([RColumn(C, Digits, decimals) || C <- Columns]),
+    Line = fun(First, Rest) -> io:format("~s~s~n", [case RowNames of [] -> ""; _ -> string:pad(First, 15) end, [[" ", string:pad(R, 10, leading)] || R <- Rest]]) end,
+    Line("", Names),
+    [Line(First, Rest) || {First, Rest} <- lists:zip(case RowNames of [] -> ["" || _ <- Cells]; _ -> RowNames end, Cells)],
+    ok
+end,
+%% the share of the pairs for which a condition holds
+Share = fun(Holds, As, Bs) -> length([ok || {A, B} <- lists:zip(As, Bs), Holds(A, B)]) / length(As) end,
+ok.
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- helper -->
+```swift
+/// Numbers printed as R prints round(data.frame(...), digits)
+func printRounded(_ digits: Int, _ names: [String], _ columns: [[Double]]) {
+    func right(_ text: String) -> String { String(repeating: " ", count: max(0, 10 - text.count)) + text }
+    print(names.map(right).joined(separator: " "))
+    for i in columns[0].indices {
+        print(columns.map { right(Report.round($0[i], digits)) }.joined(separator: " "))
+    }
+}
+func rounded(_ digits: Int, _ values: [Double]) -> String { values.map { Report.round($0, digits) }.joined(separator: " ") }
+func mean(_ values: [Double]) -> Double { values.reduce(0, +) / Double(values.count) }
+func correlation(_ a: [Double], _ b: [Double]) -> Double {
+    let (da, db) = (a.map { $0 - mean(a) }, b.map { $0 - mean(b) })
+    func sum(_ u: [Double], _ v: [Double]) -> Double { zip(u, v).map { $0 * $1 }.reduce(0, +) }
+    return sum(da, db) / (sum(da, da) * sum(db, db)).squareRoot()
+}
+/// The share of the rows for which a condition holds
+func share(_ rows: [Int], _ holds: (Int) -> Bool) -> Double { Double(rows.filter(holds).count) / Double(rows.count) }
+```
+
+<!-- end only -->
+<!-- only go -->
+```go
+clinics := ReadCSV(filepath.Join(data, "random_intercepts.csv"))
+parts := bartmachine.DefaultExtendedOptions()
+parts.LinearCovariates, parts.RandomIntercepts = []string{"x1"}, "g"
+mixed := Must(bartmachine.BartMachineExtended(ctx, clinics.Without("y").Table(), bartmachine.Values(clinics.Column("y").Numbers), options(1, 1), parts))
+linearPart := Must(mixed.GetLinearPart())
+fmt.Println(RVector(Quantiles(linearPart.Values("beta"), 0.025, 0.5, 0.975)))
+```
+<!-- output -->
+<!-- R: 2919 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let clinics = read_csv(&data.join("random_intercepts.csv"));
+let parts = bartmachine::ExtendedOptions::new().linear_covariates(["x1"]).random_intercepts("g");
+let one_chain = |seed: i32| options.clone().num_chains(1).seed(seed);
+let mixed = one_chain(1).bart_machine_extended(&clinics.without(&["y"]).table()?, &clinics.numbers("y"), &parts)?;
+let linear_part = mixed.get_linear_part()?;
+println!("{}", r_vector(&quantiles(&linear_part["beta"].values, &[0.025, 0.5, 0.975])));
+```
+<!-- output -->
+<!-- R: 2919 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 2919 -->
+```java
+Frame clinics = Frame.read(data.resolve("random_intercepts.csv"));
+ExtendedOptions linearAndIntercepts = ExtendedOptions.builder().linearCovariates("x1").randomIntercepts("g").build();
+ExtendedModel mixed = Bart.bartMachineExtended(clinics.without("y").table(), Response.numeric(clinics.numbers("y")), oneChain.apply(1), linearAndIntercepts, run);
+Results linearPart = mixed.getLinearPart();
+System.out.println(Rounded.vector(6, Quantiles.of(linearPart.get("beta"), new double[] {0.025, 0.5, 0.975})));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 2919 -->
+```csharp
+BartOptions OneChain(int seed) => new() { NumChains = 1, Seed = seed };
+Frame clinics = Frame.Read(Path.Combine(data, "random_intercepts.csv"));
+var linearAndIntercepts = new ExtendedOptions { LinearCovariates = ["x1"], RandomIntercepts = "g" };
+ExtendedModel mixed = Bart.BartMachineExtended(clinics.Without("y").Table(), clinics.Numbers("y"), OneChain(1), linearAndIntercepts, threads);
+NamedArrays linearPart = mixed.GetLinearPart();
+Console.WriteLine(Rounded.Vector(6, Report.Quantiles(linearPart.Vector("beta"), [0.025, 0.5, 0.975])));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 2919 -->
+```php
+$oneChain = static fn (int $seed): Options => new Options(numChains: 1, seed: $seed);
+$clinics = Frame::read("$data/random_intercepts.csv");
+$linearAndIntercepts = new ExtendedOptions(linearCovariates: ['x1'], randomIntercepts: 'g');
+$mixed = Bart::bartMachineExtended($clinics->without('y')->table(), $clinics->numbers('y'), $oneChain(1), $linearAndIntercepts, $threads);
+$linearPart = $mixed->getLinearPart();
+echo Rounded::vector(6, Report::quantiles($linearPart->values('beta'), [0.025, 0.5, 0.975])), "\n";
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+Clinics = ReadCSV(filename:join(Data, "random_intercepts.csv")),
+{ok, Mixed} = bartmachine:bart_machine_extended(Without([<<"y">>], Clinics), Column(<<"y">>, Clinics),
+                                                Options(1, 1, #{linear_covariates => [<<"x1">>], random_intercepts => <<"g">>})),
+{ok, #{beta := Beta, random_intercepts := InterceptDraws}} = bartmachine:get_linear_part(Mixed),
+io:format("~s~n", [RVector([Quantile(lists:flatten(Beta), P) || P <- [0.025, 0.5, 0.975]])]).
+```
+<!-- output -->
+<!-- R: 2919 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+clinics = read("random_intercepts.csv")
+one_chain = { num_chains: 1, num_threads: THREADS }
+mixed = BartMachine.bart_machine_extended(without(clinics, "y"), clinics["y"], linear_covariates: ["x1"], random_intercepts: "g", seed: 1, **one_chain)
+linear_part = mixed.get_linear_part
+beta = [0.025, 0.5, 0.975].map { |p| quantile(linear_part["beta"].flatten, p) }
+check(2919, beta: beta)
+p beta.map { |v| v.round(6) }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const clinics = readCsv(`${DATA}/random_intercepts.csv`);
+const mixed = await bm.bartMachineExtended(without(clinics, "y"), clinics.y, { linearCovariates: ["x1"], randomIntercepts: "g", seed: 1, numChains: 1 });
+const linearPart = mixed.getLinearPart();
+const slope = [0.025, 0.5, 0.975].map((p) => quantile([...linearPart.beta.data], p));
+check(2919, { beta: slope });
+console.log(round(slope, 6));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 2919 -->
+```swift
+func chainOf(_ seed: Int32) -> BartOptions {   // the options of a model of one chain
+    var of = BartOptions()
+    (of.numChains, of.seed) = (1, seed)
+    return of
+}
+let clinics = try Frame.read(data.appendingPathComponent("random_intercepts.csv"))
+var linearAndIntercepts = ExtendedOptions()
+(linearAndIntercepts.linearCovariates, linearAndIntercepts.randomIntercepts) = (["x1"], "g")
+let mixed = try Bart.bartMachineExtended(try clinics.without("y").table(), .numeric(clinics.numbers("y")), options: chainOf(1),
+                                         extendedOptions: linearAndIntercepts, run: run)
+let linearPart = try mixed.getLinearPart()
+print(rounded(6, Report.quantiles(try linearPart.vector("beta"), [0.025, 0.5, 0.975])))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+clinics = read("random_intercepts.csv")
+mixed = bm.bart_machine(clinics[["x1", "x2", "g"]], clinics["y"], linear_covariates="x1", random_intercepts="g", seed=1, num_chains=1)
+linear_part = mixed.get_linear_part()
+beta = np.quantile(linear_part["beta"], [0.025, 0.5, 0.975])
+check(2919, beta=beta)
+beta.round(6)
+```
+<!-- R: 2919 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+[X_clinics, y_clinics] = withoutField(readCsv(fullfile(DATA, 'random_intercepts.csv')), 'y');
+mixed = bartmachine.bartMachineExtended(X_clinics, y_clinics, 'LinearCovariates', {'x1'}, 'RandomIntercepts', 'g', 'Seed', 1, 'NumChains', 1);
+linearPart = getLinearPart(mixed);
+slope = quantile7(linearPart.beta, [0.025 0.5 0.975]);
+fprintf('%.6f ', slope); fprintf('\n');
+check(2919, 'beta', slope);
+```
+<!-- R: 2919 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+import delimited using "`data'/random_intercepts.csv", clear
+quietly bart_machine y x1 x2 g, linear_covariates(x1) random_intercepts(g) seed(1) num_chains(1) threads(`threads') name(mixed) nolog
+get_linear_part using linear_part, replace
+import delimited using linear_part.csv, clear
+sort beta_x1
+display "0.025 quantile: " %8.6f beta_x1[25] + 0.975 * (beta_x1[26] - beta_x1[25])
+display "median:         " %8.6f (beta_x1[500] + beta_x1[501]) / 2
+display "0.975 quantile: " %8.6f beta_x1[975] + 0.025 * (beta_x1[976] - beta_x1[975])
+```
+<!-- R: 2919 -->
+
+<!-- end only -->
+<!-- only go -->
+```go
+trueIntercepts := ReadCSV(filepath.Join(data, "random_intercepts_groups.csv")).Column("intercept").Numbers
+intercepts := Must(bartmachine.Reduce(linearPart.Get("random_intercepts").Matrix(), false, true, false)) // the means of the columns
+fmt.Println(Round(Correlation(trueIntercepts, intercepts), 3))
+```
+<!-- output -->
+<!-- R: 2936 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let true_intercepts = read_csv(&data.join("random_intercepts_groups.csv")).numbers("intercept");
+let intercept_draws = linear_part["random_intercepts"].to_matrix(); // a column per group
+let intercepts: Vec<f64> = (0..8).map(|g| bartmachine::mean(intercept_draws.column(g))).collect();
+println!("{}", round(correlation(&true_intercepts, &intercepts), 3));
+```
+<!-- output -->
+<!-- R: 2936 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 2936 -->
+```java
+double[] trueIntercepts = Frame.read(data.resolve("random_intercepts_groups.csv")).numbers("intercept");
+System.out.println(Rounded.vector(3, Rounded.correlation(trueIntercepts, linearPart.matrix("random_intercepts").columnMeans())));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 2936 -->
+```csharp
+double[] trueIntercepts = Frame.Read(Path.Combine(data, "random_intercepts_groups.csv")).Numbers("intercept");
+double[] intercepts = Enumerable.Range(0, 8).Select(g => Report.Column(linearPart.Matrix("random_intercepts"), g).Average()).ToArray();
+Console.WriteLine(Report.Round(Rounded.Correlation(trueIntercepts, intercepts), 3));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 2936 -->
+```php
+$trueIntercepts = Frame::read("$data/random_intercepts_groups.csv")->numbers('intercept');
+echo Report::round(Rounded::correlation($trueIntercepts, $linearPart->matrix('random_intercepts')->columnMeans()), 3), "\n";
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+TrueIntercepts = Column(<<"intercept">>, ReadCSV(filename:join(Data, "random_intercepts_groups.csv"))),
+io:format("~s~n", [Show(Round(Correlation(TrueIntercepts, Means(Transposed(InterceptDraws))), 3))]).
+```
+<!-- output -->
+<!-- R: 2936 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+def correlation(a, b)
+  da, db = [a, b].map { |v| v.map { |w| w - mean(v) } }
+  da.zip(db).sum { |v, w| v * w } / Math.sqrt(da.sum { |v| v**2 } * db.sum { |v| v**2 })
+end
+true_intercepts = read("random_intercepts_groups.csv")["intercept"]
+with_truth = correlation(true_intercepts, linear_part["random_intercepts"].transpose.map { |draws| mean(draws) })
+check(2936, correlation: with_truth)
+p with_truth.round(3)
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+function correlation(a, b) {
+  const ma = mean(a), mb = mean(b);
+  const sum = (f) => a.reduce((total, _, i) => total + f(a[i] - ma, b[i] - mb), 0);
+  return sum((u, v) => u * v) / Math.sqrt(sum((u) => u * u) * sum((_, v) => v * v));
+}
+const trueIntercepts = readCsv(`${DATA}/random_intercepts_groups.csv`).intercept;
+const withTruth = correlation(trueIntercepts, trueIntercepts.map((_, g) => mean(linearPart.random_intercepts.column(g))));
+check(2936, { correlation: withTruth });
+console.log(round(withTruth, 3));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 2936 -->
+```swift
+let trueIntercepts = try Frame.read(data.appendingPathComponent("random_intercepts_groups.csv")).numbers("intercept")
+print(Report.round(correlation(trueIntercepts, try linearPart.matrix("random_intercepts").columnMeans()), 3))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+true_intercepts = pd.read_csv(DATA / "random_intercepts_groups.csv")["intercept"]
+correlation = np.corrcoef(true_intercepts, linear_part["random_intercepts"].mean(axis=0))[0, 1]
+check(2936, correlation=correlation)
+round(correlation, 3)
+```
+<!-- R: 2936 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+groups = readCsv(fullfile(DATA, 'random_intercepts_groups.csv'));
+withTruth = corrcoef(groups.intercept, mean(linearPart.random_intercepts, 1)');
+fprintf('%.3f\n', withTruth(1, 2));
+check(2936, 'correlation', withTruth(1, 2));
+```
+<!-- R: 2936 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+foreach g in a b c d e f g h {
+    summarize intercept_`g', meanonly
+    local mean_`g' = r(mean)
+}
+import delimited using "`data'/random_intercepts_groups.csv", clear
+generate estimate = .
+foreach g in a b c d e f g h {
+    replace estimate = `mean_`g'' if g == "`g'"
+}
+quietly correlate intercept estimate
+display "correlation: " %5.3f r(rho)
+```
+<!-- R: 2936 -->
+
+<!-- end only -->
+The true slope is 3, and the second number is the correlation of the estimated with the true intercepts. The same works for classification, where the linear part is on the probit scale and the latent variables of the probit model carry it.
+
+<!-- only swift -->
+### Censored responses
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+## Censored responses
+<!-- end only -->
+
+For an accelerated failure time model, give the logarithms of the survival or censoring times as the response and the right-censored rows in {{censored}}; {{y_upper}} instead gives interval censoring. In every iteration the sampler draws each censored response from its normal distribution truncated to the interval in which it is known to lie, before the trees are updated, as classification draws its latent variables. Predictions are of the uncensored response. Ignoring the censoring biases the fit downward (35% of the 400 rows here are censored; the true values are 1.2, 2.0 and 2.8):
+
+<!-- only go -->
+```go
+timesData := ReadCSV(filepath.Join(data, "censored.csv"))
+xTimes, logTimes := timesData.Without("y", "censored").Table(), bartmachine.Values(timesData.Column("y").Numbers)
+lost := bartmachine.DefaultExtendedOptions()
+for _, c := range timesData.Column("censored").Numbers {
+	lost.Censored = append(lost.Censored, c == 1)
+}
+aft := Must(bartmachine.BartMachineExtended(ctx, xTimes, logTimes, options(2, 1), lost))
+naive := Must(bartmachine.BartMachine(ctx, xTimes, logTimes, options(2, 1)))
+threePoints := bartmachine.NewTable().Numbers("x1", []float64{0.1, 0.5, 0.9}).Numbers("x2", []float64{0.5, 0.5, 0.5})
+ofAft, ofNaive := Must(aft.Predict(ctx, threePoints, 0.95, false)).Values("mean"), Must(naive.Predict(ctx, threePoints))
+atX1 := func(i int) []float64 { return []float64{ofAft[i], ofNaive[i]} }
+PrintRounded(2, []string{"low", "middle", "high"}, []string{"aft", "naive"}, atX1(0), atX1(1), atX1(2))
+```
+<!-- output -->
+<!-- R: 2959 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let times_data = read_csv(&data.join("censored.csv"));
+let (x_times, log_times) = (times_data.without(&["y", "censored"]).table()?, times_data.numbers("y"));
+let censored: Vec<bool> = times_data.numbers("censored").iter().map(|&c| c == 1.0).collect();
+let aft = one_chain(2).bart_machine_extended(&x_times, &log_times, &bartmachine::ExtendedOptions::new().censored(censored))?;
+let naive = one_chain(2).bart_machine(&x_times, &log_times)?;
+let three_rows = Table::new().numbers("x1", vec![0.1, 0.5, 0.9])?.numbers("x2", vec![0.5; 3])?;
+let (of_aft, of_naive) = (aft.predict(&three_rows, 0.95, false)?, naive.predict(&three_rows)?);
+let at_x1: Vec<[f64; 2]> = (0..3).map(|i| [of_aft["mean"].values[i], of_naive[i]]).collect();
+println!("{}", rounded_table(2, &["aft", "naive"], &[("low", &at_x1[0]), ("middle", &at_x1[1]), ("high", &at_x1[2])]));
+```
+<!-- output -->
+<!-- R: 2959 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 2959 -->
+```java
+Frame timesData = Frame.read(data.resolve("censored.csv"));
+DataTable xTimes = timesData.without("y", "censored").table();
+Response logTimes = Response.numeric(timesData.numbers("y"));
+double[] isCensored = timesData.numbers("censored");
+boolean[] censored = new boolean[isCensored.length];
+for (int i = 0; i < censored.length; i++) {
+    censored[i] = isCensored[i] == 1;
+}
+ExtendedModel aft = Bart.bartMachineExtended(xTimes, logTimes, oneChain.apply(2), ExtendedOptions.builder().censored(censored).build(), run);
+BartModel naive = Bart.bartMachine(xTimes, logTimes, oneChain.apply(2), run);
+DataTable threeRows = DataTable.builder().numbers("x1", new double[] {0.1, 0.5, 0.9}).numbers("x2", new double[] {0.5, 0.5, 0.5}).build();
+System.out.println("aft   " + Rounded.vector(2, aft.predict(threeRows, 0.95, false, run).get("mean")));
+System.out.println("naive " + Rounded.vector(2, naive.predict(threeRows)));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 2959 -->
+```csharp
+Frame timesData = Frame.Read(Path.Combine(data, "censored.csv"));
+BartData xTimes = timesData.Without("y", "censored").Table();
+double[] logTimes = timesData.Numbers("y");
+var lost = new ExtendedOptions { Censored = timesData.Numbers("censored").Select(c => c == 1).ToArray() };
+ExtendedModel aft = Bart.BartMachineExtended(xTimes, logTimes, OneChain(2), lost, threads);
+BartModel naive = Bart.BartMachine(xTimes, logTimes, OneChain(2), threads);
+BartData threeRows = new() { { "x1", [0.1, 0.5, 0.9] }, { "x2", [0.5, 0.5, 0.5] } };
+Console.WriteLine("aft   " + Rounded.Vector(2, aft.Predict(threeRows).Vector("mean")));
+Console.WriteLine("naive " + Rounded.Vector(2, naive.Predict(threeRows)));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 2959 -->
+```php
+$timesData = Frame::read("$data/censored.csv");
+$xTimes = $timesData->without('y', 'censored')->table();
+$lost = new ExtendedOptions(censored: array_map(static fn (float $c): bool => $c === 1.0, $timesData->numbers('censored')));
+$aft = Bart::bartMachineExtended($xTimes, $timesData->numbers('y'), $oneChain(2), $lost, $threads);
+$naive = Bart::bartMachine($xTimes, $timesData->numbers('y'), $oneChain(2), $threads);
+$threeRows = DataTable::builder()->numbers('x1', [0.1, 0.5, 0.9])->numbers('x2', [0.5, 0.5, 0.5])->build();
+echo 'aft   ', Rounded::vector(2, $aft->predict($threeRows)['mean']), "\nnaive ", Rounded::vector(2, $naive->predict($threeRows)), "\n";
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+TimesData = ReadCSV(filename:join(Data, "censored.csv")),
+{XTimes, LogTimes} = {Without([<<"y">>, <<"censored">>], TimesData), Column(<<"y">>, TimesData)},
+Censored = [C == 1 || C <- Column(<<"censored">>, TimesData)],
+{ok, Aft} = bartmachine:bart_machine_extended(XTimes, LogTimes, Options(2, 1, #{censored => Censored})),
+{ok, Naive} = bartmachine:bart_machine(XTimes, LogTimes, Options(2, 1, #{})),
+ThreeRows = [{x1, [0.1, 0.5, 0.9]}, {x2, [0.5, 0.5, 0.5]}],
+{{ok, #{mean := OfAft}}, {ok, OfNaive}} = {bartmachine:predict(Aft, ThreeRows, #{}), bartmachine:predict(Naive, ThreeRows)},
+PrintRounded(2, ["low", "middle", "high"], ["aft", "naive"], Transposed([OfAft, OfNaive])).
+```
+<!-- output -->
+<!-- R: 2959 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+times = read("censored.csv")
+covariates = times.slice("x1", "x2")
+aft = BartMachine.bart_machine_extended(covariates, times["y"], censored: times["censored"].map { |c| c == 1 }, seed: 2, **one_chain)
+naive = BartMachine.bart_machine(covariates, times["y"], seed: 2, **one_chain)
+grid = { "x1" => [0.1, 0.5, 0.9], "x2" => [0.5] * 3 }
+at_grid = { "aft" => aft.predict(grid)["mean"], "naive" => naive.predict(grid) }
+check(2959, table: at_grid.values)
+p at_grid.transform_values { |row| row.map { |v| v.round(2) } }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const timesData = readCsv(`${DATA}/censored.csv`);
+const XTimes = without(timesData, "y", "censored");
+const aft = await bm.bartMachineExtended(XTimes, timesData.y, { censored: timesData.censored.map((v) => v === 1), seed: 2, numChains: 1 });
+const naive = await bm.bartMachine(XTimes, timesData.y, { seed: 2, numChains: 1 });
+const grid = { x1: [0.1, 0.5, 0.9], x2: [0.5, 0.5, 0.5] };
+const ofAft = (await aft.predict(grid)).mean, ofNaive = await naive.predict(grid);
+check(2959, { table: [...ofAft, ...ofNaive] });
+console.log({ aft: round(ofAft, 2), naive: round(ofNaive, 2) });
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 2959 -->
+```swift
+let timesData = try Frame.read(data.appendingPathComponent("censored.csv"))
+let xTimes = try timesData.without("y", "censored").table()
+let logTimes = Response.numeric(timesData.numbers("y"))
+var lost = ExtendedOptions()
+lost.censored = timesData.numbers("censored").map { $0 == 1 }
+let aft = try Bart.bartMachineExtended(xTimes, logTimes, options: chainOf(2), extendedOptions: lost, run: run)
+let naive = try Bart.bartMachine(xTimes, logTimes, options: chainOf(2), run: run)
+let threeRows = try DataTable(rows: [[0.1, 0.5], [0.5, 0.5], [0.9, 0.5]], names: ["x1", "x2"])
+print("aft  ", rounded(2, try aft.predict(threeRows).vector("mean")))
+print("naive", rounded(2, try naive.predict(threeRows)))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+times = pd.read_csv(DATA / "censored.csv")
+covariates = times[["x1", "x2"]]
+aft = bm.bart_machine(covariates, times["y"], censored=times["censored"] == 1, seed=2, num_chains=1)
+naive = bm.bart_machine(covariates, times["y"], seed=2, num_chains=1)
+grid = pd.DataFrame({"x1": [0.1, 0.5, 0.9], "x2": 0.5})
+table = np.array([aft.predict(grid)["mean"], naive.predict(grid)])
+check(2959, table=table)
+pd.DataFrame(table.round(2), index=["aft", "naive"])
+```
+<!-- R: 2959 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+timesData = readCsv(fullfile(DATA, 'censored.csv'));
+X_times = rmfield(timesData, {'y', 'censored'});
+aft = bartmachine.bartMachineExtended(X_times, timesData.y, 'Censored', timesData.censored == 1, 'Seed', 2, 'NumChains', 1);
+naive = bartmachine.bartMachine(X_times, timesData.y, 'Seed', 2, 'NumChains', 1);
+threeRows = struct('x1', [0.1; 0.5; 0.9], 'x2', [0.5; 0.5; 0.5]);
+ofAft = predict(aft, threeRows);
+ofNaive = predict(naive, threeRows);
+fprintf('aft   %.2f %.2f %.2f\n', ofAft.mean);
+fprintf('naive %.2f %.2f %.2f\n', ofNaive);
+check(2959, 'table', [ofAft.mean(:); ofNaive(:)]);
+```
+<!-- R: 2959 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+import delimited using "`data'/censored.csv", clear
+quietly bart_machine y x1 x2, censored(censored) seed(2) num_chains(1) threads(`threads') name(aft) nolog
+estimates store aft
+quietly bart_machine y x1 x2, seed(2) num_chains(1) threads(`threads') name(naive) nolog
+estimates store naive
+clear
+set obs 3
+generate x1 = cond(_n == 1, 0.1, cond(_n == 2, 0.5, 0.9))
+generate x2 = 0.5
+predict naive
+estimates restore aft
+predict aft
+list x1 aft naive
+```
+<!-- R: 2959 -->
+
+<!-- end only -->
+{{aft_survival}} gives the survival curves of such a model with the summaries of *Survival times*. In every posterior draw the log-time is normal with the draw's mean $f(\mathbf{x})$ and standard deviation $\sigma$, so $S(t \mid \mathbf{x})$ is the mean over the draws of $1 - \Phi((\log t - f(\mathbf{x}))/\sigma)$, the median survival time of a draw is $\exp(f(\mathbf{x}))$, and the restricted mean survival time is the area under $S$ (computed by the trapezoid rule on the given times). The probabilities of surviving 5, 10, 20 and 40 units of time, a row per new row:
+
+<!-- only go -->
+```go
+aftCurves := Must(aft.BartMachineAftSurvival(ctx, threePoints, []float64{5, 10, 20, 40}, nil))
+survivalAt := aftCurves.Get("survival_mean").Matrix() // a row per time
+PrintRounded(3, []string{"S(5)", "S(10)", "S(20)", "S(40)"}, nil, survivalAt.Row(0), survivalAt.Row(1), survivalAt.Row(2), survivalAt.Row(3))
+```
+<!-- output -->
+<!-- R: 2991 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let aft_curves = aft.bart_machine_aft_survival(&three_rows, &[5.0, 10.0, 20.0, 40.0], true, None, 0.95, false)?;
+let survival_at = |time: usize| (0..3).map(|i| aft_curves["survival_mean"].values[time + 4 * i]).collect::<Vec<f64>>(); // times x rows
+println!("{}", rounded_table(3, &[], &[("S(5)", &survival_at(0)), ("S(10)", &survival_at(1)), ("S(20)", &survival_at(2)), ("S(40)", &survival_at(3))]));
+```
+<!-- output -->
+<!-- R: 2991 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 2991 -->
+```java
+Results aftCurves = aft.bartMachineAftSurvival(threeRows, new double[] {5, 10, 20, 40}, true, Double.NaN, 0.95, false, run);
+Matrix survivalAt = aftCurves.matrix("survival_mean");   // a row per time, a column per new row
+for (int i = 0; i < 3; i++) {
+    System.out.println(Rounded.vector(3, survivalAt.column(i)));
+}
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 2991 -->
+```csharp
+NamedArrays aftCurves = aft.BartMachineAftSurvival(threeRows, [5, 10, 20, 40]);
+double[,] survivalAt = aftCurves.Matrix("survival_mean");   // a row per time, a column per new row
+for (int i = 0; i < 3; i++)
+{
+    Console.WriteLine(Rounded.Vector(3, Report.Column(survivalAt, i)));
+}
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 2991 -->
+```php
+$aftCurves = $aft->bartMachineAftSurvival($threeRows, [5, 10, 20, 40]);
+$survivalAt = $aftCurves->matrix('survival_mean');   // a row per time, a column per new row
+foreach ([0, 1, 2] as $i) {
+    echo Rounded::vector(3, $survivalAt->column($i)), "\n";
+}
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, #{survival_mean := SurvivalAt} = AftCurves} = bartmachine:bart_machine_aft_survival(Aft, ThreeRows, [5, 10, 20, 40], #{}),   % a row per time
+PrintRounded(3, ["S(5)", "S(10)", "S(20)", "S(40)"], [], SurvivalAt).
+```
+<!-- output -->
+<!-- R: 2991 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+curves = aft.bart_machine_aft_survival(grid, [5, 10, 20, 40])
+survival = curves["survival_mean"].transpose
+check(2991, survival: survival)
+survival.each { |row| p row.map { |v| v.round(3) } }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const aftCurves = await aft.bartMachineAftSurvival(grid, [5, 10, 20, 40]);
+const survivalByRow = [0, 1, 2].map((i) => aftCurves.survival_mean.column(i));
+check(2991, { survival: survivalByRow.flatMap((row) => [...row]) });
+console.log(survivalByRow.map((row) => round(row, 3)));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 2991 -->
+```swift
+let aftCurves = try aft.bartMachineAftSurvival(threeRows, times: [5, 10, 20, 40])
+let survivalAt = try aftCurves.matrix("survival_mean")   // a row per time, a column per new row
+for i in 0..<3 {
+    print(rounded(3, survivalAt.column(i)))
+}
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+curves = aft.bart_machine_aft_survival(grid, times=[5, 10, 20, 40])
+check(2991, survival=curves["survival_mean"].T)
+curves["survival_mean"].T.round(3)
+```
+<!-- R: 2991 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+aftCurves = bartMachineAftSurvival(aft, threeRows, [5 10 20 40]);
+fprintf('%.3f %.3f %.3f %.3f\n', aftCurves.survival_mean);   % times x rows: a line per row
+check(2991, 'survival', aftCurves.survival_mean);
+```
+<!-- R: 2991 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+quietly bart_machine_aft_survival in 1/3, times(5 10 20 40) generate(c)
+list c_s1 c_s2 c_s3 c_s4
+```
+<!-- R: 2991 -->
+
+<!-- end only -->
+and the median survival times with their intervals:
+
+<!-- only go -->
+```go
+PrintRounded(6, []string{"estimate", "lower", "upper"}, nil, aftCurves.Values("median_estimate"), aftCurves.Values("median_lower"), aftCurves.Values("median_upper"))
+```
+<!-- output -->
+<!-- R: 3001 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let median = |end: &str| aft_curves[format!("median_{end}").as_str()].values.clone();
+println!("{}", rounded_table(6, &[], &[("estimate", &median("estimate")), ("lower", &median("lower")), ("upper", &median("upper"))]));
+```
+<!-- output -->
+<!-- R: 3001 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3001 -->
+```java
+Rounded.print(6, List.of("estimate", "lower", "upper"), List.of(), aftCurves.get("median_estimate"), aftCurves.get("median_lower"), aftCurves.get("median_upper"));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3001 -->
+```csharp
+Rounded.Print(6, ["estimate", "lower", "upper"], aftCurves.Vector("median_estimate"), aftCurves.Vector("median_lower"), aftCurves.Vector("median_upper"));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3001 -->
+```php
+Rounded::print(6, ['estimate' => $aftCurves['median_estimate'], 'lower' => $aftCurves['median_lower'], 'upper' => $aftCurves['median_upper']]);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+PrintRounded(6, ["estimate", "lower", "upper"], [], [maps:get(Key, AftCurves) || Key <- [median_estimate, median_lower, median_upper]]).
+```
+<!-- output -->
+<!-- R: 3001 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+median = curves.values_at("median_estimate", "median_lower", "median_upper").transpose
+check(3001, median: median)
+median.each { |row| p row.map { |v| v.round(6) } }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const medianTimes = [0, 1, 2].map((i) => [aftCurves.median_estimate[i], aftCurves.median_lower[i], aftCurves.median_upper[i]]);
+check(3001, { median: medianTimes.flat() });
+console.log(medianTimes.map((row) => round(row, 6)));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3001 -->
+```swift
+printRounded(6, ["estimate", "lower", "upper"], try ["median_estimate", "median_lower", "median_upper"].map { try aftCurves.vector($0) })
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+median = np.column_stack([curves[f"median_{name}"] for name in ("estimate", "lower", "upper")])
+check(3001, median=median)
+pd.DataFrame(median.round(6), columns=["estimate", "lower", "upper"])
+```
+<!-- R: 3001 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+medians = [aftCurves.median_estimate(:), aftCurves.median_lower(:), aftCurves.median_upper(:)]';
+fprintf('%9.6f %9.6f %9.6f\n', medians);
+check(3001, 'median', medians);
+```
+<!-- R: 3001 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+list c_median_estimate c_median_lower c_median_upper
+```
+<!-- R: 3001 -->
+
+<!-- end only -->
+The true median survival times are $\exp(1.2) = 3.3$, $\exp(2) = 7.4$ and $\exp(2.8) = 16.4$.
+
+For survival times, *Survival times* below models the hazard in discrete time instead.
+
+<!-- only swift -->
+### Heteroskedastic BART
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+## Heteroskedastic BART
+<!-- end only -->
+
+With {{heteroskedastic}} the noise variance depends on $\mathbf{x}$: $s^2(\mathbf{x})$ is the prior estimate of $\sigma^2$ times the product of the leaf values of a second forest of {{num_variance_trees}} trees (50) with inverse gamma leaves (Pratola et al. 2020), whose prior is that of the variance forest of stochtree. The mean forest's leaf updates and Metropolis-Hastings ratios then weight each row by $1/s^2(\mathbf{x})$, and the variance forest is updated in the same iteration from the squared residuals, on the logarithmic scale. {{variance_prior_sd}} sets how much the noise may vary a priori. Prediction intervals use the $s^2(\mathbf{x})$ of each row, and {{sd_posterior}} gives the posterior of $s(\mathbf{x})$. The mean of its draws at three new rows:
+
+<!-- only go -->
+```go
+noisy := ReadCSV(filepath.Join(data, "heteroskedastic.csv"))
+growingNoise := bartmachine.DefaultExtendedOptions()
+growingNoise.Heteroskedastic = true
+noisyModel := Must(bartmachine.BartMachineExtended(ctx, noisy.Without("y").Table(), bartmachine.Values(noisy.Column("y").Numbers), options(4, 1), growingNoise))
+noisyRows := bartmachine.NewTable().Numbers("x1", []float64{0.5, 0.5, 0.5}).Numbers("x2", []float64{0.1, 0.5, 0.9})
+sdHat := Must(bartmachine.Reduce(Must(noisyModel.BartMachineGetSdPosterior(ctx, noisyRows)), true, true, false)) // the means of the rows
+fmt.Println(strings.Join(RColumn(sdHat, 2, false), " "))
+```
+<!-- output -->
+<!-- R: 3031 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let noisy = read_csv(&data.join("heteroskedastic.csv"));
+let growing_noise = bartmachine::ExtendedOptions::new().heteroskedastic(true);
+let noisy_model = one_chain(4).bart_machine_extended(&noisy.without(&["y"]).table()?, &noisy.numbers("y"), &growing_noise)?;
+let noisy_rows = Table::new().numbers("x1", vec![0.5; 3])?.numbers("x2", vec![0.1, 0.5, 0.9])?;
+let sd_hat = bartmachine::reduce(&noisy_model.bart_machine_get_sd_posterior(&noisy_rows)?, bartmachine::Over::Rows, true, false)?;
+println!("{}", column(&sd_hat, 2, false).join(" "));
+```
+<!-- output -->
+<!-- R: 3031 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3031 -->
+```java
+Frame noisy = Frame.read(data.resolve("heteroskedastic.csv"));
+ExtendedOptions growingNoise = ExtendedOptions.builder().heteroskedastic(true).build();
+ExtendedModel noisyModel = Bart.bartMachineExtended(noisy.without("y").table(), Response.numeric(noisy.numbers("y")), oneChain.apply(4), growingNoise, run);
+DataTable noisyRows = DataTable.builder().numbers("x1", new double[] {0.5, 0.5, 0.5}).numbers("x2", new double[] {0.1, 0.5, 0.9}).build();
+System.out.println(Rounded.vector(2, noisyModel.bartMachineGetSdPosterior(noisyRows, run).rowMeans()));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3031 -->
+```csharp
+Frame noisy = Frame.Read(Path.Combine(data, "heteroskedastic.csv"));
+var growingNoise = new ExtendedOptions { Heteroskedastic = true };
+ExtendedModel noisyModel = Bart.BartMachineExtended(noisy.Without("y").Table(), noisy.Numbers("y"), OneChain(4), growingNoise, threads);
+BartData noisyRows = new() { { "x1", [0.5, 0.5, 0.5] }, { "x2", [0.1, 0.5, 0.9] } };
+double[,] sdDraws = noisyModel.BartMachineGetSdPosterior(noisyRows);   // a row per new row, a column per draw
+Console.WriteLine(Rounded.Vector(2, Enumerable.Range(0, 3).Select(i => Enumerable.Range(0, sdDraws.GetLength(1)).Average(d => sdDraws[i, d]))));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3031 -->
+```php
+$noisy = Frame::read("$data/heteroskedastic.csv");
+$growingNoise = new ExtendedOptions(heteroskedastic: true);
+$noisyModel = Bart::bartMachineExtended($noisy->without('y')->table(), $noisy->numbers('y'), $oneChain(4), $growingNoise, $threads);
+$noisyRows = DataTable::builder()->numbers('x1', [0.5, 0.5, 0.5])->numbers('x2', [0.1, 0.5, 0.9])->build();
+echo Rounded::vector(2, $noisyModel->bartMachineGetSdPosterior($noisyRows)->rowMeans()), "\n";
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+Noisy = ReadCSV(filename:join(Data, "heteroskedastic.csv")),
+{ok, NoisyModel} = bartmachine:bart_machine_extended(Without([<<"y">>], Noisy), Column(<<"y">>, Noisy), Options(4, 1, #{heteroskedastic => true})),
+NoisyRows = [{x1, [0.5, 0.5, 0.5]}, {x2, [0.1, 0.5, 0.9]}],
+{ok, SdDraws} = bartmachine:bart_machine_get_sd_posterior(NoisyModel, NoisyRows),
+io:format("~s~n", [lists:join(" ", RColumn(Means(SdDraws), 2, decimals))]).
+```
+<!-- output -->
+<!-- R: 3031 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+noisy = read("heteroskedastic.csv")
+het = BartMachine.bart_machine_extended(without(noisy, "y"), noisy["y"], heteroskedastic: true, seed: 4, **one_chain)
+new_rows = { "x1" => [0.5] * 3, "x2" => [0.1, 0.5, 0.9] }
+sd_hat = het.bart_machine_get_sd_posterior(new_rows).map { |draws| mean(draws) }
+check(3031, sd: sd_hat)
+p sd_hat.map { |v| v.round(2) }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const noisy = readCsv(`${DATA}/heteroskedastic.csv`);
+const noisyModel = await bm.bartMachineExtended(without(noisy, "y"), noisy.y, { heteroskedastic: true, seed: 4, numChains: 1 });
+const noisyRows = { x1: [0.5, 0.5, 0.5], x2: [0.1, 0.5, 0.9] };
+const sdDraws = await noisyModel.bartMachineGetSdPosterior(noisyRows);
+const sdHat = [0, 1, 2].map((i) => mean(sdDraws.row(i)));
+check(3031, { sd: sdHat });
+console.log(round(sdHat, 2));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3031 -->
+```swift
+let noisy = try Frame.read(data.appendingPathComponent("heteroskedastic.csv"))
+var growingNoise = ExtendedOptions()
+growingNoise.heteroskedastic = true
+let noisyModel = try Bart.bartMachineExtended(try noisy.without("y").table(), .numeric(noisy.numbers("y")), options: chainOf(4),
+                                              extendedOptions: growingNoise, run: run)
+let noisyRows = try DataTable(rows: [[0.5, 0.1], [0.5, 0.5], [0.5, 0.9]], names: ["x1", "x2"])
+print(rounded(2, try noisyModel.bartMachineGetSdPosterior(noisyRows).rowMeans))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+noisy = pd.read_csv(DATA / "heteroskedastic.csv")
+het = bm.bart_machine(noisy[["x1", "x2"]], noisy["y"], heteroskedastic=True, seed=4, num_chains=1)
+new = pd.DataFrame({"x1": 0.5, "x2": [0.1, 0.5, 0.9]})
+sd_hat = het.bart_machine_get_sd_posterior(new).mean(axis=1)
+check(3031, sd=sd_hat)
+sd_hat.round(2)
+```
+<!-- R: 3031 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+[X_noisy, y_noisy] = withoutField(readCsv(fullfile(DATA, 'heteroskedastic.csv')), 'y');
+noisyModel = bartmachine.bartMachineExtended(X_noisy, y_noisy, 'Heteroskedastic', true, 'Seed', 4, 'NumChains', 1);
+noisyRows = struct('x1', [0.5; 0.5; 0.5], 'x2', [0.1; 0.5; 0.9]);
+sdHat = mean(bartMachineGetSdPosterior(noisyModel, noisyRows), 2);
+fprintf('%.2f ', sdHat); fprintf('\n');
+check(3031, 'sd', sdHat);
+```
+<!-- R: 3031 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+import delimited using "`data'/heteroskedastic.csv", clear
+quietly bart_machine y x1 x2, heteroskedastic seed(4) num_chains(1) threads(`threads') name(noisy) nolog
+clear
+set obs 3
+generate x1 = 0.5
+generate x2 = cond(_n == 1, 0.1, cond(_n == 2, 0.5, 0.9))
+predict sd_hat, sd
+list x2 sd_hat
+```
+<!-- R: 3031 -->
+
+<!-- end only -->
+and the prediction intervals there:
+
+<!-- only go -->
+```go
+ofNoisy := Must(noisyModel.Predict(ctx, noisyRows, 0.95, false))
+PrintRounded(2, []string{"pi_lower", "pi_upper"}, nil, ofNoisy.Values("prediction_lower"), ofNoisy.Values("prediction_upper"))
+```
+<!-- output -->
+<!-- R: 3044 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let of_noisy = noisy_model.predict(&noisy_rows, 0.95, false)?;
+println!("{}", rounded_table(2, &[], &[("pi_lower", &of_noisy["prediction_lower"].values), ("pi_upper", &of_noisy["prediction_upper"].values)]));
+```
+<!-- output -->
+<!-- R: 3044 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3044 -->
+```java
+Results ofNoisy = noisyModel.predict(noisyRows, 0.95, false, run);
+Rounded.print(2, List.of("pi_lower", "pi_upper"), List.of(), ofNoisy.get("prediction_lower"), ofNoisy.get("prediction_upper"));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3044 -->
+```csharp
+NamedArrays ofNoisy = noisyModel.Predict(noisyRows);
+Rounded.Print(2, ["pi_lower", "pi_upper"], ofNoisy.Vector("prediction_lower"), ofNoisy.Vector("prediction_upper"));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3044 -->
+```php
+$ofNoisy = $noisyModel->predict($noisyRows);
+Rounded::print(2, ['pi_lower' => $ofNoisy['prediction_lower'], 'pi_upper' => $ofNoisy['prediction_upper']]);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, #{prediction_lower := NoisyLower, prediction_upper := NoisyUpper}} = bartmachine:predict(NoisyModel, NoisyRows, #{}),
+PrintRounded(2, ["pi_lower", "pi_upper"], [], [NoisyLower, NoisyUpper]).
+```
+<!-- output -->
+<!-- R: 3044 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+intervals = het.predict(new_rows).values_at("prediction_lower", "prediction_upper").transpose
+check(3044, pi: intervals)
+intervals.each { |row| p row.map { |v| v.round(2) } }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const ofNoisy = await noisyModel.predict(noisyRows);
+const noisyIntervals = [0, 1, 2].map((i) => [ofNoisy.prediction_lower[i], ofNoisy.prediction_upper[i]]);
+check(3044, { pi: noisyIntervals.flat() });
+console.log(noisyIntervals.map((row) => round(row, 2)));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3044 -->
+```swift
+let ofNoisy = try noisyModel.predict(noisyRows)
+printRounded(2, ["pi_lower", "pi_upper"], [try ofNoisy.vector("prediction_lower"), try ofNoisy.vector("prediction_upper")])
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+predicted = het.predict(new)
+intervals = np.column_stack([predicted["prediction_lower"], predicted["prediction_upper"]])
+check(3044, pi=intervals)
+intervals.round(2)
+```
+<!-- R: 3044 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+ofNoisy = predict(noisyModel, noisyRows);
+noisyIntervals = [ofNoisy.prediction_lower(:), ofNoisy.prediction_upper(:)]';
+fprintf('%.2f %.2f\n', noisyIntervals);
+check(3044, 'pi', noisyIntervals);
+```
+<!-- R: 3044 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+predict pi_lower pi_upper, prediction
+list x2 pi_lower pi_upper
+```
+<!-- R: 3044 -->
+
+<!-- end only -->
+The true standard deviations are 0.2, 0.6 and 1.0. The line on the average $\sigma^2$ in the printed summary is not an estimate for such a model but a constant, the squared range of the response; the noise of every row is what {{sd_posterior}} gives.
+
+When the noise grows with a predictor, a model with one $\sigma^2$ is wrong in two ways. Its prediction intervals have one width everywhere, too wide where the noise is small and too narrow where it is large; and the noisiest rows pull its estimate of the mean as hard as the quietest ones. Here the mean is linear, $5x_1 + 3x_2$, and the standard deviation is $0.05 + 2.5x_1^2$, growing with $x_1$; $x_3$ is noise:
+
+<!-- only go -->
+```go
+growing, growingTest := ReadCSV(filepath.Join(data, "growing_noise_train.csv")), ReadCSV(filepath.Join(data, "growing_noise_test.csv"))
+xGrowing, xGrowingTest := growing.Without("y", "y_flat", "y_mult").Table(), growingTest.Without("y").Table()
+yGrowing := bartmachine.Values(growing.Column("y").Numbers)
+plain := Must(bartmachine.BartMachine(ctx, xGrowing, yGrowing, options(6, 1)))
+het := Must(bartmachine.BartMachineExtended(ctx, xGrowing, yGrowing, options(6, 1), growingNoise))
+```
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let (growing, growing_test) = (read_csv(&data.join("growing_noise_train.csv")), read_csv(&data.join("growing_noise_test.csv")));
+let (x_growing, x_growing_test) = (growing.without(&["y", "y_flat", "y_mult"]).table()?, growing_test.without(&["y"]).table()?);
+let plain = one_chain(6).bart_machine(&x_growing, &growing.numbers("y"))?;
+let het = one_chain(6).bart_machine_extended(&x_growing, &growing.numbers("y"), &growing_noise)?;
+```
+
+<!-- end only -->
+<!-- only java -->
+```java
+Frame growing = Frame.read(data.resolve("growing_noise_train.csv")), growingTest = Frame.read(data.resolve("growing_noise_test.csv"));
+DataTable xGrowing = growing.without("y", "y_flat", "y_mult").table(), xGrowingTest = growingTest.without("y").table();
+BartModel plain = Bart.bartMachine(xGrowing, Response.numeric(growing.numbers("y")), oneChain.apply(6), run);
+ExtendedModel het = Bart.bartMachineExtended(xGrowing, Response.numeric(growing.numbers("y")), oneChain.apply(6), growingNoise, run);
+```
+
+<!-- end only -->
+<!-- only csharp -->
+```csharp
+Frame growing = Frame.Read(Path.Combine(data, "growing_noise_train.csv")), growingTest = Frame.Read(Path.Combine(data, "growing_noise_test.csv"));
+BartData xGrowing = growing.Without("y", "y_flat", "y_mult").Table(), xGrowingTest = growingTest.Without("y").Table();
+BartModel plain = Bart.BartMachine(xGrowing, growing.Numbers("y"), OneChain(6), threads);
+ExtendedModel het = Bart.BartMachineExtended(xGrowing, growing.Numbers("y"), OneChain(6), growingNoise, threads);
+```
+
+<!-- end only -->
+<!-- only php -->
+```php
+[$growing, $growingTest] = [Frame::read("$data/growing_noise_train.csv"), Frame::read("$data/growing_noise_test.csv")];
+[$xGrowing, $xGrowingTest] = [$growing->without('y', 'y_flat', 'y_mult')->table(), $growingTest->without('y')->table()];
+$plain = Bart::bartMachine($xGrowing, $growing->numbers('y'), $oneChain(6), $threads);
+$het = Bart::bartMachineExtended($xGrowing, $growing->numbers('y'), $oneChain(6), $growingNoise, $threads);
+```
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{Growing, GrowingTest} = {ReadCSV(filename:join(Data, "growing_noise_train.csv")), ReadCSV(filename:join(Data, "growing_noise_test.csv"))},
+{XGrowing, XGrowingTest} = {Without([<<"y">>, <<"y_flat">>, <<"y_mult">>], Growing), Without([<<"y">>], GrowingTest)},
+{ok, Plain} = bartmachine:bart_machine(XGrowing, Column(<<"y">>, Growing), Options(6, 1, #{})),
+{ok, Het} = bartmachine:bart_machine_extended(XGrowing, Column(<<"y">>, Growing), Options(6, 1, #{heteroskedastic => true})).
+```
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+growing, growing_test = read("growing_noise_train.csv"), read("growing_noise_test.csv")
+x_growing, x_growing_test = growing.slice("x1", "x2", "x3"), growing_test.slice("x1", "x2", "x3")
+plain = BartMachine.bart_machine(x_growing, growing["y"], seed: 6, **one_chain)
+het = BartMachine.bart_machine_extended(x_growing, growing["y"], heteroskedastic: true, seed: 6, **one_chain)
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const growing = readCsv(`${DATA}/growing_noise_train.csv`), growingTest = readCsv(`${DATA}/growing_noise_test.csv`);
+const XGrowing = without(growing, "y", "y_flat", "y_mult"), XGrowingTest = without(growingTest, "y");
+const plain = await bm.bartMachine(XGrowing, growing.y, { seed: 6, numChains: 1 });
+const het = await bm.bartMachineExtended(XGrowing, growing.y, { heteroskedastic: true, seed: 6, numChains: 1 });
+```
+
+<!-- end only -->
+<!-- only swift -->
+```swift
+let growing = try Frame.read(data.appendingPathComponent("growing_noise_train.csv"))
+let growingTest = try Frame.read(data.appendingPathComponent("growing_noise_test.csv"))
+let xGrowing = try growing.without("y", "y_flat", "y_mult").table(), xGrowingTest = try growingTest.without("y").table()
+let plain = try Bart.bartMachine(xGrowing, .numeric(growing.numbers("y")), options: chainOf(6), run: run)
+let het = try Bart.bartMachineExtended(xGrowing, .numeric(growing.numbers("y")), options: chainOf(6), extendedOptions: growingNoise, run: run)
+```
+
+<!-- end only -->
+<!-- only python -->
+```python
+train, test = pd.read_csv(DATA / "growing_noise_train.csv"), pd.read_csv(DATA / "growing_noise_test.csv")
+predictors = ["x1", "x2", "x3"]
+plain = bm.bart_machine(train[predictors], train["y"], seed=6, num_chains=1)
+het = bm.bart_machine(train[predictors], train["y"], heteroskedastic=True, seed=6, num_chains=1)
+```
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+growing = readCsv(fullfile(DATA, 'growing_noise_train.csv'));
+growingTest = readCsv(fullfile(DATA, 'growing_noise_test.csv'));
+X_growing = rmfield(growing, {'y', 'y_flat', 'y_mult'});
+X_growingTest = rmfield(growingTest, 'y');
+plain = bartmachine.bartMachine(X_growing, growing.y, 'Seed', 6, 'NumChains', 1);
+het = bartmachine.bartMachineExtended(X_growing, growing.y, 'Heteroskedastic', true, 'Seed', 6, 'NumChains', 1);
+```
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+import delimited using "`data'/growing_noise_train.csv", clear
+quietly bart_machine y x1 x2 x3, heteroskedastic seed(6) num_chains(1) threads(`threads') name(het) nolog
+estimates store het
+quietly bart_machine y x1 x2 x3, seed(6) num_chains(1) threads(`threads') name(plain) nolog
+estimates store plain
+```
+<!-- R: 3065 -->
+
+<!-- end only -->
+The residual plot of the model with one $\sigma^2$ shows the problem at once: the residuals fan out as the fitted values grow, which they would not if the noise had one variance.
+
+<!-- only go -->
+```go
+whiteOnly := bartmachine.DefaultHomoskedasticityOptions()
+whiteOnly.Tests = []string{"white"}
+SavePNG("heteroskedastic_residuals.png", Must(plain.CheckAssumptionHomoskedasticity(ctx, xGrowing, whiteOnly)).Figure, nil, 800, 600)
+```
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let fan = plain.check_assumption_homoskedasticity(&x_growing, &bartmachine::HomoskedasticityOptions::new().tests(["white"]))?;
+std::fs::write("heteroskedastic_residuals.png", fan.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
+```
+
+<!-- end only -->
+<!-- only java -->
+```java
+plain.checkAssumptionHomoskedasticity(xGrowing, HomoskedasticityOptions.defaults().withTests("white"), run).figure()
+        .savePng(figures.resolve("heteroskedastic_residuals.png"), 600, 450);
+```
+
+<!-- end only -->
+<!-- only csharp -->
+```csharp
+plain.CheckAssumptionHomoskedasticity(xGrowing, new HomoskedasticityOptions { Tests = ["white"] }, threads).Figure!
+    .SavePng(Path.Combine(figures, "heteroskedastic_residuals.png"), 600, 450);
+```
+
+<!-- end only -->
+<!-- only php -->
+```php
+$plain->checkAssumptionHomoskedasticity($xGrowing, tests: ['white'])->figure->savePng("$figures/heteroskedastic_residuals.png", 600, 450);
+```
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, #{figure := FanPlot}} = bartmachine:check_assumption_homoskedasticity(Plain, XGrowing, #{tests => [white]}),
+Save("heteroskedastic_residuals.png", {ok, FanPlot}, 800, 600).
+```
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+fan = plain.check_assumption_homoskedasticity(x_growing, tests: "white")
+picture(fan.figure, "heteroskedastic_residuals", width: 800, height: 600)
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const fan = await plain.checkAssumptionHomoskedasticity(XGrowing, { tests: "white" });
+await fan.figure.save("images/heteroskedastic_residuals.png", { width: 800, height: 600 });
+```
+
+<!-- end only -->
+<!-- only swift -->
+```swift
+try Report.save(try plain.checkAssumptionHomoskedasticity(training: xGrowing, tests: ["white"], run: run).figure!, "heteroskedastic_residuals.png", 600, 450)
+```
+
+<!-- end only -->
+<!-- only python -->
+```python
+plain.check_assumption_homoskedasticity(train[predictors], tests="white");
+```
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+checkAssumptionHomoskedasticity(plain, X_growing, 'Tests', {'white'});
+```
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+quietly check_assumption homoskedasticity, tests(white) name(heteroskedastic_residuals) threads(`threads') nolog
+```
+<!-- R: heteroskedastic_plot -->
+
+<!-- end only -->
+<!-- only go rust erlang -->
+![Residuals against fitted values of the model with one variance](vignette/heteroskedastic_residuals.png)
+
+<!-- end only -->
+<!-- only java csharp php -->
+![Residuals against fitted values of the model with one variance](vignette-figures/heteroskedastic_residuals.png)
+
+<!-- end only -->
+<!-- only swift -->
+![Residuals against fitted values of the model with one variance](heteroskedastic_residuals.png)
+
+<!-- end only -->
+<!-- only javascript -->
+![Residuals against fitted values of the model with one variance](images/heteroskedastic_residuals.png)
+
+<!-- end only -->
+<!-- only ruby -->
+![Residuals against fitted values of the model with one variance](images/vignette_heteroskedastic_residuals.png)
+
+<!-- end only -->
+The spread of the residuals grows with the fitted values, the sign that {{heteroskedastic}} is needed. On new data, the heteroskedastic model estimates the mean better, since it weights each row by $1/s^2(\mathbf{x})$ (the error is that of the posterior mean against the true mean, which a simulation knows):
+
+<!-- only go -->
+```go
+x1Test, x2Test := growingTest.Column("x1").Numbers, growingTest.Column("x2").Numbers
+errorOfMean := func(yHat []float64) float64 {
+	sum := 0.0
+	for i, v := range yHat {
+		sum += math.Pow(5*x1Test[i]+3*x2Test[i]-v, 2)
+	}
+	return math.Sqrt(sum / float64(len(yHat)))
+}
+hetTest := Must(het.Predict(ctx, xGrowingTest, 0.95, false))
+fmt.Printf("plain %v, heteroskedastic %v\n", Round(errorOfMean(Must(plain.Predict(ctx, xGrowingTest))), 3), Round(errorOfMean(hetTest.Values("mean")), 3))
+```
+<!-- output -->
+<!-- R: 3106 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let true_mean: Vec<f64> = growing_test.numbers("x1").iter().zip(growing_test.numbers("x2")).map(|(x1, x2)| 5.0 * x1 + 3.0 * x2).collect();
+let error_of_mean = |y_hat: &[f64]| (true_mean.iter().zip(y_hat).map(|(f, v)| (f - v).powi(2)).sum::<f64>() / 2000.0).sqrt();
+let het_test = het.predict(&x_growing_test, 0.95, false)?;
+let (plain_error, het_error) = (error_of_mean(&plain.predict(&x_growing_test)?), error_of_mean(&het_test["mean"].values));
+println!("plain {}, heteroskedastic {}", round(plain_error, 3), round(het_error, 3));
+```
+<!-- output -->
+<!-- R: 3106 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3106 -->
+```java
+double[] x1Test = growingTest.numbers("x1"), x2Test = growingTest.numbers("x2"), yGrowingTest = growingTest.numbers("y");
+double[] trueMean = IntStream.range(0, x1Test.length).mapToDouble(i -> 5 * x1Test[i] + 3 * x2Test[i]).toArray();
+Results hetTest = het.predict(xGrowingTest, 0.95, false, run);
+System.out.println("plain " + Report.round(Bart.regressionErrors(trueMean, plain.predict(xGrowingTest)).rmse(), 3)
+        + ", heteroskedastic " + Report.round(Bart.regressionErrors(trueMean, hetTest.get("mean")).rmse(), 3));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3106 -->
+```csharp
+double[] x1Test = growingTest.Numbers("x1"), yGrowingTest = growingTest.Numbers("y");
+double[] trueMean = x1Test.Zip(growingTest.Numbers("x2"), (x1, x2) => 5 * x1 + 3 * x2).ToArray();
+NamedArrays hetTest = het.Predict(xGrowingTest);
+Console.WriteLine($"plain {Report.Round(Bart.RegressionErrors(trueMean, plain.Predict(xGrowingTest)).Rmse, 3)}, " +
+    $"heteroskedastic {Report.Round(Bart.RegressionErrors(trueMean, hetTest.Vector("mean")).Rmse, 3)}");
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3106 -->
+```php
+$trueMean = array_map(static fn (float $x1, float $x2): float => 5 * $x1 + 3 * $x2, $growingTest->numbers('x1'), $growingTest->numbers('x2'));
+$hetTest = $het->predict($xGrowingTest, numThreads: $threads);
+printf("plain %s, heteroskedastic %s\n", Report::round(Bart::regressionErrors($trueMean, $plain->predict($xGrowingTest, $threads))->rmse, 3),
+    Report::round(Bart::regressionErrors($trueMean, $hetTest['mean'])->rmse, 3));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+TrueMean = [5 * X1 + 3 * X2 || {X1, X2} <- lists:zip(Column(<<"x1">>, GrowingTest), Column(<<"x2">>, GrowingTest))],
+ErrorOfMean = fun(YHat) -> {ok, #{rmse := Rmse}} = bartmachine:regression_errors(TrueMean, YHat), Show(Round(Rmse, 3)) end,
+{ok, OfPlain} = bartmachine:predict(Plain, XGrowingTest),
+{ok, #{mean := OfHet, prediction_lower := HetLower, prediction_upper := HetUpper}} = bartmachine:predict(Het, XGrowingTest, #{}),
+io:format("plain ~s, heteroskedastic ~s~n", [ErrorOfMean(OfPlain), ErrorOfMean(OfHet)]).
+```
+<!-- output -->
+<!-- R: 3106 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+f_test = x_growing_test["x1"].zip(x_growing_test["x2"]).map { |x1, x2| (5 * x1) + (3 * x2) }
+het_test = het.predict(x_growing_test)
+errors_of_mean = { "plain" => plain.predict(x_growing_test), "heteroskedastic" => het_test["mean"] }
+                 .transform_values { |y_hat| Math.sqrt(mean(f_test.zip(y_hat).map { |f, v| (f - v)**2 })) }
+check(3106, errors: errors_of_mean.values)
+p errors_of_mean.transform_values { |v| v.round(3) }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const trueMean = growingTest.x1.map((x1, i) => 5 * x1 + 3 * growingTest.x2[i]);
+const errorOfMean = (yHat) => Math.sqrt(mean(trueMean.map((f, i) => (f - yHat[i]) ** 2)));
+const hetTest = await het.predict(XGrowingTest);
+const meanErrors = [errorOfMean(await plain.predict(XGrowingTest)), errorOfMean(hetTest.mean)];
+check(3106, { errors: meanErrors });
+console.log({ plain: round(meanErrors[0], 3), heteroskedastic: round(meanErrors[1], 3) });
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3106 -->
+```swift
+let trueMean = zip(growingTest.numbers("x1"), growingTest.numbers("x2")).map { 5 * $0 + 3 * $1 }
+let hetTest = try het.predict(xGrowingTest)
+let plainError = try Bart.regressionErrors(trueMean, try plain.predict(xGrowingTest)).rmse
+let hetError = try Bart.regressionErrors(trueMean, try hetTest.vector("mean")).rmse
+print("plain \(Report.round(plainError, 3)), heteroskedastic \(Report.round(hetError, 3))")
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+def rmse_of_mean(y_hat):
+    return np.sqrt(np.mean((5 * test["x1"] + 3 * test["x2"] - y_hat) ** 2))
+
+predicted = het.predict(test[predictors])
+errors = [rmse_of_mean(plain.predict(test[predictors])), rmse_of_mean(predicted["mean"])]
+check(3106, errors=errors)
+dict(zip(["plain", "heteroskedastic"], np.round(errors, 3)))
+```
+<!-- R: 3106 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+errorOfMean = @(yHat) sqrt(mean((5 * growingTest.x1 + 3 * growingTest.x2 - yHat(:)) .^ 2));
+hetTest = predict(het, X_growingTest);
+meanErrors = [errorOfMean(predict(plain, X_growingTest)), errorOfMean(hetTest.mean)];
+fprintf('plain %.3f, heteroskedastic %.3f\n', meanErrors);
+check(3106, 'errors', meanErrors);
+```
+<!-- R: 3106 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+preserve
+import delimited using "`data'/growing_noise_test.csv", clear
+generate f = 5 * x1 + 3 * x2
+foreach model in plain het {
+    estimates restore `model'
+    predict yhat_`model'
+    predict lower_`model' upper_`model', prediction
+    quietly bart_predict_for_test_data f yhat_`model'
+    display "`model': error of the mean " %5.3f r(rmse)
+}
+```
+<!-- R: 3106 -->
+
+<!-- end only -->
+and its 95% prediction intervals hold near 95% of new responses wherever they are, while those of the model with one $\sigma^2$ hold all of them where the noise is low and 0.711 where it is high (the three groups of new rows have the lowest, the middle and the highest third of the standard deviations):
+
+<!-- only go -->
+```go
+noise, yGrowingTest := make([]float64, len(x1Test)), growingTest.Column("y").Numbers
+for i, v := range x1Test {
+	noise[i] = 0.05 + 2.5*v*v
+}
+cuts := Quantiles(noise, 0, 1.0/3, 2.0/3, 1)
+plainEnds := Must(plain.CalcPredictionIntervals(ctx, xGrowingTest, 0.95, 0))
+hetLower, hetUpper := hetTest.Values("prediction_lower"), hetTest.Values("prediction_upper")
+var coverages [3][]float64 // of the rows with low, middle and high noise, by the two models
+for third := range 3 {
+	var rows []int
+	for i, s := range noise {
+		if (s > cuts[third] || third == 0) && s <= cuts[third+1] {
+			rows = append(rows, i)
+		}
+	}
+	coverages[third] = []float64{
+		Share(len(rows), func(r int) bool { i := rows[r]; return plainEnds[i].Lower <= yGrowingTest[i] && yGrowingTest[i] <= plainEnds[i].Upper }),
+		Share(len(rows), func(r int) bool { i := rows[r]; return hetLower[i] <= yGrowingTest[i] && yGrowingTest[i] <= hetUpper[i] })}
+}
+PrintRounded(3, []string{"low", "middle", "high"}, []string{"plain", "heteroskedastic"}, coverages[:]...)
+```
+<!-- output -->
+<!-- R: 3121 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let (noise, y_growing_test): (Vec<f64>, _) = (growing_test.numbers("x1").iter().map(|x1| 0.05 + 2.5 * x1 * x1).collect(), growing_test.numbers("y"));
+let cuts = quantiles(&noise, &[1.0 / 3.0, 2.0 / 3.0]);
+let plain_ends: Vec<(f64, f64)> = plain.calc_prediction_intervals(&x_growing_test, 0.95, None)?.iter().map(|i| (i.lower, i.upper)).collect();
+let (het_lower, het_upper) = (&het_test["prediction_lower"].values, &het_test["prediction_upper"].values);
+let het_ends: Vec<(f64, f64)> = het_lower.iter().copied().zip(het_upper.iter().copied()).collect();
+let coverage = |third: usize| {
+    let rows: Vec<usize> = (0..2000).filter(|&i| cuts.iter().filter(|&&cut| noise[i] > cut).count() == third).collect();
+    [&plain_ends, &het_ends].map(|ends| share(rows.iter().map(|&i| ends[i].0 <= y_growing_test[i] && y_growing_test[i] <= ends[i].1)))
+};
+println!("{}", rounded_table(3, &["plain", "heteroskedastic"], &[("low", &coverage(0)), ("middle", &coverage(1)), ("high", &coverage(2))]));
+```
+<!-- output -->
+<!-- R: 3121 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3121 -->
+```java
+double[] noise = Arrays.stream(x1Test).map(v -> 0.05 + 2.5 * v * v).toArray();
+double[] cuts = Quantiles.of(noise, new double[] {1 / 3.0, 2 / 3.0});
+int[][] thirds = IntStream.range(0, 3).mapToObj(t -> IntStream.range(0, noise.length)   // the rows with low, middle and high noise
+        .filter(i -> Arrays.stream(cuts).filter(cut -> noise[i] > cut).count() == t).toArray()).toArray(int[][]::new);
+Intervals plainEnds = plain.calcPredictionIntervals(xGrowingTest, 0.95);
+Intervals hetEnds = new Intervals(hetTest.get("prediction_lower"), hetTest.get("prediction_upper"));
+for (Intervals ends : List.of(plainEnds, hetEnds)) {
+    double[] coverage = Arrays.stream(thirds).mapToDouble(third ->
+            Rounded.share(third, i -> ends.lower()[i] <= yGrowingTest[i] && yGrowingTest[i] <= ends.upper()[i])).toArray();
+    System.out.println((ends == plainEnds ? "plain:           low, middle, high " : "heteroskedastic: low, middle, high ") + Rounded.vector(3, coverage));
+}
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3121 -->
+```csharp
+double[] noise = x1Test.Select(v => 0.05 + 2.5 * v * v).ToArray();
+double[] cuts = Report.Quantiles(noise, [1 / 3.0, 2 / 3.0]);
+int[][] thirds = Enumerable.Range(0, 3)   // the rows with low, middle and high noise
+    .Select(t => Enumerable.Range(0, noise.Length).Where(i => cuts.Count(cut => noise[i] > cut) == t).ToArray()).ToArray();
+string Coverage(Intervals ends) =>
+    Rounded.Vector(3, thirds.Select(third => Rounded.Share(third, i => ends.Lower[i] <= yGrowingTest[i] && yGrowingTest[i] <= ends.Upper[i])));
+Console.WriteLine("                 low   middle high");
+Console.WriteLine("plain            " + Coverage(plain.CalcPredictionIntervals(xGrowingTest, 0.95)));
+Console.WriteLine("heteroskedastic  " + Coverage(new Intervals(hetTest.Vector("prediction_lower"), hetTest.Vector("prediction_upper"))));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3121 -->
+```php
+$noise = array_map(static fn (float $v): float => 0.05 + 2.5 * $v * $v, $growingTest->numbers('x1'));
+$yGrowingTest = $growingTest->numbers('y');
+$cuts = Report::quantiles($noise, [1 / 3, 2 / 3]);
+$thirds = [[], [], []];   // the rows with low, middle and high noise
+foreach ($noise as $i => $s) {
+    $thirds[($s > $cuts[0]) + ($s > $cuts[1])][] = $i;
+}
+$coverage = static fn (array $lower, array $upper): string => Rounded::vector(3, array_map(static fn (array $third): float =>
+    Rounded::share($third, static fn (int $i): bool => $lower[$i] <= $yGrowingTest[$i] && $yGrowingTest[$i] <= $upper[$i]), $thirds));
+$plainEnds = $plain->calcPredictionIntervals($xGrowingTest, 0.95, numThreads: $threads);
+echo "                 low   middle high\nplain            ", $coverage($plainEnds->lower, $plainEnds->upper), "\n";
+echo 'heteroskedastic  ', $coverage($hetTest['prediction_lower'], $hetTest['prediction_upper']), "\n";
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+Noise = [0.05 + 2.5 * X1 * X1 || X1 <- Column(<<"x1">>, GrowingTest)],
+{Cut1, Cut2} = {Quantile(Noise, 1 / 3), Quantile(Noise, 2 / 3)},
+Third = fun(S) when S =< Cut1 -> low; (S) when S =< Cut2 -> middle; (_) -> high end,
+{ok, PlainEnds} = bartmachine:calc_prediction_intervals(Plain, XGrowingTest),
+Coverage = fun(Ends0, Which) ->
+    Inside = [L =< V andalso V =< U || {{L, U}, V, S} <- lists:zip3(Ends0, Column(<<"y">>, GrowingTest), Noise), Third(S) =:= Which],
+    length([ok || true <- Inside]) / length(Inside)
+end,
+PrintRounded(3, ["low", "middle", "high"], ["plain", "heteroskedastic"],
+             [[Coverage(PlainEnds, Which), Coverage(lists:zip(HetLower, HetUpper), Which)] || Which <- [low, middle, high]]).
+```
+<!-- output -->
+<!-- R: 3121 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+noise = x_growing_test["x1"].map { |x1| 0.05 + (2.5 * x1**2) }
+cuts = [quantile(noise, 1 / 3.0), quantile(noise, 2 / 3.0)]
+thirds = noise.each_index.group_by { |i| cuts.count { |cut| noise[i] > cut } }.sort.map(&:last) # low, middle, high
+coverage = lambda do |ends|
+  thirds.map { |third| third.count { |i| growing_test["y"][i].between?(*ends[i]) } / third.size.to_f }
+end
+coverages = { "plain" => coverage.call(plain.calc_prediction_intervals(x_growing_test)),
+              "heteroskedastic" => coverage.call(het_test.values_at("prediction_lower", "prediction_upper").transpose) }
+check(3121, coverage: coverages.values)
+p coverages.transform_values { |row| row.map { |v| v.round(3) } }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const noise = growingTest.x1.map((x1) => 0.05 + 2.5 * x1 ** 2);
+const cuts = [1 / 3, 2 / 3].map((p) => quantile(noise, p));
+const thirds = [0, 1, 2].map((t) => range(0, noise.length).filter((i) => cuts.filter((cut) => noise[i] > cut).length === t)); // low, middle, high
+const coverageByThird = (lower, upper) => thirds.map((third) => mean(third.map((i) => Number(lower[i] <= growingTest.y[i] && growingTest.y[i] <= upper[i]))));
+const plainEnds = await plain.calcPredictionIntervals(XGrowingTest);
+const plainCoverage = coverageByThird(plainEnds.column(0), plainEnds.column(1));
+const hetCoverage = coverageByThird(hetTest.prediction_lower, hetTest.prediction_upper);
+check(3121, { coverage: [...plainCoverage, ...hetCoverage] });
+console.log({ plain: round(plainCoverage, 3), heteroskedastic: round(hetCoverage, 3) });
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3121 -->
+```swift
+let noise = growingTest.numbers("x1").map { 0.05 + 2.5 * $0 * $0 }, yGrowingTest = growingTest.numbers("y")
+let noiseCuts = Report.quantiles(noise, [1.0 / 3, 2.0 / 3])
+let thirds = (0..<3).map { third in noise.indices.filter { i in noiseCuts.filter { noise[i] > $0 }.count == third } }   // low, middle and high noise
+func coverage(_ ends: Intervals) -> String {
+    rounded(3, thirds.map { third in share(third) { ends.lower[$0] <= yGrowingTest[$0] && yGrowingTest[$0] <= ends.upper[$0] } })
+}
+print("                low   middle high")
+print("plain          ", coverage(try plain.calcPredictionIntervals(xGrowingTest)))
+print("heteroskedastic", coverage(Intervals(lower: try hetTest.vector("prediction_lower"), upper: try hetTest.vector("prediction_upper"))))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+noise = 0.05 + 2.5 * test["x1"] ** 2
+third = pd.qcut(noise, 3, labels=["low", "middle", "high"])
+
+def coverage(lower, upper):
+    return ((test["y"] >= lower) & (test["y"] <= upper)).groupby(third, observed=True).mean()
+
+coverages = pd.DataFrame({"plain": coverage(*plain.calc_prediction_intervals(test[predictors]).T),
+                          "heteroskedastic": coverage(predicted["prediction_lower"], predicted["prediction_upper"])}).T
+check(3121, coverage=coverages)
+coverages.round(3)
+```
+<!-- R: 3121 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+noise = 0.05 + 2.5 * growingTest.x1 .^ 2;
+cuts = quantile7(noise, [1/3 2/3]);
+third = 1 + (noise > cuts(1)) + (noise > cuts(2));   % 1 low, 2 middle, 3 high noise
+plainEnds = calcPredictionIntervals(plain, X_growingTest);
+insidePlain = plainEnds(:, 1) <= growingTest.y & growingTest.y <= plainEnds(:, 2);
+insideHet = hetTest.prediction_lower(:) <= growingTest.y & growingTest.y <= hetTest.prediction_upper(:);
+coverages = [accumarray(third, insidePlain, [3 1], @mean), accumarray(third, insideHet, [3 1], @mean)];
+fprintf('                  low middle  high\nplain           %5.3f  %5.3f %5.3f\nheteroskedastic %5.3f  %5.3f %5.3f\n', coverages);
+check(3121, 'coverage', coverages);
+```
+<!-- R: 3121 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+generate s = 0.05 + 2.5 * x1^2
+sort s
+generate third = cond(_n <= 667, 1, cond(_n <= 1333, 2, 3))
+foreach model in plain het {
+    generate inside_`model' = lower_`model' <= y & y <= upper_`model'
+    foreach t in 1 2 3 {
+        quietly summarize inside_`model' if third == `t'
+        display "`model', third `t' of the noise: " %5.3f r(mean)
+    }
+}
+```
+<!-- R: 3121 -->
+
+<!-- end only -->
+**The tests on these data.** The three tests of {{check_homoskedasticity}} are described, with their error rates, in *Constant variance*. On the data of the example, all three reject constant variance, the BART test with the smallest $p$-value that 50 permutations allow:
+
+<!-- only go -->
+```go
+allThree := bartmachine.DefaultHomoskedasticityOptions()
+allThree.Seed = bartmachine.Seed(6)
+PrintTests(Must(plain.CheckAssumptionHomoskedasticity(ctx, xGrowing, allThree)))
+```
+<!-- output -->
+<!-- R: 3144 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let all_three = bartmachine::HomoskedasticityOptions::new().seed(6);
+println!("{}", tests_table(&plain.check_assumption_homoskedasticity(&x_growing, &all_three)?));
+```
+<!-- output -->
+<!-- R: 3144 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3144 -->
+```java
+Tests.print(plain.checkAssumptionHomoskedasticity(xGrowing, HomoskedasticityOptions.defaults().withSeed(6), run));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3144 -->
+```csharp
+Tests.Print(plain.CheckAssumptionHomoskedasticity(xGrowing, new HomoskedasticityOptions { Seed = 6 }, threads));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3144 -->
+```php
+Tests::print($plain->checkAssumptionHomoskedasticity($xGrowing, seed: 6, numThreads: $threads));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+PrintTests(bartmachine:check_assumption_homoskedasticity(Plain, XGrowing, #{seed => 6})).
+```
+<!-- output -->
+<!-- R: 3144 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+variance = plain.check_assumption_homoskedasticity(x_growing, seed: 6, num_threads: THREADS)
+check(3144, table: table_rows(variance))
+puts variance
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const fanTests = await plain.checkAssumptionHomoskedasticity(XGrowing, { seed: 6 });
+check(3144, { table: tableRows(fanTests) });
+showTests(fanTests);
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3144 -->
+```swift
+printTests(try plain.checkAssumptionHomoskedasticity(training: xGrowing, seed: 6, run: run))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+variance = plain.check_assumption_homoskedasticity(train[predictors], seed=6, plot=False)
+check(3144, table=table_rows(variance))
+print(variance)
+```
+<!-- R: 3144 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+fanTests = checkAssumptionHomoskedasticity(plain, X_growing, 'Seed', 6, 'Plot', false);
+t = fanTests.Table;
+disp(t);
+check(3144, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+```
+<!-- R: 3144 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+restore
+estimates restore plain
+check_assumption homoskedasticity, seed(6) threads(`threads') noplot nolog
+```
+<!-- R: 3144 -->
+
+<!-- end only -->
+and with the same predictors and constant noise none does:
+
+<!-- only go -->
+```go
+plainFlat := Must(bartmachine.BartMachine(ctx, xGrowing, bartmachine.Values(growing.Column("y_flat").Numbers), options(6, 1)))
+PrintTests(Must(plainFlat.CheckAssumptionHomoskedasticity(ctx, xGrowing, allThree)))
+```
+<!-- output -->
+<!-- R: 3158 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let plain_flat = one_chain(6).bart_machine(&x_growing, &growing.numbers("y_flat"))?;
+println!("{}", tests_table(&plain_flat.check_assumption_homoskedasticity(&x_growing, &all_three)?));
+```
+<!-- output -->
+<!-- R: 3158 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3158 -->
+```java
+BartModel plainFlat = Bart.bartMachine(xGrowing, Response.numeric(growing.numbers("y_flat")), oneChain.apply(6), run);
+Tests.print(plainFlat.checkAssumptionHomoskedasticity(xGrowing, HomoskedasticityOptions.defaults().withSeed(6), run));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3158 -->
+```csharp
+BartModel plainFlat = Bart.BartMachine(xGrowing, growing.Numbers("y_flat"), OneChain(6), threads);
+Tests.Print(plainFlat.CheckAssumptionHomoskedasticity(xGrowing, new HomoskedasticityOptions { Seed = 6 }, threads));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3158 -->
+```php
+$plainFlat = Bart::bartMachine($xGrowing, $growing->numbers('y_flat'), $oneChain(6), $threads);
+Tests::print($plainFlat->checkAssumptionHomoskedasticity($xGrowing, seed: 6, numThreads: $threads));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, PlainFlat} = bartmachine:bart_machine(XGrowing, Column(<<"y_flat">>, Growing), Options(6, 1, #{})),
+PrintTests(bartmachine:check_assumption_homoskedasticity(PlainFlat, XGrowing, #{seed => 6})).
+```
+<!-- output -->
+<!-- R: 3158 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+plain_flat = BartMachine.bart_machine(x_growing, growing["y_flat"], seed: 6, **one_chain)
+variance_flat = plain_flat.check_assumption_homoskedasticity(x_growing, seed: 6, num_threads: THREADS)
+check(3158, table: table_rows(variance_flat))
+puts variance_flat
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const plainFlat = await bm.bartMachine(XGrowing, growing.y_flat, { seed: 6, numChains: 1 });
+const flatTests = await plainFlat.checkAssumptionHomoskedasticity(XGrowing, { seed: 6 });
+check(3158, { table: tableRows(flatTests) });
+showTests(flatTests);
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3158 -->
+```swift
+let plainFlat = try Bart.bartMachine(xGrowing, .numeric(growing.numbers("y_flat")), options: chainOf(6), run: run)
+printTests(try plainFlat.checkAssumptionHomoskedasticity(training: xGrowing, seed: 6, run: run))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+plain_flat = bm.bart_machine(train[predictors], train["y_flat"], seed=6, num_chains=1)
+variance_flat = plain_flat.check_assumption_homoskedasticity(train[predictors], seed=6, plot=False)
+check(3158, table=table_rows(variance_flat))
+print(variance_flat)
+```
+<!-- R: 3158 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+plainFlat = bartmachine.bartMachine(X_growing, growing.y_flat, 'Seed', 6, 'NumChains', 1);
+flatTests = checkAssumptionHomoskedasticity(plainFlat, X_growing, 'Seed', 6, 'Plot', false);
+t = flatTests.Table;
+disp(t);
+check(3158, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+```
+<!-- R: 3158 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+quietly bart_machine y_flat x1 x2 x3, seed(6) num_chains(1) threads(`threads') name(plain_flat) nolog
+check_assumption homoskedasticity, seed(6) threads(`threads') noplot nolog
+```
+<!-- R: 3158 -->
+
+<!-- end only -->
+<!-- only swift -->
+### Transforming the response
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+## Transforming the response
+<!-- end only -->
+
+For a positive, right-skewed response whose spread grows with its mean there is a second remedy besides the variance forest: a model of $\log y$. If the effects and the noise are multiplicative, $y = \exp(f(\mathbf{x}) + \varepsilon)$ with $\varepsilon \sim N(0, \sigma^2)$, the logarithm makes the noise constant and often the mean simpler, which the variance forest cannot do. With {{response_transform}} the model is fitted to $\log y$ and predicts on the scale of $y$:
+
+<!-- only go -->
+```go
+ofLog := func(o *bartmachine.Options) { o.ResponseTransform = bartmachine.LogTransform }
+logFit := Must(bartmachine.BartMachineExtended(ctx, xGrowing, bartmachine.Values(growing.Column("y_mult").Numbers), options(8, 1, ofLog), nil))
+ofLogFit := Must(logFit.Predict(ctx, xGrowingTest, 0.95, false))
+fmt.Println(ofLogFit.Names())
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let of_log = one_chain(8).response_transform(bartmachine::ResponseTransform::Log);
+let log_fit = of_log.bart_machine_extended(&x_growing, &growing.numbers("y_mult"), &bartmachine::ExtendedOptions::new())?;
+let of_log_fit = log_fit.predict(&x_growing_test, 0.95, false)?;
+println!("{}", of_log_fit.names().collect::<Vec<_>>().join(" "));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only java -->
+```java
+BartOptions ofLog = oneChain.apply(8).toBuilder().responseTransform(BartOptions.ResponseTransform.LOG).build();
+ExtendedModel logFit = Bart.bartMachineExtended(xGrowing, Response.numeric(growing.numbers("y_mult")), ofLog, ExtendedOptions.defaults(), run);
+Results ofLogFit = logFit.predict(xGrowingTest, 0.95, false, run);   // mean, and the ends prediction_lower and prediction_upper
+```
+
+<!-- end only -->
+<!-- only csharp -->
+```csharp
+BartOptions ofLog = OneChain(8) with { ResponseTransform = ResponseTransform.Log };
+ExtendedModel logFit = Bart.BartMachineExtended(xGrowing, growing.Numbers("y_mult"), ofLog, new ExtendedOptions(), threads);
+NamedArrays ofLogFit = logFit.Predict(xGrowingTest);   // mean, and the ends prediction_lower and prediction_upper
+```
+
+<!-- end only -->
+<!-- only php -->
+```php
+$ofLog = $oneChain(8)->with(responseTransform: ResponseTransform::Log);
+$logFit = Bart::bartMachineExtended($xGrowing, $growing->numbers('y_mult'), $ofLog, new ExtendedOptions(), $threads);
+$ofLogFit = $logFit->predict($xGrowingTest, numThreads: $threads);   // mean, and the ends prediction_lower and prediction_upper
+```
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, LogFit} = bartmachine:bart_machine_extended(XGrowing, Column(<<"y_mult">>, Growing), Options(8, 1, #{response_transform => log})),
+{ok, #{mean := _, prediction_lower := _, prediction_upper := _}} = bartmachine:predict(LogFit, XGrowingTest, #{}),
+ok.
+```
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+log_fit = BartMachine.bart_machine_extended(x_growing, growing["y_mult"], response_transform: "log", seed: 8, **one_chain)
+predicted = log_fit.predict(x_growing_test) # "mean", and the ends "prediction_lower" and "prediction_upper"
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const logFit = await bm.bartMachineExtended(XGrowing, growing.y_mult, { responseTransform: "log", seed: 8, numChains: 1 });
+const ofLogFit = await logFit.predict(XGrowingTest); // mean, and the ends prediction_lower and prediction_upper
+```
+
+<!-- end only -->
+<!-- only swift -->
+```swift
+var ofLog = chainOf(8)
+ofLog.responseTransform = .log
+let logFit = try Bart.bartMachineExtended(xGrowing, .numeric(growing.numbers("y_mult")), options: ofLog, run: run)
+let ofLogFit = try logFit.predict(xGrowingTest)   // mean, and the ends prediction_lower and prediction_upper
+```
+
+<!-- end only -->
+<!-- only python -->
+```python
+log_fit = bm.bart_machine(train[predictors], train["y_mult"], response_transform="log", seed=8, num_chains=1)
+predicted = log_fit.predict(test[predictors])   # mean, and the ends prediction_lower and prediction_upper
+```
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+logFit = bartmachine.bartMachineExtended(X_growing, growing.y_mult, 'ResponseTransform', 'log', 'Seed', 8, 'NumChains', 1);
+ofLogFit = predict(logFit, X_growingTest);   % mean, and the ends prediction_lower and prediction_upper
+```
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+quietly bart_machine y_mult x1 x2 x3, response_transform(log) seed(8) num_chains(1) threads(`threads') name(of_log) nolog
+import delimited using "`data'/growing_noise_test.csv", clear
+predict yhat
+predict pi_lower pi_upper, prediction
+```
+<!-- R: log_response -->
+
+<!-- end only -->
+{{predict}} gives the conditional mean of $y$, which is $\exp(f(\mathbf{x}) + \sigma^2 / 2)$, averaged over the posterior draws; the exponential of a prediction of $\log y$ would only estimate the conditional median. {{cross_validate_all}} takes the same option, and its errors are on the scale of $y$ too. With {{heteroskedastic}} as well, use {{summarize_via_median}} {{java csharp php erlang ruby javascript swift python matlab stata: in both functions}} (since version 2.4.0; {{summarize_via_mode}} is the third choice): the posterior mean of $\exp(f(\mathbf{x}) + s^2(\mathbf{x}) / 2)$ does not exist then, as the posterior of $s^2(\mathbf{x})$ has a heavy tail, and a few extreme draws can make their average far too large. {{go rust java csharp php erlang ruby javascript swift python matlab: `unreliable_means`, in the results, says at how many rows they do, and with}} {{stata: With}} {{verbose}} a warning says {{go rust java csharp php erlang ruby javascript swift python matlab: so.}} {{stata: at how many rows they do.}}
+
+<!-- only go rust java csharp php erlang ruby javascript swift python -->
+The table compares the three models on two simulations in which the spread of $y$ grows with its mean. Where the effects are multiplicative, the model of $\log y$ had the smallest error in all 20 data sets. Where the mean is additive on the scale of $y$, it had a larger error than the heteroskedastic model in all 20.
+
+| Data | Model | RMSE of the mean | Coverage of y | Width |
+|---|---|---|---|---|
+| multiplicative, `y = exp(0.7 * u(x) + e)` | one variance | 0.561 (0.020) | 89.2% | 2.81 |
+| | heteroskedastic | 0.538 (0.010) | 89.4% | 2.59 |
+| | model of log(y) | 0.308 (0.009) | 89.3% | 2.45 |
+| additive, `y = g(x) + e` | one variance | 1.248 (0.023) | 89.6% | 12.89 |
+| | heteroskedastic | 1.156 (0.016) | 89.3% | 12.54 |
+| | model of log(y) | 1.582 (0.025) | 90.2% | 13.84 |
+
+The RMSE is that of the estimated mean of $y$ against the true one (standard error in parentheses); the coverage and the mean width are those of the 90% prediction intervals, on the scale of $y$. The noise `e` has the standard deviation 0.5 in the first simulation and $0.25g(\mathbf{x})$ in the second; $g$ is the Friedman function of 10 uniform predictors and $u = (g - 14.4) / 4.9$. These are means over 20 data sets with 1,000 rows and 1,000 test rows, default settings and one chain, run in R on the same engine.
+
+<!-- end only -->
+<!-- only matlab stata -->
+Two simulations compare the three models. Where the effects are multiplicative ($y = \exp(0.7u(\mathbf{x}) + \varepsilon)$), the model of $\log y$ had the smallest error in all 20 data sets: an RMSE of the mean of 0.308, against 0.538 of the heteroskedastic model and 0.561 of that with one $\sigma^2$. Where the mean is additive on the scale of $y$, it had a larger error than the heteroskedastic model in all 20: 1.582, against 1.156, and 1.248 with one $\sigma^2$. The 90% prediction intervals of all three covered 89 to 90% of new responses. These are means over 20 data sets with 1,000 rows and 1,000 test rows, default settings and one chain, run in R on the same engine.
+
+<!-- end only -->
+The tests of constant variance cannot tell the two cases apart: Breusch-Pagan and White rejected for the model with one $\sigma^2$ in all 40 data sets. Therefore try {{heteroskedastic}} first, since it keeps the scale of $y$; for a positive, right-skewed response fit the model of $\log y$ too, and keep the one that predicts better out of sample, with both errors on the scale of $y$. For a response with zeros, *Responses with many zeros* has a model of its own. With a model of $\log y$, variable importance, interactions and covariate tests are about $\log y$.
+
+<!-- only swift -->
+### Quantiles, errors of any shape and counts
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+## Quantiles, errors of any shape and counts
+<!-- end only -->
+
+The models so far describe the mean of a continuous response with normal noise. Three options, in {{lang}} since version 2.4.0, replace this part of the model and keep the trees.
+
+<!-- only swift -->
+#### Quantiles
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+### Quantiles
+<!-- end only -->
+
+With {{quantile}} the trees model the $p$ quantile of the response instead of its mean (Kindo et al. 2016). The errors then have an asymmetric Laplace distribution whose $p$ quantile is 0, which makes the fit minimize the check loss of quantile regression, and which is a mixture of normals (Kozumi and Kobayashi 2011), so that the trees are updated as usual. Here the noise is skewed and its spread grows with `x1`: $y = 4x_1 + (0.5 + x_1)E$ with $E$ exponential (500 rows drawn by R with `set.seed(11)`). The 0.05 and the 0.95 quantile at three new rows, each beside the true one:
+
+<!-- only go -->
+```go
+skewed, fresh := ReadCSV(filepath.Join(data, "skewed_train.csv")), ReadCSV(filepath.Join(data, "skewed_test.csv"))
+xSkew, xFresh := skewed.Without("y_skew", "y_exp").Table(), fresh.Without("y_skew", "y_exp").Table()
+quantileFit := func(p float64) *bartmachine.ExtendedModel {
+	ofP := func(o *bartmachine.Options) { o.Quantile = p }
+	return Must(bartmachine.BartMachineExtended(ctx, xSkew, bartmachine.Values(skewed.Column("y_skew").Numbers), options(11, 1, ofP), nil))
+}
+q05, q95 := quantileFit(0.05), quantileFit(0.95)
+meanOf := func(model *bartmachine.ExtendedModel, rows *bartmachine.Table) []float64 { return Must(model.Predict(ctx, rows, 0.95, false)).Values("mean") }
+truth := func(p float64) []float64 {
+	var out []float64
+	for _, x1 := range []float64{0.1, 0.5, 0.9} {
+		out = append(out, 4*x1-(0.5+x1)*math.Log(1-p))
+	}
+	return out
+}
+PrintRounded(2, []string{"q05", "true_q05", "q95", "true_q95"}, nil, meanOf(q05, threePoints), truth(0.05), meanOf(q95, threePoints), truth(0.95))
+```
+<!-- output -->
+<!-- R: 3236 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let (skewed, fresh) = (read_csv(&data.join("skewed_train.csv")), read_csv(&data.join("skewed_test.csv")));
+let (x_skew, x_fresh) = (skewed.without(&["y_skew", "y_exp"]).table()?, fresh.without(&["y_skew", "y_exp"]).table()?);
+let nothing_added = bartmachine::ExtendedOptions::new();
+let quantile_fit = |p: f64| one_chain(11).quantile(p).bart_machine_extended(&x_skew, &skewed.numbers("y_skew"), &nothing_added);
+let (q05, q95) = (quantile_fit(0.05)?, quantile_fit(0.95)?);
+let truth = |p: f64| [0.1, 0.5, 0.9].map(|x1: f64| 4.0 * x1 - (0.5 + x1) * (1.0 - p).ln());
+let (at_q05, at_q95) = (q05.predict(&three_rows, 0.95, false)?, q95.predict(&three_rows, 0.95, false)?);
+let quantile_columns = [("q05", at_q05["mean"].values.as_slice()), ("true_q05", &truth(0.05)), ("q95", &at_q95["mean"].values), ("true_q95", &truth(0.95))];
+println!("{}", rounded_table(2, &[], &quantile_columns));
+```
+<!-- output -->
+<!-- R: 3236 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3236 -->
+```java
+Frame skewed = Frame.read(data.resolve("skewed_train.csv")), fresh = Frame.read(data.resolve("skewed_test.csv"));
+DataTable xSkew = skewed.without("y_skew", "y_exp").table(), xFresh = fresh.without("y_skew", "y_exp").table();
+DoubleFunction<ExtendedModel> quantileFit = share -> Bart.bartMachineExtended(xSkew, Response.numeric(skewed.numbers("y_skew")),
+        oneChain.apply(11).toBuilder().quantile(share).build(), ExtendedOptions.defaults(), run);
+ExtendedModel q05 = quantileFit.apply(0.05), q95 = quantileFit.apply(0.95);
+DoubleFunction<double[]> truth = share -> DoubleStream.of(0.1, 0.5, 0.9).map(v -> 4 * v - (0.5 + v) * Math.log(1 - share)).toArray();
+Rounded.print(2, List.of("q05", "true_q05", "q95", "true_q95"), List.of(), q05.predict(threeRows, 0.95, false, run).get("mean"), truth.apply(0.05),
+        q95.predict(threeRows, 0.95, false, run).get("mean"), truth.apply(0.95));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3236 -->
+```csharp
+Frame skewed = Frame.Read(Path.Combine(data, "skewed_train.csv")), fresh = Frame.Read(Path.Combine(data, "skewed_test.csv"));
+BartData xSkew = skewed.Without("y_skew", "y_exp").Table(), xFresh = fresh.Without("y_skew", "y_exp").Table();
+ExtendedModel QuantileFit(double p) => Bart.BartMachineExtended(xSkew, skewed.Numbers("y_skew"), OneChain(11) with { Quantile = p }, new ExtendedOptions(), threads);
+ExtendedModel q05 = QuantileFit(0.05), q95 = QuantileFit(0.95);
+double[] Truth(double p) => new[] { 0.1, 0.5, 0.9 }.Select(v => 4 * v - (0.5 + v) * Math.Log(1 - p)).ToArray();
+Rounded.Print(2, ["q05", "true_q05", "q95", "true_q95"], q05.Predict(threeRows).Vector("mean"), Truth(0.05), q95.Predict(threeRows).Vector("mean"), Truth(0.95));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3236 -->
+```php
+[$skewed, $fresh] = [Frame::read("$data/skewed_train.csv"), Frame::read("$data/skewed_test.csv")];
+[$xSkew, $xFresh] = [$skewed->without('y_skew', 'y_exp')->table(), $fresh->without('y_skew', 'y_exp')->table()];
+$quantileFit = static fn (float $p): ExtendedModel => Bart::bartMachineExtended($xSkew, $skewed->numbers('y_skew'), $oneChain(11)->with(quantile: $p),
+    new ExtendedOptions(), $threads);
+[$q05, $q95] = [$quantileFit(0.05), $quantileFit(0.95)];
+$truth = static fn (float $p): array => array_map(static fn (float $v): float => 4 * $v - (0.5 + $v) * log(1 - $p), [0.1, 0.5, 0.9]);
+Rounded::print(2, ['q05' => $q05->predict($threeRows)['mean'], 'true_q05' => $truth(0.05), 'q95' => $q95->predict($threeRows)['mean'], 'true_q95' => $truth(0.95)]);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{Skewed, Fresh} = {ReadCSV(filename:join(Data, "skewed_train.csv")), ReadCSV(filename:join(Data, "skewed_test.csv"))},
+{XSkew, XFresh} = {Without([<<"y_skew">>, <<"y_exp">>], Skewed), Without([<<"y_skew">>, <<"y_exp">>], Fresh)},
+QuantileFit = fun(P) ->
+    {ok, Model} = bartmachine:bart_machine_extended(XSkew, Column(<<"y_skew">>, Skewed), Options(11, 1, #{quantile => P})),
+    fun(NewRows) -> {ok, #{mean := Predicted}} = bartmachine:predict(Model, NewRows, #{}), Predicted end
+end,
+{Q05, Q95} = {QuantileFit(0.05), QuantileFit(0.95)},
+Truth = fun(P) -> [4 * X1 - (0.5 + X1) * math:log(1 - P) || X1 <- [0.1, 0.5, 0.9]] end,
+PrintRounded(2, ["q05", "true_q05", "q95", "true_q95"], [], [Q05(ThreeRows), Truth(0.05), Q95(ThreeRows), Truth(0.95)]).
+```
+<!-- output -->
+<!-- R: 3236 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+skewed, fresh = read("skewed_train.csv"), read("skewed_test.csv")
+x_skew, x_fresh = skewed.slice("x1", "x2"), fresh.slice("x1", "x2")
+q05, q95 = [0.05, 0.95].map { |p| BartMachine.bart_machine_extended(x_skew, skewed["y_skew"], quantile: p, seed: 11, **one_chain) }
+three_rows = { "x1" => [0.1, 0.5, 0.9], "x2" => [0.5] * 3 }
+truth = ->(p) { three_rows["x1"].map { |x1| (4 * x1) + ((0.5 + x1) * -Math.log(1 - p)) } }
+quantiles = { "q05" => q05.predict(three_rows)["mean"], "true_q05" => truth.call(0.05), "q95" => q95.predict(three_rows)["mean"], "true_q95" => truth.call(0.95) }
+check(3236, table: quantiles.values.transpose)
+show_columns(quantiles.transform_values { |column| column.map { |v| v.round(2) } })
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const skewed = readCsv(`${DATA}/skewed_train.csv`), fresh = readCsv(`${DATA}/skewed_test.csv`);
+const XSkew = without(skewed, "y_skew", "y_exp"), XFresh = without(fresh, "y_skew", "y_exp");
+const quantileFit = (p) => bm.bartMachineExtended(XSkew, skewed.y_skew, { quantile: p, seed: 11, numChains: 1 });
+const q05 = await quantileFit(0.05), q95 = await quantileFit(0.95);
+const threeRows = { x1: [0.1, 0.5, 0.9], x2: [0.5, 0.5, 0.5] };
+const truth = (p) => threeRows.x1.map((x1) => 4 * x1 + (0.5 + x1) * -Math.log(1 - p));
+const quantileColumns = { q05: (await q05.predict(threeRows)).mean, true_q05: truth(0.05), q95: (await q95.predict(threeRows)).mean, true_q95: truth(0.95) };
+const recordsOf = (columns, digits) => [0, 1, 2].map((i) => Object.fromEntries(Object.entries(columns).map(([name, v]) => [name, digits === undefined ? v[i] : round(v[i], digits)])));
+check(3236, { table: recordsOf(quantileColumns).flatMap(Object.values) });
+showColumns(recordsOf(quantileColumns, 2), Object.keys(quantileColumns));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3236 -->
+```swift
+let skewed = try Frame.read(data.appendingPathComponent("skewed_train.csv")), fresh = try Frame.read(data.appendingPathComponent("skewed_test.csv"))
+let xSkew = try skewed.without("y_skew", "y_exp").table(), xFresh = try fresh.without("y_skew", "y_exp").table()
+func quantileFit(_ p: Double) throws -> ExtendedModel {
+    var ofP = chainOf(11)
+    ofP.quantile = p
+    return try Bart.bartMachineExtended(xSkew, .numeric(skewed.numbers("y_skew")), options: ofP, run: run)
+}
+let q05 = try quantileFit(0.05), q95 = try quantileFit(0.95)
+func truth(_ p: Double) -> [Double] { [0.1, 0.5, 0.9].map { 4 * $0 - (0.5 + $0) * log(1 - p) } }
+printRounded(2, ["q05", "true_q05", "q95", "true_q95"], [try q05.predict(threeRows).vector("mean"), truth(0.05), try q95.predict(threeRows).vector("mean"), truth(0.95)])
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+skewed, fresh = pd.read_csv(DATA / "skewed_train.csv"), pd.read_csv(DATA / "skewed_test.csv")
+X_skew, X_fresh = skewed[["x1", "x2"]], fresh[["x1", "x2"]]
+q05, q95 = (bm.bart_machine(X_skew, skewed["y_skew"], quantile=p, seed=11, num_chains=1) for p in (0.05, 0.95))
+three_rows = pd.DataFrame({"x1": [0.1, 0.5, 0.9], "x2": 0.5})
+
+def truth(p):
+    return 4 * three_rows["x1"] + (0.5 + three_rows["x1"]) * -np.log(1 - p)
+
+table = pd.DataFrame({"q05": q05.predict(three_rows)["mean"], "true_q05": truth(0.05), "q95": q95.predict(three_rows)["mean"], "true_q95": truth(0.95)})
+check(3236, table=table)
+table.round(2)
+```
+<!-- R: 3236 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+skewed = readCsv(fullfile(DATA, 'skewed_train.csv'));
+fresh = readCsv(fullfile(DATA, 'skewed_test.csv'));
+X_skew = rmfield(skewed, {'y_skew', 'y_exp'});
+X_fresh = rmfield(fresh, {'y_skew', 'y_exp'});
+meanOf = @(model, rows) getfield(predict(model, rows), 'mean');
+q05 = bartmachine.bartMachineExtended(X_skew, skewed.y_skew, 'Quantile', 0.05, 'Seed', 11, 'NumChains', 1);
+q95 = bartmachine.bartMachineExtended(X_skew, skewed.y_skew, 'Quantile', 0.95, 'Seed', 11, 'NumChains', 1);
+truth = @(p) 4 * threeRows.x1 - (0.5 + threeRows.x1) * log(1 - p);
+quantiles = [meanOf(q05, threeRows), truth(0.05), meanOf(q95, threeRows), truth(0.95)]';
+fprintf('   q05 true_q05    q95 true_q95\n');
+fprintf('%6.2f %8.2f %6.2f %8.2f\n', quantiles);
+check(3236, 'table', quantiles);
+```
+<!-- R: 3236 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+import delimited using "`data'/skewed_train.csv", clear
+quietly bart_machine y_skew x1 x2, quantile(0.05) seed(11) num_chains(1) threads(`threads') name(q05) nolog
+estimates store q05
+quietly bart_machine y_skew x1 x2, quantile(0.95) seed(11) num_chains(1) threads(`threads') name(q95) nolog
+estimates store q95
+clear
+set obs 3
+generate x1 = cond(_n == 1, 0.1, cond(_n == 2, 0.5, 0.9))
+generate x2 = 0.5
+predict q95
+generate true_q95 = 4 * x1 - (0.5 + x1) * ln(0.05)
+estimates restore q05
+predict q05
+generate true_q05 = 4 * x1 - (0.5 + x1) * ln(0.95)
+list q05 true_q05 q95 true_q95
+```
+<!-- R: 3236 -->
+
+<!-- end only -->
+The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the lower and above the upper one:
+
+<!-- only go -->
+```go
+ySkewFresh, lowEnd, highEnd := fresh.Column("y_skew").Numbers, meanOf(q05, xFresh), meanOf(q95, xFresh)
+fmt.Println("below", Round(Share(5000, func(i int) bool { return ySkewFresh[i] < lowEnd[i] }), 3),
+	"above", Round(Share(5000, func(i int) bool { return ySkewFresh[i] > highEnd[i] }), 3))
+```
+<!-- output -->
+<!-- R: 3260 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let (low_end, high_end) = (q05.predict(&x_fresh, 0.95, false)?, q95.predict(&x_fresh, 0.95, false)?);
+let y_skew_fresh = fresh.numbers("y_skew");
+let below = share((0..5000).map(|i| y_skew_fresh[i] < low_end["mean"].values[i]));
+let above = share((0..5000).map(|i| y_skew_fresh[i] > high_end["mean"].values[i]));
+println!("below {} above {}", round(below, 3), round(above, 3));
+```
+<!-- output -->
+<!-- R: 3260 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3260 -->
+```java
+double[] ySkewFresh = fresh.numbers("y_skew");
+double[] lowEnd = q05.predict(xFresh, 0.95, false, run).get("mean"), highEnd = q95.predict(xFresh, 0.95, false, run).get("mean");
+int[] freshRows = IntStream.range(0, ySkewFresh.length).toArray();
+System.out.println("below " + Report.round(Rounded.share(freshRows, i -> ySkewFresh[i] < lowEnd[i]), 3)
+        + ", above " + Report.round(Rounded.share(freshRows, i -> ySkewFresh[i] > highEnd[i]), 3));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3260 -->
+```csharp
+double[] ySkewFresh = fresh.Numbers("y_skew"), lowEnd = q05.Predict(xFresh).Vector("mean"), highEnd = q95.Predict(xFresh).Vector("mean");
+int[] freshRows = Enumerable.Range(0, fresh.Rows).ToArray();
+Console.WriteLine($"below {Report.Round(Rounded.Share(freshRows, i => ySkewFresh[i] < lowEnd[i]), 3)}, " +
+    $"above {Report.Round(Rounded.Share(freshRows, i => ySkewFresh[i] > highEnd[i]), 3)}");
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3260 -->
+```php
+$ySkewFresh = $fresh->numbers('y_skew');
+[$lowEnd, $highEnd] = [$q05->predict($xFresh, numThreads: $threads)['mean'], $q95->predict($xFresh, numThreads: $threads)['mean']];
+$freshRows = range(0, 4999);
+printf("below %s, above %s\n", Report::round(Rounded::share($freshRows, static fn (int $i): bool => $ySkewFresh[$i] < $lowEnd[$i]), 3),
+    Report::round(Rounded::share($freshRows, static fn (int $i): bool => $ySkewFresh[$i] > $highEnd[$i]), 3));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+YSkewFresh = Column(<<"y_skew">>, Fresh),
+io:format("below ~s above ~s~n", [Show(Round(Share(fun(V, Q) -> V < Q end, YSkewFresh, Q05(XFresh)), 3)),
+                                  Show(Round(Share(fun(V, Q) -> V > Q end, YSkewFresh, Q95(XFresh)), 3))]).
+```
+<!-- output -->
+<!-- R: 3260 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+below = fresh["y_skew"].zip(q05.predict(x_fresh)["mean"]).count { |v, q| v < q } / 5000.0
+above = fresh["y_skew"].zip(q95.predict(x_fresh)["mean"]).count { |v, q| v > q } / 5000.0
+check(3260, beyond: [below, above])
+p [below.round(3), above.round(3)]
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const lowEnd = (await q05.predict(XFresh)).mean, highEnd = (await q95.predict(XFresh)).mean;
+const beyond = [mean(fresh.y_skew.map((v, i) => Number(v < lowEnd[i]))), mean(fresh.y_skew.map((v, i) => Number(v > highEnd[i])))];
+check(3260, { beyond });
+console.log({ below: round(beyond[0], 3), above: round(beyond[1], 3) });
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3260 -->
+```swift
+let ySkewFresh = fresh.numbers("y_skew"), freshRows = Array(0..<fresh.rowCount)
+let lowEnd = try q05.predict(xFresh).vector("mean"), highEnd = try q95.predict(xFresh).vector("mean")
+print("below", Report.round(share(freshRows) { ySkewFresh[$0] < lowEnd[$0] }, 3), "above", Report.round(share(freshRows) { ySkewFresh[$0] > highEnd[$0] }, 3))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+beyond = [np.mean(fresh["y_skew"] < q05.predict(X_fresh)["mean"]), np.mean(fresh["y_skew"] > q95.predict(X_fresh)["mean"])]
+check(3260, beyond=beyond)
+np.round(beyond, 3)
+```
+<!-- R: 3260 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+beyond = [mean(fresh.y_skew < meanOf(q05, X_fresh)), mean(fresh.y_skew > meanOf(q95, X_fresh))];
+fprintf('below %.3f, above %.3f\n', beyond);
+check(3260, 'beyond', beyond);
+```
+<!-- R: 3260 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+import delimited using "`data'/skewed_test.csv", clear
+predict q05
+estimates restore q95
+predict q95
+generate below = y_skew < q05
+generate above = y_skew > q95
+summarize below above
+```
+<!-- R: 3260 -->
+
+<!-- end only -->
+About 8.7% of the responses are below the lower end and 7.9% above the upper one instead of 5%, so the interval contains 83% of them, not 90%. With 500 rows, two quantiles this far out leave the trees only about 25 responses each beyond them. The estimate of a quantile with few responses beyond it, here the upper one, is uncertain. Its credible intervals are not automatically calibrated either, because the asymmetric Laplace distribution is a device and not a model of the noise (Yang, Wang and He 2016): in our simulation with right-skewed noise (`calibration/quantile_bart/` in the repository) the 95% intervals of the 0.95 quantile covered it only 72 to 76% of the time. Models of different quantiles are fitted separately, so their predictions can cross. {{cross_validate_all}} reports the check loss, by which settings can be compared; the default of $k$ is 5 for these models.
+
+<!-- only swift -->
+#### Errors of any shape
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+### Errors of any shape
+<!-- end only -->
+
+If the shape of the noise is unknown but the same for all rows, {{nonparametric_errors}} estimates it along with the trees, as a Dirichlet-process mixture of normals (George et al. 2019). The noise may then be skewed, heavy-tailed or have several modes. {{error_density}} gives the estimated density, for errors whose mean is 0. In this example the errors are exponential; the table has the true density at five errors, its estimate and a 95% credible interval:
+
+<!-- only go -->
+```go
+yExp, anyErrors := bartmachine.Values(skewed.Column("y_exp").Numbers), func(o *bartmachine.Options) { o.NonparametricErrors = true }
+anyShape := Must(bartmachine.BartMachineExtended(ctx, xSkew, yExp, options(12, 1, anyErrors), nil))
+errorsAt := []float64{-1.5, -0.75, 0, 1, 3}
+density := Must(anyShape.GetErrorDensity(ctx, errorsAt, 0.95))
+trueDensity := make([]float64, 5)
+for i, e := range errorsAt {
+	if e >= -1 {
+		trueDensity[i] = math.Exp(-(e + 1))
+	}
+}
+ends := density.Get("intervals").Matrix()
+PrintRounded(3, []string{"error", "truth", "estimate", "ci_lower", "ci_upper"}, nil, errorsAt, trueDensity, density.Values("density"), ends.Col(0), ends.Col(1))
+```
+<!-- output -->
+<!-- R: 3286 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let any_shape = one_chain(12).nonparametric_errors(true).bart_machine_extended(&x_skew, &skewed.numbers("y_exp"), &nothing_added)?;
+let errors_at = [-1.5, -0.75, 0.0, 1.0, 3.0];
+let density = any_shape.get_error_density(Some(&errors_at), 0.95)?;
+let true_density = errors_at.map(|e: f64| if e >= -1.0 { (-(e + 1.0)).exp() } else { 0.0 });
+let band = density["intervals"].to_matrix();
+println!("{}", rounded_table(3, &[], &[("error", &errors_at), ("truth", &true_density), ("estimate", &density["density"].values), ("ci_lower", band.column(0)),
+    ("ci_upper", band.column(1))]));
+```
+<!-- output -->
+<!-- R: 3286 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3286 -->
+```java
+Response yExp = Response.numeric(skewed.numbers("y_exp"));
+ExtendedModel anyShape = Bart.bartMachineExtended(xSkew, yExp, oneChain.apply(12).toBuilder().nonparametricErrors(true).build(), ExtendedOptions.defaults(), run);
+double[] errorsAt = {-1.5, -0.75, 0, 1, 3};
+Results density = anyShape.getErrorDensity(errorsAt, 0.95, run);
+double[] trueDensity = Arrays.stream(errorsAt).map(e -> e >= -1 ? Math.exp(-(e + 1)) : 0).toArray();
+Rounded.print(3, List.of("error", "truth", "estimate", "ci_lower", "ci_upper"), List.of(), errorsAt, trueDensity, density.get("density"),
+        density.matrix("intervals").column(0), density.matrix("intervals").column(1));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3286 -->
+```csharp
+double[] yExp = skewed.Numbers("y_exp");
+ExtendedModel anyShape = Bart.BartMachineExtended(xSkew, yExp, OneChain(12) with { NonparametricErrors = true }, new ExtendedOptions(), threads);
+double[] errorsAt = [-1.5, -0.75, 0, 1, 3];
+NamedArrays errorDensity = anyShape.GetErrorDensity(errorsAt);
+double[] trueDensity = errorsAt.Select(e => e >= -1 ? Math.Exp(-(e + 1)) : 0).ToArray();
+Rounded.Print(3, ["error", "truth", "estimate", "ci_lower", "ci_upper"], errorsAt, trueDensity, errorDensity.Vector("density"),
+    Report.Column(errorDensity.Matrix("intervals"), 0), Report.Column(errorDensity.Matrix("intervals"), 1));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3286 -->
+```php
+$anyShape = Bart::bartMachineExtended($xSkew, $skewed->numbers('y_exp'), $oneChain(12)->with(nonparametricErrors: true), new ExtendedOptions(), $threads);
+$errorsAt = [-1.5, -0.75, 0.0, 1.0, 3.0];
+$density = $anyShape->getErrorDensity($errorsAt);
+$trueDensity = array_map(static fn (float $e): float => $e >= -1 ? exp(-($e + 1)) : 0.0, $errorsAt);
+$band = $density->matrix('intervals');
+Rounded::print(3, ['error' => $errorsAt, 'truth' => $trueDensity, 'estimate' => $density['density'], 'ci_lower' => $band->column(0), 'ci_upper' => $band->column(1)]);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+YExp = Column(<<"y_exp">>, Skewed),
+{ok, AnyShape} = bartmachine:bart_machine_extended(XSkew, YExp, Options(12, 1, #{nonparametric_errors => true})),
+ErrorsAt = [-1.5, -0.75, 0.0, 1.0, 3.0],
+{ok, #{density := Density, intervals := Band}} = bartmachine:get_error_density(AnyShape, #{grid => ErrorsAt}),
+TrueDensity = [case E >= -1 of true -> math:exp(-(E + 1)); false -> 0.0 end || E <- ErrorsAt],
+PrintRounded(3, ["error", "truth", "estimate", "ci_lower", "ci_upper"], [], [ErrorsAt, TrueDensity, Density | Transposed(Band)]).
+```
+<!-- output -->
+<!-- R: 3286 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+any_shape = BartMachine.bart_machine_extended(x_skew, skewed["y_exp"], nonparametric_errors: true, seed: 12, **one_chain)
+errors_at = [-1.5, -0.75, 0.0, 1.0, 3.0]
+density = any_shape.get_error_density(grid: errors_at)
+shape = { "error" => errors_at, "truth" => errors_at.map { |e| e >= -1 ? Math.exp(-(e + 1)) : 0.0 }, "estimate" => density["density"],
+          "ci_lower" => density["intervals"].map(&:first), "ci_upper" => density["intervals"].map(&:last) }
+check(3286, table: shape.values.transpose)
+show_columns(shape.transform_values { |column| column.map { |v| v.round(3) } })
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const anyShape = await bm.bartMachineExtended(XSkew, skewed.y_exp, { nonparametricErrors: true, seed: 12, numChains: 1 });
+const errorsAt = [-1.5, -0.75, 0, 1, 3];
+const errorDensity = await anyShape.getErrorDensity({ grid: errorsAt });
+const densityRecords = errorsAt.map((e, i) => ({ error: e, truth: e >= -1 ? Math.exp(-(e + 1)) : 0, estimate: errorDensity.density[i],
+  ci_lower: errorDensity.intervals.get(i, 0), ci_upper: errorDensity.intervals.get(i, 1) }));
+check(3286, { table: densityRecords.flatMap(Object.values) });
+showColumns(densityRecords.map((r) => Object.fromEntries(Object.entries(r).map(([name, v]) => [name, round(v, 3)]))), Object.keys(densityRecords[0]));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3286 -->
+```swift
+let yExp = Response.numeric(skewed.numbers("y_exp"))
+var anyErrors = chainOf(12)
+anyErrors.nonparametricErrors = true
+let anyShape = try Bart.bartMachineExtended(xSkew, yExp, options: anyErrors, run: run)
+let errorsAt = [-1.5, -0.75, 0, 1, 3]
+let density = try anyShape.getErrorDensity(grid: errorsAt)
+let trueDensity = errorsAt.map { $0 >= -1 ? exp(-($0 + 1)) : 0 }
+let band = try density.matrix("intervals")
+printRounded(3, ["error", "truth", "estimate", "ci_lower", "ci_upper"], [errorsAt, trueDensity, try density.vector("density"), band.column(0), band.column(1)])
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+any_shape = bm.bart_machine(X_skew, skewed["y_exp"], nonparametric_errors=True, seed=12, num_chains=1)
+errors_at = np.array([-1.5, -0.75, 0, 1, 3])
+density = any_shape.get_error_density(errors_at)
+table = pd.DataFrame({"error": errors_at, "truth": np.where(errors_at >= -1, np.exp(-(errors_at + 1)), 0), "estimate": density["density"],
+                      "ci_lower": density["intervals"][:, 0], "ci_upper": density["intervals"][:, 1]})
+check(3286, table=table)
+table.round(3)
+```
+<!-- R: 3286 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+anyShape = bartmachine.bartMachineExtended(X_skew, skewed.y_exp, 'NonparametricErrors', true, 'Seed', 12, 'NumChains', 1);
+errorsAt = [-1.5; -0.75; 0; 1; 3];
+density = getErrorDensity(anyShape, 'Grid', errorsAt);
+shape = [errorsAt, (errorsAt >= -1) .* exp(-(errorsAt + 1)), density.density(:), density.intervals]';
+fprintf(' error truth estimate ci_lower ci_upper\n');
+fprintf('%6.2f %5.3f %8.3f %8.3f %8.3f\n', shape);
+check(3286, 'table', shape);
+```
+<!-- R: 3286 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+import delimited using "`data'/skewed_train.csv", clear
+quietly bart_machine y_exp x1 x2, nonparametric_errors seed(12) num_chains(1) threads(`threads') name(any_shape) nolog
+estimates store any_shape
+quietly bart_machine y_exp x1 x2, seed(12) num_chains(1) threads(`threads') name(normal) nolog
+estimates store normal
+estimates restore any_shape
+get_error_density using errors, grid(-1.5 -0.75 0 1 3) replace
+import delimited using errors.csv, clear
+generate truth = cond(grid >= -1, exp(-(grid + 1)), 0)
+list grid truth density ci_lower_bd ci_upper_bd
+```
+<!-- R: 3286 -->
+
+<!-- end only -->
+We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the intervals:
+
+<!-- only go -->
+```go
+normalErrors := Must(bartmachine.BartMachine(ctx, xSkew, yExp, options(12, 1)))
+shapeEnds, normalEnds := Must(anyShape.Predict(ctx, xFresh, 0.95, false)), Must(normalErrors.CalcPredictionIntervals(ctx, xFresh, 0.95, 0))
+yExpFresh, shapeLower, shapeUpper := fresh.Column("y_exp").Numbers, shapeEnds.Values("prediction_lower"), shapeEnds.Values("prediction_upper")
+below := []float64{Share(5000, func(i int) bool { return yExpFresh[i] < shapeLower[i] }), Share(5000, func(i int) bool { return yExpFresh[i] < normalEnds[i].Lower })}
+above := []float64{Share(5000, func(i int) bool { return yExpFresh[i] > shapeUpper[i] }), Share(5000, func(i int) bool { return yExpFresh[i] > normalEnds[i].Upper })}
+PrintRounded(3, []string{"below", "above"}, []string{"any shape", "normal"}, below, above)
+```
+<!-- output -->
+<!-- R: 3304 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let normal_errors = one_chain(12).bart_machine(&x_skew, &skewed.numbers("y_exp"))?;
+let (shape_ends, normal_ends) = (any_shape.predict(&x_fresh, 0.95, false)?, normal_errors.calc_prediction_intervals(&x_fresh, 0.95, None)?);
+let (shape_lower, shape_upper) = (&shape_ends["prediction_lower"].values, &shape_ends["prediction_upper"].values);
+let y_exp_fresh = fresh.numbers("y_exp");
+let below = [share((0..5000).map(|i| y_exp_fresh[i] < shape_lower[i])), share((0..5000).map(|i| y_exp_fresh[i] < normal_ends[i].lower))];
+let above = [share((0..5000).map(|i| y_exp_fresh[i] > shape_upper[i])), share((0..5000).map(|i| y_exp_fresh[i] > normal_ends[i].upper))];
+println!("{}", rounded_table(3, &["any shape", "normal"], &[("below", &below), ("above", &above)]));
+```
+<!-- output -->
+<!-- R: 3304 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3304 -->
+```java
+BartModel normalErrors = Bart.bartMachine(xSkew, yExp, oneChain.apply(12), run);
+Results ofShape = anyShape.predict(xFresh, 0.95, false, run);
+Intervals shapeEnds = new Intervals(ofShape.get("prediction_lower"), ofShape.get("prediction_upper")), normalEnds = normalErrors.calcPredictionIntervals(xFresh, 0.95);
+double[] yExpFresh = fresh.numbers("y_exp");
+for (Intervals ends : List.of(shapeEnds, normalEnds)) {
+    System.out.println((ends == shapeEnds ? "any shape: " : "normal:    ") + "below " + Report.round(Rounded.share(freshRows, i -> yExpFresh[i] < ends.lower()[i]), 3)
+            + ", above " + Report.round(Rounded.share(freshRows, i -> yExpFresh[i] > ends.upper()[i]), 3));
+}
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3304 -->
+```csharp
+BartModel normalErrors = Bart.BartMachine(xSkew, yExp, OneChain(12), threads);
+NamedArrays ofShape = anyShape.Predict(xFresh);
+double[] yExpFresh = fresh.Numbers("y_exp");
+string Misses(Intervals ends) => $"below {Report.Round(Rounded.Share(freshRows, i => yExpFresh[i] < ends.Lower[i]), 3)}, " +
+    $"above {Report.Round(Rounded.Share(freshRows, i => yExpFresh[i] > ends.Upper[i]), 3)}";
+Console.WriteLine("any shape: " + Misses(new Intervals(ofShape.Vector("prediction_lower"), ofShape.Vector("prediction_upper"))));
+Console.WriteLine("normal:    " + Misses(normalErrors.CalcPredictionIntervals(xFresh, 0.95)));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3304 -->
+```php
+$normalErrors = Bart::bartMachine($xSkew, $skewed->numbers('y_exp'), $oneChain(12), $threads);
+$yExpFresh = $fresh->numbers('y_exp');
+$misses = static fn (array $lower, array $upper): string => sprintf('below %s, above %s',
+    Report::round(Rounded::share($freshRows, static fn (int $i): bool => $yExpFresh[$i] < $lower[$i]), 3),
+    Report::round(Rounded::share($freshRows, static fn (int $i): bool => $yExpFresh[$i] > $upper[$i]), 3));
+$ofShape = $anyShape->predict($xFresh, numThreads: $threads);
+$normalEnds = $normalErrors->calcPredictionIntervals($xFresh, 0.95, numThreads: $threads);
+echo 'any shape: ', $misses($ofShape['prediction_lower'], $ofShape['prediction_upper']), "\nnormal:    ", $misses($normalEnds->lower, $normalEnds->upper), "\n";
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, NormalErrors} = bartmachine:bart_machine(XSkew, YExp, Options(12, 1, #{})),
+{ok, #{prediction_lower := ShapeLower, prediction_upper := ShapeUpper}} = bartmachine:predict(AnyShape, XFresh, #{}),
+{ok, NormalEnds} = bartmachine:calc_prediction_intervals(NormalErrors, XFresh),
+{NormalLower, NormalUpper} = lists:unzip(NormalEnds),
+YExpFresh = Column(<<"y_exp">>, Fresh),
+PrintRounded(3, ["below", "above"], ["any shape", "normal"],
+             [[Share(fun(V, L) -> V < L end, YExpFresh, Lower) || Lower <- [ShapeLower, NormalLower]],
+              [Share(fun(V, U) -> V > U end, YExpFresh, Upper) || Upper <- [ShapeUpper, NormalUpper]]]).
+```
+<!-- output -->
+<!-- R: 3304 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+normal = BartMachine.bart_machine(x_skew, skewed["y_exp"], seed: 12, **one_chain)
+misses = lambda do |ends|
+  pairs = fresh["y_exp"].zip(ends)
+  [pairs.count { |v, (lower, _)| v < lower } / 5000.0, pairs.count { |v, (_, upper)| v > upper } / 5000.0]
+end
+table = { "any_shape" => misses.call(any_shape.predict(x_fresh).values_at("prediction_lower", "prediction_upper").transpose),
+          "normal" => misses.call(normal.calc_prediction_intervals(x_fresh)) }
+check(3304, misses: table.values)
+p table.transform_values { |row| row.map { |v| v.round(3) } }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const normalErrors = await bm.bartMachine(XSkew, skewed.y_exp, { seed: 12, numChains: 1 });
+const misses = (lower, upper) => [mean(fresh.y_exp.map((v, i) => Number(v < lower[i]))), mean(fresh.y_exp.map((v, i) => Number(v > upper[i])))];
+const shapeEnds = await anyShape.predict(XFresh), normalEnds = await normalErrors.calcPredictionIntervals(XFresh);
+const shapeMisses = misses(shapeEnds.prediction_lower, shapeEnds.prediction_upper), normalMisses = misses(normalEnds.column(0), normalEnds.column(1));
+check(3304, { misses: [...shapeMisses, ...normalMisses] });
+console.log({ anyShape: round(shapeMisses, 3), normal: round(normalMisses, 3) });
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3304 -->
+```swift
+let normalErrors = try Bart.bartMachine(xSkew, yExp, options: chainOf(12), run: run)
+let ofShape = try anyShape.predict(xFresh), yExpFresh = fresh.numbers("y_exp")
+func misses(_ ends: Intervals) -> String {
+    rounded(3, [share(freshRows) { yExpFresh[$0] < ends.lower[$0] }, share(freshRows) { yExpFresh[$0] > ends.upper[$0] }])
+}
+print("          below above")
+print("any shape", misses(Intervals(lower: try ofShape.vector("prediction_lower"), upper: try ofShape.vector("prediction_upper"))))
+print("normal   ", misses(try normalErrors.calcPredictionIntervals(xFresh)))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+normal = bm.bart_machine(X_skew, skewed["y_exp"], seed=12, num_chains=1)
+predicted = any_shape.predict(X_fresh)
+
+def misses(lower, upper):
+    return [np.mean(fresh["y_exp"] < lower), np.mean(fresh["y_exp"] > upper)]
+
+table = np.array([misses(predicted["prediction_lower"], predicted["prediction_upper"]), misses(*normal.calc_prediction_intervals(X_fresh).T)])
+check(3304, misses=table)
+pd.DataFrame(table.round(3), index=["any_shape", "normal"], columns=["below", "above"])
+```
+<!-- R: 3304 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+normalErrors = bartmachine.bartMachine(X_skew, skewed.y_exp, 'Seed', 12, 'NumChains', 1);
+ofShape = predict(anyShape, X_fresh);
+normalEnds = calcPredictionIntervals(normalErrors, X_fresh);
+misses = [mean(fresh.y_exp < ofShape.prediction_lower(:)), mean(fresh.y_exp > ofShape.prediction_upper(:)), ...
+          mean(fresh.y_exp < normalEnds(:, 1)), mean(fresh.y_exp > normalEnds(:, 2))];
+fprintf('           below above\nany shape  %.3f %.3f\nnormal     %.3f %.3f\n', misses);
+check(3304, 'misses', misses);
+```
+<!-- R: 3304 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+import delimited using "`data'/skewed_test.csv", clear
+foreach model in any_shape normal {
+    estimates restore `model'
+    predict lower_`model' upper_`model', prediction
+    generate below_`model' = y_exp < lower_`model'
+    generate above_`model' = y_exp > upper_`model'
+}
+summarize below_any_shape above_any_shape below_normal above_normal
+```
+<!-- R: 3304 -->
+
+<!-- end only -->
+The estimate follows the skewed density, smoothed where the true one jumps from 0 to its peak at $-1$. The 95% prediction intervals of both models contain about 95 to 97% of new responses, but those of the model with normal errors miss on one side only: they reach down to values that never occur and are too short above. Prediction intervals are the quantiles of the mixture. If the noise also changes with the predictors, use {{quantile}} or {{heteroskedastic}} instead: the options cannot be combined.
+
+<!-- only swift -->
+#### Counts
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+### Counts
+<!-- end only -->
+
+{{bart_machine_count}} fits counts with log-linear trees (Murray 2021): the logarithm of the rate is a sum of trees. The counts are Poisson, or with {{negative_binomial}} vary more, with variance $\mu + \mu^2 / \kappa$ for the mean $\mu$ and a $\kappa$ drawn with the trees. If the counts were made over different times or populations, give these as {{exposure}}. Here 500 counts of visits over 1 to 5 hours have the rate $\exp(1 + x_1)$ per hour and $\kappa = 2$; the predictions are for 1, 1 and 4 hours:
+
+<!-- only go -->
+```go
+visits := ReadCSV(filepath.Join(data, "visits.csv"))
+perHour := bartmachine.DefaultWrapperOptions()
+perHour.Family, perHour.Exposure = bartmachine.NegativeBinomial, visits.Column("hours").Numbers
+visitModel := Must(bartmachine.BartMachineCount(ctx, visits.Without("hours", "visits").Table(), visits.Column("visits").Numbers, options(13, 1), perHour))
+expectedVisits := Must(visitModel.PredictCount(ctx, threePoints, []float64{1, 1, 4}, 0.95, false))
+trueCounts := []float64{math.Exp(1.1), math.Exp(1.5), 4 * math.Exp(1.9)}
+PrintRounded(2, []string{"truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"}, nil, trueCounts, expectedVisits.Values("mean"),
+	expectedVisits.Values("lower"), expectedVisits.Values("upper"), expectedVisits.Values("pi_lower"), expectedVisits.Values("pi_upper"), expectedVisits.Values("prob_zero"))
+```
+<!-- output -->
+<!-- R: 3333 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let visits = read_csv(&data.join("visits.csv"));
+let per_hour = bartmachine::WrapperOptions::new().family(bartmachine::CountFamily::NegativeBinomial).exposure(visits.numbers("hours"));
+let visit_model = one_chain(13).bart_machine_count(&visits.without(&["hours", "visits"]).table()?, &visits.numbers("visits"), &per_hour)?;
+let expected = visit_model.predict_count(&three_rows, Some(&[1.0, 1.0, 4.0]), 0.95, false)?;
+let true_counts = [1.1_f64.exp(), 1.5_f64.exp(), 4.0 * 1.9_f64.exp()];
+let mut count_columns: Vec<(&str, &[f64])> = vec![("truth", &true_counts)];
+for (name, result) in [("y_hat", "mean"), ("ci_lower", "lower"), ("ci_upper", "upper"), ("pi_lower", "pi_lower"), ("pi_upper", "pi_upper"), ("prob_zero", "prob_zero")] {
+    count_columns.push((name, &expected[result].values));
+}
+println!("{}", rounded_table(2, &[], &count_columns));
+```
+<!-- output -->
+<!-- R: 3333 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3333 -->
+```java
+Frame visits = Frame.read(data.resolve("visits.csv"));
+WrapperOptions perHour = WrapperOptions.builder().family(WrapperOptions.CountFamily.NEGATIVE_BINOMIAL).exposure(visits.numbers("hours")).build();
+WrapperModel visitModel = Bart.bartMachineCount(visits.without("hours", "visits").table(), visits.numbers("visits"), oneChain.apply(13), perHour, run);
+Results expectedVisits = visitModel.predictCount(threeRows, new double[] {1, 1, 4}, 0.95, false, run);
+double[] trueCounts = {Math.exp(1.1), Math.exp(1.5), 4 * Math.exp(1.9)};
+Rounded.print(2, List.of("truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"), List.of(), trueCounts, expectedVisits.get("mean"),
+        expectedVisits.get("lower"), expectedVisits.get("upper"), expectedVisits.get("pi_lower"), expectedVisits.get("pi_upper"), expectedVisits.get("prob_zero"));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3333 -->
+```csharp
+Frame visits = Frame.Read(Path.Combine(data, "visits.csv"));
+var perHour = new WrapperOptions { Family = CountFamily.NegativeBinomial, Exposure = visits.Numbers("hours") };
+WrapperModel visitModel = Bart.BartMachineCount(visits.Without("hours", "visits").Table(), visits.Numbers("visits"), OneChain(13), perHour, threads);
+NamedArrays expectedVisits = visitModel.PredictCount(threeRows, [1, 1, 4]);
+double[] trueCounts = [Math.Exp(1.1), Math.Exp(1.5), 4 * Math.Exp(1.9)];
+Rounded.Print(2, ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"],
+    [trueCounts, .. new[] { "mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero" }.Select(expectedVisits.Vector)]);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3333 -->
+```php
+$visits = Frame::read("$data/visits.csv");
+$perHour = new WrapperOptions(family: 'negative_binomial', exposure: $visits->numbers('hours'));
+$visitModel = Bart::bartMachineCount($visits->without('hours', 'visits')->table(), $visits->numbers('visits'), $oneChain(13), $perHour, $threads);
+$expected = $visitModel->predictCount($threeRows, [1, 1, 4]);
+$columns = ['truth' => [exp(1.1), exp(1.5), 4 * exp(1.9)], 'y_hat' => $expected['mean'], 'ci_lower' => $expected['lower'], 'ci_upper' => $expected['upper']];
+foreach (['pi_lower', 'pi_upper', 'prob_zero'] as $name) {
+    $columns[$name] = $expected[$name];
+}
+Rounded::print(2, $columns);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+Visits = ReadCSV(filename:join(Data, "visits.csv")),
+{ok, VisitModel} = bartmachine:bart_machine_count(Without([<<"hours">>, <<"visits">>], Visits), Column(<<"visits">>, Visits),
+                                                  Options(13, 1, #{family => negative_binomial, exposure => Column(<<"hours">>, Visits)})),
+{ok, ExpectedVisits} = bartmachine:predict(VisitModel, ThreeRows, #{exposure => [1, 1, 4]}),
+TrueVisits = [math:exp(1.1), math:exp(1.5), 4 * math:exp(1.9)],
+PrintRounded(2, ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"], [],
+             [TrueVisits | [maps:get(Key, ExpectedVisits) || Key <- [mean, lower, upper, pi_lower, pi_upper, prob_zero]]]).
+```
+<!-- output -->
+<!-- R: 3333 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+visits = read("visits.csv")
+visit_model = BartMachine.bart_machine_count(visits.slice("x1", "x2"), visits["visits"], family: "negative_binomial", exposure: visits["hours"], seed: 13, **one_chain)
+expected = visit_model.predict(three_rows, exposure: [1, 1, 4])
+counts = { "truth" => three_rows["x1"].zip([1, 1, 4]).map { |x1, hours| hours * Math.exp(1 + x1) }, "y_hat" => expected["mean"], "ci_lower" => expected["lower"],
+           "ci_upper" => expected["upper"], **expected.slice("pi_lower", "pi_upper", "prob_zero") }
+check(3333, table: counts.values.transpose)
+show_columns(counts.transform_values { |column| column.map { |v| v.round(2) } })
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const visits = readCsv(`${DATA}/visits.csv`);
+const visitModel = await bm.bartMachineCount(without(visits, "hours", "visits"), visits.visits, { family: "negative_binomial", exposure: visits.hours, seed: 13, numChains: 1 });
+const ofVisits = await visitModel.predict(threeRows, { exposure: [1, 1, 4] });
+const visitColumns = { truth: [1, 1, 4].map((hours, i) => hours * Math.exp(1 + threeRows.x1[i])), y_hat: ofVisits.mean, ci_lower: ofVisits.lower, ci_upper: ofVisits.upper,
+  pi_lower: ofVisits.pi_lower, pi_upper: ofVisits.pi_upper, prob_zero: ofVisits.prob_zero };
+check(3333, { table: recordsOf(visitColumns).flatMap(Object.values) });
+showColumns(recordsOf(visitColumns, 2), Object.keys(visitColumns));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3333 -->
+```swift
+let visits = try Frame.read(data.appendingPathComponent("visits.csv"))
+var perHour = WrapperOptions()
+(perHour.family, perHour.exposure) = (.negativeBinomial, visits.numbers("hours"))
+let visitModel = try Bart.bartMachineCount(try visits.without("hours", "visits").table(), y: visits.numbers("visits"), options: chainOf(13),
+                                           wrapperOptions: perHour, run: run)
+let expectedVisits = try visitModel.predictCount(threeRows, exposure: [1, 1, 4])
+let expectedColumns = try ["mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero"].map { try expectedVisits.vector($0) }
+printRounded(2, ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"], [[exp(1.1), exp(1.5), 4 * exp(1.9)]] + expectedColumns)
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+visits = pd.read_csv(DATA / "visits.csv")
+visit_model = bm.bart_machine_count(visits[["x1", "x2"]], visits["visits"], family="negative_binomial", exposure=visits["hours"], seed=13, num_chains=1)
+expected = visit_model.predict(three_rows, exposure=[1, 1, 4])
+table = pd.DataFrame({"truth": np.array([1, 1, 4]) * np.exp(1 + three_rows["x1"]), "y_hat": expected["mean"], "ci_lower": expected["lower"],
+                      "ci_upper": expected["upper"], **{name: expected[name] for name in ("pi_lower", "pi_upper", "prob_zero")}})
+check(3333, table=table)
+table.round(2)
+```
+<!-- R: 3333 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+visits = readCsv(fullfile(DATA, 'visits.csv'));
+visitModel = bartmachine.bartMachineCount(rmfield(visits, {'hours', 'visits'}), visits.visits, 'Family', 'negative_binomial', 'Exposure', visits.hours, ...
+                                          'Seed', 13, 'NumChains', 1);
+expected = predict(visitModel, threeRows, 'Exposure', [1; 1; 4]);
+counts = [[1; 1; 4] .* exp(1 + threeRows.x1), expected.mean(:), expected.lower(:), expected.upper(:), expected.pi_lower(:), expected.pi_upper(:), ...
+          expected.prob_zero(:)]';
+fprintf(' truth  y_hat ci_lower ci_upper pi_lower pi_upper prob_zero\n');
+fprintf('%6.2f %6.2f %8.2f %8.2f %8d %8d %9.2f\n', counts);
+check(3333, 'table', counts);
+```
+<!-- R: 3333 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+import delimited using "`data'/visits.csv", clear
+bart_machine_count visits x1 x2, family(negative_binomial) exposure(hours) seed(13) num_chains(1) threads(`threads') name(visits) nolog
+clear
+set obs 3
+generate x1 = cond(_n == 1, 0.1, cond(_n == 2, 0.5, 0.9))
+generate x2 = 0.5
+generate hours = cond(_n == 3, 4, 1)
+generate truth = hours * exp(1 + x1)
+predict y_hat, exposure(hours)
+predict ci_lower ci_upper, credible exposure(hours)
+predict pi_lower pi_upper, prediction exposure(hours)
+predict prob_zero, probzero exposure(hours)
+list truth y_hat ci_lower ci_upper pi_lower pi_upper prob_zero
+```
+<!-- R: 3333 -->
+
+<!-- end only -->
+<!-- only go -->
+```go
+kappa := Quantiles(Must(visitModel.SummaryValues()).Values("dispersion"), 0.025, 0.5, 0.975)
+fmt.Println(strings.Join(RColumn(kappa, 2, false), " "))
+```
+<!-- output -->
+<!-- R: 3349 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+println!("{}", column(&quantiles(&visit_model.summary_values()?["dispersion"].values, &[0.025, 0.5, 0.975]), 2, false).join(" "));
+```
+<!-- output -->
+<!-- R: 3349 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3349 -->
+```java
+System.out.println(Rounded.vector(2, Quantiles.of(visitModel.summaryValues().get("dispersion"), new double[] {0.025, 0.5, 0.975})));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3349 -->
+```csharp
+Console.WriteLine(Rounded.Vector(2, Report.Quantiles(visitModel.SummaryValues().Vector("dispersion"), [0.025, 0.5, 0.975])));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3349 -->
+```php
+echo Rounded::vector(2, Report::quantiles($visitModel->summaryValues()->values('dispersion'), [0.025, 0.5, 0.975])), "\n";
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, #{dispersion := Kappa}} = bartmachine:summary_values(VisitModel),
+io:format("~s~n", [lists:join(" ", RColumn([Quantile(Kappa, P) || P <- [0.025, 0.5, 0.975]], 2, decimals))]).
+```
+<!-- output -->
+<!-- R: 3349 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+kappa = [0.025, 0.5, 0.975].map { |p| quantile(visit_model.summary_values["dispersion"], p) }
+check(3349, kappa: kappa)
+p kappa.map { |v| v.round(2) }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const kappa = [0.025, 0.5, 0.975].map((p) => quantile([...visitModel.summaryValues().dispersion], p));
+check(3349, { kappa });
+console.log(round(kappa, 2));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3349 -->
+```swift
+print(rounded(2, Report.quantiles(try visitModel.summaryValues().vector("dispersion"), [0.025, 0.5, 0.975])))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+kappa = np.quantile(visit_model.summary_values()["dispersion"], [0.025, 0.5, 0.975])
+check(3349, kappa=kappa)
+kappa.round(2)
+```
+<!-- R: 3349 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+kappa = quantile7(getfield(summaryValues(visitModel), 'dispersion'), [0.025 0.5 0.975]);
+fprintf('%.2f ', kappa); fprintf('\n');
+check(3349, 'kappa', kappa);
+```
+<!-- R: 3349 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+bartmachine_draws using kappa, dispersion replace
+import delimited using kappa.csv, clear
+sort dispersion
+display "0.025 quantile: " %4.2f dispersion[25] + 0.975 * (dispersion[26] - dispersion[25])
+display "median:         " %4.2f (dispersion[500] + dispersion[501]) / 2
+display "0.975 quantile: " %4.2f dispersion[975] + 0.025 * (dispersion[976] - dispersion[975])
+```
+<!-- R: 3349 -->
+
+<!-- end only -->
+`y_hat` is the expected count at the given exposure, with its credible interval; `pi_lower` and `pi_upper` are the ends of the prediction interval of a new count, and `prob_zero` is the probability of a zero. The last line has the 0.025, 0.5 and 0.975 quantiles of the draws of $\kappa$. *Calibration* above shows how to find out whether a Poisson model is enough. The same log-linear trees are a method for more than two classes too (`logit`, in *More than two classes*).
 
 <!-- only swift -->
 ### Averaging several models
@@ -10326,6 +14812,28 @@ data. A loaded model predicts and gives intervals, and has its draws of $\sigma^
 <!-- only go rust java csharp php erlang ruby swift stata -->
 
 <!-- end only -->
+<!-- part backwards -->
+<!-- only swift -->
+### Backwards compatibility
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
+## Backwards compatibility
+<!-- end only -->
+
+Models of R's package from before version 2.0 were Java objects, which no current version can read. They can be converted without fitting them again. Export the model in version 1.4.5 of R's package, the last one with the Java engine. Then import the file in the current version for R, and save it as a model file, which {{load_model}} reads here:
+
+```r
+# in an R library with bartMachine 1.4.5 (needs Java)
+bart_machine <- readRDS("old_model.rds")
+bart_machine_export(bart_machine, "portable.rds")
+
+# in the current bartMachine for R (no Java)
+bart_machine_save(bart_machine_import("portable.rds"), "old_model.bart")
+```
+
+For a regression and a classification model with a factor and missing values, the predictions, probabilities and credible intervals after the conversion were exactly those of version 1.4.5. The model must have been built with `serialize = TRUE`; otherwise its trees were never in the saved file, and it has to be rebuilt. Version 1.4.5 also reads the models saved by versions 1.3.4 to 1.4.4. It needs Java 21 or later, and is on GitHub, not on CRAN: `remotes::install_github("kapelner/bartMachine", ref = "v1.4.5", subdir = "bartMachine")`.
+<!-- end part -->
+
 <!-- only swift -->
 ### Reproducibility
 <!-- end only -->
@@ -10367,6 +14875,7 @@ np.array_equal(bm4.predict(X), bm1.predict(X))
 <!-- R: 3575 -->
 <!-- end only -->
 <!-- only swift -->
+<!-- R: 3575 -->
 ```swift
 let bm4 = try Bart.bartMachine(xIt, .numeric(yIt), options: options, run: RunOptions(threads: 4))
 let bm1 = try Bart.bartMachine(xIt, .numeric(yIt), options: options, run: RunOptions(threads: 1))
@@ -10399,6 +14908,7 @@ io:format("~p~n", [bartmachine:predict(BM4, XInt) =:= bartmachine:predict(BM1, X
 ```
 <!-- end only -->
 <!-- only php -->
+<!-- R: 3575 -->
 ```php
 $bm4 = Bart::bartMachine($xIt, $yIt, $itOptions, 4);
 $bm1 = Bart::bartMachine($xIt, $yIt, $itOptions, 1);
@@ -10406,6 +14916,7 @@ var_dump($bm4->predict($xIt) === $bm1->predict($xIt));
 ```
 <!-- end only -->
 <!-- only csharp -->
+<!-- R: 3575 -->
 ```csharp
 BartModel bm4 = Bart.BartMachine(xIt, yIt, itOptions, numThreads: 4);
 BartModel bm1 = Bart.BartMachine(xIt, yIt, itOptions, numThreads: 1);
@@ -10413,6 +14924,7 @@ Console.WriteLine(bm4.Predict(xIt).SequenceEqual(bm1.Predict(xIt)));
 ```
 <!-- end only -->
 <!-- only java -->
+<!-- R: 3575 -->
 ```java
 BartModel bm4 = Bart.bartMachine(xIt, Response.numeric(yIt), itOptions, RunOptions.threads(4));
 BartModel bm1 = Bart.bartMachine(xIt, Response.numeric(yIt), itOptions, RunOptions.threads(1));
@@ -10439,6 +14951,7 @@ fmt.Println(slices.Equal(Must(bm4.Predict(ctx, x)), Must(bm1.Predict(ctx, x))))
 <!-- end only -->
 <!-- only go rust erlang -->
 <!-- output -->
+<!-- R: 3575 -->
 <!-- end only -->
 <!-- only go rust erlang ruby javascript python matlab stata -->
 
@@ -10465,6 +14978,10 @@ The seed also decides every random step of the functions that use it: the folds 
 and {{select_variables}}, and the models of {{replicate_inclusion}} and {{replicate_interactions}}. Calling one of them twice gives the same result;
 to see how much a result varies, use another seed. Without a seed, models differ from run to run.
 <!-- end only -->
+
+<!-- part more-reproducibility -->
+Without a number of chains a model has a chain per thread, so a seeded result is then reproducible for a given number of threads but differs between numbers of threads. Results for a given seed can differ between versions, as some changed how random numbers are drawn; since version 2.2.0 a model with a given seed is the same on every platform.
+<!-- end part -->
 
 <!-- only stata -->
 <!-- smcl: {marker classification}{...} -->
@@ -11776,6 +16293,7 @@ fmt.Println(Must(model.PredictClass(ctx, firstTwo, 0.5)))
 <!-- end only -->
 <!-- only go rust erlang -->
 <!-- output -->
+<!-- R: 3776 -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift matlab -->
 
@@ -11785,21 +16303,25 @@ In the permutation tests of *Does a variable matter?*, the share of misclassifie
 share of samples, again counting the model itself, with a *lower or equal* error. For `age`:
 <!-- end only -->
 <!-- only swift -->
+<!-- R: 3776 -->
 ```swift
 print(try bartMachinePima.predictClass(firstTwo, probRuleClass: 0.5).joined(separator: " "))
 ```
 <!-- end only -->
 <!-- only php -->
+<!-- R: 3776 -->
 ```php
 echo implode(' ', $bartMachinePima->predictClass($firstTwo, 0.5)), "\n";
 ```
 <!-- end only -->
 <!-- only csharp -->
+<!-- R: 3776 -->
 ```csharp
 Console.WriteLine(string.Join(" ", bartMachinePima.PredictClass(firstTwo, 0.5)));
 ```
 <!-- end only -->
 <!-- only java -->
+<!-- R: 3776 -->
 ```java
 System.out.println(String.join(" ", bartMachinePima.predictClass(firstTwo, 0.5)));
 ```
@@ -12282,6 +16804,10 @@ check_calibration, seed(1) threads(`threads') name(calibration_pima) nolog
 <!-- end only -->
 The figure has the observed share of "No" in ten groups of subjects with similar out-of-fold probabilities, with 95% intervals. A calibrated model follows the dashed line.
 
+<!-- part more-features-for-classification -->
+**More about these models.** The log loss or the misclassification rate can choose the hyperparameters instead of the Brier score ({{arg loss_function}}). The misclassification rate ignores how good the predicted probabilities are and, rounded to three decimals, often ties across the grid. With a fixed $k$ the grid for $k$ is $\{0.5, 1, 2\}$: a smaller $k$ shrinks the probabilities less toward the middle, and in our benchmarks this grid lowered the Brier score on held-out data by up to 16%. Before the threshold was raised, 34.9% of the true "Yes" were predicted as "No"; with 0.7 it is 11.0%.
+<!-- end part -->
+
 <!-- only swift -->
 ### More than two classes
 <!-- end only -->
@@ -12289,30 +16815,825 @@ The figure has the observed share of "No" in ten groups of subjects with similar
 ## More than two classes
 <!-- end only -->
 
-<!-- only go rust java csharp php erlang ruby javascript swift stata -->
-R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette; the {{go java csharp php
-javascript swift stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} has multiclass classification {{go: (`BartMachineMulticlass`,
-`BartMachineClasses`),}} {{rust: ([`Options::bart_machine_multiclass`], [`Options::bart_machine_classes`]),}} {{java csharp: (`MulticlassModel`),}} {{php: (`MulticlassModel`,
-with R's three methods `probit_independent`, `sequential` and `probit`),}} {{erlang: (`bartmachine:bart_machine_multiclass/3`, and `bartmachine:bart_machine/3` with
-three or more classes),}} {{ruby: (`BartMachine.bart_machine` with a response of three or more classes, `BartMachine.bart_machine_multiclass`),}} {{javascript: (`bm.bartMachine` with a response of three or more classes, or `bm.bartMachineMulticlass`),}} {{swift: (`MulticlassModel`, with R's three methods:
-`probit_independent` by default, `sequential` and `probit`),}} {{stata: (`classification` with a response of three or more values, and `multiclass_method()` as
-R's `multiclass_method`),}} but this example is left {{go rust java csharp erlang ruby swift stata: out.}} {{php: out (the guide shows it).}}
-{{javascript: out. The package's README shows such a model.}}
-<!-- end only -->
-<!-- only python matlab -->
-R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette (R draws its training {{python: sample}} {{matlab: rows}} with its {{matlab: own}} random {{python: numbers, `sample(150, 100)` after `set.seed(1)`);}} {{matlab: numbers);}} the
-{{python: package}} {{matlab: toolbox}} has multiclass classification {{python: (`bm.bart_machine`}} {{matlab: (`bartmachine.bartMachineMulticlass`, or
-`bartmachine.bartMachine`}} with a response of three or more classes, {{python: or `bm.bart_machine_multiclass`,}} with R's methods {{python: `"sequential"`,
-`"probit_independent"`,}} {{matlab: `'sequential'`, `'probit_independent'`,}} the default, and {{probit}}), but this example is left out. {{python: The package's guide (`docs/guide.ipynb`)}} {{matlab: `GettingStarted.m`}} shows such a model.
-<!-- end only -->
+A response with $K > 2$ classes gives a multiclass model, chosen by {{multiclass_method}}. `sequential` fits $K-1$ probit models: in the order of {{class_order}} (by default that of the classes), model $k$ is fit to the records of classes $k, \ldots, K$ and gives $q_k(\mathbf{x}) = P(Y = k \mid Y \ge k, \mathbf{x})$, so that $P(Y = k \mid \mathbf{x}) = q_k(\mathbf{x}) \prod_{j<k} (1 - q_j(\mathbf{x}))$. The models have independent posteriors, so every combination of their draws is a posterior draw of the class probabilities. `probit_independent` (the default) is the multinomial probit of Kindo, Wang and Peña (2016) with independent latent utilities $W_k \sim N(G_k(\mathbf{x}), 1)$, one sum of trees per class and no reference class, and `probit` the multinomial probit with $K-1$ correlated utilities relative to {{reference_class}} and their covariance matrix (whose first diagonal element is 1), drawn from its full conditional in the parameterisation of McCulloch, Polson and Rossi (2000), which keeps every step an exact Gibbs step. In every method each forest is updated by an ordinary BART step, so the Gibbs sampler draws from the exact posterior. Predictions are a probability per row and class, the posterior draws also have one per draw, and credible intervals two ends per row and class.
 
-<!-- only java -->
-A response with three or more classes makes a `MulticlassModel`, with R's three methods (`probit_independent` by default, `sequential` and `probit`)
-and, for the same data, R's numbers; the guide shows it.
-<!-- end only -->
-<!-- only java -->
+The example is the `iris` data (Fisher 1936), split by R into 100 training and 50 test rows. The probabilities of the classes setosa, versicolor and virginica at three test rows:
+
+<!-- only go -->
+```go
+irisTrain, irisTest := ReadCSV(filepath.Join(data, "iris_train.csv")), ReadCSV(filepath.Join(data, "iris_test.csv"))
+xIris, species := irisTrain.Without("Species").Table(), irisTrain.Column("Species").Labels
+sequential := bartmachine.DefaultMulticlassOptions()
+sequential.MulticlassMethod = bartmachine.Sequential
+mcSequential := Must(bartmachine.BartMachineMulticlass(ctx, xIris, species, options(1, 1), sequential))
+ofThree := Must(mcSequential.Predict(ctx, irisTest.Rows([]int{0, 19, 39}).Without("Species").Table()))
+PrintRounded(3, mcSequential.ClassLabels(), nil, ofThree.Col(0), ofThree.Col(1), ofThree.Col(2))
+```
+<!-- output -->
+<!-- R: 3915 -->
 
 <!-- end only -->
+<!-- only rust -->
+```rust
+let (iris_train, iris_test) = (read_csv(&data.join("iris_train.csv")), read_csv(&data.join("iris_test.csv")));
+let (x_iris, species) = (iris_train.without(&["Species"]).table()?, iris_train.labels("Species"));
+let sequential = bartmachine::MulticlassOptions::new().multiclass_method(bartmachine::MulticlassMethod::Sequential);
+let mc_sequential = one_chain(1).bart_machine_multiclass(&x_iris, &species, &sequential)?;
+let of_three = mc_sequential.predict(&iris_test.rows(&[0, 19, 39]).without(&["Species"]).table()?)?;
+let class_labels = mc_sequential.class_labels();
+let by_class: Vec<(&str, &[f64])> = (0..3).map(|k| (class_labels[k].as_str(), of_three.column(k))).collect();
+println!("{}", rounded_table(3, &[], &by_class));
+```
+<!-- output -->
+<!-- R: 3915 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3915 -->
+```java
+Frame irisTrain = Frame.read(data.resolve("iris_train.csv")), irisTest = Frame.read(data.resolve("iris_test.csv"));
+DataTable xIris = irisTrain.without("Species").table(), xIrisTest = irisTest.without("Species").table();
+Response species = Response.classes(irisTrain.texts("Species"));
+MulticlassOptions sequential = MulticlassOptions.builder().multiclassMethod(MulticlassOptions.Method.SEQUENTIAL).build();
+MulticlassModel mcSequential = Bart.bartMachineMulticlass(xIris, species, oneChain.apply(1), sequential, run);
+Matrix ofThree = mcSequential.predict(irisTest.rows(0, 19, 39).without("Species").table(), run);
+Rounded.print(3, mcSequential.classLabels(), List.of(), ofThree.column(0), ofThree.column(1), ofThree.column(2));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3915 -->
+```csharp
+Frame irisTrain = Frame.Read(Path.Combine(data, "iris_train.csv")), irisTest = Frame.Read(Path.Combine(data, "iris_test.csv"));
+BartData xIris = irisTrain.Without("Species").Table(), xIrisTest = irisTest.Without("Species").Table();
+Response species = Response.Classes(irisTrain.Texts("Species")!);
+var sequential = new MulticlassOptions { MulticlassMethod = MulticlassMethod.Sequential };
+MulticlassModel mcSequential = Bart.BartMachineMulticlass(xIris, species, OneChain(1), sequential, threads);
+double[,] ofThree = mcSequential.Predict(irisTest.SelectRows(0, 19, 39).Without("Species").Table());
+Rounded.Print(3, mcSequential.ClassLabels, Report.Column(ofThree, 0), Report.Column(ofThree, 1), Report.Column(ofThree, 2));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3915 -->
+```php
+[$irisTrain, $irisTest] = [Frame::read("$data/iris_train.csv"), Frame::read("$data/iris_test.csv")];
+[$xIris, $xIrisTest] = [$irisTrain->without('Species')->table(), $irisTest->without('Species')->table()];
+$species = Response::classes($irisTrain->texts('Species'));
+$sequential = new MulticlassOptions(multiclassMethod: 'sequential');
+$mcSequential = Bart::bartMachineMulticlass($xIris, $species, $oneChain(1), $sequential, $threads);
+$ofThree = $mcSequential->predict($irisTest->selectRows([0, 19, 39])->without('Species')->table());
+Rounded::print(3, array_combine($mcSequential->classLabels, array_map($ofThree->column(...), [0, 1, 2])));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{IrisTrain, IrisTest} = {ReadCSV(filename:join(Data, "iris_train.csv")), ReadCSV(filename:join(Data, "iris_test.csv"))},
+{XIris, XIrisTest} = {Without([<<"Species">>], IrisTrain), Without([<<"Species">>], IrisTest)},
+{Species, SpeciesTest} = {Column(<<"Species">>, IrisTrain), Column(<<"Species">>, IrisTest)},
+{ok, McSequential} = bartmachine:bart_machine_multiclass(XIris, Species, Options(1, 1, #{multiclass_method => sequential})),
+{ok, #{classes := IrisClasses}} = bartmachine:multiclass_info(McSequential),
+{ok, OfThree} = bartmachine:predict(McSequential, Rows([1, 20, 40], XIrisTest)),
+PrintRounded(3, IrisClasses, [], Transposed(OfThree)).
+```
+<!-- output -->
+<!-- R: 3915 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+iris_train, iris_test = read("iris_train.csv"), read("iris_test.csv")
+x_iris, x_iris_test = without(iris_train, "Species"), without(iris_test, "Species")
+one_chain = { num_chains: 1, num_threads: THREADS }
+mc = BartMachine.bart_machine(x_iris, iris_train["Species"], multiclass_method: "sequential", seed: 1, **one_chain)
+probabilities = mc.predict(rows(x_iris_test, [0, 19, 39]))
+check(3915, probabilities: probabilities)
+p mc.classes
+probabilities.each { |row| p row.map { |v| v.round(3) } }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const irisTrain = readCsv(`${DATA}/iris_train.csv`), irisTest = readCsv(`${DATA}/iris_test.csv`);
+const XIris = without(irisTrain, "Species"), XIrisTest = without(irisTest, "Species");
+const mcSequential = await bm.bartMachine(XIris, irisTrain.Species, { multiclassMethod: "sequential", seed: 1, numChains: 1 });
+const ofThree = (await mcSequential.predict(rows(XIrisTest, [0, 19, 39]))).toArrays();
+check(3915, { probabilities: ofThree.flatMap((row) => [...row]) });
+console.log(mcSequential.classes, ofThree.map((row) => round(row, 3)));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3915 -->
+```swift
+let irisTrain = try Frame.read(data.appendingPathComponent("iris_train.csv")), irisTest = try Frame.read(data.appendingPathComponent("iris_test.csv"))
+let xIris = try irisTrain.without("Species").table(), xIrisTest = try irisTest.without("Species").table()
+let species = try Response.classes(irisTrain.texts("Species").map { $0! })
+var sequential = MulticlassOptions()
+sequential.multiclassMethod = .sequential
+let mcSequential = try Bart.bartMachineMulticlass(xIris, species, options: chainOf(1), multiclassOptions: sequential, run: run)
+let ofThree = try mcSequential.predict(try irisTest.rows([0, 19, 39]).without("Species").table())
+printRounded(3, mcSequential.classLabels, (0..<3).map { ofThree.column($0) })
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+iris_train, iris_test = pd.read_csv(DATA / "iris_train.csv"), pd.read_csv(DATA / "iris_test.csv")
+measures = list(iris_train.columns[:4])
+mc = bm.bart_machine(iris_train[measures], iris_train["Species"], multiclass_method="sequential", seed=1, num_chains=1)
+probabilities = mc.predict(iris_test[measures].iloc[[0, 19, 39]])
+check(3915, probabilities=probabilities)
+pd.DataFrame(probabilities.round(3), columns=mc.classes)
+```
+<!-- R: 3915 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+[X_iris, species] = withoutField(readCsv(fullfile(DATA, 'iris_train.csv')), 'Species');
+[X_irisTest, speciesTest] = withoutField(readCsv(fullfile(DATA, 'iris_test.csv')), 'Species');
+mcSequential = bartmachine.bartMachine(X_iris, species, 'MulticlassMethod', 'sequential', 'Seed', 1, 'NumChains', 1);
+probabilities = predict(mcSequential, rowsOf(X_irisTest, [1 20 40]));
+fprintf('%10s', mcSequential.Classes{:}); fprintf('\n');
+fprintf('%10.3f%10.3f%10.3f\n', probabilities');
+check(3915, 'probabilities', probabilities');
+```
+<!-- R: 3915 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+import delimited using "`data'/iris_test.csv", clear
+encode species, generate(class)
+quietly save iris_test, replace
+import delimited using "`data'/iris_train.csv", clear
+encode species, generate(class)
+local measures sepallength sepalwidth petallength petalwidth
+quietly bart_machine class `measures', classification multiclass_method(sequential) seed(1) num_chains(1) threads(`threads') name(sequential) nolog
+preserve
+use iris_test, clear
+predict setosa versicolor virginica, pr
+list setosa versicolor virginica if _n == 1 | _n == 20 | _n == 40
+```
+<!-- R: 3915 -->
+
+<!-- end only -->
+and the share of misclassified test rows, the multiclass Brier score and the log loss:
+
+<!-- only go -->
+```go
+printTestErrors := func(model *bartmachine.MulticlassModel) {
+	e := Must(model.BartPredictForTestData(ctx, irisTest.Without("Species").Table(), irisTest.Column("Species").Labels)).Errors
+	fmt.Printf("error %.3f  brier %.3f  log_loss %.3f\n", e.Values("misclassified")[0], e.Values("brier")[0], e.Values("log_loss")[0])
+}
+printTestErrors(mcSequential)
+```
+<!-- output -->
+<!-- R: 3929 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let (x_iris_test, species_test) = (iris_test.without(&["Species"]).table()?, iris_test.labels("Species"));
+let test_errors = |model: &bartmachine::MulticlassModel| -> bartmachine::Result<String> {
+    let e = model.bart_predict_for_test_data(&x_iris_test, &species_test)?.errors;
+    Ok(format!("error {:.3}  brier {:.3}  log_loss {:.3}", e["misclassified"].values[0], e["brier"].values[0], e["log_loss"].values[0]))
+};
+println!("{}", test_errors(&mc_sequential)?);
+```
+<!-- output -->
+<!-- R: 3929 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3929 -->
+```java
+Consumer<MulticlassModel> printTestErrors = model -> {
+    Results e = model.bartPredictForTestData(xIrisTest, irisTest.texts("Species"), run).errors();
+    Rounded.print(3, List.of("error", "brier", "log_loss"), List.of(), e.get("misclassified"), e.get("brier"), e.get("log_loss"));
+};
+printTestErrors.accept(mcSequential);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3929 -->
+```csharp
+void PrintTestErrors(MulticlassModel model)
+{
+    NamedArrays e = model.BartPredictForTestData(xIrisTest, irisTest.Texts("Species")!).Errors;
+    Rounded.Print(3, ["error", "brier", "log_loss"], e.Vector("misclassified"), e.Vector("brier"), e.Vector("log_loss"));
+}
+PrintTestErrors(mcSequential);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3929 -->
+```php
+$printTestErrors = static function (MulticlassModel $model) use ($xIrisTest, $irisTest): void {
+    $e = $model->bartPredictForTestData($xIrisTest, $irisTest->texts('Species'))->errors;
+    Rounded::print(3, ['error' => $e['misclassified'], 'brier' => $e['brier'], 'log_loss' => $e['log_loss']]);
+};
+$printTestErrors($mcSequential);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+PrintTestErrors = fun(Model) ->
+    {ok, #{misclassified := Misclassified, brier := TestBrier, log_loss := TestLogLoss}} = bartmachine:bart_predict_for_test_data(Model, XIrisTest, SpeciesTest),
+    io:format("error ~s  brier ~s  log_loss ~s~n", [Fixed(E, 3) || E <- lists:flatten([Misclassified, TestBrier, TestLogLoss])])
+end,
+PrintTestErrors(McSequential).
+```
+<!-- output -->
+<!-- R: 3929 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+test_errors = lambda do |model|
+  model.bart_predict_for_test_data(x_iris_test, iris_test["Species"]).slice("misclassified", "brier", "log_loss").transform_values { |v| Array(v).first }
+end
+errors_mc = test_errors.call(mc)
+check(3929, errors: errors_mc.values)
+p errors_mc.transform_values { |v| v.round(3) }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+async function testErrors(model) {
+  const r = await model.bartPredictForTestData(XIrisTest, irisTest.Species);
+  return [r.misclassified[0], r.brier[0], r.log_loss[0]];
+}
+const sequentialErrors = await testErrors(mcSequential);
+check(3929, { errors: sequentialErrors });
+console.log(round(sequentialErrors, 3));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3929 -->
+```swift
+func printTestErrors(_ model: MulticlassModel) throws {
+    let e = try model.bartPredictForTestData(xIrisTest, irisTest.texts("Species").map { $0! }).errors
+    printRounded(3, ["error", "brier", "log_loss"], [try e.vector("misclassified"), try e.vector("brier"), try e.vector("log_loss")])
+}
+try printTestErrors(mcSequential)
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+def test_errors(model):
+    r = model.bart_predict_for_test_data(iris_test[measures], iris_test["Species"])
+    return [float(np.ravel(r[name])[0]) for name in ("misclassified", "brier", "log_loss")]
+
+errors = test_errors(mc)
+check(3929, errors=errors)
+np.round(errors, 3)
+```
+<!-- R: 3929 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+e = bartPredictForTestData(mcSequential, X_irisTest, speciesTest);
+fprintf('misclassified %.3f, Brier score %.3f, log loss %.3f\n', e.misclassified, e.brier, e.log_loss);
+check(3929, 'errors', [e.misclassified, e.brier, e.log_loss]);
+```
+<!-- R: 3929 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+quietly bart_predict_for_test_data class
+display "misclassified " %5.3f r(misclassification_error) "   Brier score " %5.3f r(brier_score) "   log loss " %5.3f r(log_loss)
+restore
+```
+<!-- R: 3929 -->
+
+<!-- end only -->
+With `probit_independent` the same split gives misclassification 0.040, Brier score 0.068 and log loss 0.166, and with `probit` 0.040, 0.058 and 0.131. The calibration study compares the methods in five simulations and on seven real data sets with 3 to 26 classes. In the simulations they are practically equally accurate. On most of the real data one of the two probit methods is the best of the three; `sequential` is on `iris` and `wine_red`, by little. The fit of `sequential` also depends on the order of the classes: in the study, reversing the order changed the probabilities on average about as much as moving the reference class of `probit` did, by 0.05 at most. `sequential` is the fastest and `probit_independent` the slowest, as it has to integrate for the class probabilities; the difference matters most with many classes. The default is nevertheless `probit_independent`, which treats all classes alike; `sequential` suits classes with a natural order (such as ordered categories) and large problems where time matters, and `probit` a few classes whose alternatives may be correlated.
+
+A fourth method, `logit`, is multinomial logistic regression with log-linear trees (Murray 2021): $P(Y = k \mid \mathbf{x}) = f_k(\mathbf{x}) / \sum_l f_l(\mathbf{x})$, with a sum of trees for the logarithm of each $f_k$. It treats all classes alike and needs no integration. On the same split:
+
+<!-- only go -->
+```go
+logLinear := bartmachine.DefaultMulticlassOptions()
+logLinear.MulticlassMethod = bartmachine.Logit
+printTestErrors(Must(bartmachine.BartMachineMulticlass(ctx, xIris, species, options(1, 1), logLinear)))
+```
+<!-- output -->
+<!-- R: 3964 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let log_linear = bartmachine::MulticlassOptions::new().multiclass_method(bartmachine::MulticlassMethod::Logit);
+println!("{}", test_errors(&one_chain(1).bart_machine_multiclass(&x_iris, &species, &log_linear)?)?);
+```
+<!-- output -->
+<!-- R: 3964 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3964 -->
+```java
+MulticlassOptions logLinear = MulticlassOptions.builder().multiclassMethod(MulticlassOptions.Method.LOGIT).build();
+printTestErrors.accept(Bart.bartMachineMulticlass(xIris, species, oneChain.apply(1), logLinear, run));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3964 -->
+```csharp
+var logLinear = new MulticlassOptions { MulticlassMethod = MulticlassMethod.Logit };
+PrintTestErrors(Bart.BartMachineMulticlass(xIris, species, OneChain(1), logLinear, threads));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3964 -->
+```php
+$logLinear = new MulticlassOptions(multiclassMethod: 'logit');
+$printTestErrors(Bart::bartMachineMulticlass($xIris, $species, $oneChain(1), $logLinear, $threads));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, McLogit} = bartmachine:bart_machine_multiclass(XIris, Species, Options(1, 1, #{multiclass_method => logit})),
+PrintTestErrors(McLogit).
+```
+<!-- output -->
+<!-- R: 3964 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+logit = BartMachine.bart_machine(x_iris, iris_train["Species"], multiclass_method: "logit", seed: 1, **one_chain)
+errors_logit = test_errors.call(logit)
+check(3964, errors: errors_logit.values)
+p errors_logit.transform_values { |v| v.round(3) }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const mcLogit = await bm.bartMachine(XIris, irisTrain.Species, { multiclassMethod: "logit", seed: 1, numChains: 1 });
+const logitErrors = await testErrors(mcLogit);
+check(3964, { errors: logitErrors });
+console.log(round(logitErrors, 3));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3964 -->
+```swift
+var logLinear = MulticlassOptions()
+logLinear.multiclassMethod = .logit
+try printTestErrors(try Bart.bartMachineMulticlass(xIris, species, options: chainOf(1), multiclassOptions: logLinear, run: run))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+logit = bm.bart_machine(iris_train[measures], iris_train["Species"], multiclass_method="logit", seed=1, num_chains=1)
+errors = test_errors(logit)
+check(3964, errors=errors)
+np.round(errors, 3)
+```
+<!-- R: 3964 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+mcLogit = bartmachine.bartMachine(X_iris, species, 'MulticlassMethod', 'logit', 'Seed', 1, 'NumChains', 1);
+e = bartPredictForTestData(mcLogit, X_irisTest, speciesTest);
+fprintf('misclassified %.3f, Brier score %.3f, log loss %.3f\n', e.misclassified, e.brier, e.log_loss);
+check(3964, 'errors', [e.misclassified, e.brier, e.log_loss]);
+```
+<!-- R: 3964 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+quietly bart_machine class `measures', classification multiclass_method(logit) seed(1) num_chains(1) threads(`threads') name(logit) nolog
+preserve
+use iris_test, clear
+quietly bart_predict_for_test_data class
+display "misclassified " %5.3f r(misclassification_error) "   Brier score " %5.3f r(brier_score) "   log loss " %5.3f r(log_loss)
+restore
+```
+<!-- R: 3964 -->
+
+<!-- end only -->
+In the calibration study it had a lower log loss than the default on five of the seven real data sets, but was slightly worse in six of seven simulations, took longer, and with 26 classes its 95% credible intervals held the true probability only 90% of the time. So consider it when good class probabilities matter most, and compare it with the default on your own data.
+
+The functions that tune, test and explain a model work for multiclass models too, all computed in the engine. The cross-validation of hyperparameters tries a grid of numbers of trees, $k$ and $\alpha$ by the out-of-fold class probabilities (by default their multiclass Brier score); the covariate test compares the in-sample multiclass Brier score of the model with those of models fit with the covariates permuted (one test for all classes); the partial dependence is that of every class probability, one panel per class; and the convergence diagnostics report $\hat{R}$ and the effective sample size of the number of leaves of every forest and of every class probability at the rows they check.
+
+The grid, with $k$, the number of trees, the Brier score and the log loss, the best setting first:
+
+<!-- only go -->
+```go
+irisGrid := bartmachine.DefaultCVOptions()
+irisGrid.NumTreesCVs, irisGrid.KCVs, irisGrid.Folds = []int{20, 50}, []float64{1, 2}, bartmachine.Folds{KFolds: 3}
+irisCV := Must(bartmachine.BartMachineMulticlassCV(ctx, xIris, species, options(1, 1), nil, irisGrid))
+PrintRounded(3, []string{"k", "num_trees", "brier", "log_loss"}, nil, irisCV.CVStats.Values("k"), irisCV.CVStats.Values("num_trees"),
+	irisCV.CVStats.Values("brier_score"), irisCV.CVStats.Values("log_loss"))
+```
+<!-- output -->
+<!-- R: 3995 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let iris_grid = bartmachine::CvOptions::new().num_trees_cvs([20, 50]).k_cvs([1.0, 2.0]).folds(Folds::KFolds(3));
+let by_default = bartmachine::MulticlassOptions::new();
+let iris_stats = one_chain(1).bart_machine_multiclass_cv(&x_iris, &species, &by_default, &iris_grid)?.cv_stats;
+let iris_columns = [("k", "k"), ("num_trees", "num_trees"), ("brier", "brier_score"), ("log_loss", "log_loss")].map(|(name, of)| (name, iris_stats[of].values.as_slice()));
+println!("{}", rounded_table(3, &[], &iris_columns));
+```
+<!-- output -->
+<!-- R: 3995 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3995 -->
+```java
+CvOptions irisGrid = CvOptions.builder().numTreesCvs(20, 50).kCvs(1, 2).kFolds(3).build();
+Results irisStats = Bart.bartMachineMulticlassCV(xIris, species, oneChain.apply(1), MulticlassOptions.defaults(), irisGrid, run).cvStats();
+Rounded.print(3, List.of("k", "num_trees", "brier", "log_loss"), List.of(), irisStats.get("k"), irisStats.get("num_trees"), irisStats.get("brier_score"),
+        irisStats.get("log_loss"));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3995 -->
+```csharp
+var irisGrid = new CvOptions { NumTreesCvs = [20, 50], KCvs = [1, 2], KFolds = 3 };
+NamedArrays irisStats = Bart.BartMachineMulticlassCV(xIris, species, OneChain(1), null, irisGrid, threads).CvStats;
+Rounded.Print(3, ["k", "num_trees", "brier", "log_loss"], irisStats.Vector("k"), irisStats.Vector("num_trees"), irisStats.Vector("brier_score"),
+    irisStats.Vector("log_loss"));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3995 -->
+```php
+$irisGrid = new CvOptions(numTreesCvs: [20, 50], kCvs: [1, 2], kFolds: 3);
+$irisStats = Bart::bartMachineMulticlassCV($xIris, $species, $oneChain(1), null, $irisGrid, $threads)->cvStats;
+Rounded::print(3, ['k' => $irisStats['k'], 'num_trees' => $irisStats['num_trees'], 'brier' => $irisStats['brier_score'], 'log_loss' => $irisStats['log_loss']]);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, #{cv_stats := IrisStats}} = bartmachine:bart_machine_cv(XIris, Species, Options(1, 1, #{num_trees_cvs => [20, 50], k_cvs => [1, 2], k_folds => 3})),
+PrintRounded(3, ["k", "num_trees", "brier", "log_loss"], [], [maps:get(Key, IrisStats) || Key <- [k, num_trees, brier_score, log_loss]]).
+```
+<!-- output -->
+<!-- R: 3995 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+cv = BartMachine.bart_machine_cv(x_iris, iris_train["Species"], num_trees_cvs: [20, 50], k_cvs: [1, 2], k_folds: 3, seed: 1, **one_chain)
+settings = cv.cv_stats.slice("k", "num_trees", "brier_score", "log_loss")
+check(3995, cv_stats: settings.values.transpose)
+show_columns(settings.transform_values { |column| column.map { |v| v.to_f.round(3) } })
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const { cvStats: irisStats } = await bm.bartMachineCV(XIris, irisTrain.Species, { numTreesCvs: [20, 50], kCvs: [1, 2], kFolds: 3, seed: 1, numChains: 1 });
+const irisSettings = range(0, 4).map((i) => ["k", "num_trees", "brier_score", "log_loss"].map((name) => irisStats[name][i]));
+check(3995, { cv_stats: irisSettings.flat() });
+console.log(irisSettings.map((row) => round(row, 3)));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3995 -->
+```swift
+var irisGrid = CvOptions()
+(irisGrid.numTreesCvs, irisGrid.kCvs, irisGrid.kFolds) = ([20, 50], [1, 2], 3)
+let irisStats = try Bart.bartMachineMulticlassCV(xIris, species, options: chainOf(1), cvOptions: irisGrid, run: run).cvStats
+printRounded(3, ["k", "num_trees", "brier", "log_loss"], try ["k", "num_trees", "brier_score", "log_loss"].map { try irisStats.vector($0) })
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+cv = bm.bart_machine_cv(iris_train[measures], iris_train["Species"], num_trees_cvs=[20, 50], k_cvs=[1, 2], k_folds=3, seed=1, num_chains=1)
+cv_stats = pd.DataFrame(cv.cv_stats)[["k", "num_trees", "brier_score", "log_loss"]]
+check(3995, cv_stats=cv_stats)
+cv_stats.round(3)
+```
+<!-- R: 3995 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+[~, irisCv] = bartmachine.bartMachineCV(X_iris, species, 'NumTreesCvs', [20 50], 'KCvs', [1 2], 'KFolds', 3, 'Seed', 1, 'NumChains', 1);
+irisStats = irisCv.CvStats;
+irisStats = [irisStats.k, irisStats.num_trees, irisStats.brier_score, irisStats.log_loss]';
+fprintf('k num_trees brier_score log_loss\n');
+fprintf('%d %9d %11.3f %8.3f\n', irisStats);
+check(3995, 'cv_stats', irisStats);
+```
+<!-- R: 3995 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+quietly bart_machine_cv class `measures', classification num_trees_cvs(20 50) k_cvs(1 2) k_folds(3) seed(1) num_chains(1) threads(`threads') name(cv_iris) nolog
+matrix S = e(cv_stats)
+matrix list S, format(%6.3f)
+```
+<!-- R: 3995 -->
+
+<!-- end only -->
+The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
+
+<!-- only go -->
+```go
+mcDefault := Must(bartmachine.BartMachineMulticlass(ctx, xIris, species, options(1, 1), nil))
+petalLengths := Quantiles(irisTrain.Column("Petal.Length").Numbers, 0.1, 0.5, 0.9)
+petalLength := Must(mcDefault.PdPlot(ctx, xIris, "Petal.Length", petalLengths, 0.95, false)).Averages // values x draws x classes
+draws, averages := petalLength.Dims[1], make([][]float64, 3)
+for class := range 3 {
+	for value := range 3 {
+		sum := 0.0
+		for draw := range draws {
+			sum += petalLength.Values[value+3*(draw+draws*class)]
+		}
+		averages[class] = append(averages[class], sum/float64(draws))
+	}
+}
+PrintRounded(3, mcDefault.ClassLabels(), nil, averages...)
+```
+<!-- output -->
+<!-- R: 4008 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let mc_default = one_chain(1).bart_machine_multiclass(&x_iris, &species, &by_default)?;
+let petal_lengths = quantiles(&iris_train.numbers("Petal.Length"), &[0.1, 0.5, 0.9]);
+let petal_length = mc_default.pd_plot(&x_iris, "Petal.Length", &petal_lengths, 0.95, false)?.averages; // values x draws x classes
+let draws = petal_length.dims[1];
+let average = |value: usize, class: usize| (0..draws).map(|draw| petal_length.values[value + 3 * (draw + draws * class)]).sum::<f64>() / draws as f64;
+let averages: Vec<Vec<f64>> = (0..3).map(|class| (0..3).map(|value| average(value, class)).collect()).collect();
+let by_class: Vec<(&str, &[f64])> = (0..3).map(|k| (class_labels[k].as_str(), averages[k].as_slice())).collect();
+println!("{}", rounded_table(3, &[], &by_class));
+```
+<!-- output -->
+<!-- R: 4008 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 4008 -->
+```java
+MulticlassModel mcDefault = Bart.bartMachineMulticlass(xIris, species, oneChain.apply(1), MulticlassOptions.defaults(), run);
+double[] petalLengths = Quantiles.of(irisTrain.numbers("Petal.Length"), new double[] {0.1, 0.5, 0.9});
+Map<String, Matrix> averageByClass = mcDefault.pdPlot(xIris, "Petal.Length", petalLengths, 0.95, false, run.numThreads()).averages();   // by class: values x draws
+Rounded.print(3, mcDefault.classLabels(), List.of(), mcDefault.classLabels().stream().map(c -> averageByClass.get(c).rowMeans()).toArray(double[][]::new));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 4008 -->
+```csharp
+MulticlassModel mcDefault = Bart.BartMachineMulticlass(xIris, species, OneChain(1), null, threads);
+double[] petalLengths = Report.Quantiles(irisTrain.Numbers("Petal.Length"), [0.1, 0.5, 0.9]);
+double[,,] petalLength = mcDefault.PdPlot(xIris, "Petal.Length", petalLengths, plot: false).Averages;   // values x draws x classes
+double[] AverageOf(int k) => Enumerable.Range(0, 3).Select(v => Enumerable.Range(0, petalLength.GetLength(1)).Average(d => petalLength[v, d, k])).ToArray();
+Rounded.Print(3, mcDefault.ClassLabels, AverageOf(0), AverageOf(1), AverageOf(2));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 4008 -->
+```php
+$mcDefault = Bart::bartMachineMulticlass($xIris, $species, $oneChain(1), null, $threads);
+$petalLengths = Report::quantiles($irisTrain->numbers('Petal.Length'), [0.1, 0.5, 0.9]);
+$averages = $mcDefault->pdPlot($xIris, 'Petal.Length', $petalLengths, plot: false)->averages;   // by class: values x draws
+Rounded::print(3, array_map(static fn (Matrix $ofClass): array => $ofClass->rowMeans(), $averages));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, McDefault} = bartmachine:bart_machine_multiclass(XIris, Species, Options(1, 1, #{})),
+PetalLengths = [Quantile(Column(<<"Petal.Length">>, XIris), P) || P <- [0.1, 0.5, 0.9]],
+{ok, #{averages := IrisAverages}} = bartmachine:pd_plot(McDefault, XIris, <<"Petal.Length">>, PetalLengths, #{plot => false}),
+PrintRounded(3, IrisClasses, [], [Means(DrawsByValue) || {_, DrawsByValue} <- IrisAverages]).
+```
+<!-- output -->
+<!-- R: 4008 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+mc = BartMachine.bart_machine(x_iris, iris_train["Species"], seed: 1, **one_chain)
+lengths = [0.1, 0.5, 0.9].map { |p| quantile(x_iris["Petal.Length"], p) }
+average = mc.pd_plot(x_iris, "Petal.Length", lengths).averages.map { |draws| draws.transpose.map { |v| mean(v) } }
+check(4008, pd: average)
+average.each { |row| p row.map { |v| v.round(3) } }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const mcDefault = await bm.bartMachine(XIris, irisTrain.Species, { seed: 1, numChains: 1 });
+const petalLengths = [0.1, 0.5, 0.9].map((p) => quantile(XIris["Petal.Length"], p));
+const { averages: irisAverages } = await mcDefault.pdPlot(XIris, "Petal.Length", petalLengths, { plot: false });
+const draws3 = range(0, mcDefault.numSamples); // the averages are values x draws x classes, the first index fastest
+const averageByClass = range(0, 3).map((v) => range(0, 3).map((k) => mean(draws3.map((d) => irisAverages.data[v + 3 * (d + draws3.length * k)]))));
+check(4008, { pd: averageByClass.flat() });
+console.log(averageByClass.map((row) => round(row, 3)));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 4008 -->
+```swift
+let mcDefault = try Bart.bartMachineMulticlass(xIris, species, options: chainOf(1), run: run)
+let petalLengths = Report.quantiles(irisTrain.numbers("Petal.Length"), [0.1, 0.5, 0.9])
+let averages = try mcDefault.pdPlot(xIris, j: "Petal.Length", values: petalLengths, plot: false).averages   // by class: values x draws
+printRounded(3, mcDefault.classLabels, mcDefault.classLabels.map { averages[$0]!.rowMeans })
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+mc = bm.bart_machine(iris_train[measures], iris_train["Species"], seed=1, num_chains=1)
+at = iris_train["Petal.Length"].quantile([0.1, 0.5, 0.9]).to_numpy()
+pd_length = mc.pd_plot(iris_train[measures], "Petal.Length", at).averages.mean(axis=1)
+check(4008, pd=pd_length)
+pd_length.round(3)
+```
+<!-- R: 4008 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+mcDefault = bartmachine.bartMachine(X_iris, species, 'Seed', 1, 'NumChains', 1);
+measures = fieldnames(X_iris);   % Sepal.Length, Sepal.Width, Petal.Length, Petal.Width
+pd = pdPlot(mcDefault, X_iris, measures{3}, quantile7(X_iris.(measures{3}), [0.1 0.5 0.9]), 'Plot', false);
+average = squeeze(mean(pd.Averages, 2));   % values x classes
+fprintf('%10s', mcDefault.Classes{:}); fprintf('\n');
+fprintf('%10.3f%10.3f%10.3f\n', average');
+check(4008, 'pd', average');
+```
+<!-- R: 4008 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+quietly bart_machine class `measures', classification seed(1) num_chains(1) threads(`threads') name(iris) nolog
+pd_plot petallength, values(1.4 4.4 5.81) noplot
+```
+<!-- R: 4008 -->
+
+<!-- end only -->
+And the $p$-value of the test of the petal width:
+
+<!-- only go -->
+```go
+petalWidth := Must(bartmachine.CovImportanceTestMulticlass(ctx, xIris, species, options(1, 1), nil, []string{"Petal.Width"}, 20))
+fmt.Println(R7(petalWidth.PValue))
+```
+<!-- output -->
+<!-- R: 4021 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let width = one_chain(1).cov_importance_test_multiclass(&x_iris, &species, &by_default, &["Petal.Width"], 20)?;
+println!("{}", r7(width.p_value));
+```
+<!-- output -->
+<!-- R: 4021 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 4021 -->
+```java
+PermutationTest width = MulticlassModel.covImportanceTest(xIris, species, oneChain.apply(1), MulticlassOptions.defaults(), List.of("Petal.Width"), 20, run);
+System.out.println(Report.round(width.pValue(), 8));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 4021 -->
+```csharp
+PermutationTestResult width = MulticlassModel.CovImportanceTest(xIris, species, OneChain(1), null, ["Petal.Width"], 20, threads);
+Console.WriteLine(Report.Round(width.PValue, 8));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 4021 -->
+```php
+$width = MulticlassModel::covImportanceTest($xIris, $species, $oneChain(1), null, ['Petal.Width'], 20, $threads);
+echo Report::round($width->pValue, 8), "\n";
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, #{p_value := WidthP}} = bartmachine:cov_importance_test(XIris, Species, Options(1, 1, #{covariates => [<<"Petal.Width">>], num_permutations => 20})),
+io:format("~s~n", [Show(R7(WidthP))]).
+```
+<!-- output -->
+<!-- R: 4021 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+width_test = BartMachine.cov_importance_test(x_iris, iris_train["Species"], "Petal.Width", num_permutations: 20, seed: 1, **one_chain)
+check(4021, p_value: width_test.p_value)
+p width_test.p_value.round(8)
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const widthTest = await bm.covImportanceTest(XIris, irisTrain.Species, { covariates: "Petal.Width", numPermutations: 20, seed: 1, numChains: 1 });
+check(4021, { p_value: widthTest.pValue });
+console.log(round(widthTest.pValue, 8));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 4021 -->
+```swift
+let widthTest = try MulticlassModel.covImportanceTest(xIris, species, options: chainOf(1), covariates: ["Petal.Width"], numPermutations: 20, run: run)
+print(Report.round(widthTest.pValue, 8))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+width_test = bm.cov_importance_test(iris_train[measures], iris_train["Species"], "Petal.Width", num_permutations=20, seed=1, num_chains=1)
+check(4021, p_value=width_test.p_value)
+width_test.p_value
+```
+<!-- R: 4021 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+widthTest = bartmachine.covImportanceTest(X_iris, species, 'Covariates', measures(4), 'NumPermutations', 20, 'Seed', 1, 'NumChains', 1);
+fprintf('%.8f\n', widthTest.PValue);
+check(4021, 'p_value', widthTest.PValue);
+```
+<!-- R: 4021 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+cov_importance_test petalwidth, num_permutations(20) nolog
+display "p = " %10.8f r(p)
+```
+<!-- R: 4021 -->
+
+<!-- end only -->
+All 20 models with the petal width permuted fit the training data worse than the model (the smallest possible p-value with 20 permutations, 1/21).
+
 <!-- only swift -->
 ### Ordinal responses
 <!-- end only -->
@@ -12320,8 +17641,266 @@ and, for the same data, R's numbers; the guide shows it.
 ## Ordinal responses
 <!-- end only -->
 
-R's vignette then models an ordered response of three or more levels, by a cumulative probit model (or a complementary log-log one) whose cutpoints
-are drawn with the trees. The {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} fits it by {{go: `BartMachineOrdinal`;}} {{rust: [`Options::bart_machine_ordinal`];}} {{java swift: `Bart.bartMachineOrdinal`;}} {{csharp: `Bart.BartMachineOrdinal`;}} {{php: `Bart::bartMachineOrdinal`;}} {{erlang: `bartmachine:bart_machine_ordinal`;}} {{ruby: `BartMachine.bart_machine_ordinal`;}} {{javascript: `bm.bartMachineOrdinal`;}} {{python: `bm.bart_machine_ordinal`;}} {{matlab: `bartmachine.bartMachineOrdinal`;}} {{stata: an option of [`bart_machine`](help:bart_machine);}} for the example see R's vignette.
+An ordered response with three or more levels gives a cumulative probit model: level $k$ is observed when $c_{k-1} < f(\mathbf{x}) + \varepsilon \le c_k$, $\varepsilon \sim N(0, 1)$, with $c_1 = 0$ (the trees carry the location). The latent variables are drawn between their cutpoints, and the cutpoints by a random-walk Metropolis step on the logarithms of their gaps with the latent variables integrated out (Cowles 1996). The probit link is the default. {{cloglog}} gives instead the cumulative complementary log-log model, $P(y \le k) = 1 - \exp(-\exp(c_k - f(\mathbf{x})))$, as in Alam and Linero (2025): the sampler draws for each row a latent exponential time with rate $\lambda(\mathbf{x}) = e^{-f(\mathbf{x})}$ between $e^{c_{k-1}}$ and $e^{c_k}$, and the trees' leaves are the logarithms of gamma-distributed factors of $\lambda$, so every step is a conjugate Gibbs or Metropolis step. The link matters mostly for the intervals: on data simulated with one link, the 95% intervals of the class probabilities of the model with the other link cover too little, most of all in the outermost levels, and the more so the more data there are, while they are conservative with the right link. The log loss barely differs, so it is a poor guide to the link; the error of the probabilities differs more, and increasingly with $n$.
+
+{{bart_machine_ordinal}} fits these models. Here a grade from poor to excellent rises with `x1` (500 rows drawn by R with `set.seed(3)`). The probabilities of the four levels at a low and a high `x1`:
+
+<!-- only go -->
+```go
+grades := ReadCSV(filepath.Join(data, "ordinal.csv"))
+levels := []string{"poor", "fair", "good", "excellent"}
+ordinal := Must(bartmachine.BartMachineOrdinal(ctx, grades.Without("y").Table(), grades.Column("y").Labels, levels, options(3, 1), nil))
+lowAndHigh := bartmachine.NewTable().Numbers("x1", []float64{0.1, 0.9}).Numbers("x2", []float64{0.5, 0.5})
+levelProbs := Must(ordinal.Predict(ctx, lowAndHigh, 0.95, false)).Get("class_probs").Matrix()
+PrintRounded(3, levels, nil, levelProbs.Col(0), levelProbs.Col(1), levelProbs.Col(2), levelProbs.Col(3))
+```
+<!-- output -->
+<!-- R: 4060 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let grades = read_csv(&data.join("ordinal.csv"));
+let levels = ["poor", "fair", "good", "excellent"];
+let ordinal = one_chain(3).bart_machine_ordinal(&grades.without(&["y"]).table()?, &grades.labels("y"), &levels, &bartmachine::ExtendedOptions::new())?;
+let low_and_high = Table::new().numbers("x1", vec![0.1, 0.9])?.numbers("x2", vec![0.5; 2])?;
+let level_probs = ordinal.predict(&low_and_high, 0.95, false)?["class_probs"].to_matrix();
+let by_level: Vec<(&str, &[f64])> = (0..4).map(|k| (levels[k], level_probs.column(k))).collect();
+println!("{}", rounded_table(3, &[], &by_level));
+```
+<!-- output -->
+<!-- R: 4060 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 4060 -->
+```java
+Frame grades = Frame.read(data.resolve("ordinal.csv"));
+List<String> gradeLevels = List.of("poor", "fair", "good", "excellent");
+ExtendedModel ordinal = Bart.bartMachineOrdinal(grades.without("y").table(), grades.texts("y"), gradeLevels, oneChain.apply(3), ExtendedOptions.defaults(), run);
+DataTable lowAndHigh = DataTable.builder().numbers("x1", new double[] {0.1, 0.9}).numbers("x2", new double[] {0.5, 0.5}).build();
+Matrix levelProbs = ordinal.predict(lowAndHigh, 0.95, false, run).matrix("class_probs");
+Rounded.print(3, gradeLevels, List.of(), levelProbs.column(0), levelProbs.column(1), levelProbs.column(2), levelProbs.column(3));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 4060 -->
+```csharp
+Frame grades = Frame.Read(Path.Combine(data, "ordinal.csv"));
+string[] gradeLevels = ["poor", "fair", "good", "excellent"];
+ExtendedModel ordinal = Bart.BartMachineOrdinal(grades.Without("y").Table(), grades.Texts("y")!, gradeLevels, OneChain(3), numThreads: threads);
+BartData lowAndHigh = new() { { "x1", [0.1, 0.9] }, { "x2", [0.5, 0.5] } };
+double[,] levelProbs = ordinal.Predict(lowAndHigh).Matrix("class_probs");
+Rounded.Print(3, gradeLevels, Enumerable.Range(0, 4).Select(k => Report.Column(levelProbs, k)).ToArray());
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 4060 -->
+```php
+$grades = Frame::read("$data/ordinal.csv");
+$gradeLevels = ['poor', 'fair', 'good', 'excellent'];
+$ordinal = Bart::bartMachineOrdinal($grades->without('y')->table(), $grades->texts('y'), $gradeLevels, $oneChain(3), numThreads: $threads);
+$lowAndHigh = DataTable::builder()->numbers('x1', [0.1, 0.9])->numbers('x2', [0.5, 0.5])->build();
+$levelProbs = $ordinal->predict($lowAndHigh)->matrix('class_probs');
+Rounded::print(3, array_combine($gradeLevels, array_map($levelProbs->column(...), [0, 1, 2, 3])));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+Grades = ReadCSV(filename:join(Data, "ordinal.csv")),
+GradeLevels = [<<"poor">>, <<"fair">>, <<"good">>, <<"excellent">>],
+{ok, Ordinal} = bartmachine:bart_machine_ordinal(Without([<<"y">>], Grades), Column(<<"y">>, Grades), GradeLevels, Options(3, 1, #{})),
+{ok, #{class_probs := LevelProbs}} = bartmachine:predict(Ordinal, [{x1, [0.1, 0.9]}, {x2, [0.5, 0.5]}], #{}),
+PrintRounded(3, GradeLevels, [], Transposed(LevelProbs)).
+```
+<!-- output -->
+<!-- R: 4060 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+grades = read("ordinal.csv")
+ordinal = BartMachine.bart_machine_ordinal(without(grades, "y"), grades["y"], %w[poor fair good excellent], seed: 3, **one_chain)
+probabilities = ordinal.predict({ "x1" => [0.1, 0.9], "x2" => [0.5, 0.5] })["class_probs"]
+check(4060, probabilities: probabilities)
+probabilities.each { |row| p row.map { |v| v.round(3) } }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const grades = readCsv(`${DATA}/ordinal.csv`);
+const ordinal = await bm.bartMachineOrdinal(without(grades, "y"), grades.y, ["poor", "fair", "good", "excellent"], { seed: 3, numChains: 1 });
+const levelProbs = (await ordinal.predict({ x1: [0.1, 0.9], x2: [0.5, 0.5] })).class_probs.toArrays();
+check(4060, { probabilities: levelProbs.flatMap((row) => [...row]) });
+console.log(ordinal.classes, levelProbs.map((row) => round(row, 3)));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 4060 -->
+```swift
+let grades = try Frame.read(data.appendingPathComponent("ordinal.csv"))
+let gradeLevels = ["poor", "fair", "good", "excellent"]
+let ordinal = try Bart.bartMachineOrdinal(try grades.without("y").table(), grades.texts("y").map { $0! }, labels: gradeLevels, options: chainOf(3), run: run)
+let levelProbs = try ordinal.predict(try DataTable(rows: [[0.1, 0.5], [0.9, 0.5]], names: ["x1", "x2"])).matrix("class_probs")
+printRounded(3, gradeLevels, (0..<4).map { levelProbs.column($0) })
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+grades = pd.read_csv(DATA / "ordinal.csv")
+levels = ["poor", "fair", "good", "excellent"]
+ordinal = bm.bart_machine_ordinal(grades[["x1", "x2"]], grades["y"], levels=levels, seed=3, num_chains=1)
+probabilities = ordinal.predict(pd.DataFrame({"x1": [0.1, 0.9], "x2": 0.5}))["class_probs"]
+check(4060, probabilities=probabilities)
+pd.DataFrame(probabilities.round(3), columns=levels)
+```
+<!-- R: 4060 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+[X_grades, grade] = withoutField(readCsv(fullfile(DATA, 'ordinal.csv')), 'y');
+gradeLevels = {'poor', 'fair', 'good', 'excellent'};
+ordinal = bartmachine.bartMachineOrdinal(X_grades, grade, 'Levels', gradeLevels, 'Seed', 3, 'NumChains', 1);
+ofLevels = predict(ordinal, struct('x1', [0.1; 0.9], 'x2', [0.5; 0.5]));
+fprintf('%10s', gradeLevels{:}); fprintf('\n');
+fprintf('%10.3f%10.3f%10.3f%10.3f\n', ofLevels.class_probs');
+check(4060, 'probabilities', ofLevels.class_probs');
+```
+<!-- R: 4060 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+import delimited using "`data'/ordinal.csv", clear
+generate grade = cond(y == "poor", 1, cond(y == "fair", 2, cond(y == "good", 3, 4)))
+quietly bart_machine grade x1 x2, ordinal seed(3) num_chains(1) threads(`threads') name(ordinal) nolog
+clear
+set obs 2
+generate x1 = cond(_n == 1, 0.1, 0.9)
+generate x2 = 0.5
+predict poor fair good excellent, pr
+list poor fair good excellent
+```
+<!-- R: 4060 -->
+
+<!-- end only -->
+The posterior means of the cutpoints, which {{cutpoints}} gives:
+
+<!-- only go -->
+```go
+cutpoints := Must(bartmachine.Reduce(Must(ordinal.GetCutpoints()), false, true, false)) // the means of the columns
+fmt.Println(strings.Join(RColumn(cutpoints, 2, false), " "))
+```
+<!-- output -->
+<!-- R: 4075 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let cutpoints = bartmachine::reduce(&ordinal.get_cutpoints()?, bartmachine::Over::Columns, true, false)?;
+println!("{}", column(&cutpoints, 2, false).join(" "));
+```
+<!-- output -->
+<!-- R: 4075 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 4075 -->
+```java
+System.out.println(Rounded.vector(2, ordinal.getCutpoints().columnMeans()));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 4075 -->
+```csharp
+double[,] cutpoints = ordinal.GetCutpoints();   // a row per draw
+Console.WriteLine(Rounded.Vector(2, Enumerable.Range(0, 3).Select(j => Report.Column(cutpoints, j).Average())));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 4075 -->
+```php
+echo Rounded::vector(2, $ordinal->getCutpoints()->columnMeans()), "\n";
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, Cutpoints} = bartmachine:get_cutpoints(Ordinal),
+io:format("~s~n", [lists:join(" ", RColumn(Means(Transposed(Cutpoints)), 2, decimals))]).
+```
+<!-- output -->
+<!-- R: 4075 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+cutpoints = ordinal.get_cutpoints.transpose.map { |draws| mean(draws) }
+check(4075, cutpoints: cutpoints)
+p cutpoints.map { |v| v.round(2) }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const cutpointDraws = ordinal.getCutpoints();
+const cutpoints = range(0, cutpointDraws.columns).map((j) => mean(cutpointDraws.column(j)));
+check(4075, { cutpoints });
+console.log(round(cutpoints, 2));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 4075 -->
+```swift
+print(rounded(2, try ordinal.getCutpoints().columnMeans()))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+cutpoints = ordinal.get_cutpoints().mean(axis=0)
+check(4075, cutpoints=cutpoints)
+cutpoints.round(2)
+```
+<!-- R: 4075 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+cutpoints = mean(getCutpoints(ordinal), 1);
+fprintf('%.2f ', cutpoints); fprintf('\n');
+check(4075, 'cutpoints', cutpoints);
+```
+<!-- R: 4075 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+get_cutpoints using cutpoints, replace
+import delimited using cutpoints.csv, clear
+summarize cutpoint1 cutpoint2 cutpoint3
+```
+<!-- R: 4075 -->
+
+<!-- end only -->
 
 <!-- only stata -->
 <!-- smcl: {marker wrappers}{...} -->
@@ -12901,6 +18480,10 @@ that interval excludes 0 (for no effect, that is an error). Each row is an avera
 engine: a randomized, a confounded and a targeted treatment, 200 or 500 records, 5 or 20 covariates (`calibration/causal/small_effects/` in the
 repository).
 
+<!-- part more-causal-effects -->
+Since version 2.4.0 there is a middle way for observational studies with many covariates of which few matter: with {{arg sparse_covariates_only}} the sparse prior is used for the covariates, while the treatment and the propensity score keep a fixed share of the splits. In simulations with a numeric response this lowered the RMSE of the average effect by 5 to 7% with 5 and 20 covariates and by about 20% with 100, at a similar coverage. It gained little in randomized trials with few covariates, next to nothing for binary responses, and nothing where half of the covariates matter, so it is off by default.
+<!-- end part -->
+
 **Checking the assumptions.** An effect estimated from data that were not randomized rests on three things: units of both kinds that can be compared, covariates that the adjustment balances, and no unmeasured confounder. {{check_causal_assumptions}} looks at the first two, and says for the third, which no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of the average effect (ATE), and the observed covariates as benchmarks:
 
 <!-- only go -->
@@ -13239,9 +18822,449 @@ In the figure, a confounder on the solid curve would explain the estimate away, 
 ## Bayesian causal forests
 <!-- end only -->
 
-R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the
-prognostic part and another for the effect of the treatment, in one Gibbs sampler (R's `bart_machine_bcf`, and `bart_machine_causal(method =
-"bcf")`). The {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} fits it by {{go: `BartMachineBcf`,}} {{rust: [`Options::bart_machine_bcf`],}} {{java swift: `Bart.bartMachineBcf`,}} {{csharp: `Bart.BartMachineBcf`,}} {{php: `Bart::bartMachineBcf`,}} {{erlang: `bartmachine:bart_machine_bcf`,}} {{ruby: `BartMachine.bart_machine_bcf`,}} {{javascript: `bm.bartMachineBcf`,}} {{python: `bm.bart_machine_bcf`,}} {{matlab: `bartmachine.bartMachineBcf`,}} {{stata: [`bart_machine_bcf`](help:bart_machine_bcf),}} with R's draws; for the example see R's vignette.
+{{bart_machine_bcf}} fits the Bayesian causal forest of Hahn, Murray and Carvalho (2020), $Y = \mu(\mathbf{x}, \hat\pi) + b(\mathbf{x})Z + \varepsilon$ for a binary treatment $Z$, in one Gibbs sampler with two forests. The forest of the effect $b(\mathbf{x})$ has 50 shallow trees ($\alpha = 0.25$, $\beta = 3$), and its leaf updates weight each row by $Z^2$, so only treated rows inform it. The propensity score $\hat\pi$, estimated by a probit bartMachine unless it is given, is a predictor of $\mu$. In R the function for causal effects offers it too, as `method = "bcf"`; here it is this function that gives the same results.
+
+On the data of *Causal effects*, $f(\mathbf{x}, 0) = \mu(\mathbf{x})$ and $f(\mathbf{x}, 1) = \mu(\mathbf{x}) + b(\mathbf{x})$, whose second forest shrinks the effect toward homogeneity. The averages and the overlap flags are as there:
+
+<!-- only go -->
+```go
+ofForest := func(seed int32, numChains int) *bartmachine.Options {
+	o := bartmachine.DefaultBCFModelOptions() // R's: more trees and a longer burn-in
+	o.NumThreads, o.Seed, o.NumChains = numThreads, bartmachine.Seed(seed), numChains
+	return o
+}
+bcf := Must(bartmachine.BartMachineBcf(ctx, causalData.Without("z", "y").Table(), causalData.Column("z").Numbers, causalData.Column("y").Numbers, ofForest(1, 4), nil))
+bcfSummary := Must(bcf.SummaryValues())
+bcfEstimates, averaged := bcfSummary.Get("estimates").Matrix(), bcfSummary.Values("num_averaged")
+fmt.Printf("n = %g (%g treated), overlap rule \"sd\" flags %g units\n", averaged[0], averaged[1], bcfSummary.Values("num_flagged")[0])
+fmt.Println(TableText(estimands, NamedColumn{"estimate", RColumn(bcfEstimates.Col(0), 3, false)}, NamedColumn{"sd", RColumn(bcfEstimates.Col(1), 5, false)},
+	NamedColumn{"lower_95", RColumn(bcfEstimates.Col(2), 3, false)}, NamedColumn{"upper_95", RColumn(bcfEstimates.Col(3), 3, false)},
+	NamedColumn{"n", Format(averaged)}))
+```
+<!-- output -->
+<!-- R: 4252 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let of_forest = |seed: i32, num_chains: usize| Options::for_bcf().num_threads(num_threads).seed(seed).num_chains(num_chains); // R's: more trees, a longer burn-in
+let x_causal = causal_data.without(&["z", "y"]).table()?;
+let bcf = of_forest(1, 4).bart_machine_bcf(&x_causal, &causal_data.numbers("z"), &causal_data.numbers("y"), &bartmachine::BcfOptions::new())?;
+let summary = bcf.summary_values()?;
+let (estimates, averaged) = (summary["estimates"].to_matrix(), &summary["num_averaged"].values);
+println!("n = {} ({} treated), overlap rule \"sd\" flags {} units", averaged[0], averaged[1], summary["num_flagged"].values[0]);
+println!(
+    "{}",
+    table_text(&names, &[
+        ("estimate", column(estimates.column(0), 3, false)),
+        ("sd", column(estimates.column(1), 5, false)),
+        ("lower_95", column(estimates.column(2), 3, false)),
+        ("upper_95", column(estimates.column(3), 3, false)),
+        ("n", averaged.iter().map(|a| format!("{a}")).collect()),
+    ])
+);
+```
+<!-- output -->
+<!-- R: 4252 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 4252 -->
+```java
+Frame causalAgain = Frame.read(data.resolve("causal.csv"));
+BcfModel bcf = Bart.bartMachineBcf(causalAgain.without("z", "y").table(), causalAgain.numbers("z"), causalAgain.numbers("y"),
+        BcfModel.defaultOptions().toBuilder().numChains(4).seed(1).build(), BcfOptions.defaults(), run);
+Matrix bcfEstimates = bcf.summaryValues().matrix("estimates");
+double[] averaged = bcf.summaryValues().get("num_averaged");
+System.out.printf("n = %d (%d treated), overlap rule \"sd\" flags %d units%n%n", (int) averaged[0], (int) averaged[1], (int) bcf.summaryValues().scalar("num_flagged"));
+System.out.println(" estimand estimate      sd lower_95 upper_95   n");
+for (int i = 0; i < 3; i++) {
+    System.out.printf("%9s %8s %7s %8s %8s %3d%n", List.of("ATE", "ATT", "ATC").get(i), Report.round(bcfEstimates.get(i, 0), 3),
+            Report.round(bcfEstimates.get(i, 1), 5), Report.round(bcfEstimates.get(i, 2), 3), Report.round(bcfEstimates.get(i, 3), 3), (int) averaged[i]);
+}
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 4252 -->
+```csharp
+Frame causalAgain = Frame.Read(Path.Combine(data, "causal.csv"));
+BcfModel bcf = Bart.BartMachineBcf(causalAgain.Without("z", "y").Table(), causalAgain.Numbers("z"), causalAgain.Numbers("y"),
+    BcfModel.DefaultOptions with { NumChains = 4, Seed = 1 }, numThreads: threads);
+NamedArrays bcfSummary = bcf.SummaryValues();
+double[,] bcfEstimates = bcfSummary.Matrix("estimates");
+double[] averaged = bcfSummary.Vector("num_averaged");
+Console.WriteLine($"n = {averaged[0]} ({averaged[1]} treated), overlap rule \"sd\" flags {bcfSummary.Scalar("num_flagged")} units\n");
+Console.WriteLine(" estimand estimate      sd lower_95 upper_95   n");
+for (int i = 0; i < 3; i++)
+{
+    Console.WriteLine($"{estimands[i],9} {Report.Round(bcfEstimates[i, 0], 3),8} {Report.Round(bcfEstimates[i, 1], 5),7} {Report.Round(bcfEstimates[i, 2], 3),8} "
+        + $"{Report.Round(bcfEstimates[i, 3], 3),8} {averaged[i],3}");
+}
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 4252 -->
+```php
+$causalAgain = Frame::read("$data/causal.csv");
+$bcf = Bart::bartMachineBcf($causalAgain->without('z', 'y')->table(), $causalAgain->numbers('z'), $causalAgain->numbers('y'),
+    BcfModel::defaultOptions()->with(numChains: 4, seed: 1), null, $threads);
+$bcfSummary = $bcf->summaryValues();
+[$bcfEstimates, $averaged] = [$bcfSummary['estimates'], $bcfSummary->values('num_averaged')];
+printf("n = %d (%d treated), overlap rule \"sd\" flags %d units\n\n", $averaged[0], $averaged[1], $bcfSummary->scalar('num_flagged'));
+echo " estimand estimate      sd lower_95 upper_95   n\n";
+foreach ($estimands as $i => $estimand) {
+    printf("%9s %8s %7s %8s %8s %3d\n", $estimand, Report::round($bcfEstimates->get($i, 0), 3), Report::round($bcfEstimates->get($i, 1), 5),
+        Report::round($bcfEstimates->get($i, 2), 3), Report::round($bcfEstimates->get($i, 3), 3), $averaged[$i]);
+}
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, Bcf} = bartmachine:bart_machine_bcf(Without([<<"z">>, <<"y">>], CausalData), Column(<<"z">>, CausalData), Column(<<"y">>, CausalData), Options(1, 4, #{})),
+{ok, #{estimates := BcfEstimates, num_averaged := BcfAveraged, num_flagged := [BcfFlagged]}} = bartmachine:summary_values(Bcf),
+BcfColumn = fun(J, Digits) -> RColumn([lists:nth(J, Row) || Row <- BcfEstimates], Digits, decimals) end,
+io:format("n = ~s (~s treated), overlap rule \"sd\" flags ~s units~n~s~n",
+          [Integer(hd(BcfAveraged)), Integer(lists:nth(2, BcfAveraged)), Integer(BcfFlagged),
+           RTable(["ATE", "ATT", "ATC"], [{"estimate", BcfColumn(1, 3)}, {"sd", BcfColumn(2, 5)}, {"lower_95", BcfColumn(3, 3)},
+                                          {"upper_95", BcfColumn(4, 3)}, {"n", [Integer(A) || A <- BcfAveraged]}])]).
+```
+<!-- output -->
+<!-- R: 4252 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+causal_data = read("causal.csv")
+bcf = BartMachine.bart_machine_bcf(causal_data.slice("x1", "x2"), causal_data["z"], causal_data["y"], seed: 1, num_chains: 4, num_threads: THREADS)
+check(4252, estimates: bcf.estimates.values_at("estimate", "sd", "lower", "upper", "n").transpose, treated: bcf.summary_values["num_treated"],
+            flagged: bcf.summary_values["num_flagged"])
+puts bcf
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const causalAgain = readCsv(`${DATA}/causal.csv`);
+const bcf = await bm.bartMachineBcf(without(causalAgain, "z", "y"), causalAgain.z, causalAgain.y, { seed: 1, numChains: 4 });
+const bcfEstimates = bcf.estimates(), { num_treated: bcfTreated, num_flagged: bcfFlagged } = bcf.summaryValues();
+check(4252, { estimates: range(0, 3).flatMap((i) => ["estimate", "sd", "lower", "upper", "n"].map((name) => bcfEstimates[name][i])), treated: bcfTreated, flagged: bcfFlagged });
+console.log(bcf.summary().trimEnd());
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 4252 -->
+```swift
+let causalAgain = try Frame.read(data.appendingPathComponent("causal.csv"))
+var forestOptions = BcfModel.defaultOptions   // R's: more trees and a longer burn-in
+(forestOptions.numChains, forestOptions.seed) = (4, 1)
+let bcf = try Bart.bartMachineBcf(try causalAgain.without("z", "y").table(), treatment: causalAgain.numbers("z"), y: causalAgain.numbers("y"),
+                                  options: forestOptions, run: run)
+let bcfSummary = try bcf.summaryValues()
+let bcfEstimates = try bcfSummary.matrix("estimates"), averaged = try bcfSummary.vector("num_averaged").map { Int($0) }
+print("n = \(averaged[0]) (\(averaged[1]) treated), overlap rule \"sd\" flags \(Int(try bcfSummary.scalar("num_flagged"))) units\n")
+print(" estimand estimate      sd lower_95 upper_95   n")
+for i in 0..<3 {
+    print(pad(estimands[i], 9), pad(Report.round(bcfEstimates[i, 0], 3), 8), pad(Report.round(bcfEstimates[i, 1], 5), 7),
+          pad(Report.round(bcfEstimates[i, 2], 3), 8), pad(Report.round(bcfEstimates[i, 3], 3), 8), pad(String(averaged[i]), 3))
+}
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+causal_data = pd.read_csv(DATA / "causal.csv")
+bcf = bm.bart_machine_bcf(causal_data[["x1", "x2"]], causal_data["z"], causal_data["y"], seed=1, num_chains=4)
+e, values = bcf.estimates, bcf.summary_values()
+check(4252, estimates=np.column_stack([e[name] for name in ("estimate", "sd", "lower", "upper", "n")]), treated=values["num_treated"], flagged=values["num_flagged"])
+print(bcf)
+```
+<!-- R: 4252 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+causalAgain = readCsv(fullfile(DATA, 'causal.csv'));
+bcf = bartmachine.bartMachineBcf(rmfield(causalAgain, {'z', 'y'}), causalAgain.z, causalAgain.y, 'Seed', 1, 'NumChains', 4);
+disp(bcf);
+bcfValues = summaryValues(bcf);
+check(4252, 'estimates', [bcfValues.estimates, bcfValues.num_averaged(:)]'); check(4252, 'treated', bcfValues.num_treated);
+check(4252, 'flagged', bcfValues.num_flagged);
+```
+<!-- R: 4252 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+import delimited using "`data'/causal.csv", clear
+bart_machine_bcf y z x1 x2, seed(1) num_chains(4) threads(`threads') name(bcf) nolog
+```
+<!-- R: 4252 -->
+
+<!-- end only -->
+The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the average effect:
+
+<!-- only go -->
+```go
+bcfData := ReadCSV(filepath.Join(data, "bcf.csv"))
+known := bartmachine.DefaultBCFOptions()
+known.Propensity = bcfData.Column("propensity").Numbers
+forest := Must(bartmachine.BartMachineBcf(ctx, bcfData.Without("propensity", "z", "y").Table(), bcfData.Column("z").Numbers, bcfData.Column("y").Numbers, ofForest(5, 1), known))
+fmt.Println(strings.Join(RColumn(Quantiles(Must(forest.SummaryValues()).Values("ate_draws"), 0.025, 0.5, 0.975), 2, false), " "))
+```
+<!-- output -->
+<!-- R: 4284 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let bcf_data = read_csv(&data.join("bcf.csv"));
+let known = bartmachine::BcfOptions::new().propensity(bcf_data.numbers("propensity"));
+let x_bcf = bcf_data.without(&["propensity", "z", "y"]).table()?;
+let forest = of_forest(5, 1).bart_machine_bcf(&x_bcf, &bcf_data.numbers("z"), &bcf_data.numbers("y"), &known)?;
+println!("{}", column(&quantiles(&forest.summary_values()?["ate_draws"].values, &[0.025, 0.5, 0.975]), 2, false).join(" "));
+```
+<!-- output -->
+<!-- R: 4284 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 4284 -->
+```java
+Frame bcfData = Frame.read(data.resolve("bcf.csv"));
+BcfModel forest = Bart.bartMachineBcf(bcfData.without("propensity", "z", "y").table(), bcfData.numbers("z"), bcfData.numbers("y"),
+        BcfModel.defaultOptions().toBuilder().numChains(1).seed(5).build(), BcfOptions.builder().propensityScores(bcfData.numbers("propensity")).build(), run);
+System.out.println(Rounded.vector(2, Quantiles.of(forest.summaryValues().get("ate_draws"), new double[] {0.025, 0.5, 0.975})));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 4284 -->
+```csharp
+Frame bcfData = Frame.Read(Path.Combine(data, "bcf.csv"));
+BcfModel forest = Bart.BartMachineBcf(bcfData.Without("propensity", "z", "y").Table(), bcfData.Numbers("z"), bcfData.Numbers("y"),
+    BcfModel.DefaultOptions with { NumChains = 1, Seed = 5 }, new BcfOptions { PropensityScores = bcfData.Numbers("propensity") }, threads);
+Console.WriteLine(Rounded.Vector(2, Report.Quantiles(forest.SummaryValues().Vector("ate_draws"), [0.025, 0.5, 0.975])));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 4284 -->
+```php
+$bcfData = Frame::read("$data/bcf.csv");
+$forest = Bart::bartMachineBcf($bcfData->without('propensity', 'z', 'y')->table(), $bcfData->numbers('z'), $bcfData->numbers('y'),
+    BcfModel::defaultOptions()->with(numChains: 1, seed: 5), new BcfOptions(propensity: $bcfData->numbers('propensity')), $threads);
+echo Rounded::vector(2, Report::quantiles($forest->summaryValues()->values('ate_draws'), [0.025, 0.5, 0.975])), "\n";
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+BcfData = ReadCSV(filename:join(Data, "bcf.csv")),
+{ok, Forest} = bartmachine:bart_machine_bcf(Without([<<"propensity">>, <<"z">>, <<"y">>], BcfData), Column(<<"z">>, BcfData), Column(<<"y">>, BcfData),
+                                            Options(5, 1, #{propensity => Column(<<"propensity">>, BcfData)})),
+{ok, #{ate_draws := AteDraws}} = bartmachine:summary_values(Forest),
+io:format("~s~n", [lists:join(" ", RColumn([Quantile(AteDraws, P) || P <- [0.025, 0.5, 0.975]], 2, decimals))]).
+```
+<!-- output -->
+<!-- R: 4284 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+effects_data = read("bcf.csv")
+forest = BartMachine.bart_machine_bcf(effects_data.slice("x1", "x2"), effects_data["z"], effects_data["y"], propensity: effects_data["propensity"], seed: 5,
+                                      num_chains: 1, num_threads: THREADS)
+ate = [0.025, 0.5, 0.975].map { |p| quantile(forest.summary_values["ate_draws"], p) }
+check(4284, ate: ate)
+p ate.map { |v| v.round(2) }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const bcfData = readCsv(`${DATA}/bcf.csv`);
+const forest = await bm.bartMachineBcf(without(bcfData, "propensity", "z", "y"), bcfData.z, bcfData.y, { propensity: bcfData.propensity, seed: 5, numChains: 1 });
+const bcfAte = [0.025, 0.5, 0.975].map((p) => quantile([...forest.summaryValues().ate_draws], p));
+check(4284, { ate: bcfAte });
+console.log(round(bcfAte, 2));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 4284 -->
+```swift
+let bcfData = try Frame.read(data.appendingPathComponent("bcf.csv"))
+var known = BcfOptions()
+known.propensity = bcfData.numbers("propensity")
+(forestOptions.numChains, forestOptions.seed) = (1, 5)
+let forest = try Bart.bartMachineBcf(try bcfData.without("propensity", "z", "y").table(), treatment: bcfData.numbers("z"), y: bcfData.numbers("y"),
+                                     options: forestOptions, bcfOptions: known, run: run)
+print(rounded(2, Report.quantiles(try forest.summaryValues().vector("ate_draws"), [0.025, 0.5, 0.975])))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+effects_data = pd.read_csv(DATA / "bcf.csv")
+forest = bm.bart_machine_bcf(effects_data[["x1", "x2"]], effects_data["z"], effects_data["y"], propensity=effects_data["propensity"], seed=5, num_chains=1)
+ate = np.quantile(forest.summary_values()["ate_draws"], [0.025, 0.5, 0.975])
+check(4284, ate=ate)
+ate.round(2)
+```
+<!-- R: 4284 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+bcfData = readCsv(fullfile(DATA, 'bcf.csv'));
+forest = bartmachine.bartMachineBcf(rmfield(bcfData, {'propensity', 'z', 'y'}), bcfData.z, bcfData.y, 'Propensity', bcfData.propensity, 'Seed', 5, 'NumChains', 1);
+ate = quantile7(getfield(summaryValues(forest), 'ate_draws'), [0.025 0.5 0.975]);
+fprintf('%.2f ', ate); fprintf('\n');
+check(4284, 'ate', ate);
+```
+<!-- R: 4284 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+import delimited using "`data'/bcf.csv", clear
+quietly bart_machine_bcf y z x1 x2, propensity(propensity) seed(5) num_chains(1) threads(`threads') name(forest) nolog
+preserve
+bartmachine_draws using effects, effects replace
+import delimited using effects.csv, clear
+sort ate
+display "0.025 quantile: " %4.2f ate[25] + 0.975 * (ate[26] - ate[25])
+display "median:         " %4.2f (ate[500] + ate[501]) / 2
+display "0.975 quantile: " %4.2f ate[975] + 0.025 * (ate[976] - ate[975])
+```
+<!-- R: 4284 -->
+
+<!-- end only -->
+{{bcf_effects}} gives the effects at new rows:
+
+<!-- only go -->
+```go
+twoRows := bartmachine.NewTable().Numbers("x1", []float64{0.5, 0.5}).Numbers("x2", []float64{0.1, 0.9})
+fmt.Println(strings.Join(RColumn(Must(forest.BcfEffects(ctx, twoRows, []float64{0.5, 0.5}, 0.95)).Values("cate_mean"), 2, false), " "))
+```
+<!-- output -->
+<!-- R: 4299 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let two_rows = Table::new().numbers("x1", vec![0.5; 2])?.numbers("x2", vec![0.1, 0.9])?;
+println!("{}", column(&forest.bcf_effects(&two_rows, Some(&[0.5, 0.5]), 0.95)?["cate_mean"].values, 2, false).join(" "));
+```
+<!-- output -->
+<!-- R: 4299 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 4299 -->
+```java
+DataTable bcfRows = DataTable.builder().numbers("x1", new double[] {0.5, 0.5}).numbers("x2", new double[] {0.1, 0.9}).build();
+System.out.println(Rounded.vector(2, forest.bcfEffects(bcfRows, new double[] {0.5, 0.5}, 0.95, run).get("cate_mean")));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 4299 -->
+```csharp
+BartData bcfRows = new() { { "x1", [0.5, 0.5] }, { "x2", [0.1, 0.9] } };
+Console.WriteLine(Rounded.Vector(2, forest.BcfEffects(bcfRows, [0.5, 0.5]).Vector("cate_mean")));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 4299 -->
+```php
+$twoRows = DataTable::builder()->numbers('x1', [0.5, 0.5])->numbers('x2', [0.1, 0.9])->build();
+echo Rounded::vector(2, $forest->bcfEffects($twoRows, [0.5, 0.5])['cate_mean']), "\n";
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, #{cate_mean := ConditionalEffects}} = bartmachine:bcf_effects(Forest, [{x1, [0.5, 0.5]}, {x2, [0.1, 0.9]}], #{propensity => [0.5, 0.5]}),
+io:format("~s~n", [lists:join(" ", RColumn(ConditionalEffects, 2, decimals))]).
+```
+<!-- output -->
+<!-- R: 4299 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+effects = forest.bcf_effects({ "x1" => [0.5, 0.5], "x2" => [0.1, 0.9] }, propensity: [0.5, 0.5])["cate_mean"]
+check(4299, effects: effects)
+p effects.map { |v| v.round(2) }
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const bcfAtNew = await forest.bcfEffects({ x1: [0.5, 0.5], x2: [0.1, 0.9] }, { propensity: [0.5, 0.5] });
+check(4299, { effects: bcfAtNew.cate_mean });
+console.log(round(bcfAtNew.cate_mean, 2));
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 4299 -->
+```swift
+let bcfRows = try DataTable(rows: [[0.5, 0.1], [0.5, 0.9]], names: ["x1", "x2"])
+print(rounded(2, try forest.bcfEffects(bcfRows, propensity: [0.5, 0.5]).vector("cate_mean")))
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+effects = forest.bcf_effects(pd.DataFrame({"x1": 0.5, "x2": [0.1, 0.9]}), propensity=[0.5, 0.5])["cate_mean"]
+check(4299, effects=effects)
+effects.round(2)
+```
+<!-- R: 4299 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+effects = bcfEffects(forest, struct('x1', [0.5; 0.5], 'x2', [0.1; 0.9]), 'Propensity', [0.5; 0.5]);
+fprintf('%.2f ', effects.cate_mean); fprintf('\n');
+check(4299, 'effects', effects.cate_mean);
+```
+<!-- R: 4299 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+restore
+drop if _n > 2
+replace x1 = 0.5
+replace x2 = cond(_n == 1, 0.1, 0.9)
+replace propensity = 0.5
+predict effect, cate propensity(propensity)
+list x1 x2 effect
+```
+<!-- R: 4299 -->
+
+<!-- end only -->
+The true average effect over the rows is about 2, and the true effects at the two new rows are 1.2 and 2.8.
 
 <!-- only swift -->
 ### Survival times
@@ -13266,7 +19289,7 @@ as in R, the rows with a missing value in the five columns used are left out, an
 The survival times of 227 patients with advanced lung cancer, `lung` of the R package survival, which is under the LGPL, so it is downloaded like
 `Pima.te`; as in R, the rows with a missing value in the five columns used are left out, and the event is `status == 2`. The model is a discrete-time
 probit model on a grid of 20 times (`num_time_points(20)`), with the time as a covariate. `predict` gives the survival probability at a time of the grid
-(`survival(#)`), the median survival time and the restricted mean survival time (RMST) up to a horizon (`rmst_horizon()`) with its credible interval. The hazard ratio of two sets of rows is [`bart_machine_hazard_ratio`](help:bart_machine_hazard_ratio), and the standard deviation of the RMST and the interval of the median are given by [`bartmachine_curves`](help:bartmachine_curves).
+(`survival(#)`), the median survival time and the restricted mean survival time (RMST) up to a horizon (`rmst_horizon()`) with its credible interval. [`bartmachine_curves`](help:bartmachine_curves) gives all of these at once, with the interval of the median and the standard deviation of the RMST.
 <!-- end only -->
 
 <!-- only stata -->
@@ -13714,14 +19737,13 @@ median_survival
 
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift matlab stata -->
-The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival {{stata: time, a}} time {{go rust java csharp php
-erlang ruby javascript swift matlab: and its interval, which are times}} of the grid:
+The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the grid:
 
 <!-- end only -->
 <!-- only stata -->
 ```stata
-predict median, median
-list median
+bartmachine_curves, generate(c) rmst_horizon(365)
+list c_median_estimate c_median_lower c_median_upper
 ```
 <!-- end only -->
 <!-- only matlab -->
@@ -13830,14 +19852,12 @@ rmst.round(1)
 
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift matlab stata -->
-The restricted mean survival time up to 365 days, the expected days alive in the first {{go rust java csharp php erlang ruby javascript swift matlab: year:}} {{stata: year, with its credible interval:}}
+The restricted mean survival time up to 365 days, the expected days alive in the first year:
 
 <!-- end only -->
 <!-- only stata -->
 ```stata
-predict rmst, rmst rmst_horizon(365)
-predict rmst_lo rmst_hi, credible rmst_horizon(365)
-list rmst rmst_lo rmst_hi
+list c_rmst_mean c_rmst_sd c_rmst_lower c_rmst_upper
 ```
 <!-- end only -->
 <!-- only matlab -->
@@ -14083,7 +20103,21 @@ System.out.printf("average %s %s %s %s%n", Report.signif(hr.get("mean")[last], 7
 <!-- output -->
 
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript swift python matlab -->
+<!-- only stata -->
+The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the grid and
+over the whole grid (the last row). [`bart_machine_hazard_ratio`](help:bart_machine_hazard_ratio) gives it; here every patient is in the data once as a man and once as a
+woman:
+
+```stata
+restore, preserve
+expand 2, generate(woman)
+replace sex = 1 + woman
+bart_machine_hazard_ratio if !missing(woman), over(woman)
+```
+<!-- R: 4367 -->
+
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript swift python matlab stata -->
 Women die at about two thirds of the rate of men.
 
 <!-- end only -->
@@ -14227,10 +20261,10 @@ independent and their draws can be paired. {{java: `predictSurvival` adds the cu
 With causes 1, ..., C of the event (and 0 for censoring), a forest per cause $c$ gives the probability of an event of cause $c$ at each time for the
 subjects at risk who had none of the events of causes $1, \ldots, c - 1$ there (as R's {{go rust java csharp php erlang ruby javascript swift stata: `bart_machine_competing_risks`);}} {{python: `bart_machine_competing_risks`, here `bm.bart_machine_competing_risks`);}} the cumulative incidence of each cause
 {{go rust java csharp php erlang ruby javascript swift: follows.}} {{python: follows. `predict` gives it as `incidence_mean`: a matrix with a row per
-grid time and a column per row of the new data and cause, cause after cause.}} {{stata: follows (`predict, incidence(#)`).}} 400 subjects with
+grid time and a column per row of the new data and cause, cause after cause.}} {{stata: follows (`predict, incidence(#)`, or `bartmachine_curves` for all times and causes).}} 400 subjects with
 two causes whose hazards grow with $x_1$ and $x_2$ (drawn by R with {{go rust java csharp php erlang ruby swift: `set.seed(2)`):}} {{javascript: `set.seed(2)`). `predict` gives the cumulative incidence of each cause, `incidence_mean`: a row per grid time, and a column per row of the new data
 and cause, cause after cause; we show the 5th, 10th and 15th grid times:}} {{python: `set.seed(2)`); we show the 5th, 10th and 15th grid times:}}
-{{stata: `set.seed(2)`), on R's grid of 15 times:}}
+{{stata: `set.seed(2)`), on R's grid of 15 times; we list the incidences at the 5th, 10th and 15th:}}
 <!-- end only -->
 <!-- only matlab -->
 With causes 1, ..., C of the event (and 0 for censoring), a forest per cause $c$ gives the probability of an event of cause $c$ at each time for the
@@ -14245,6 +20279,12 @@ restore
 import delimited using "`data'/competing_risks.csv", clear
 bart_machine_competing_risks time cause x1 x2, num_time_points(15) seed(1) num_chains(4) threads(`threads') name(risks) nolog
 matrix list e(times)
+drop if _n > 2
+replace x1 = cond(_n == 1, 0.9, 0.1)
+replace x2 = cond(_n == 1, 0.1, 0.9)
+bartmachine_curves, generate(r)
+list r_i1_5 r_i1_10 r_i1_15
+list r_i2_5 r_i2_10 r_i2_15
 ```
 <!-- end only -->
 <!-- only matlab -->
@@ -14309,7 +20349,7 @@ RisksData = ReadCSV(filename:join(Data, "competing_risks.csv")),
 {ok, #{times := RiskTimes, incidence_mean := IncidenceRows}} = bartmachine:predict(Risks, [{x1, [0.9, 0.1]}, {x2, [0.1, 0.9]}], #{}),
 Shown = fun(L) -> [lists:nth(K, L) || K <- [5, 10, 15]] end,
 [begin
-     io:format(", , event_~b~n~n~s~n", [C, lists:join(" ", RColumn(Shown(RiskTimes), 7, significant))]),
+     io:format(", , event_~b~n~n~s~n", [C, lists:join(" ", RColumn(Shown(RiskTimes), 7, decimals))]),
      [io:format("[~b,] ~s~n", [I, lists:join(" ", RColumn(Shown([lists:nth((C - 1) * 2 + I, Row) || Row <- IncidenceRows]), 3, decimals))])
       || I <- [1, 2]],
      io:format("~n")
@@ -14329,7 +20369,7 @@ let (times, k) = (&pred["times"].values, pred["times"].values.len());
 let incidence = &pred["incidence_mean"].values; // a column per new row, cause after cause
 for c in 0..2 {
     println!(", , event_{}\n", c + 1);
-    println!("{}", column(&[times[4], times[9], times[14]], 7, true).join(" "));
+    println!("{}", column(&[times[4], times[9], times[14]], 7, false).join(" "));
     for i in 0..2 {
         let at = |t: usize| incidence[t + k * (c * 2 + i)];
         println!("[{},] {}", i + 1, column(&[at(4), at(9), at(14)], 3, false).join(" "));
@@ -14354,7 +20394,7 @@ riskTimes := riskPred.Values("times")
 incidence := riskPred.Get("incidence_mean").Matrix() // a column per new row, cause after cause
 for c := range 2 {
 	fmt.Printf(", , event_%d\n\n", c+1)
-	fmt.Println(strings.Join(RColumn([]float64{riskTimes[4], riskTimes[9], riskTimes[14]}, 7, true), " "))
+	fmt.Println(strings.Join(RColumn([]float64{riskTimes[4], riskTimes[9], riskTimes[14]}, 7, false), " "))
 	for i := range 2 {
 		at := incidence.Col(c*2 + i)
 		fmt.Printf("[%d,] %s\n", i+1, strings.Join(RColumn([]float64{at[4], at[9], at[14]}, 3, false), " "))
@@ -14474,10 +20514,38 @@ for (int c = 0; c < 2; c++) {
 Recurrent events are modeled as by Sparapani et al. (2020). Each subject has a list of event times and an end of follow-up; its records run to the end
 of follow-up and carry, besides the covariates and the grid time, the number of its earlier events and the time since the last one, so the intensity
 can depend on the history. {{go rust java csharp php erlang ruby javascript swift matlab: Its running sum over the records}} {{python: `predict` gives
-the intensity at every record and its running sum over the records}} {{stata: The command is [`bart_machine_recurrent`](help:bart_machine_recurrent), whose data are a history}} of {{go rust java csharp php erlang ruby javascript swift matlab: a subject is the expected number
-of events up to that time given the history.}} {{python: a subject, the expected number of events up to that time given the history.}} {{stata: event
-times per subject.}}
+the intensity at every record and its running sum over the records}} {{stata: `predict` gives its running sum over the records}} of {{go rust java csharp php erlang ruby javascript swift matlab: a subject is the expected number
+of events up to that time given the history.}} {{python: a subject, the expected number of events up to that time given the history.}} {{stata: a
+subject up to the end of its follow-up, the expected number of its events given the history.}}
 
+<!-- only stata -->
+200 subjects followed for 20 to 60 days, with events whose daily probability grows with $x$ (drawn by R with `set.seed(3)`; the days of the events are
+in `data/recurrent_events.csv`). The data of [`bart_machine_recurrent`](help:bart_machine_recurrent) are as in Stata's multiple-record survival data: an observation for each event of a
+subject, and one for the end of its follow-up. The model is a probit model of the intensity on the person-days, with the time, the number of earlier events and the
+time since the last as covariates; the expected numbers of events of the first three subjects follow (`predict` has no option for their posterior standard
+deviations, which R's table shows too; [`bartmachine_records`](help:bartmachine_records) writes the intensities at every record to a file):
+
+```stata
+import delimited using "`data'/recurrent.csv", clear
+generate subject = _n
+generate time = end_time
+generate event = 0
+tempfile ends
+save "`ends'"
+import delimited using "`data'/recurrent_events.csv", clear
+generate event = 1
+append using "`ends'"
+bysort subject (event): replace x = x[1]
+bysort subject (event): generate observed = _N - 1
+bart_machine_recurrent time event x, id(subject) seed(1) num_chains(4) threads(`threads') name(recurrent) nolog
+predict expected
+predict lower upper, credible
+drop if event == 1
+list x end_time observed expected lower upper in 1/3
+```
+<!-- R: 4456 -->
+
+<!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift python matlab -->
 200 subjects followed for 20 to 60 days, with events whose daily probability grows with $x$ (drawn by R with `set.seed(3)`; the days of the events are
 in `data/recurrent_events.csv`). The model {{python: (`bm.bart_machine_recurrent`)}} is a probit model of the intensity on the person-days, with the time, the
@@ -14918,6 +20986,10 @@ $E(y \mid \mathbf{x})$ with its credible interval; the prediction interval of a 
 `positive` gives the mean of the positive part.}}
 
 <!-- end only -->
+<!-- part more-responses-with-many-zeros -->
+The prediction interval of a new response starts at zero for both rows, which have a zero with probability 0.745 and 0.192.
+<!-- end part -->
+
 <!-- only swift -->
 ### Prior weights, constraints and missing values
 <!-- end only -->
@@ -15238,36 +21310,127 @@ System.out.println(Report.signif(Arrays.stream(cate).min().orElseThrow(), 7) + "
 <!-- only go rust java csharp php erlang swift stata -->
 
 <!-- end only -->
+<!-- part calibration -->
 <!-- only swift -->
 ## Calibration and other packages
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
 # Calibration and other packages
 <!-- end only -->
 
-R's vignette introduces here the other BART packages of R and summarizes a study that checks the accuracy and the calibration of the intervals of
-bartMachine and of those packages. The study, which needs R and those packages, is in the repository's `calibration-report.md`.
+<!-- include calibration.md -->
+<!-- end part -->
 
+<!-- part interoperability -->
 <!-- only swift -->
 ## Interoperability
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
+# Interoperability
+<!-- end only -->
 
+This section shows how models move between the languages, what the package offers to other software that works with its models, and how AI assistants can use it.
+
+<!-- only swift -->
 ### Other languages
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
-# Interoperability
-
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
 ## Other languages
 <!-- end only -->
 
-<!-- only go rust erlang ruby javascript python matlab -->
-R's vignette moves the model of *Model persistence across sessions and languages* between languages: R saves it and writes the first four rows of its
-data to `x_new.csv` with `write.csv`, which writes 15 significant digits, and every language predicts from that file the same four numbers, which
-differ a little from those of the saved model above because the rows were rounded. Here the rows are written as `write.csv` writes them, and {{go rust
-erlang ruby matlab: read back:}} {{javascript: read back, and the file saved above predicts them:}} {{python: the file saved above predicts them:}}
+The engine is written in C++ without any other language, and the same engine is in the package of every language of the table in the *Introduction*, besides a C interface for any other. Each package fits and predicts with it and offers the models of this page: regression, classification with two or more classes, a linear part and random intercepts, censored and ordinal responses, heteroskedastic BART, Bayesian causal forests, quantiles, errors of any shape, counts, causal effects, survival times, competing risks, recurrent events and responses with many zeros.
+
+All of them read and write the same model file (see *Model persistence across sessions and languages*). A model fitted in one language can therefore be loaded in any other with nothing lost: the file holds every tree of every kept posterior sample and the draws of $\sigma^2$, and the loaded model predicts bit for bit as the model that was saved. The engine draws its random numbers in the same way on every platform and for any number of threads, so the same data, settings and seed give the same model, and the same bytes in the file, in every language. The tests of every package check both against reference files that all must reproduce exactly.
+<!-- end part -->
+
+For instance, the model of *Model persistence across sessions and languages*, which any language can have fitted, is given the first four rows of its data from a file `x_new.csv`. R's `write.csv` writes 15 significant digits, and so does this code. Every language predicts the same four numbers from that file. {{go rust erlang matlab ruby python javascript java csharp php swift stata: Here the rows are written and read back, and the saved model predicts them:}}
+
+<!-- only java csharp php swift -->
+<!-- R: 5307 -->
 <!-- end only -->
-<!-- only java csharp php swift stata -->
-R's vignette moves the model of *Model persistence across sessions and languages* between languages, through a file of four rows that R writes; that
-example is not repeated here. Its other subsections, on other R packages and on AI assistants, concern R alone.
+<!-- only java -->
+```java
+Path shared = Files.createTempFile("bart_demo", ".bart"), xNew = Files.createTempFile("x_new", ".csv");
+bartMachineIt.bartMachineSave(shared);
+Frame four = interTrain.without("y").rows(0, 4);
+List<String> csv = new ArrayList<>(List.of(String.join(",", four.names())));
+for (int i = 0; i < 4; i++) {
+    int row = i;
+    csv.add(four.names().stream().map(name -> String.format("%.14e", four.numbers(name)[row])).collect(Collectors.joining(",")));
+}
+Files.write(xNew, csv);
+try (BartModel received = (BartModel) Bart.bartMachineLoad(shared)) { // the file of bart_machine_save, from R or any other language
+    System.out.println(Arrays.stream(received.predict(Frame.read(xNew).table())).mapToObj(v -> Report.round(v, 6)).collect(Collectors.joining(" ")));
+}
+Files.delete(shared);
+Files.delete(xNew);
+```
+<!-- end only -->
+<!-- only csharp -->
+```csharp
+string shared = Path.GetTempFileName(), xNew = Path.GetTempFileName();
+bartMachineIt.BartMachineSave(shared);
+Frame four = interTrain.Without("y").SelectRows(0..4);
+var csv = new List<string> { string.Join(",", four.Names) };
+csv.AddRange(Enumerable.Range(0, 4).Select(i =>
+    string.Join(",", four.Names.Select(name => four.Numbers(name)[i].ToString("E14", CultureInfo.InvariantCulture)))));
+File.WriteAllLines(xNew, csv);
+using (BartModel received = (BartModel)Bart.BartMachineLoad(shared))   // the file of bart_machine_save, from R or any other language
+{
+    Console.WriteLine(string.Join(" ", received.Predict(Frame.Read(xNew).Table()).Select(v => Report.Round(v, 6))));
+}
+File.Delete(shared);
+File.Delete(xNew);
+```
+<!-- end only -->
+<!-- only php -->
+```php
+$shared = tempnam(sys_get_temp_dir(), 'bart_demo');
+$xNew = tempnam(sys_get_temp_dir(), 'x_new');
+$bartMachineIt->bartMachineSave($shared);
+$four = $interTrain->without('y')->selectRows(range(0, 3));
+$names = array_keys($four->columns);
+$lines = [implode(',', $names)];
+for ($i = 0; $i < 4; $i++) {
+    $lines[] = implode(',', array_map(static fn (string $name): string => sprintf('%.14e', $four->numbers($name)[$i]), $names));
+}
+file_put_contents($xNew, implode("\n", $lines) . "\n");
+$received = Bart::bartMachineLoad($shared); // the file of bart_machine_save, from R or any other language
+echo implode(' ', array_map(static fn (float $v): string => Report::round($v, 6), $received->predict(Frame::read($xNew)->table()))), "\n";
+unlink($shared);
+unlink($xNew);
+```
+<!-- end only -->
+<!-- only swift -->
+```swift
+let shared = FileManager.default.temporaryDirectory.appendingPathComponent("bart_demo_shared.bart")
+let xNew = FileManager.default.temporaryDirectory.appendingPathComponent("x_new.csv")
+try bartMachineIt.bartMachineSave(to: shared)
+let four = interTrain.without("y").rows(Array(0..<4))
+let fourLines = (0..<4).map { i in four.names.map { String(format: "%.14e", four.numbers($0)[i]) }.joined(separator: ",") }
+try ([four.names.joined(separator: ",")] + fourLines).joined(separator: "\n").write(to: xNew, atomically: true, encoding: .utf8)
+let received = try BartModel(contentsOf: shared)  // the file of bart_machine_save, from R or any other language
+print(try received.predict(try Frame.read(xNew).table()).map { Report.round($0, 6) }.joined(separator: " "))
+try FileManager.default.removeItem(at: shared)
+try FileManager.default.removeItem(at: xNew)
+```
+<!-- end only -->
+<!-- only stata -->
+```stata
+import delimited using "`data'/friedman_interactions_train.csv", clear
+drop if _n > 4
+format x1-x10 %21.15g
+export delimited x1-x10 using "x_new.csv", datafmt replace
+bart_machine_load using "`model'", name(shared)
+import delimited using "x_new.csv", clear
+predict yhat
+list yhat
+```
+<!-- R: 5307 -->
+<!-- end only -->
+<!-- only java csharp php swift -->
+<!-- output -->
+
 <!-- end only -->
 <!-- only go rust erlang -->
 
@@ -15391,17 +21554,56 @@ p y_new.map { |v| v.round(6) }
 <!-- only java csharp php ruby javascript swift python matlab -->
 
 <!-- end only -->
+
+<!-- part interoperability-2 -->
+The predictions agree bit for bit when the data agree bit for bit. The file `x_new.csv` has 15 significant digits, so the four numbers differ a little from those of the saved model above: a value rounded across a split point gives a different prediction, in every language alike.
+
+Nearly every function of R's package has a counterpart in the other languages, under the same name in the style of the language. The few things that only R has are listed, with the reasons, in `bindings/LANGUAGES.md` of the repository; the one kind of model among them is the experimental soft splits. The packages, their documentation and this vignette for each language are in the folders of the repository named after the languages, and on the website, <https://kapelner.github.io/bartMachine/>.
+
+<!-- only swift -->
+### Other packages
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
+## Other packages
+<!-- end only -->
+
+A model keeps its whole posterior: every tree of every kept iteration, and the draws of $\sigma^2$. Besides the functions of the previous sections, the {{go java csharp php javascript swift python stata julia: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} gives this posterior in several ways that let other software work with it:
+
+- {{posterior_2}} returns the posterior draws of $f(\mathbf{x})$ (probabilities for classification), {{sigsq_draws}} the draws of $\sigma^2$, and {{split_counts_2}} and {{inclusion_proportions_2}} the number, or proportion, of splits on each predictor in each draw.
+- {{raw_nodes}} returns the trees of a posterior draw as their nodes (split predictor, split value, leaf value, number of observations, and so on), and {{node_indices}} and {{projection_weights}} give the training observations in each leaf and the weights of the training responses in each prediction.
+- {{save_model}} writes all of the trees to a file whose layout is documented in `R/inst/model_file_format.md` of the repository.
+
+The draws can be passed to general tools for MCMC. Two visualization packages for R, bartMan (Inglis, Parnell and Hurley 2024) and bartXViz, read the models of R's package directly and draw their trees, the importance of variables and their interactions, and Shapley values. They need R, so only R's vignette shows them (<https://kapelner.github.io/bartMachine/articles/bartMachine.html>).
+
+<!-- only swift -->
+### AI assistants
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
+## AI assistants
+<!-- end only -->
+
+AI assistants and agents can use bartMachine through the Model Context Protocol (MCP), an open standard by which an assistant calls the functions of a program. The server `bartmachine-mcp` comes in Python and in JavaScript, and R's package has one too. It is a program that the assistant starts itself, whatever language you use, for example in Claude Code:
+
+```sh
+claude mcp add bartmachine -- uvx bartmachine-mcp
+claude mcp add bartmachine -- npx -y bartmachine-mcp
+```
+
+One of the two lines is enough: the first needs Python's tool uv, the second Node. The server offers the models of this page, predictions with intervals, summaries, variable importance and selection, permutation tests, convergence diagnostics, partial dependence, cross-validation, and saving and loading the model file. The folder `mcp` of the repository has the details. For assistants that write code, the repository has an Agent Skill (folder `skills/bartmachine`) with tested recipes for the common tasks.
+<!-- end part -->
+
+<!-- part discussion -->
 <!-- only swift -->
 ## Discussion
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
 # Discussion
 <!-- end only -->
 
-The {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} brings the
-engine of the R package to {{go rust java csharp php ruby javascript swift python stata: {{lang}},}} {{erlang: {{lang}} (and Elixir),}} {{matlab: {{lang}} and Octave,}} with the same models, the same numbers and the same {{go rust java csharp php erlang ruby swift python matlab stata: files.}}
-{{javascript: files, in Node and in browsers.}} What R adds on top of the engine is mostly a few {{go rust java csharp php erlang ruby javascript
-swift python matlab: lines of {{lang}},}} {{stata: {{lang}} commands,}} as this page shows. Every function of R's package has a counterpart in the {{go java csharp php javascript swift python stata: package,}} {{rust: crate,}} {{erlang: application,}} {{ruby: gem,}} {{matlab: toolbox,}} under R's name in the style of {{lang}}; `bindings/LANGUAGES.md` in the repository lists them, and the few things that only R has, such as drawing every tree to a file and the plots of `check_assumption_independence`.
+bartMachine implements Bayesian additive regression trees. Its goal is a fast, extensive and user-friendly implementation for a wide range of data analysts, in the language that they use, and more visibility of BART for a broader audience. We hope to have provided organized, well-documented open-source code, and we encourage the community to build on it.
+
+The {{go java csharp php javascript swift python stata julia: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} brings the engine of bartMachine to {{erlang: Erlang (and Elixir)}} {{matlab: MATLAB and Octave}} {{go rust java csharp php ruby javascript swift python stata julia: {{lang}}}} with the same models, the same numbers and the same files as in every other language. Since the original publication bartMachine has become much faster and has gained several chains with numerical convergence diagnostics, interaction constraints, reproducible seeding on any number of cores and platforms, an engine in C++ that needs no other software, and a model file that every language reads. Version 2.2.0 added a sparse prior on the split variables, draws of $k$, starts from good trees, splits on sets of levels and searches for hyperparameters. Version 2.3.0 made the sparse prior and, for two classes, the draws of $k$ the defaults, and added models for more than two classes, causal effects, survival and other responses.
+<!-- end part -->
 
 <!-- only swift -->
 It needs nothing but {{lang}} 5.9 or later.
@@ -15444,19 +21646,56 @@ if (process.env.BARTMACHINE_VIGNETTE_NUMBERS) writeFileSync(process.env.BARTMACH
 <!-- only javascript python -->
 
 <!-- end only -->
+
+<!-- part future -->
 <!-- only swift -->
 ### Future work
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
 ## Future work
 <!-- end only -->
 
-R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and `ROADMAP.md` in the repository
-has the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here.
-R's package
-and those of the other languages already have quantile BART, errors from a Dirichlet-process mixture, and log-linear trees for counts and for many
-classes. Soft splits are a research project. Predictions can already use a GPU, with a library that is built separately (`gpu/README.md` in the repository); it is off by default, and models are
-always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs are planned for version 2.5.0.
+This section outlines what we plan to add. The versions and their order are a plan and may change; the file `ROADMAP.md` in the repository has the details and the current state. New models will be optional: unless they are turned on, the engine will keep fitting the model described here.
+
+**Done in version 2.3.0.** Causal effects, survival times, competing risks, recurrent events and responses with many zeros (see *Models built on the fits*); a linear part with random intercepts, censored and ordinal responses, heteroskedastic BART (Pratola et al. 2020) and Bayesian causal forests (Hahn, Murray and Carvalho 2020); classification with more than two classes (Kindo, Wang and Peña 2016); quantile BART, errors from a Dirichlet-process mixture, and log-linear trees for counts and for many classes; and the packages of the other languages.
+
+**Better defaults (2.3.0).** Two options of version 2.2.0 did as well as the old defaults or better on nearly all of 35 simulated and real data sets: the sparse Dirichlet prior, and for classification the draws of $k$. The study of *Calibration and other packages* confirmed it: they lowered the error in all of its regression simulations and on most of its real classification data sets, with prediction intervals as well calibrated. So they are the defaults since version 2.3.0. BART chains mix slowly (see *Multiple chains*), so for version 2.2.0 we also tried proposals that move a split value a little (Pratola 2016) or draw it in proportion to its likelihood. They mixed better per iteration but not per second. We have no plans for particle Gibbs samplers (Lakshminarayanan, Roy and Teh 2015): after a start with trees grown from the root (He, Yalov and Hahn 2019; He and Hahn 2023), runs 80 times as long lowered the RMSE by no more than 5%.
+
+**Other kinds of trees (2.4.0).** Soft splits (Linero and Yang 2018), which suit smooth functions better, stay an experimental option of R's package, the only one of its models that this {{go java csharp php javascript swift python stata julia: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} does not have.
+
+**GPUs of all major vendors (2.3.0 and later).** Prediction passes every record down every tree of every posterior draw, which suits a graphics processing unit (GPU). Since version 2.3.0 posterior means, posterior draws and credible intervals can be computed on a GPU. On one that computes in double precision so can prediction intervals, the class probabilities and partial dependence of multiclass probit models, causal effects and projection weights. This is off by default: {{set_gpu}} with "auto" turns it on, and {{gpu_status}} says which device was used, or why it was the CPU. It needs a library that is not part of the {{go java csharp php javascript swift python stata julia: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} and that the user has to build; the folder `gpu` of the repository has the sources and instructions. Without the library or a suitable GPU, and for small data, the CPU does the work. The code is written once, in CUDA, the language of NVIDIA devices, and the compiler AdaptiveCpp translates it for the device that it finds when the program runs (Alpay and Heuveline 2026). We have run it on an NVIDIA and an Intel device. On an Apple device, which computes in single precision only, we have run only a first version of the prediction code, and we have not yet run any of it on an AMD device. Tests on these two, and libraries that need not be built by the user, are planned.
+
+Building a model suits a GPU less. The Gibbs sampler updates one tree at a time, and each update needs the residuals left by the one before it, so the updates of a chain cannot run at the same time. Each is also small: a few passes over the data, which for most data sets take less time than starting a computation on a GPU. What runs in parallel is whole chains, for which a CPU with several cores is well suited. We measured what a tree update would cost if only its passes over the data ran on a GPU, and it was not worthwhile, so models are always built on the CPU. For very large data sets a sampler designed for a GPU reports large gains (Petrillo 2024), and we will examine whether that is worthwhile.
+
+**The packages of the languages (2.4.0).** They offer the models of R's package but for soft splits, with its printed summaries, convergence diagnostics, node functions and searches for hyperparameters. With version 2.4.0 they are to be published on the registries of the table in the *Introduction*.
+
+<!-- only swift -->
+## Replication
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
+# Replication
+<!-- end only -->
+
+bartMachine is released at <https://github.com/kapelner/bartMachine>, under the MIT license (versions of R's package before 1.4.3 were released under the GPL-3). The results of the original article can be replicated with the scripts in the folder `bart_package_paper` of the repository. The numbers and figures of this vignette were produced by the same engine as R's, with a seed for every model; the main study of *Calibration and other packages* was run with a development version of 2.3.0 (commit `a5c75b0`), and the comparison on 35 data sets in *Future work* with the engine of 2.2.0.
+
+<!-- only swift -->
+## Acknowledgments
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
+# Acknowledgments
+<!-- end only -->
+
+We thank Richard Berk, Andreas Buja, Zachary Cohen, Ed George, Alex Goldstein, Shane Jensen, Abba Krieger and Robert DeRubeis for helpful discussions. We thank Simon Urbanek for his very generous help with the R package rJava, on which the versions of R's package before 2.0 were built. Adam Kapelner acknowledges support from the National Science Foundation's Graduate Research Fellowship Program.
+
+<!-- only swift -->
+## References
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata julia -->
+# References
+<!-- end only -->
+
+<!-- include references.md -->
+<!-- end part -->
 
 <!-- only ruby -->
 # Sampling to Modify Tree Structure

@@ -312,6 +312,10 @@ error which kinds of model they are for.
 | `checkSurvivalPredictions(x)` | discrimination, Brier score and calibration of a survival model |
 | `checkCausalAssumptions(x)` | overlap, balance and sensitivity of a causal model |
 
+A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
+predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+
 `x` is the training data, which a model does not keep; it can be null where `newData` are given with their response. The result has R's tables as arrays of records, R's text by `String()` (and
 `console.log`), and R's plot as `figure`, or `figures` of the last two.
 
@@ -756,7 +760,8 @@ of clusters in every draw. It goes with `linearCovariates`, but with none of the
 
 `bartMachineBcf` is R's `bart_machine_bcf()` (Hahn, Murray and Carvalho 2020): one forest for the response without treatment and another, with a stronger prior, for the
 effect. The options of `bartMachine` are those of the first, with R's defaults for this model (200 trees, 500 iterations of burn-in, 1000 samples). The propensity
-scores are estimated unless `propensity` gives them; new rows then need theirs too.
+scores are estimated unless `propensity` gives them; new rows then need theirs too. Missing values of the covariates, also of new rows, are imputed from the other covariates by models
+of their own (`impute: false`: they are an error); the file of a model does not hold these, so a loaded model needs rows without missing values.
 
 ```js
 const forest = await bart.bartMachineBcf(w, treated, outcome, { numEffectTrees: 10, ...fitSettings });

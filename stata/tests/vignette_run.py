@@ -28,6 +28,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import numpy as np
@@ -97,6 +98,7 @@ class Interpreter:
         self.matrices = {}  # by name; r() and e() matrices are in self.r, self.e
         self.stored = {}
         self.saved = []
+        self.datasets = {}  # those of save, by name
         self.esample = None  # a boolean mask of the observations of the current data, or None
         self.out = []
         self.quiet = False
@@ -137,8 +139,14 @@ class Interpreter:
             return key
         text = re.sub(r"rowsof\((\w+)\)", lambda m: str(len(self.matrices[m.group(1)]["values"])), text)
         expr = re.sub(r"\b([A-Z][A-Z0-9_]*)\[([^\]]*)\]", matrix_element, text)
+        expr = re.sub(r"!missing\((\w+)\)", r"(\1 == \1)", expr)  # NaN is missing here, and differs from itself
         expr = re.sub(r"\b([re])\((\w+)\)", lambda m: f"__{m.group(1)}['{m.group(2)}']", expr)
         expr = expr.replace("^", "**")
+        # the value of one observation: a variable[number], of variables only (a matrix has a name in capitals)
+        for name, i in re.findall(r"\b([a-z_]\w*)\[(\d+)\]", expr):
+            expr = expr.replace(f"{name}[{i}]", repr(float(column(name)[int(i) - 1])))
+        if " | " in expr:
+            expr = "(" + ") | (".join(expr.split(" | ")) + ")"
         if " & " in expr:
             expr = "(" + ") & (".join(expr.split(" & ")) + ")"
         env = {"abs": np.abs, "sqrt": np.sqrt, "exp": np.exp, "ln": np.log, "mod": np.mod, "cond": lambda c, a, b: np.where(c, a, b), "__r": self.r,
@@ -209,7 +217,7 @@ class Interpreter:
                      "sigsq_mean", "ess_bulk", "ess_tail", "usemissing", "num_classes"):
             v = macros[name]
             self.e[name] = None if v in ("", ".") else float(v)
-        self.e.update(engine_version=macros["engine"], features=macros["features"], factorvars=macros["factorvars_out"],
+        self.e.update(classes=macros.get("classes", ""), method=macros.get("method", ""), engine_version=macros["engine"], features=macros["features"], factorvars=macros["factorvars_out"],
                       indepvars=macros["indepvars_out"], depvar=macros["depvar_out"], model_name=macros["name"], cmdline=cmd_line)
         self.e["inclusion"] = self.matrix_of(macros, "m_inclusion")
         self.esample = esample
@@ -218,7 +226,10 @@ class Interpreter:
     def display_model(self, probrule="0.5"):
         e = self.e
         self.say("")
-        if e["classification"] == 1:
+        if e.get("num_classes") is not None and e["num_classes"] >= 3:
+            self.say(f"Bayesian additive regression trees: {e['num_classes']:.0f} classes ({e['method']}){'':7s} Number of obs = {e['N']:8.0f}")
+            self.say(f"Classes of {e['depvar']}: {e['classes']}")
+        elif e["classification"] == 1:
             self.say(f"Bayesian additive regression trees: classification{'':7s} Number of obs = {e['N']:8.0f}")
             self.say(f"Probability modelled: {e['depvar']} = {number_text(e['class1'])}")
         else:
@@ -226,7 +237,8 @@ class Interpreter:
             self.say(f"Bayesian additive regression trees: regression{'':11s} Number of obs = {n}")
             self.say(f"Response: {e['depvar']}")
         self.say(f"Predictors: {e['indepvars']}")
-        self.say(f"Trees = {e['num_trees']:.0f}   draws = {e['num_samples']:.0f}   chains = {e['num_chains']:.0f}   burn-in = {e['num_burn_in']:.0f}")
+        self.say("   ".join(f"{label} = {number_text(e[name])}" for label, name in  # "." for what a model with three or more classes does not tell
+                            (("Trees", "num_trees"), ("draws", "num_samples"), ("chains", "num_chains"), ("burn-in", "num_burn_in"))))
         number = lambda name, digits: "     ." if e[name] is None else f"{e[name]:6.{digits}f}"  # noqa: E731  (few draws have none: missing in Stata)
         what = "Convergence (number of leaves):" if e["classification"] == 1 else "Convergence (sigma^2):"
         self.say(f"{what}  R-hat = {number('rhat', 3)}   ESS bulk = {number('ess_bulk', 0)}   ESS tail = {number('ess_tail', 0)}")
@@ -250,7 +262,7 @@ class Interpreter:
                 names.append(word)
         return names
 
-    def bart_machine(self, rest, line):
+    def bart_machine(self, rest, line, command="fit"):
         spec, _, options = rest.partition(",")
         spec, mask = self.rows(spec.split())
         terms = spec.split()
@@ -263,9 +275,14 @@ class Interpreter:
                 indepvars.append(v)
         mask = self.touse(mask, default_esample=False) & ~np.isnan(column(depvar))
         self.touse(mask, default_esample=False)
-        macros = self.call("fit", depvar=depvar, indepvars=" ".join(dict.fromkeys(indepvars)), factorvars=" ".join(dict.fromkeys(factorvars)),
-                           touse="__touse", options=options.strip())
+        macros = self.call(command, depvar=depvar, indepvars=" ".join(dict.fromkeys(indepvars)), factorvars=" ".join(dict.fromkeys(factorvars)),
+                           touse="__touse", options=options.strip(), **({"m_cv_stats": "__cv_stats", "m_cv_trials": "__cv_trials"} if command == "fit_cv" else {}))
+        if macros.get("building") == "1":  # nowait: there is no model yet, which bart_machine_wait posts
+            self.e, self.esample = {}, None
+            return
         self.post_model(macros, mask, line)
+        if macros.get("has_cv_stats") == "1":
+            self.e["cv_stats"] = self.matrix_of(macros, "m_cv_stats")
 
     def model_command(self, command, words, extra, display=None):
         text = " ".join(words)
@@ -403,6 +420,10 @@ class Interpreter:
             m = re.match(r"(?:double\s+)?(\w+)\s*=\s*(.*)$", rest)
             name, expr = m.group(1), m.group(2)
             expr, mask = self.rows(expr.split())
+            numbered = re.fullmatch(r'"(\w+)" \+ string\(_n\)', expr.strip())
+            if numbered:  # a string variable: a text and the number of the observation
+                s.variables[name] = [f"{numbered.group(1)}{i + 1}" if mask is None or mask[i] else "" for i in range(s.obs)]
+                return
             earlier = re.fullmatch(r"(\w+)\[_n - (\d+)\]", expr.strip())
             if earlier:  # the value of an earlier observation, of a variable of numbers or of texts
                 source, lag = list(s.variables[earlier.group(1)]), int(earlier.group(2))
@@ -416,8 +437,83 @@ class Interpreter:
                 values = self.evaluate(expr)
             store(name, values, mask)
             return
-        if command == "foreach":
-            raise AssertionError("foreach is run as a block")
+        if command in ("foreach", "while"):
+            raise AssertionError(f"{command} is run as a block")
+        if command == "sleep":  # milliseconds
+            time.sleep(float(rest) / 1000)
+            return
+        if command == "sort":
+            order = np.argsort(column(rest), kind="stable")
+            for name, values in s.variables.items():
+                s.variables[name] = [values[i] for i in order]
+            if self.esample is not None:
+                self.esample = self.esample[order]
+            return
+        if command == "correlate":
+            a, b = [column(name) for name in rest.split()]
+            self.r = {"N": float(len(a)), "rho": float(np.corrcoef(a, b)[0, 1])}
+            self.say(f"correlation of {rest.split()[0]} and {rest.split()[1]}: {self.r['rho']:.4f}")
+            return
+        if command == "save":  # a dataset, which the stand-in keeps in memory
+            self.datasets[rest.split(",")[0].strip()] = copy.deepcopy((s.variables, s.obs, s.var_labels, s.value_labels))
+            return
+        if command == "use":
+            s.variables, s.obs, s.var_labels, s.value_labels = copy.deepcopy(self.datasets[rest.split(",")[0].strip()])
+            self.esample = None
+            return
+        if command == "append":  # append using "file": the observations of a dataset after those in memory, missing where one has no such variable
+            variables, obs, _, _ = self.datasets[re.match(r"using\s+(.*)$", rest).group(1).strip()]
+            for name in dict.fromkeys([*s.variables, *variables]):
+                have = s.variables.get(name, [MISSING] * s.obs) + list(variables.get(name, [MISSING] * obs))
+                assert len({isinstance(v, str) for v in have}) == 1, f"{raw}: {name} is a string in one of the two"
+                s.variables[name] = have
+            s.obs += obs
+            self.esample = None
+            return
+        if command == "bysort":  # bysort group (within): replace v = v[1], and generate v = _N - 1
+            group, within, what, name, value = re.match(r"(\w+) \((\w+)\): (generate|replace) (\w+) = (.*)$", rest).groups()
+            order = np.lexsort((column(within), column(group)))
+            for other, values in s.variables.items():
+                s.variables[other] = [values[i] for i in order]
+            groups = column(group)
+            _, first, number, sizes = np.unique(groups, return_index=True, return_inverse=True, return_counts=True)
+            if value == "_N - 1":
+                store(name, sizes[number] - 1)
+            else:
+                assert value == f"{name}[1]", raw
+                store(name, column(name)[first[number]])
+            self.esample = None
+            return
+        if command == "gsort":  # gsort -v: the largest first, missing values last
+            x = column(re.match(r"-(\w+)$", rest).group(1))
+            order = np.argsort(np.where(np.isnan(x), np.inf, -x), kind="stable")
+            for name, values in s.variables.items():
+                s.variables[name] = [values[i] for i in order]
+            return
+        if command == "svmat":  # svmat double M, names(stub): the columns of a matrix as variables stub1, stub2, ...
+            matrix, stub = re.match(r"double (\w+), names\((\w+)\)$", rest).groups()
+            rows = self.matrices[matrix]["values"]
+            for j in range(len(rows[0])):
+                store(f"{stub}{j + 1}", [row[j] for row in rows] + [np.nan] * (s.obs - len(rows)))
+            return
+        if command == "expand":  # expand 2, generate(copy): every observation twice, the copies after all others
+            new = re.match(r"2\s*,\s*generate\((\w+)\)$", rest).group(1)
+            for values in s.variables.values():
+                values.extend(list(values))
+            s.variables[new] = [0.0] * s.obs + [1.0] * s.obs
+            if self.esample is not None:
+                self.esample = np.concatenate([self.esample, np.zeros(s.obs, dtype=bool)])
+            s.obs *= 2
+            return
+        if command == "format":  # format x %21.15g, for export delimited, datafmt
+            names, self.datafmt = rest.rsplit(None, 1)
+            return
+        if command == "export":
+            m = re.match(r'delimited (.*) using "?([^",]+?)"?\s*,\s*datafmt replace$', rest)
+            names, digits = self.varlist(m.group(1).split()), int(re.match(r"%\d+\.(\d+)g", self.datafmt).group(1))
+            lines = [",".join(names)] + [",".join(f"{s.variables[name][i]:.{digits}g}" for name in names) for i in range(s.obs)]
+            Path(m.group(2)).write_text("\n".join(lines) + "\n")
+            return
         if command == "encode":
             m = re.match(r"(\w+)\s*,\s*generate\((\w+)\)$", rest)
             source, target = m.group(1), m.group(2)
@@ -440,6 +536,8 @@ class Interpreter:
                 self.stored[name] = (copy.deepcopy(self.e), None if self.esample is None else self.esample.copy())
             else:
                 self.e, self.esample = copy.deepcopy(self.stored[name][0]), self.stored[name][1]
+                if self.esample is not None and len(self.esample) != s.obs:  # other data in memory now: Stata has no e(sample) of them
+                    self.esample = None
             return
         if command == "matrix":
             m = re.match(r"(\w+)\s*=\s*(\w+)\[1\.\.\., (\d+)\.\.(\d+)\]$", rest)
@@ -459,10 +557,11 @@ class Interpreter:
         if command == "list":
             head, mask = self.rows(words[1:])
             names = self.varlist(head.split())
-            self.say("     " + "".join(f"{n:>14s}" for n in names))
+            wide = [max(14, len(n) + 2) for n in names]
+            self.say("     " + "".join(f"{n:>{w}s}" for n, w in zip(names, wide)))
             # without in or if, every observation, as Stata lists them
             for i in (range(state().obs) if mask is None else np.flatnonzero(mask)):
-                self.say(f"{i + 1:4d}." + "".join(f"{self.shown(n, i):>14s}" for n in names))
+                self.say(f"{i + 1:4d}." + "".join(f"{self.shown(n, i):>{w}s}" for n, w in zip(names, wide)))
             return
         if command == "checksum":
             path = Path(rest.strip().strip('"'))
@@ -510,6 +609,9 @@ class Interpreter:
             return
         if command == "predict":
             self.predict(rest)
+            return
+        if command == "bart_machine_cv":
+            self.bart_machine(rest, line, "fit_cv")
             return
         if command == "bart_machine":
             if not rest.strip() or rest.strip().startswith(","):  # replay
@@ -691,6 +793,17 @@ class Interpreter:
                       "global_se": macros["global_se"], "global_max": macros["global_max"], "selection": self.matrix_of(macros, "m_select")}
         self.model_command("select", words, lambda head: {}, returned)
 
+    def cmd_var_selection_by_permute_cv(self, words):
+        def returned(macros):
+            self.r = {"num_folds": float(macros["num_folds"]), "features": macros["features"], "important_vars": macros["important_vars"],
+                      "best_method": macros["best_method"], "errors": self.matrix_of(macros, "m_errors"), "selection": self.matrix_of(macros, "m_select")}
+        self.model_command("select_cv", words, lambda head: {}, returned)
+
+    def cmd_get_var_props_over_chain(self, words):
+        macros = self.call("var_props", model=self.e["model_name"], options=" ".join(words).lstrip(", "))
+        self.r = {"features": macros["features"], "importance": self.matrix_of(macros, "m_importance")}
+        self.list_matrix(self.r["importance"], "%9.4f", "Inclusion proportions of the model")
+
     def cmd_cov_importance_test(self, words):
         def returned(macros):
             self.r = {"p": float(macros["p"]), "fit": float(macros["fit"]), "num_permutations": float(macros["num_permutations"]), "tested": macros["tested"]}
@@ -770,6 +883,62 @@ class Interpreter:
     def cmd_check_survival_predictions(self, words):
         self.check_of_predictions("check_survival_predictions", words, ("summary", "risk_groups", "brier", "curves"))
 
+    # ---- models that are built in the background
+    def of_build(self, command, words, **given):
+        return self.call(command, options=" ".join(words).lstrip(", ").strip(), **given)
+
+    def cmd_bart_machine_progress(self, words):
+        macros = self.of_build("progress", words, m_iterations="__iterations", m_num_iterations="__num_iterations", m_convergence="__convergence")
+        self.r = {name: None if macros[name] in ("", ".") else float(macros[name]) for name in ("num_samples_completed", "num_samples", "progress", "done", "stopped",
+                                                                                           "failed", "sampling_error")}
+        if macros["has_convergence"] == "1":
+            self.r["convergence"] = self.matrix_of(macros, "m_convergence")
+
+    def cmd_bart_machine_watch(self, words):  # as the ado file: a graph at every look, until the build has ended; the last one is kept
+        while True:
+            macros = self.of_build("watch", words)
+            if macros["done"] == "1":
+                self.draw("bart_machine_watch", macros)
+                return
+            self.of_build("watch_wait", words)
+
+    def cmd_bart_machine_stop(self, words):
+        self.of_build("stop", words)
+
+    def cmd_bart_machine_wait(self, words):
+        self.post_model(self.of_build("wait", words), None, "bart_machine_wait " + " ".join(words))
+
+    # ---- what the models with more than trees have: files of draws, which the do-file reads
+    def draws_to_file(self, command, words):
+        m = re.match(r'using\s+"?([^",]+?)"?\s*(?:,\s*(.*))?$', " ".join(words))
+        macros = self.call(command, model=self.e["model_name"], file=m.group(1), options=m.group(2) or "", clevel="95")
+        self.r = {"num_draws": float(macros["num_draws"]), "filename": macros["file_out"]}
+
+    def cmd_get_linear_part(self, words):
+        self.draws_to_file("linear_part", words)
+
+    def cmd_get_cutpoints(self, words):
+        self.draws_to_file("cutpoints", words)
+
+    def cmd_get_error_density(self, words):
+        self.draws_to_file("error_density", words)
+
+    def cmd_bart_machine_aft_survival(self, words):
+        def returned(macros):
+            self.r = {"num_times": float(macros["num_times"]), "num_rows": float(macros["num_rows"]), "survival": self.matrix_of(macros, "m_survival")}
+        self.model_command("aft_survival", words, lambda head: {"m_survival": "__aft_survival", "m_rmst": "__aft_rmst"}, returned)
+
+    def cmd_bartmachine_curves(self, words):
+        def returned(macros):
+            self.r = {**{name: float(macros[name]) for name in ("num_times", "num_rows", "rmst_horizon")}, "rmst": self.matrix_of(macros, "m_rmst")}
+        self.model_command("curves", words, lambda head: {"m_survival": "__curves_survival", "m_incidence": "__curves_incidence", "m_rmst": "__curves_rmst"}, returned)
+
+    def cmd_bart_machine_hazard_ratio(self, words):
+        def returned(macros):
+            self.r = {**{name: float(macros[name]) for name in ("estimate", "median", "lower", "upper", "level")}, "hazard_ratio": self.matrix_of(macros, "m_results")}
+            self.list_matrix(self.r["hazard_ratio"], "%9.4f")
+        self.model_command("hazard_ratio", words, lambda head: {"m_results": "__hazard_ratio"}, returned)
+
     def cmd_bart_machine_arr(self, words):
         def returned(macros):
             self.r = {"num_models": float(macros["num_models"]), "arr": macros["arr"]}
@@ -787,7 +956,8 @@ class Interpreter:
         head, _, options = " ".join(words).partition(",")
         head, mask = self.rows(head.split())
         self.touse(mask, default_esample=False)
-        macros = self.call("errors", varlist=" ".join(self.varlist(head.split())), touse="__touse", options=options.strip(), m_counts="__errors_counts")
+        macros = self.call("errors", varlist=" ".join(self.varlist(head.split())), touse="__touse", options=options.strip(), m_counts="__errors_counts",
+                           model=self.e.get("model_name", ""))
         self.r = {"N": float(macros["n"])}
         if macros["classification"] == "1":
             self.r.update({name: float(macros[name]) for name in ("misclassification_error", "brier_score", "log_loss")})
@@ -842,17 +1012,23 @@ class Interpreter:
                   "num_samples": number(macros["num_samples"]), "level": number(macros["level"]), "num_flagged": number(macros["num_flagged"]),
                   "num_treated": number(macros["num_treated"]), "kind": macros["kind"], "roles": macros["roles"], "model_name": macros["name"],
                   "depvar": macros["depvar_out"], "secondvar": macros["secondvar_out"], "has_esample": "1",
-                  {"causal": "estimates", "hurdle": "counts", "count": "results"}.get(command, "times"): results}
+                  {"causal": "estimates", "bcf": "estimates", "hurdle": "counts", "count": "results"}.get(command, "times"): results}
         self.esample = mask
         self.say("")
         kind = f"a model of counts ({macros['family']})" if command == "count" else macros["kind"]
         self.say(f"BART: {kind}{'':20s} Number of obs = {self.e['N']:8.0f}")
         self.say(f"Forests: {macros['roles']}   trees = {self.e['num_trees']:.0f}   draws = {self.e['num_samples']:.0f}")
-        if command == "causal":
+        if command in ("causal", "bcf"):
             self.list_matrix(results, "%9.4f")
 
     def cmd_bart_machine_causal(self, words):
         self.wrapper_model("causal", words, True)
+
+    def cmd_bart_machine_bcf(self, words):
+        self.wrapper_model("bcf", words, True)
+
+    def cmd_bart_machine_recurrent(self, words):
+        self.wrapper_model("recurrent", words, True)
 
     def cmd_bart_machine_count(self, words):
         self.wrapper_model("count", words, False)
@@ -903,7 +1079,7 @@ def format_number(fmt, v):
 # The do-file, in blocks
 
 def blocks_of(text):
-    """[(name, [lines])]: the lines before the first "* ==> N" line are the block "setup". A foreach loop and a python: block are one line each."""
+    """[(name, [lines])]: the lines before the first "* ==> N" line are the block "setup". A foreach or while loop is one line, with the lines of its body."""
     blocks, name, lines = [], "setup", []
     source = text.split("\n")
     i = 0
@@ -913,11 +1089,10 @@ def blocks_of(text):
         if m:
             blocks.append((name, lines))
             name, lines = m.group(1), []
-        elif line.startswith("foreach "):
-            end = "}"
+        elif line.startswith(("foreach ", "while ")):
             body = []
             i += 1
-            while source[i].rstrip() != end:
+            while source[i].rstrip() != "}":
                 body.append(source[i])
                 i += 1
             lines.append((line, body))
@@ -928,23 +1103,44 @@ def blocks_of(text):
     return blocks
 
 
+def run_body(interp, body):
+    """The lines of a loop, which may have loops of their own, indented by four spaces"""
+    i = 0
+    while i < len(body):
+        line = body[i].strip()
+        if line.startswith(("foreach ", "while ")):
+            indent = body[i][: len(body[i]) - len(body[i].lstrip())]
+            end = next(k for k in range(i + 1, len(body)) if body[k].rstrip() == indent + "}")
+            run_block(interp, [(line, body[i + 1:end])])
+            i = end
+        else:
+            interp.run(line)
+        i += 1
+
+
 def run_block(interp, lines):
     for line, body in lines:
         if body is None:
             interp.run(line)
+            continue
+        m = re.match(r"while !(\S+) \{$", line)
+        if m:
+            while float(interp.expand(m.group(1))) == 0:
+                run_body(interp, body)
+            continue
+        m = re.match(r"foreach (\w+) of local (\w+) \{$", line)
+        if m:
+            values = [v[0] or v[1] for v in re.findall(r'"([^"]*)"|(\S+)', interp.locals.get(m.group(2), ""))]
         else:
-            m = re.match(r"foreach (\w+) of local (\w+) \{$", line)
-            if m:
-                for v in re.findall(r'"([^"]*)"|(\S+)', interp.locals.get(m.group(2), "")):
-                    interp.locals[m.group(1)] = v[0] or v[1]
-                    for inner in body:
-                        interp.run(inner.strip())
-                continue
             m = re.match(r"foreach (\w+) of varlist (.*)\{$", interp.expand(line))
-            for v in interp.varlist(m.group(2).split()):
-                interp.locals[m.group(1)] = v
-                for inner in body:
-                    interp.run(inner.strip())
+            if m:
+                values = interp.varlist(m.group(2).split())
+            else:
+                m = re.match(r"foreach (\w+) in (.*)\{$", line)
+                values = m.group(2).split()
+        for v in values:
+            interp.locals[m.group(1)] = v
+            run_body(interp, body)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -1051,10 +1247,16 @@ def record_all(interp, block, numbers, data=None):
         check(2524, names=by_share(4))
         check(2534, names=by_share(5))
         check(2540, names=by_share(6))
+    elif block == "2587":
+        check(block, best_method=[interp.r["best_method"]], names=interp.r["important_vars"].split())
+    elif block == "2714":  # the variables that the block lists: R's names are X1, X2, ...
+        check(block, weights=data["w2"][:7], names=[str(name).upper() for name in data["feature"][:7]])
     elif block in ("2680", "2689", "2707", "2829", "2840", "2866", "2882", "3376"):
         check(block, rmse=interp.last_rmse)
     elif block == "3414":
         check(block, y_hat=data["yhat_demo"][:4])
+    elif block == "5307":
+        check(block, y_hat=data["yhat"][:4])
     elif block == "3491":
         check(block, size=interp.filelen / 1e6, same=float(interp.r["N"] == 0))
     elif block == "3575":
@@ -1088,15 +1290,71 @@ def record_all(interp, block, numbers, data=None):
     elif block == "4325":
         check(block, times=interp.e["times"]["values"][0][:6], survival=[data[f"s{j}"][i] for i in range(2) for j in range(1, 7)])
     elif block == "4340":
-        check(block, median=[np.inf if v != v else v for v in data["median"][:2]])
+        check(block, median=np.column_stack([data[f"c_median_{what}"] for what in ("estimate", "lower", "upper")]))
     elif block == "4348":
-        check(block, rmst=[v for i in range(2) for v in (data["rmst"][i], data["rmst_lo"][i], data["rmst_hi"][i])])
+        check(block, rmst=np.column_stack([data[f"c_rmst_{what}"] for what in ("mean", "sd", "lower", "upper")]))
+    elif block == "4367":
+        check(block, average=[interp.r[name] for name in ("estimate", "median", "lower", "upper")])
     elif block == "4419":
         times = interp.e["times"]["values"][0]
-        check(block, times=[times[4], times[9], times[14]])
+        check(block, times=[times[4], times[9], times[14]], incidence=[data[f"r_i{cause}_{j}"][i] for cause in (1, 2) for i in range(2) for j in (5, 10, 15)])
+    elif block == "4456":
+        check(block, table=[data[name][i] for i in range(3) for name in ("x", "end_time", "observed", "expected", "lower", "upper")])
     elif block == "4490":
         names = ("yhat", "ci_lo", "ci_hi", "pi_lo", "pi_hi", "pzero", "pmean")
         check(block, summary=[data[n][i] for i in range(2) for n in names])
+    elif block == "1553":
+        check(block, rhat=interp.matrices["C"]["values"][0][0], sampling_error=interp.r["sampling_error"])
+    elif block == "1622":
+        check(block, natural=[interp.e["num_samples"], interp.e["rhat"], interp.e["ess_bulk"], interp.r["rmse"]])
+    elif block == "1646":
+        check(block, same=float(interp.r["N"] == 0))
+    elif block in ("2919", "3349", "4284"):  # R's quantiles of the draws
+        name, variable = {"2919": ("beta", "beta_x1"), "3349": ("kappa", "dispersion"), "4284": ("ate", "ate")}[block]
+        check(block, **{name: np.quantile(data[variable], [0.025, 0.5, 0.975])})
+    elif block == "2936":
+        check(block, correlation=interp.r["rho"])
+    elif block == "2959":
+        check(block, table=[data["aft"], data["naive"]])
+    elif block in ("2991", "3001", "3044", "3236", "3286", "3333", "4060"):  # the variables that the block lists, observation by observation
+        name, variables = {"2991": ("survival", ["c_s1", "c_s2", "c_s3", "c_s4"]),
+                           "3001": ("median", ["c_median_estimate", "c_median_lower", "c_median_upper"]),
+                           "3044": ("pi", ["pi_lower", "pi_upper"]), "3236": ("table", ["q05", "true_q05", "q95", "true_q95"]),
+                           "3286": ("table", ["grid", "truth", "density", "ci_lower_bd", "ci_upper_bd"]),
+                           "3333": ("table", ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"]),
+                           "4060": ("probabilities", ["poor", "fair", "good", "excellent"])}[block]
+        check(block, **{name: np.column_stack([data[v] for v in variables])})
+    elif block == "3031":
+        check(block, sd=data["sd_hat"])
+    elif block == "3106":
+        check(block, errors=[np.sqrt(np.mean((data["f"] - data[f"yhat_{model}"]) ** 2)) for model in ("plain", "het")])
+    elif block == "3121":
+        check(block, coverage=[np.mean(data[f"inside_{model}"][data["third"] == t]) for model in ("plain", "het") for t in (1, 2, 3)])
+    elif block in ("3144", "3158"):
+        check(block, table=[v for row in interp.r["tests"]["values"] for v in row if v is not None])
+    elif block == "3260":
+        check(block, beyond=[np.mean(data["below"]), np.mean(data["above"])])
+    elif block == "3304":
+        check(block, misses=[np.mean(data[f"{side}_{model}"]) for model in ("any_shape", "normal") for side in ("below", "above")])
+    elif block == "3915":
+        check(block, probabilities=[[data[v][i] for v in ("setosa", "versicolor", "virginica")] for i in (0, 19, 39)])
+    elif block in ("3929", "3964"):
+        check(block, errors=[interp.r[name] for name in ("misclassification_error", "brier_score", "log_loss")])
+    elif block == "3995":
+        m = interp.matrices["S"]
+        check(block, cv_stats=[[row[m["cols"].index(name)] for name in ("k", "num_trees", "brier_score", "log_loss")] for row in m["values"]])
+    elif block == "4008":
+        m = interp.r["pd"]
+        value, of, mean = (m["cols"].index(name) for name in ("value", "class", "mean"))
+        check(block, pd=[row[mean] for row in sorted(m["values"], key=lambda row: (row[value], row[of]))])
+    elif block == "4021":
+        check(block, p_value=interp.r["p"])
+    elif block == "4075":
+        check(block, cutpoints=[np.mean(data[f"cutpoint{j}"]) for j in (1, 2, 3)])
+    elif block == "4252":
+        check(block, estimates=interp.e["estimates"]["values"], treated=interp.e["num_treated"], flagged=interp.e["num_flagged"])
+    elif block == "4299":
+        check(block, effects=data["effect"])
     elif block == "4551":
         check(block, range=[np.nanmin(data["cate"]), np.nanmax(data["cate"])])
 
@@ -1248,6 +1506,10 @@ SPEC = {
     "1321": {"sigsq_rhat": ("re", r"sigsq\s+R-hat\s+([\d.]+)"), "sigsq_ess_bulk": ("re", r"sigsq\s+R-hat\s+[\d.]+\s+ESS bulk\s+(\d+)"),
             "sigsq_ess_tail": ("re", r"sigsq\s+R-hat\s+[\d.]+\s+ESS bulk\s+\d+\s+ESS tail\s+(\d+)")},
     "1436": {"sigsq": ("re", r"\n1\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)")},
+    # Building in the background
+    "1553": {"rhat": ("re", r"(\S+e[-+]\d+)\s+\S+e[-+]\d+"), "sampling_error": ("re", r"\S+e[-+]\d+\s+(\S+e[-+]\d+)")},
+    "1622": {"natural": ("re", r"natural end\s+(\d+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)")},
+    "1646": {"same": ("logical", None)},
     "1690": {"ci": ("all", [0, None])},
     "1698": {"pi": ("all", [0, None])},
     "1736": {"coverage": ("all", [0, None])},
@@ -1269,15 +1531,36 @@ SPEC = {
     "2524": {"names": ("words", None)},
     "2534": {"names": ("words", None)},
     "2540": {"names": ("words", None)},
+    "2587": {"best_method": ("words", r"\$best_method\n(.*?)\n\n"), "names": ("words", r"\$important_vars_cv\n(.*?)\n\n")},
     "2680": {"rmse": ("all", [-1, None])},
     "2689": {"rmse": ("all", [0, None])},
     "2707": {"rmse": ("all", [-1, None])},
+    "2714": {"weights": ("rows", r"^\d\."), "names": ("names_row", None)},
     "2829": {"rmse": ("all", [-1, None])},
     "2840": {"rmse": ("all", [0, None])},
     "2866": {"rmse": ("all", [-1, None])},
     "2882": {"rmse": ("all", [0, None])},
+    # Extensions of the model
+    "2919": {"beta": ("all", [-3, None])},
+    "2936": {"correlation": ("all", [0, None])},
+    "2959": {"table": ("re", r"(?:aft|naive)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)")},
+    "2991": {"survival": ("rows", r"^\[\d+,\]")},
+    "3001": {"median": ("rows_named", r"^\d+\s")},
+    "3031": {"sd": ("all", [0, None])},
+    "3044": {"pi": ("rows", r"^\[\d+,\]")},
+    "3106": {"errors": ("all", [0, None])},
+    "3121": {"coverage": ("re", r"(?:plain|heteroskedastic)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)")},
+    "3144": {"table": ("rows_named", r"^\d+\s")},
+    "3158": {"table": ("rows_named", r"^\d+\s")},
+    "3236": {"table": ("rows_named", r"^\d+\s")},
+    "3260": {"beyond": ("all", [0, None])},
+    "3286": {"table": ("rows_named", r"^\d+\s")},
+    "3304": {"misses": ("re", r"(?:any_shape|normal)\s+([\d.]+)\s+([\d.]+)")},
+    "3333": {"table": ("rows_named", r"^\d+\s")},
+    "3349": {"kappa": ("all", [-3, None])},
     "3376": {"rmse": ("all", [-1, None])},
     "3414": {"y_hat": ("all", [0, None])},
+    "5307": {"y_hat": ("all", [0, None])},
     "3491": {"size": ("all", [0, 1]), "same": ("logical", None)},
     # repository does not hold: not compared
     "3575": {"same": ("logical", None)},
@@ -1292,21 +1575,35 @@ SPEC = {
     "3799": {"pval": ("re", r"p_val =\s+([\d.e-]+)")},
     "3847": {"ci": ("all", [0, None])},
     "3866": {"table": ("rows_named", r"^\d+\s")},
-    # Models built on the fits: what the Stata package offers of them (predict has no hazard ratio, no incidence of competing risks, and no
-    # standard deviation of the RMST or interval of the median; there is no command for recurrent events)
+    # More than two classes, ordinal responses
+    "3915": {"probabilities": ("rows", r"^\[\d+,\]")},
+    "3929": {"errors": ("all", [0, None])},
+    "3964": {"errors": ("all", [0, None])},
+    "3995": {"cv_stats": ("rows", r"^\[\d+,\]")},
+    "4008": {"pd": ("rows", r"^\[\d+,\]")},
+    "4021": {"p_value": ("all", [0, None])},
+    "4060": {"probabilities": ("rows", r"^\[\d+,\]")},
+    "4075": {"cutpoints": ("all", [-3, None])},
+    # Models built on the fits (4456: predict has no standard deviation of the expected number of events)
     "4120": {"estimates": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)"), "treated": ("re", r"\((\d+) treated\)"),
              "flagged": ("re", r"flags (\d+) units")},
     "4153": {"tidy": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)")},
     "4199": {"balance": ("re", r"x\d\s+([-\d.]+)\s+([-\d.]+)")},
     "4208": {"sensitivity": ("all", [1, None])},
     "4216": {"benchmarks": ("re", r"x\d\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)")},
+    "4252": {"estimates": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)"), "treated": ("re", r"\((\d+) treated\)"),
+             "flagged": ("re", r"flags (\d+) units")},
+    "4284": {"ate": ("all", [-3, None])},
+    "4299": {"effects": ("all", [0, None])},
     "4325": {"times": ("re_block", r"^([^\n]*)\n"), "survival": ("rows", r"^\[\d+,\]")},
-    "4340": {"median": ("rows_cols", (r"^\d+\s", [1]))},
-    "4348": {"rmst": ("rows_cols", (r"^\d+\s", [1, 3, 4]))},
+    "4340": {"median": ("rows_cols", (r"^\d+\s", [1, 2, 3]))},
+    "4348": {"rmst": ("rows_cols", (r"^\d+\s", [1, 2, 3, 4]))},
+    "4367": {"average": ("re", r"average\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)")},
     "4380": {"concordance": ("re", r"concordance\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)"),
              "brier": ("re", r"(?:integrated_brier|integrated_brier_km|scaled_brier)\s+([\d.]+)"),
              "risk_groups": ("re", r"(?:risk\)|\n\s+2|\n\s+all)\s+(\d+)\s+(\d+)\s+([\d.]+)\s+([-\d.]+)\s+([\d.]+)")},
-    "4419": {"times": ("re_block", r", , event_1\n\n([^\n]*)\n")},
+    "4419": {"times": ("re_block", r", , event_1\n\n([^\n]*)\n"), "incidence": ("rows", r"^\[\d+,\]")},
+    "4456": {"table": ("rows_cols", (r"^\d+\s", [1, 2, 3, 4, 6, 7]))},
     "4490": {"summary": ("rows_cols", (r"^\d+\s", [1, 2, 3, 4, 5, 6, 7]))},
     "4533": {"estimates": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)")},
     "4551": {"range": ("all", [0, None])},
@@ -1349,7 +1646,8 @@ def r_values(spec, text):
         pattern, columns = arg
         return [numbers_of(line)[j] for line in text.split("\n") if re.match(pattern, line) for j in columns]
     if how == "words":
-        return re.findall(r'"([^"]*)"', text)
+        words = re.findall(r'"([^"]*)"', re.search(arg, text + "\n\n", flags=re.S).group(1) if arg else text)
+        return [re.sub(r"^important_vars_(\w+)_names$", r"\1", word) for word in words]  # a rule of selection, as the packages name it
     if how == "names_row":
         lines = [line for line in text.strip().split("\n") if re.search("[A-Za-z]", line)]
         return lines[-1].split() if lines else []

@@ -18,13 +18,13 @@
 #' @param summarize_posterior_via For regression: whether the prediction of a held-out row is the \code{"mean"} (the default), the \code{"median"} or the \code{"mode"} of its posterior
 #'   draws, as in \code{\link{predict.bartMachine}}. The errors are those of these predictions; the models are the same.
 #' @param \dots Additional arguments to be passed to \code{build_bart_machine}, with its defaults: \code{k}, the prior's, is 2 by default, and 5 when \code{quantile} is
-#'   given; a \code{k} that you give is always used as it is.
+#'   given; a \code{k} that you give is always used as it is. \code{linear_covariates}, \code{random_intercepts}, a censored response and \code{nonparametric_errors = TRUE} are refused, unless the response is ordinal.
 #'
 #' @return
 #' For regression models, a list with the following components is returned:
 #'   \item{y_hat}{Predictions for the observations computed on the fold for which the observation was omitted from the training set.}
 #'   \item{L1_err}{Aggregate L1 error across the folds.}
-#'   \item{L2_err}{Aggregate L1 error across the folds.}
+#'   \item{L2_err}{Aggregate L2 error across the folds.}
 #'   \item{rmse}{Aggregate RMSE across the folds.}
 #'   \item{folds}{Vector of indices specifying which fold each observation belonged to.}
 #'
@@ -43,7 +43,7 @@
 #' For classification models, a list with the following components is returned:
 #' 
 #'   \item{y_hat}{Class predictions for the observations computed on the fold for which the observation was omitted from the training set.}
-#'     \item{p_hat}{Probability estimates for the observations computed on the fold for which the observation was omitted from the training set.}
+#'     \item{phat}{Probability estimates of the first level of \code{y} (or of \code{"1"} when the levels are 0 and 1) for the observations computed on the fold for which the observation was omitted from the training set. Other measures, such as the area under the ROC curve, which is not among the components, can be computed from them, e.g. with the package \pkg{pROC}.}
 #'   \item{confusion_matrix}{Aggregate confusion matrix across the folds.}
 #'     \item{misclassification_error}{Total misclassification error across the folds (rounded to three decimals).}
 #'     \item{brier_score}{Mean squared difference between the out-of-fold probability and the indicator of the level it is the probability of (the Brier score). That level is the first level of \code{y}, or \code{"1"} when the levels of \code{y} are 0 and 1, as in \code{\link{predict.bartMachine}}.}
@@ -167,6 +167,7 @@ seed_or_from_r = function(seed){
 ##of every fold model is computed from its training rows, as build_bart_machine computes it. density: for regression, also ln_density, the log predictive
 ##densities of the responses at every point, on the scale of y, by models with the seeds of log_predictive_density(). summarize_posterior_via: what the predictions are of the draws.
 cross_validate_grid = function(X, y, folds_vec, grid, args, verbose, chain_share = 1, share_models = TRUE, density = FALSE, summarize_posterior_via = "mean"){
+	args$run_in_sample = NULL #of the last model, not of these
 	first_point = if (is.null(grid)) NULL else as.list(grid[1, c("num_trees", "k", "nu", "q", "alpha")])
 	template = do.call(build_bart_machine_without_gibbs_sampling, c(list(X = X, y = y,
 			run_in_sample = FALSE, verbose = FALSE), first_point, args))
@@ -189,6 +190,7 @@ cross_validate_grid = function(X, y, folds_vec, grid, args, verbose, chain_share
 ##private: a search for the hyperparameters within the ranges of the values in a grid, by the engine. Returns a data frame with a row per
 ##trial in the order in which they were made. Models, folds and seeds are those of cross_validate_grid().
 search_hyperparameters = function(X, y, folds_vec, grid, method, budget, loss, args, verbose, chain_share = 1, share_models = TRUE){
+	args$run_in_sample = NULL #of the last model, not of these
 	template = do.call(build_bart_machine_without_gibbs_sampling, c(list(X = X, y = y,
 			run_in_sample = FALSE, verbose = FALSE), as.list(grid[1, c("num_trees", "k", "nu", "q", "alpha")]), args))
 	assert_numeric(grid$nu, lower = .Machine$double.eps, .var.name = "nu")

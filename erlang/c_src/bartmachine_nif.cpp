@@ -290,10 +290,10 @@ struct Options {
         !get_number(env, steps[1], &o.mh_prob_steps[1]) || !get_number(env, steps[2], &o.mh_prob_steps[2])) {
       return false;
     }
-    if (!get("s_sq_y") || !(is_atom(env, value, "ols") || is_atom(env, value, "variance"))) {
+    if (!get("s_sq_y") || !(is_atom(env, value, "ols") || is_atom(env, value, "ols_df") || is_atom(env, value, "variance"))) {
       return false;
     }
-    o.s_sq_y = is_atom(env, value, "variance") ? BART_VARIANCE : BART_OLS;
+    o.s_sq_y = is_atom(env, value, "variance") ? BART_VARIANCE : is_atom(env, value, "ols_df") ? BART_OLS_DF : BART_OLS;
     if (!get("sig_sq_est") || !(is_atom(env, value, "undefined") || get_number(env, value, &o.sig_sq_est))) {
       return false;
     }
@@ -529,7 +529,7 @@ ERL_NIF_TERM options_map(ErlNifEnv* env, const bart_options& o) {
   put("factor_orders", enif_make_int(env, o.factor_orders));
   put("use_missing_data", flag(o.use_missing_data));
   put("missing_indicators", flag(o.missing_indicators));
-  put("s_sq_y", atom(env, o.s_sq_y == BART_VARIANCE ? "variance" : "ols"));
+  put("s_sq_y", atom(env, o.s_sq_y == BART_VARIANCE ? "variance" : o.s_sq_y == BART_OLS_DF ? "ols_df" : "ols"));
   put("sig_sq_est", o.sig_sq_est == o.sig_sq_est ? enif_make_double(env, o.sig_sq_est) : atom(env, "undefined"));
   put("seed", o.has_seed != 0 ? enif_make_int(env, o.seed) : atom(env, "undefined"));
   return map;
@@ -2989,6 +2989,7 @@ ERL_NIF_TERM nif_default_bcf_options(ErlNifEnv* env, int, const ERL_NIF_TERM[]) 
   put("overlap_cut", b.overlap_cut == b.overlap_cut ? enif_make_double(env, b.overlap_cut) : atom(env, "undefined"));
   put("exclude_flagged", atom(env, b.exclude_flagged != 0 ? "true" : "false"));
   put("conf_level", enif_make_double(env, b.conf_level));
+  put("impute", atom(env, b.impute != 0 ? "true" : "false"));
   return map;
 }
 
@@ -3015,7 +3016,7 @@ ERL_NIF_TERM nif_fit_bcf(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     if (treatment.size != n || y.size != n || !options.read(env, argv[4], table.num_columns) ||
         !(get("num_effect_trees") && get_int(env, value, &b.num_effect_trees)) || !(get("effect_alpha") && get_number(env, value, &b.effect_alpha)) ||
         !(get("effect_beta") && get_number(env, value, &b.effect_beta)) || !(get("effect_k") && get_number(env, value, &b.effect_k)) ||
-        !(get("exclude_flagged") && get_flag(env, value, &b.exclude_flagged)) || !(get("conf_level") && get_number(env, value, &b.conf_level)) ||
+        !(get("exclude_flagged") && get_flag(env, value, &b.exclude_flagged)) || !(get("impute") && get_flag(env, value, &b.impute)) || !(get("conf_level") && get_number(env, value, &b.conf_level)) ||
         !(get("overlap_cut") && (is_atom(env, value, "undefined") || get_number(env, value, &b.overlap_cut))) ||
         !(get("overlap_rule") && (is_atom(env, value, "sd") || is_atom(env, value, "chisq")))) {
       return enif_make_badarg(env);
@@ -3191,6 +3192,18 @@ ERL_NIF_TERM nif_new_data_warning(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]
              : e != nullptr ? bart_extended_new_data_warning(e, table.table, buffer, size)
                             : bart_bcf_new_data_warning(b, table.table, buffer, size);
     });
+  });
+}
+
+// fit_warning(Model built on the fits or causal forest) -> {ok, Text}: the warning about covariates with the name of a column that the model adds; empty for none
+ERL_NIF_TERM nif_fit_warning(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    const bart_wrapper* w = wrapper_of(env, argv[0]);
+    const bart_bcf* b = bcf_of(env, argv[0]);
+    if (w == nullptr && b == nullptr) {
+      return enif_make_badarg(env);
+    }
+    return text_term(env, [&](char* buffer, std::size_t* size) { return w != nullptr ? bart_wrapper_fit_warning(w, buffer, size) : bart_bcf_fit_warning(b, buffer, size); });
   });
 }
 
@@ -3709,6 +3722,7 @@ ErlNifFunc functions[] = {
     {"permutations_warning", 2, nif_permutations_warning, 0},
     {"unreliable_means_warning", 2, nif_unreliable_means_warning, 0},
     {"new_data_warning", 3, nif_new_data_warning, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"fit_warning", 1, nif_fit_warning, 0},
 };
 
 }  // namespace

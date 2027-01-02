@@ -234,6 +234,9 @@ impl Options {
     ///
     /// `stop_alpha` is R's, `None` for no early stop: the test stops as soon as its p-value must be above `stop_alpha` (the sequential p-value of Besag and
     /// Clifford 1991), so `permuted_fits` holds the permutations done, and the p-value is (b + 1) / (permutations done + 1).
+    /// This is the test for whether a column matters given the others; a factor is permuted as a whole. The p-value
+    /// does not say how much it matters: for that, compare the error out of sample (`k_fold_cv`) with and without the
+    /// column.
     pub fn cov_importance_test<'y>(
         &self,
         data: &Table<'_>,
@@ -259,6 +262,9 @@ impl Options {
     /// classification 40-65%, where the local rule found 60-90%. The error rates kept to `selection.alpha` in every setting. This is a property of
     /// the procedures, not of their implementation (run with the models of the R package dbarts they found the same): the global rules guard against
     /// any false selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter.
+    /// Not selected does not mean unimportant. The proportions sum to 1, so a few strong features, which take most of
+    /// the splits, push the others below their own proportions under permuted responses, however much they matter;
+    /// and every level of a factor is judged by itself. To ask whether a column matters, use `cov_importance_test`.
     pub fn var_selection_by_permute<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, selection: Selection) -> Result<SelectedVariables> {
         self.run().var_selection_by_permute(data, response, selection)
     }
@@ -441,6 +447,9 @@ pub struct RmseByNumTrees {
 impl Options {
     /// The share of every feature among the splits (with [`CountType::Trees`]: among the uses by the trees) in `num_replicates` models of the data with `num_trees` trees
     /// each, which take the place of those of the options, as R's `investigate_var_importance()`, whose defaults are 5 and 20
+    /// The proportions say how the trees use the features, not whether a feature matters: a factor has a proportion
+    /// per level (add them up for the column), and strong features take splits from the others. To ask whether a
+    /// column matters, use `cov_importance_test`.
     pub fn investigate_var_importance<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize, num_trees: usize, count_type: CountType) -> Result<ReplicateInclusion> {
         self.run().investigate_var_importance(data, response, num_replicates, num_trees, count_type)
     }

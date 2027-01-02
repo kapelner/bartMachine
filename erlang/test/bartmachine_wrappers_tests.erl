@@ -317,6 +317,42 @@ options_test_() ->
         ?assertEqual([100, 100, 100, 100, 100], [length(R) || R <- Draws])
     end}.
 
+%% a covariate with the name of a column that the model adds: another name in the trees, and a warning
+renamed_test_() ->
+    {timeout, 600, fun() ->
+        {D, H} = data(),
+        Few = #{num_trees => 5, num_burn_in => 10, num_samples => 20, num_chains => 1, seed => 2},
+        Of = fun(Name) -> nums(maps:get(Name, D)) end,
+        {Time, Event, Treatment, Y, End} = {Of(<<"time">>), ints(maps:get(<<"event">>, D)), Of(<<"treatment">>), Of(<<"y">>), Of(<<"end_time">>)},
+        Named = fun(Name, N) -> [{Name, lists:sublist(Of(<<"x1">>), N)}, {x2, lists:sublist(Of(<<"x2">>), N)}] end,
+        Warned = fun bartmachine_extended_tests:warned/1,
+        [begin
+             Draws = fun(M, As) -> {ok, #{Result := R}} = Predict(M, Named(As, 5)), R end,
+             {[Said], {ok, Model}} = Warned(fun() -> Build(Named(Name, 80), Few) end),
+             Called = iolist_to_binary(io_lib:format("\"~s\" is called \"x_~s\"", [Name, Name])),
+             ?assertNotEqual(nomatch, string:find(Said, Called)),
+             {[], {ok, Plain}} = Warned(fun() -> Build(Named(x1, 80), Few) end),
+             ?assertEqual(Draws(Plain, x1), Draws(Model, Name)),  % the name changes nothing but the name
+             {[], {ok, Building}} = Warned(fun() -> Build(Named(Name, 80), Few#{wait => false}) end),
+             {[Said], {ok, Background}} = Warned(fun() -> bartmachine:bart_machine_wait(Building) end),
+             {ok, Bytes} = bartmachine:to_binary(Model),
+             ?assertEqual({ok, Bytes}, bartmachine:to_binary(Background)),
+             {[], {ok, Loaded}} = Warned(fun() -> bartmachine:from_binary(Bytes) end),
+             ?assertEqual(Draws(Model, Name), Draws(Loaded, Name))
+         end || {Name, Result, Build, Predict} <- [
+             {treatment, cate_draws, fun(X, O) -> bartmachine:bart_machine_causal(X, Treatment, Y, O) end, fun bartmachine:predict/2},
+             {time, survival_mean, fun(X, O) -> bartmachine:bart_machine_survival(X, Time, Event, O) end, fun bartmachine:predict/2},
+             {time_since, expected_mean, fun(X, O) -> bartmachine:bart_machine_recurrent(X, H, End, O) end,
+              fun(M, X) -> bartmachine:predict(M, X, lists:sublist(H, 5), lists:sublist(End, 5), #{}) end},
+             {propensity, cate_draws, fun(X, O) -> bartmachine:bart_machine_bcf(X, Treatment, Y, O#{num_effect_trees => 3}) end,
+              fun(M, X) -> bartmachine:bcf_effects(M, X, #{}) end}]],
+        Fit = fun(Groups) -> bartmachine:bart_machine_survival(Named(time, 80), Time, Event, Few#{num_trees => 20, interaction_constraints => Groups}) end,
+        Grouped = fun(Groups) -> {[_], {ok, M}} = Warned(fun() -> Fit(Groups) end), {ok, B} = bartmachine:to_binary(M), B end,
+        ?assertEqual(Grouped([[1], [2, 3]]), Grouped([[time], [x2, 3]])),  % the name is the covariate, and 3 the time that the model adds
+        ?assertNotEqual(Grouped([[1], [2, 3]]), Grouped([[3], [2, 1]])),
+        ?assertMatch({error, {invalid, <<"interaction_constraints: there is no column 4">>}}, Fit([[4]]))
+    end}.
+
 %% options.txt names the options as bart.h does: sparse 0/1, sample_k -1 (the engine's default), 0 or 1
 option(<<"sparse">>, V) -> {sparse, V =/= 0};
 option(<<"sample_k">>, -1) -> {sample_k, undefined};

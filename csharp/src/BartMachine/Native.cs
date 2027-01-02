@@ -133,6 +133,7 @@ internal static unsafe partial class Native
         public double OverlapCut;
         public int ExcludeFlagged;
         public double ConfLevel;
+        public int Impute;
     }
 
     /// <summary>bart_check_options; the pointers as addresses</summary>
@@ -322,6 +323,7 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial byte* bart_wrapper_feature_name(WrapperHandle model, int feature);
     [LibraryImport(Library)] internal static partial byte* bart_wrapper_event_level(WrapperHandle model);
     [LibraryImport(Library)] internal static partial int bart_wrapper_summary(WrapperHandle model, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_fit_warning(WrapperHandle model, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_wrapper_summary_text(WrapperHandle model, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_wrapper_fit_results(WrapperHandle model, nint* results);
     [LibraryImport(Library)] internal static partial int bart_wrapper_causal_effects(WrapperHandle model, TableHandle covariates, double* propensityScores, double confLevel, int numThreads, nint* results);
@@ -470,6 +472,7 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_bcf_results(BcfHandle model, nint* results);
     [LibraryImport(Library)] internal static partial int bart_bcf_fit_results(BcfHandle model, nint* results);
     [LibraryImport(Library)] internal static partial int bart_bcf_effects(BcfHandle model, TableHandle covariates, double* propensityScores, double confLevel, int numThreads, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_bcf_fit_warning(BcfHandle model, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_bcf_summary_text(BcfHandle model, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_bcf_new_data_warning(BcfHandle model, TableHandle covariates, byte* buffer, nuint* size);
 

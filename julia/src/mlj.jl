@@ -31,7 +31,7 @@ const MLJ_SHARED = (
 const MLJ_REGRESSION = (
     (:q, Float64, "0.9", "the prior of the variance of the errors: the quantile at which its estimate lies"),
     (:nu, Float64, "3.0", "the prior of the variance of the errors: its degrees of freedom"),
-    (:s_sq_y, Symbol, ":ols", "`:ols` or `:variance`: what the variance of the errors is estimated with"),
+    (:s_sq_y, Symbol, ":ols", "`:ols`, `:ols_df` or `:variance`: what the variance of the errors is estimated with"),
     (:sig_sq_est, Union{Nothing, Float64}, "nothing", "an estimate of the variance of the errors to use instead"),
 )
 const MLJ_MULTICLASS = (
@@ -78,7 +78,7 @@ const MLJ_RULES = (
     alpha = (v -> 0 <= v <= 1, "between 0 and 1"), beta = (v -> 0 <= v < Inf, "at least 0"), k = (v -> 0 < v < Inf, "positive"),
     q = (v -> 0 < v < 1, "between 0 and 1"), nu = (v -> 0 < v < Inf, "positive"), num_chains = (v -> v >= 0, "at least 0"), thin = (v -> v >= 1, "at least 1"),
     num_cuts = (v -> 0 <= v <= 1_000_000, "between 0 and 1000000"), num_warm_start = (v -> v >= 0, "at least 0"), factor_orders = (v -> v >= 0, "at least 0"),
-    s_sq_y = (in((:ols, :variance)), ":ols or :variance"), multiclass_method = (in((:sequential, :probit_independent, :probit, :logit)), ":probit_independent, :probit, :logit or :sequential"),
+    s_sq_y = (in((:ols, :ols_df, :variance)), ":ols, :ols_df or :variance"), multiclass_method = (in((:sequential, :probit_independent, :probit, :logit)), ":probit_independent, :probit, :logit or :sequential"),
     num_mc = (v -> v >= 1, "at least 1"),
 )
 function MMI.clean!(model::MljModel)

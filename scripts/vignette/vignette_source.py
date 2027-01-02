@@ -16,10 +16,18 @@ The source is Markdown with a few additions, so it still reads as a document on 
     <!-- end only -->            Every line outside such a region is in every language's vignette.
     {{go rust: text}}            inside a paragraph or list item: text for these languages alone (an API name, a clause); the others get nothing
     {{lang}}                     the language's value of the name in LANGUAGES below ("Go", "Rust", "Java")
+    {{arg num_samples}}          R's name of an argument, or {{fn bart_machine_cv}} of a function, in the language's case style, as `code` (vignette_names.json
+                                 first, where a language spells one in another way, under this name)
     <!-- output -->              where the runner puts what the code block above prints (a ```text block, after a blank line in some languages).
                                  assemble carries it over from the current vignette.md when the code above it is unchanged, else writes none:
                                  the runner adds it
+    <!-- include FILE -->        the lines of FILE, beside the source, but its comments: what is made from R's vignette for all languages
+                                 (bindings/vignette/make_calibration.py); its headings are one level deeper for Swift, as all of DocC's
+    <!-- part NAME -->           the lines up to <!-- end part --> are also in Julia's vignette, which has a file of its own (its examples run in
+                                 Documenter's blocks): assemble writes them there between <!-- shared: NAME ... --> and <!-- end of shared -->
     <!-- generated -->           between the markers of a part that a runner copies in (the theory): carried over from the current vignette.md
+
+Tables are pipe tables. MATLAB's publishing and Stata's help files have none: there assemble writes them as text in columns.
 
 {{...}} is read in prose only, never in code blocks. assemble wraps paragraphs and list items at 150 characters; their line breaks in the source
 do not matter."""
@@ -27,6 +35,8 @@ import difflib
 import json
 import re
 import sys
+import textwrap
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -34,6 +44,7 @@ SOURCE = ROOT / "bindings" / "vignette" / "vignette.src.md"
 NAMES_FILE = ROOT / "bindings" / "vignette" / "vignette_names.json"  # {{name}} of the API, per language: written by split, read by assemble
 NAMES = {}
 WIDTH = 150
+TABLE_WIDTH = 110  # of a table written as text in columns
 
 # language: (its vignette, the fence of its code blocks, the values of {{name}}, options). The files of Ruby, JavaScript, Python, MATLAB and Stata
 # are the input of their own builders (which add the outputs, or make the notebook, Vignette.m or the help file); math "plain": inline $...$ becomes Unicode text, for documentation tools that show no formulas (YARD,
@@ -49,13 +60,19 @@ LANGUAGES = {
     "javascript": ("javascript/docs/vignette.src.md", "js", {"lang": "JavaScript"}, {"math": "plain", "html": True}),
     "swift": ("swift/Sources/BartMachine/BartMachine.docc/Vignette.md", "swift", {"lang": "Swift"}, {"math": "plain"}),
     "python": ("python/docs/vignette.src.md", "python", {"lang": "Python"}, {}),
-    "matlab": ("matlab/doc/vignette.src.md", "matlab", {"lang": "MATLAB"}, {}),
-    "stata": ("stata/tests/vignette.src.md", "stata", {"lang": "Stata"}, {"math": "plain"}),
+    "matlab": ("matlab/doc/vignette.src.md", "matlab", {"lang": "MATLAB"}, {"tables": "pre"}),
+    "stata": ("stata/tests/vignette.src.md", "stata", {"lang": "Stata"}, {"math": "plain", "tables": "smcl"}),
 }
+# Julia's vignette is a file of its own, with the parts of the source that are marked for it
+JULIA = ("julia/docs/src/vignette.md", "julia", {"lang": "Julia"}, {})
 ONLY = re.compile(r"^<!-- only ([a-z ]+) -->$")
 END_ONLY = "<!-- end only -->"
 OUTPUT = "<!-- output -->"
 GENERATED = "<!-- generated -->"
+PART = re.compile(r"^<!-- part ([\w-]+) -->$")
+END_PART_OF_SOURCE = "<!-- end part -->"
+SHARED = re.compile(r"(<!-- shared: ([\w-]+) [^\n]*-->\n).*?(<!-- end of shared -->)", re.S)
+INCLUDE = re.compile(r"^<!-- include ([\w.]+) -->$")
 BEGIN_PART = re.compile(r"^<!-- theory")
 END_PART = re.compile(r"^<!-- end (of )?theory")
 HEADER = "<!-- Generated from bindings/vignette/vignette.src.md by scripts/vignette/vignette_source.py: edit the source, not this file. -->"
@@ -64,6 +81,7 @@ LIST_ITEM = re.compile(r"^(\s*)([-*+]|\d+[.)]) +")
 RISKY = re.compile(r"^([-*+] |\d+[.)] |#|>|\||<|```|\$\$|=+$|-+$)")
 SPAN = re.compile(r"\{\{([a-z]+(?: [a-z]+)*): (.*?)\}\}", re.S)
 VAR = re.compile(r"\{\{(\w+)\}\}")
+STYLED = re.compile(r"\{\{(arg|fn) (\w+)\}\}")
 
 
 def norm(text):
@@ -72,7 +90,11 @@ def norm(text):
 
 
 def page_of(lang):
-    return ROOT / LANGUAGES[lang][0]
+    return ROOT / settings_of(lang)[0]
+
+
+def settings_of(lang):
+    return JULIA if lang == "julia" else LANGUAGES[lang]
 
 
 # ---- units: the pieces a vignette is made of -----------------------------------------------------------------------------------------------
@@ -317,10 +339,76 @@ def plain_math(text, html=False):
 # ---- the language's text from the source ---------------------------------------------------------------------------------------------------
 
 def values_of(lang):
-    return {**NAMES.get(lang, {}), **LANGUAGES[lang][2]}
+    return {**NAMES.get(lang, {}), **settings_of(lang)[2]}
+
+
+def smcl_escape(text):
+    return text.replace("{", "\0").replace("}", "{c )-}").replace("\0", "{c -(}")
+
+
+def table_as_text(rows, kind):
+    """A pipe table as text in columns: a preformatted block (MATLAB) or SMCL lines (Stata)"""
+    rows = [[re.sub(r"\*\*|`", "", c).strip() for c in re.split(r"(?<!\\)\|", r.strip()[1:-1])] for r in rows]
+    rows = [[tex_to_text(re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", c).replace("$", "").replace("\\|", "|")) for c in r] for r in rows]
+    del rows[1]
+    heading = [sum(map(bool, r)) == 1 and bool(r[0]) for r in rows]  # a heading within the table runs over the columns
+    display = lambda c: sum(not unicodedata.combining(ch) for ch in c)  # noqa: E731
+    limit = max(display(c) for r in rows for c in r)
+    while True:  # narrower columns, whose cells take several lines, until the table fits
+        cells = [[textwrap.wrap(c, limit, break_long_words=False, break_on_hyphens=False) or [""] for c in r] for r in rows]
+        widths = [max(display(l) for r, h in zip(cells, heading) if not h for l in r[j]) for j in range(len(rows[0]))]
+        if sum(widths) + 2 * len(widths) <= TABLE_WIDTH or limit <= 8:
+            break
+        limit -= 1
+    lines = []
+    for r, h, whole in zip(cells, heading, rows):
+        if h:
+            lines.append(whole[0])
+        for k in range(0 if h else max(map(len, r))):
+            lines.append("  ".join(c + " " * (w - display(c)) for c, w in zip([l[k] if k < len(l) else "" for l in r], widths)).rstrip())
+        if r is cells[0]:
+            lines.append("-" * (sum(widths) + 2 * (len(widths) - 1)))
+    if kind == "smcl":
+        return [("line", "<!-- smcl:     " + smcl_escape(l) + " -->") for l in lines]
+    return [("code", ("```", *lines, "```"))]
+
+
+def tables_as_text(units, kind):
+    """Tables as above; and a block of shell or R code, which Stata's help file does not run, as SMCL lines too, for MATLAB without a language"""
+    out, i = [], 0
+    while i < len(units):
+        j = i
+        if units[i][0] == "code" and units[i][1][0] in ("```sh", "```r"):
+            shown = units[i][1][1:-1]
+            out += [("line", "<!-- smcl:     " + smcl_escape(l) + " -->") for l in shown] if kind == "smcl" else [("code", ("```", *shown, "```"))]
+            i += 1
+            continue
+        while j < len(units) and units[j][0] == "line" and units[j][1].startswith("|"):
+            j += 1
+        if j > i + 1:
+            out += table_as_text([u[1] for u in units[i:j]], kind)
+            i = j
+        else:
+            out.append(units[i])
+            i += 1
+    return out
+
+
+def styled(lang, kind, name):
+    """R's name of an argument or a function in the language's case style"""
+    if name in NAMES.get(lang, {}):
+        return NAMES[lang][name]
+    camel = re.sub(r"_(\w)", lambda m: m[1].upper(), name)
+    pascal = camel[0].upper() + camel[1:]
+    if kind == "arg" and lang == "matlab":
+        return f"`'{pascal}'`"
+    if kind == "arg" and lang == "ruby":
+        return f"`{name}:`"
+    return "`" + (pascal if lang in ("go", "csharp") else camel if lang in ("java", "javascript", "php", "swift", "matlab") else name) + "`"
 
 
 def for_language(lang, text, values):
+    text = STYLED.sub(lambda m: styled(lang, m[1], m[2]), text)
     def value(m):
         if m[1] not in values:
             sys.exit(f"{{{{{m[1]}}}}} has no value for {lang}: add it to {NAMES_FILE.name}")
@@ -330,12 +418,25 @@ def for_language(lang, text, values):
     return norm(text)
 
 
-def read_source(lang, source_lines):
-    values, options = values_of(lang), LANGUAGES[lang][3]
+def read_source(lang, source_lines, part=None):
+    """The units of a language's vignette; with part, those of this part alone"""
+    values, options = values_of(lang), settings_of(lang)[3]
     html = bool(options.get("html"))
     plain = (lambda t: plain_math(t, html)) if options.get("math") == "plain" else (lambda t: t)
-    kept, region = [], None
+    kept, region, here = [], None, part is None
     for n, line in enumerate(source_lines, 1):
+        m = PART.match(line)
+        if m or line == END_PART_OF_SOURCE:
+            if region is not None:
+                sys.exit(f"{SOURCE.name}:{n}: a part begins or ends inside an <!-- only -->")
+            here = part is None or bool(m and m[1] == part)
+            continue
+        m = INCLUDE.match(line)
+        if m:
+            if here and (region is None or region):
+                shared = [l for l in (SOURCE.parent / m[1]).read_text().rstrip("\n").split("\n") if not l.startswith("<!--")]
+                kept += [re.sub(r"^#+ ", lambda h: "#" + h[0], l) for l in shared] if lang == "swift" else shared
+            continue
         m = ONLY.match(line)
         if m:
             if region is not None:
@@ -347,7 +448,7 @@ def read_source(lang, source_lines):
                 sys.exit(f"{SOURCE.name}:{n}: <!-- end only --> without <!-- only -->")
             region = None
             continue
-        if region is None or region:
+        if here and (region is None or region):
             kept.append(line)
     if region is not None:
         sys.exit(f"{SOURCE.name}: an <!-- only --> is not closed")
@@ -360,13 +461,26 @@ def read_source(lang, source_lines):
         elif u[0] == "item":
             units.append(("item", u[1], u[2], plain(for_language(lang, u[3], values))))
         elif u[0] == "line" and not u[1].startswith("<!--"):
-            units.append(("line", VAR.sub(lambda m: values[m[1]], u[1])))
+            t = VAR.sub(lambda m: values[m[1]], u[1])
+            units.append(("line", plain(t) if t.startswith("|") else t))
         else:
             units.append(u)
-    return units
+    return tables_as_text(units, options["tables"]) if "tables" in options else units
+
+
+def assemble_julia(source_lines):
+    """Julia's vignette with its shared parts written anew"""
+    def fill(m):
+        units = read_source("julia", source_lines, m[2])
+        if not units:
+            sys.exit(f"{JULIA[0]}: {SOURCE.name} has no part {m[2]}")
+        return m[1] + "\n".join(lines_of(units)).strip("\n") + "\n" + m[3]
+    return SHARED.sub(fill, page_of("julia").read_text())
 
 
 def assemble_one(lang, source_lines):
+    if lang == "julia":
+        return assemble_julia(source_lines)
     fence = LANGUAGES[lang][1]
     units = read_source(lang, source_lines)
     page = page_of(lang)
@@ -690,8 +804,8 @@ def emit(slots, langs):
 def main():
     if len(sys.argv) < 2 or sys.argv[1] not in ("assemble", "check", "split", "add"):
         sys.exit(__doc__)
-    command, langs = sys.argv[1], sys.argv[2:] or list(LANGUAGES)
-    unknown = [l for l in langs if l not in LANGUAGES]
+    command, langs = sys.argv[1], sys.argv[2:] or list(LANGUAGES) + (["julia"] if sys.argv[1] in ("assemble", "check") else [])
+    unknown = [l for l in langs if l not in LANGUAGES and not (l == "julia" and command in ("assemble", "check"))]
     if unknown:
         sys.exit(f"unknown language(s): {', '.join(unknown)}; known: {', '.join(LANGUAGES)}")
     if NAMES_FILE.exists():
@@ -718,7 +832,7 @@ def main():
             stale.append(lang)
     if stale:
         sys.exit("RESULT vignette-source fail: not what bindings/vignette/vignette.src.md gives (edited by hand, or assemble not run): "
-                 + ", ".join(LANGUAGES[l][0] for l in stale))
+                 + ", ".join(settings_of(l)[0] for l in stale))
     if command == "check":
         print("RESULT vignette-source ok " + " ".join(langs))
 

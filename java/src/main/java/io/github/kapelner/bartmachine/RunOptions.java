@@ -61,7 +61,8 @@ public record RunOptions(int numThreads, Progress progress, boolean verbose, boo
      * The same with or without what R prints with {@code verbose = TRUE}, line for line: the messages of {@link Bart#bartMachineClasses}, {@link Bart#bartMachineClassesCV},
      * {@link Bart#bartMachineExtended} and {@link Bart#bartMachineBcf} to the standard output, and the warnings to the standard error: of {@link Bart#varSelectionByPermute} and {@link Bart#varSelectionByPermuteCv} when the
      * permutations are too few to select anything, and of the predictions when new data have columns or levels that the training data did not have.
-     * Other calls print nothing, and neither does the building of a {@link WrapperModel}.
+     * Other calls print nothing, and neither does the building of a {@link WrapperModel}. Printed always, verbose or not: the warning that a covariate with the name of a column
+     * that the model adds, such as {@code time}, has another name in the trees.
      *
      * @param verbose whether to print them; off by default
      * @return the options

@@ -32,6 +32,13 @@ classdef (Abstract) CheckedModel < handle
             %     'NewExposure'      the exposures of a count model, one per row or one for all
             %     'NewYUpper'        the upper ends of a model with censored responses (Inf: right censored)
             %     'NumBins'          of the probabilities, or of the histogram (10)
+            %
+            %   A check that is passed is an average over the records: prediction
+            %   intervals that are too wide for small predictions and too narrow for large
+            %   ones can pass it. If the noise may grow with the prediction, also compute
+            %   the coverage on held-out records by the size of the prediction (by
+            %   quarters of the predictions, say), or fit a heteroskedastic model, whose
+            %   intervals follow the noise.
             [X, call] = checkCall(varargin, {'NewData', [], 'NewY', [], 'NewExposure', [], 'NewYUpper', [], 'KFolds', [], 'FoldsVec', [], 'NumBins', [], 'ConfLevel', [], ...
                                              'Seed', [], 'Plot', true, 'Progress', []});
             [check, fig, ax] = made(bartmachine.internal.modelCheck(obj, 'check_calibration', X, call), call);

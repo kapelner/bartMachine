@@ -148,7 +148,7 @@
    },
    "num_chains": {
     "type": "integer",
-    "description": "Default 1. Use 4 to check convergence with convergence_diagnostics."
+    "description": "Default 1. With 4, convergence_diagnostics can check convergence (regression, binary and ordinal models)."
    },
    "seed": {
     "type": "integer",
@@ -191,7 +191,7 @@
 },
 {
  "name": "fit_causal",
- "description": "Estimate the causal effect of a binary treatment: the average effects ATE, ATT and ATC with credible intervals, flags for units without common support, and a model_id whose predict gives the effect at new covariates. Method s_learner (default) fits one BART model with the treatment as a covariate; bcf fits a Bayesian causal forest (a separate, more strongly shrunk forest for the effect; numeric response only).",
+ "description": "Estimate the causal effect of a binary treatment: the average effects ATE, ATT and ATC with credible intervals, flags for units without common support, and a model_id whose predict gives the effect at new covariates. num_flagged counts the units whose counterfactual is much more uncertain than the factual predictions are (little overlap); they stay in the averages unless exclude_flagged. Method s_learner (default) fits one BART model with the treatment as a covariate; bcf fits a Bayesian causal forest (a separate, more strongly shrunk forest for the effect; numeric response only).",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -267,7 +267,7 @@
    },
    "num_chains": {
     "type": "integer",
-    "description": "Default 1. Use 4 to check convergence with convergence_diagnostics."
+    "description": "Default 1. convergence_diagnostics does not take this kind of model: to see whether the sampler matters, compare fits with different seeds."
    },
    "seed": {
     "type": "integer",
@@ -346,7 +346,7 @@
    },
    "num_time_points": {
     "type": "integer",
-    "description": "Use this many quantiles of the times as the grid instead of every distinct time (smaller, faster)."
+    "description": "Use this many quantiles of the times as the grid instead of every distinct time (smaller, faster; fewer points if quantiles coincide)."
    },
    "conf_level": {
     "type": "number",
@@ -366,7 +366,7 @@
    },
    "num_chains": {
     "type": "integer",
-    "description": "Default 1. Use 4 to check convergence with convergence_diagnostics."
+    "description": "Default 1. convergence_diagnostics does not take this kind of model: to see whether the sampler matters, compare fits with different seeds."
    },
    "seed": {
     "type": "integer",
@@ -474,7 +474,7 @@
    },
    "num_chains": {
     "type": "integer",
-    "description": "Default 1. Use 4 to check convergence with convergence_diagnostics."
+    "description": "Default 1. convergence_diagnostics does not take this kind of model: to see whether the sampler matters, compare fits with different seeds."
    },
    "seed": {
     "type": "integer",
@@ -568,7 +568,7 @@
    },
    "num_chains": {
     "type": "integer",
-    "description": "Default 1. Use 4 to check convergence with convergence_diagnostics."
+    "description": "Default 1. convergence_diagnostics does not take this kind of model: to see whether the sampler matters, compare fits with different seeds."
    },
    "seed": {
     "type": "integer",
@@ -681,7 +681,7 @@
    },
    "num_chains": {
     "type": "integer",
-    "description": "Default 1. Use 4 to check convergence with convergence_diagnostics."
+    "description": "Default 1. convergence_diagnostics does not take this kind of model: to see whether the sampler matters, compare fits with different seeds."
    },
    "seed": {
     "type": "integer",
@@ -716,7 +716,7 @@
 },
 {
  "name": "predict",
- "description": "Predict with a model at new rows. Regression: posterior mean of f(x), optionally with credible intervals (for f(x)) or prediction intervals (for a new y), all on the scale of y also for a model of log(y); with times, a censored regression gives survival curves. Classification: probability of the target level, or the class; multiclass and ordinal: one probability per class, or the class. Causal: the effect at each row with its interval. Survival and competing risks: curves, median survival, RMST. Recurrent events: expected events (the rows need their histories). Hurdle: E(y | x) with intervals, P(y = 0) and the positive mean. Counts: the expected count with intervals and P(y = 0), for the exposures in exposure_column.",
+ "description": "Predict with a model at new rows. Regression: posterior mean of f(x), optionally with credible intervals (for f(x)) or prediction intervals (for a new y), all on the scale of y also for a model of log(y); with times, a censored regression gives survival curves. Classification: probability of the target level, or the class; multiclass and ordinal: one probability per class, or the class. Causal: the effect at each row with its interval. Survival and competing risks: curves, median survival and RMST per row, and the average curve over the rows with its interval (average_survival, average_incidence: for a population). The curves are steps: the value at a grid time holds until the next one. Recurrent events: expected events (the rows need their histories). Hurdle: E(y | x) with intervals, P(y = 0) and the positive mean. Counts: the expected count with intervals and P(y = 0), for the exposures in exposure_column.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -769,7 +769,7 @@
     "items": {
      "type": "number"
     },
-    "description": "Censored regression: the times at which to give the survival curve."
+    "description": "Censored regression only: the times at which to give the survival curve. A model of fit_survival has the grid of its fit."
    },
    "log_scale": {
     "type": "boolean",
@@ -807,7 +807,7 @@
    },
    "output_csv_path": {
     "type": "string",
-    "description": "Write the main table of predictions to this CSV file instead of returning it (for large data)."
+    "description": "Write the predictions of the rows to this CSV file instead of returning them (for large data): a line per row or, for survival curves, which are large, a line per row and time; the averages, medians and RMST are still returned."
    },
    "conf_level": {
     "type": "number",
@@ -884,7 +884,7 @@
 },
 {
  "name": "variable_importance",
- "description": "How often each predictor is used in the trees (inclusion proportions, averaged over several short refits), highest first; of a multiclass model the average over its own forests.",
+ "description": "How often each predictor is used in the trees (inclusion proportions, averaged over several short refits), highest first; of a multiclass model the average over its own forests. A factor has a share per level (add them up for the column); a predictor that strong ones leave few splits can still matter: importance_test.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -908,7 +908,7 @@
 },
 {
  "name": "variable_selection",
- "description": "Select the important predictors by permutation: predictors used more often than under permuted responses. Slower: it refits the model many times.",
+ "description": "Select the important predictors by permutation: predictors used more often than under permuted responses. Not selected does not mean unimportant: a few strong predictors take most of the splits, and each level of a factor is judged alone. To ask whether a column matters use importance_test. Slower: it refits the model many times.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -1457,7 +1457,7 @@
 },
 {
  "name": "convergence_diagnostics",
- "description": "Convergence of the MCMC: split R-hat across chains, effective sample sizes and Geweke's z of sigma^2 (regression), k (if sampled), the number of leaves and f(x) at up to 50 training rows. converged and max_rhat are over all of them; diagnostics has the first 20. Needs a model fit with num_chains >= 2.",
+ "description": "Convergence of the MCMC: split R-hat across chains, effective sample sizes and Geweke's z of sigma^2 (regression), k (if sampled), the number of leaves and f(x) at up to 50 training rows. converged and max_rhat are over all of them; diagnostics has the first 20. For regression, binary classification and ordinal models fit with num_chains >= 2; not for causal, survival, recurrent, hurdle, count and multiclass models.",
  "inputSchema": {
   "type": "object",
   "required": [

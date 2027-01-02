@@ -215,3 +215,31 @@ end
         @test reinterpret(Csize_t, buffer[1:sizeof(Csize_t)])[1] == sizeof(BartMachine.CWrapperOptions)
     end
 end
+
+@testset "a covariate with the name of a column that the model adds" begin
+    d, histories = wrapper_data()
+    few = (; num_trees = 5, num_burn_in = 10, num_samples = 20, num_chains = 1, seed = 2)
+    time, event, treatment, y = numbers(d["time"]), parse.(Int, d["event"]), numbers(d["treatment"]), numbers(d["y"])
+    first_rows = 1:5
+    effects(model, X) = predict(model, X).cate_draws
+    curves(model, X) = predict(model, X).survival_mean
+    expected(model, X) = predict(model, X, histories[first_rows], numbers(d["end_time"])[first_rows]).expected_mean
+    for (name, build, draws) in ((:treatment, (X; o...) -> bart_machine_causal(X, treatment, y; few..., o...), effects),
+            (:time, (X; o...) -> bart_machine_survival(X, time, event; few..., o...), curves),
+            (:time_since, (X; o...) -> bart_machine_recurrent(X, histories, numbers(d["end_time"]); few..., o...), expected),
+            (:propensity, (X; o...) -> bart_machine_bcf(X, treatment, y; num_effect_trees = 3, few..., o...), (model, X) -> bcf_effects(model, X).cate_draws))
+        named(rows, as = name) = NamedTuple{(as, :x2)}((numbers(d["x1"])[rows], numbers(d["x2"])[rows]))
+        said = Regex("\"$name\" is called \"x_$name\"")
+        model = @test_logs (:warn, said) build(named(:))
+        new = draws(model, named(first_rows))
+        @test new == draws(@test_logs(build(named(:, :x1))), named(first_rows, :x1))  # the name changes nothing but the name
+        in_background = build(named(:); wait = false)
+        @test bytes(@test_logs (:warn, said) bart_machine_wait(in_background)) == bytes(model)
+        loaded = @test_logs bart_machine_load(bytes(model))
+        @test draws(loaded, named(first_rows)) == new
+    end
+    X = (time = numbers(d["x1"]), x2 = numbers(d["x2"]))
+    fit_groups(groups) = @test_logs (:warn, r"x_time") bytes(bart_machine_survival(X, time, event; few..., num_trees = 20, interaction_constraints = groups))
+    @test fit_groups([["time"], ["x2", 3]]) == fit_groups([[1], [2, 3]]) != fit_groups([[3], [2, 1]])  # the name is the covariate, and 3 the time that the model adds
+    @test occursin("no column 4", message(() -> bart_machine_survival(X, time, event; few..., interaction_constraints = [[4]])))
+end

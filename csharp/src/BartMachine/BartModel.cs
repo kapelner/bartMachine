@@ -600,7 +600,10 @@ public sealed unsafe class BartModel : ISavedModel
     internal Native.ModelHandle Handle => model;
 
     /// <summary>R's <c>bart_machine_convergence_diagnostics()</c> and its <c>print()</c>. Without the training data f(x) is not checked; a model that
-    /// was loaded has the kept draws only, as in R.</summary>
+    /// was loaded has the kept draws only, as in R.
+    /// R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically 1.3 to 1.8 in
+    /// regressions on real data and 1.15 in binary classification. No value separates good fits from bad ones. Worry if the
+    /// predictions, or their error out of sample, change from seed to seed; then use more chains or draws.</summary>
     /// <param name="training">The data the model was fitted to (a model does not keep them), to check f(x) at training rows; null not to.</param>
     /// <param name="options">The rows, thresholds and Geweke fractions; null for R's defaults.</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>

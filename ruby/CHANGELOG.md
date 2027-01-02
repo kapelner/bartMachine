@@ -9,6 +9,10 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
   posterior draws of a row, for `predict`, `bart_predict_for_test_data` and `k_fold_cv`, whose errors are then those of these predictions. Use the median for a
   model of log(y) with heteroskedastic noise, of which a few extreme draws can make the mean far too large: `unreliable_means` of the results counts the rows where they
   do, and with `verbose: true` R's warning says so.
+- `bart_machine_bcf` takes missing values of the covariates, as R's `bart_machine_bcf()`: with `impute: true` (the default) each covariate that has some is predicted from the other covariates, never from the
+  treatment or the response, by a model of its own, also in new data.
+- A covariate of numbers may have the name of a column that the model adds (`time`, `num_previous`, `time_since`, `treatment`, `propensity_score`, or `propensity` of `bart_machine_bcf`): it is called
+  `x_<name>` in the trees, with a warning (`Kernel#warn`); the data, also new data, keep the name.
 - Models built in the background, as in R: `wait: false` of all the functions that build a model (`bart_machine` and its relatives, `bart_machine_cv`, and those for causal effects, survival,
   competing risks, recurrent events, hurdle models and counts) returns a `BartMachineBuild` at once. Its `bart_machine_progress` tells how far it is, with the convergence of the chains and the
   sampling error of the mean prediction so far, `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` returns the model.

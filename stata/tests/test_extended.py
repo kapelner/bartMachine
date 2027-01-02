@@ -358,12 +358,31 @@ def test_causal_forests_are_rs(stata, name, tmp_path):
     assert "    g_z" in result.shown.split("\n")
 
 
+def test_causal_forests_impute_missing_covariates(stata, tmp_path):
+    holes = {**DATA, "x1": [None if i % 7 == 0 else v for i, v in enumerate(DATA["x1"])], "g": ["" if i % 9 == 0 else v for i, v in enumerate(DATA["g"])]}
+    stata.set_data(holes)  # with given scores: the last bits of estimated ones differ between the fit and its observations as new data
+    fitted = stata.ok("bcf", depvar="y", secondvar="treatment", indepvars="x1 x2 g", factorvars="g", options=f"num_effect_trees(5) propensity(score) {OPTIONS} generate(t)", m_results="__res")
+    missing = [sum(v in (None, "") for v in holes[name]) for name in ("x1", "g")]
+    assert fitted.macros["n"] == str(N) and f"missing values imputed: {missing[0]} of x1, {missing[1]} of g" in summary(stata, "bartmachine")
+    assert all(abs(a - b) < 1e-10 for a, b in zip(predicted(stata, "bartmachine", "cate propensity(score)"), stata.column("t_cate_mean")))  # an effect at every observation
+    checked = stata.ok("check_causal_assumptions", model="bartmachine", options="k_folds(2) seed(1) noplot nolog", clevel="95")
+    assert checked.macros["n"] == str(N)
+    stata.ok("save", model="bartmachine", file=str(tmp_path / "m.bart"), options="")
+    stata.ok("use", file=str(tmp_path / "m.bart"), options="name(loaded)", m_results="__res")
+    refused = stata.call("predict", newvars="p", model="loaded", options="cate propensity(score)", clevel="95")
+    assert refused.rc == 198 and "no models to impute" in refused.error
+    stata.set_data({name: values[:5] for name, values in DATA.items()})
+    assert predicted(stata, "loaded", "cate propensity(score)") == predicted(stata, "bartmachine", "cate propensity(score)")
+    stata.set_data({**{name: values[:2] for name, values in DATA.items()}, "x2": [None, 0.5]})
+    refused = stata.call("predict", newvars="p", model="bartmachine", options="cate propensity(score)", clevel="95")
+    assert refused.rc == 198 and '"x2" has missing values here and had none' in refused.error
+
+
 def test_refusals_of_causal_forests(stata):
-    stata.set_data({**DATA, "one": [1.0] * N, "hole": [None, *DATA["x1"][1:]], "propensity": DATA["x1"]})
+    stata.set_data({**DATA, "one": [1.0] * N, "hole": [None, *DATA["x1"][1:]]})
     common = dict(depvar="y", factorvars="g", m_results="__res")
     assert "both values" in stata.call("bcf", secondvar="one", indepvars="x1 x2 g", options=OPTIONS, **common).error
-    assert stata.call("bcf", secondvar="treatment", indepvars="hole x2 g", options=OPTIONS, **common).rc == 416
-    assert stata.call("bcf", secondvar="treatment", indepvars="propensity x2 g", options=OPTIONS, **common).rc == 198
+    assert stata.call("bcf", secondvar="treatment", indepvars="hole x2 g", options=f"noimpute {OPTIONS}", **common).rc == 198
     assert stata.call("bcf", secondvar="treatment", indepvars="x1 x2 g", options=f"overlap_rule(max) {OPTIONS}", **common).rc == 198
     # the engine's defaults of this model, R's, and not those of a plain one
     result = stata.ok("bcf", secondvar="treatment", indepvars="x1 x2 g", options="propensity(score) num_burn_in(5) num_samples(10) num_chains(1) seed(1) nolog", **common)

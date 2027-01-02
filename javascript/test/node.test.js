@@ -15,6 +15,7 @@ import { logLinearSuite } from "./log_linear.js";
 import { backgroundSuite } from "./background.js";
 import { backgroundKindsSuite } from "./background_kinds.js";
 import { modelChecksSuite } from "./model_checks.js";
+import { addedColumnsSuite } from "./added_columns.js";
 
 suite("node", bart, { threaded: true });
 plotSuite("node", bart, { files: true });
@@ -32,3 +33,4 @@ logLinearSuite("node", bart);
 backgroundSuite("node", bart);
 backgroundKindsSuite("node", bart);
 modelChecksSuite("node", bart, { threaded: true });
+addedColumnsSuite("node", bart, { threaded: true });

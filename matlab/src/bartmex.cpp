@@ -641,6 +641,7 @@ bart::BcfFitOptions bcf_options_of(const bart::FitOptions& base, const mxArray* 
   if (const mxArray* v = field(given, "overlap_cut")) o.overlap_cut = scalar_of(v);
   if (const mxArray* v = field(given, "exclude_flagged")) o.exclude_flagged = scalar_of(v) != 0;
   if (const mxArray* v = field(given, "conf_level")) o.conf_level = scalar_of(v);
+  if (const mxArray* v = field(given, "impute")) o.impute = scalar_of(v) != 0;
   return o;
 }
 
@@ -850,6 +851,16 @@ std::string new_data_warning(const mxArray* number, const bart::Table& data) {
     return b->second.new_data_warning(data);
   }
   return model_of(number).new_data_warning(data);
+}
+
+// The warning about covariates with the name of a column that the model adds, which only some classes of models have
+std::string fit_warning(const mxArray* number) {
+  const double id = scalar_of(number);
+  if (const auto w = wrappers().find(id); w != wrappers().end()) {
+    return w->second.fit_warning();
+  }
+  const auto b = causal_forests().find(id);
+  return b != causal_forests().end() ? b->second.fit_warning() : std::string();
 }
 
 // ---- The checks of models (bart_model_checks.hpp)
@@ -1378,6 +1389,9 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     arguments(5);
     const Problem p(in[1], in[2], in[3]);
     out[0] = text(bart::fit_messages(p.data.table, p.call.options, text_of(in[4]), scalar_of(in[5]) != 0));
+  } else if (command == "fit_warning") {  // (model of any class): the warning to give after fitting, or an empty text
+    arguments(1);
+    out[0] = text(fit_warning(in[1]));
   } else if (command == "new_data_warning") {  // (model of any class, new data): R's warning, or an empty text
     arguments(2);
     const Data data(in[2]);
