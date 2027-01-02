@@ -378,7 +378,7 @@ let model = Options::new().num_chains(1).num_trees(20).num_samples(200).seed(1).
 // each fold of the training data is predicted by a model of the others
 let calibration = model.check_calibration(&table, &CalibrationOptions::new().k_folds(3).seed(1))?;
 println!("{calibration}");                                              // the tests; small p-values speak against the calibration
-assert_eq!(calibration.table.test, ["location", "spread", "skewness", "omnibus"]);
+assert_eq!(calibration.table.test, ["location", "spread", "skewness", "omnibus", "coverage"]);
 let coverage = calibration.coverage.as_ref().unwrap();                  // of the prediction intervals of the levels 0.01 to 0.99
 assert_eq!(coverage.level.len(), 99);
 let png = calibration.figure.as_ref().unwrap().png(600, 700, 1.0)?;     // plot(false) in the options: no figure
