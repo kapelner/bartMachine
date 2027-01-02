@@ -70,6 +70,7 @@ type Options struct {
 	// Alpha and Beta are the prior of the trees: a node at depth d is split with probability Alpha (1 + d)^-Beta.
 	Alpha, Beta float64
 	// K says how strongly the leaves are shrunk towards the middle: more for a larger K. NaN, the engine's default: 5 with a Quantile, else 2.
+	// Where k is sampled (SampleK, by default for binary classification), it is only the start of the draws.
 	K float64
 	// Q is the quantile of the prior of the variance of the errors at which its estimate lies, and Nu its degrees of freedom (regression).
 	Q, Nu float64

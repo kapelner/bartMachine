@@ -631,6 +631,10 @@ final class Model
     /**
      * R's bart_machine_convergence_diagnostics() and its print(). Without the training data f(x) is not checked; a model that was loaded has the kept
      * draws only, as in R.
+     * R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically 1.3 to
+     * 1.8 in regressions on real data and 1.15 in binary classification. No value separates good fits from bad ones.
+     * Worry if the predictions, or their error out of sample, change from seed to seed; then use more chains or
+     * draws.
      *
      * @param ?DataTable $training the data the model was fitted to (a model does not keep them), to check f(x) at training rows; null not to
      * @param int $numRows the number of evenly spaced training rows checked (R's num_rows)

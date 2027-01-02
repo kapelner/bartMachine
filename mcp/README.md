@@ -16,16 +16,16 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 | Tool | What it does |
 |---|---|
 | `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. Also censored regression (`censored_column`, `upper_column`), heteroskedastic noise (`heteroskedastic`, with `variance_prior_sd`), errors that are not normal (`nonparametric_errors`, with `error_prior`), a linear part, random intercepts and models of a quantile of y (`quantile`, see below) and of log(y) (`response_transform: "log"`, see below). With `tune: true` the settings are chosen by cross-validation, multiclass, ordinal and heteroskedastic models included |
-| `fit_causal` | Effect of a binary treatment: ATE, ATT and ATC with credible intervals and overlap flags (`bart_machine_causal`), as an S-learner or a Bayesian causal forest (`method: "bcf"`) |
-| `fit_survival` | Discrete-time survival, or competing risks when the event column has several types of event |
+| `fit_causal` | Effect of a binary treatment: ATE, ATT and ATC with credible intervals and overlap flags (`bart_machine_causal`), as an S-learner or a Bayesian causal forest (`method: "bcf"`). `num_flagged` counts the units whose counterfactual is much more uncertain than the factual predictions are |
+| `fit_survival` | Discrete-time survival, or competing risks when the event column has several types of event. The grid is the distinct times, or `num_time_points` quantiles of them (fewer if some coincide) |
 | `fit_recurrent` | Recurrent events: each row's event times (`event_times`, or a `;`-separated column) and end of follow-up |
 | `fit_hurdle` | Two-part model of a non-negative response with many zeros |
 | `fit_count` | Counts, Poisson or negative binomial (`family`), with exposures (`exposure_column`) |
-| `predict` | Predictions for every kind of model: credible or prediction intervals (regression), probabilities or classes, effects at new rows (causal), survival curves, median survival and RMST (survival, and censored regression with `times`), expected events (recurrent), E(y), P(y = 0) and intervals (hurdle, and counts with their exposures in `exposure_column`). Can write a CSV file |
+| `predict` | Predictions for every kind of model: credible or prediction intervals (regression), probabilities or classes, effects at new rows (causal), survival curves, median survival and RMST (survival, and censored regression with `times`), expected events (recurrent), E(y), P(y = 0) and intervals (hurdle, and counts with their exposures in `exposure_column`). Can write the rows' predictions to a CSV file |
 | `hazard_ratio` | Hazard ratio of two groups of rows under a survival or competing-risks model |
 | `summarize_model` | Kind, settings, training fit or estimates, R-hat of f(x) and the sampling error of the mean prediction (`sampling_error`, for two chains or more), and the printed summary as text |
-| `variable_importance` | Inclusion proportions per predictor |
-| `variable_selection` | Permutation-based selection, with three thresholds |
+| `variable_importance` | Inclusion proportions per predictor; those of a factor are per level: add them up |
+| `variable_selection` | Permutation-based selection, with three thresholds. Not selected does not mean unimportant, above all beside a few strong predictors: `importance_test` asks whether a column matters |
 | `importance_test` | Permutation test of whether some predictors (or all, the omnibus test) matter (`cov_importance_test`) |
 | `linearity_test` | Permutation test of whether a linear model misses structure (`linearity_test`) |
 | `check_assumption_homoskedasticity` | Tests of whether the residuals' variance changes with the predictors or the fit: Breusch-Pagan (Koenker), White's special form and a permutation test with BART |
@@ -44,12 +44,19 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 | `cross_validate` | k-fold out-of-sample error; with `response_transform: "log"` that of a model of log(y), on the scale of y; with `quantile` the check loss of a quantile model; with `heteroskedastic` (and `variance_prior_sd`) that of a model of varying noise, and with `log_density` the mean log predictive density too; with `ordered_levels` that of an ordinal model, also with a linear part and random intercepts |
 | `save_model`, `load_model`, `list_models` | Keep models between sessions, by default in the engine's model file, which every language of bartMachine reads |
 
+### Survival curves
+
+`predict` gives a curve, a median and an RMST per row, and for a population (all rows treated, say) `average_survival` and `average_rmst`, the averages over the rows with
+their intervals. The curves are steps: the value at a grid time holds until the next one, so for month 24 take the last grid time up to 24. Only a censored
+regression takes `times`. Hundreds of rows with hundreds of grid times are megabytes: `output_csv_path` puts the curves of the rows in a file, a line per row
+and time, and returns only the averages, medians and RMSTs; `num_time_points` at the fit makes the grid smaller.
+
 ### Checks of a model
 
 There is a tool per check, under R's name, instead of one tool with a `check` argument: each check answers a question of its own for some kinds of models, and takes arguments that the others
 do not have, so an agent finds the right one by its description and cannot give it an argument that means nothing there. They have few of the options of R's functions. `check_calibration`,
 `log_predictive_density`, `check_survival_predictions` and `check_systematic_error_regions` judge a model by 5 folds of its training data, which takes about 5 fits, or by rows given in `data`; a loaded
-model can only be judged by such rows. `check_extrapolation` lists only the rows that are flagged or outside a range.
+model can only be judged by such rows. `convergence_diagnostics` is for regression, binary and ordinal models: for the others, compare fits with different seeds. `check_extrapolation` lists only the rows that are flagged or outside a range.
 
 ### Quantile models
 

@@ -141,6 +141,10 @@ classdef ExtendedModel < bartmachine.CheckedModel
             %BARTMACHINEGETSDPOSTERIOR R's bart_machine_get_sd_posterior(): the posterior draws of the standard deviation of the noise at the rows of X,
             %   rows x NumSamples, of a model with 'Heteroskedastic', true. R's sd_hat is their mean over the draws, the sd_mean of predict.
             %   'NumThreads', 'Verbose' as in predict.
+            %
+            %   This is the noise of such a model. The sigsq of its summary is not: it is
+            %   a constant, the squared range of the responses, so it can be far above
+            %   their variance.
             if ~obj.Heteroskedastic, bartmachine.internal.fail('This model was not built with ''Heteroskedastic'', true.'); end
             r = obj.predict(X, 'KeepDraws', true, varargin{:});
             draws = r.sd_draws;
@@ -151,6 +155,9 @@ classdef ExtendedModel < bartmachine.CheckedModel
             %   d = BARTMACHINECONVERGENCEDIAGNOSTICS(model, X), where X is the training data, has the options of
             %   bartmachine.BartModel/bartMachineConvergenceDiagnostics. f(x) is that of the whole model, with the linear part and the random intercepts, unlike that of
             %   treeModel: the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y), where Results.log_response is 1.
+            %
+            %   The sigsq of a heteroskedastic model is a constant, so it has no R-hat
+            %   (not a number); look at that of f(x).
             [columns, count, rows, call] = bartmachine.internal.diagnosticsCall(varargin, []);
             results = bartmachine.internal.bartmex('xconvergence_diagnostics', obj.Id, columns, count, rows, double(call.RhatThreshold), ...
                                                    double(call.GewekeFrac1), double(call.GewekeFrac2), double(call.GewekeZThreshold), call.NumThreads);

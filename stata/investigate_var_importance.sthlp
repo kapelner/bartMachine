@@ -61,6 +61,10 @@ the columns class# are those of the forest of each class (# is its number in {cm
 {pstd}
 After {helpb bart_machine:bart_machine, ordinal} the models are ordinal too, with the linear covariates and the random intercepts of the model, which are not among the features.
 
+{pstd}
+The proportions say how the trees use the predictors, not whether a predictor matters: a factor has a proportion per level (add them up for the column), and strong predictors take splits from the others. To ask whether a column matters, use {helpb cov_importance_test}.
+
+
 {title:Examples}
 
 {pstd}

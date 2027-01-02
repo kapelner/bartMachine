@@ -521,6 +521,11 @@ class BartMachine(ModelChecks):
     ) -> ConvergenceDiagnostics:
         """R's ``bart_machine_convergence_diagnostics()``, with R's defaults; ``print()`` of the result is R's text.
 
+        R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically
+        1.3 to 1.8 in regressions on real data and 1.15 in binary classification. No value separates good fits
+        from bad ones. Worry if the predictions, or their error out of sample, change from seed to seed; then
+        use more chains or draws.
+
         :param X: the training data, needed to check f(x) at its rows (a model does not keep them); without it f(x) is not checked.
         :param num_rows: so many evenly spaced rows of X to check (R's default 50, and 0 without X).
         :param rows: the row numbers to check instead, from 0 (as in the results; the printed text numbers them from 1, as R's)."""
@@ -939,7 +944,7 @@ def _numbers(x: Any, name: str) -> Floats:
 @dataclass(frozen=True)
 class CrossValidation:
     points: list[dict[str, float]]  #: the combinations of hyperparameters
-    #: rows x points: the predictions of models that did not see the row; ordinal: rows x levels x points, the probabilities of the levels (R's ``phat``)
+    #: rows x points: the predictions of models that did not see the row (of two classes: the probability of ``confusion_labels[0]``, by default the second in sorted order); ordinal: rows x levels x points, the probabilities of the levels (R's ``phat``)
     predictions: Floats
     folds: Ints  #: the fold of every row, from 0
     #: per point, by R's names: ``L1_err``, ``L2_err``, ``rmse``, ``PseudoRsq`` or, for classification, ``misclassification_error`` (rounded to 3
@@ -977,7 +982,7 @@ def k_fold_cv(
     """Out-of-fold predictions and their errors for every combination of values of hyperparameters (R's ``k_fold_cv()`` at each). As in R, the models
     of the folds of a regression have one chain unless ``num_chains`` is given. :func:`bart_machine_cv` also builds the model with the best setting.
 
-    :param grid: lists of values for any of ``k``, ``q``, ``nu``, ``alpha`` and ``num_trees``, whose every combination is a point (the first
+    :param grid: None: one point, the options as they are. Or lists of values for any of ``k``, ``q``, ``nu``, ``alpha`` and ``num_trees``, whose every combination is a point (the first
         name varies slowest), or a list of points, each a dict of such values (e.g. to pair ``nu`` and ``q``, as R's ``nu_q_cvs``); the others are as
         in the options.
     :param folds_vec: the fold, 0, ..., ``k_folds`` - 1, of every row; by default at random.
@@ -1305,6 +1310,10 @@ def cov_importance_test(
     the fits are the in-sample ranked probability scores, small for a good fit, the options may also be those of :func:`bart_machine_ordinal`, and the covariates
     also the linear ones and the column of the random intercepts.
 
+    This is the test for whether a column matters given the others; a factor is permuted as a whole. The
+    p-value does not say how much it matters: for that, compare the error out of sample (``k_fold_cv``) with
+    and without the column.
+
     :param stop_alpha: R's ``stop_alpha``: stop early once so many permutations fit at least as well that the p-value cannot fall below it
         (the sequential p-value of Besag and Clifford 1991); ``permuted_fits`` is shorter then. None: all permutations."""
     from ._extended import ordinal_problem
@@ -1437,6 +1446,11 @@ def var_selection_by_permute(
     classification 40-65%, where the local rule found 60-90%. The error rates kept to ``alpha`` in every setting. This is a property of the
     procedures, not of their implementation (run with the models of the R package dbarts they found the same): the global rules guard against any
     false selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter.
+
+    Not selected does not mean unimportant. The proportions sum to 1, so a few strong features, which take
+    most of the splits, push the others below their own proportions under permuted responses, however much
+    they matter; and every level of a factor is judged by itself. To ask whether a column matters, use
+    ``cov_importance_test``.
     :func:`var_selection_by_permute_cv` chooses the rule by cross-validation.
 
     As in R, the models have one chain for a regression and one per thread for a classification, whatever ``num_chains`` says, at most 250
@@ -1568,6 +1582,10 @@ def investigate_var_importance(
 ) -> VarImportance:
     """How much of the splits each feature gets, in several models of the data (R: ``investigate_var_importance``). An ordinal response (an ordered pandas
     categorical, or any labels with ``levels``) takes the options of :func:`bart_machine_ordinal` too; its linear covariates and random intercepts are no features.
+
+    The proportions say how the trees use the features, not whether a feature matters: a factor has a
+    proportion per level (add them up for the column), and strong features take splits from the others. To ask
+    whether a column matters, use ``cov_importance_test``.
 
     :param type: ``"splits"``, or ``"trees"`` to count the trees that use a feature.
     :param options: as in :func:`bart_machine`, but ``num_trees`` is 20 by default here: few trees make the features compete for the splits."""

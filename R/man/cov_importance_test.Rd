@@ -74,6 +74,10 @@ The models built on permuted data have all the settings of \code{bart_machine}, 
 For an ordinal model, \code{covariates} can also name \code{linear_covariates} and the column of the \code{random_intercepts}. The rows of the latter are permuted as
 those of a covariate, which tests whether the groups matter given the other covariates. Without \code{covariates} the response is permuted against
 everything, the groups included.
+
+This is the test for whether a column matters given the others. The \eqn{p}-value does not say how much it matters: for that, compare the error of
+\code{\link{k_fold_cv}} with and without the column. \code{\link{var_selection_by_permute}} asks another question, and can leave out a column whose
+test rejects.
 }
 \note{
 This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
@@ -110,7 +114,7 @@ Permutations Are Randomly Drawn. Statistical Applications in Genetics and Molecu
 \doi{10.2202/1544-6115.1585}
 }
 \seealso{
-\code{\link{bartMachine_multiclass}}
+\code{\link{var_selection_by_permute}}, \code{\link{investigate_var_importance}}, \code{\link{bartMachine_multiclass}}
 }
 \author{
 Adam Kapelner

@@ -48,6 +48,9 @@ After {helpb bart_machine} with {opt nonparametric_errors}, {cmd:get_sigsqs} wri
 {cmd:get_error_density()}: a row per point with {cmd:grid}, {cmd:density} (the posterior mean, which is the predictive density of an error), {cmd:ci_lower_bd} and {cmd:ci_upper_bd}. With
 {opt draws} it writes a row per posterior draw: {cmd:num_clusters}, the number of clusters of the observations, {cmd:concentration}, and the density at every point, {cmd:density1}, {cmd:density2}, ...
 
+{pstd}
+After {helpb bart_machine} with {opt heteroskedastic}, {cmd:e(sigsq_mean)} and the sigsq of the summary are not the variance of the noise but a constant, the squared range of the response, which can be far above its variance. {cmd:predict} with {opt sd} gives the noise of every record.
+
 
 {title:Examples}
 

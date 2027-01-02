@@ -59,7 +59,7 @@ An object of class ``bartMachine_convergence'', a list with
     trees drawn from the prior, ``regression'' or ``classification'' and the scale of \eqn{f(x_i)}.}
   \item{censored}{Whether the response is censored: such a model has no held-out error to compare settings by.}
   \item{k_fold_cv}{Whether \code{\link{k_fold_cv}} supports such a model. It does not with \code{linear_covariates},
-    \code{random_intercepts}, \code{heteroskedastic = TRUE} or a censored response, unless the response is ordinal.}
+    \code{random_intercepts}, \code{nonparametric_errors = TRUE} or a censored response, unless the response is ordinal.}
 It is printed by its \code{print} method.
 }
 \description{
@@ -91,7 +91,7 @@ bulk and tail ESS of at least 100 per chain (400 for 4 chains) is the usual targ
 
 The quantities:
 \describe{
-  \item{\code{sigsq}}{The draws of \eqn{\sigma^2} (regression only).}
+  \item{\code{sigsq}}{The draws of \eqn{\sigma^2} (regression only). They are a constant for a model with \code{heteroskedastic = TRUE} (see \code{\link{get_sigsqs}}), so its values are \code{NA}: look at \eqn{f(x)}.}
   \item{\code{k}}{The draws of \code{k}, if the model was built with \code{sample_k = TRUE}.}
   \item{\code{num_leaves}}{The total number of leaves over the \code{num_trees} trees at each Gibbs sweep, a
     summary of the size of the sum of trees.}
@@ -132,6 +132,14 @@ with little noise gained much. The coverage of 95\% prediction intervals fell fr
 So a large \eqn{\hat{R}}{R-hat}, of \eqn{\sigma^2} above all, is no reason by itself to lengthen the burn-in. Look at the
 \eqn{\hat{R}}{R-hat} of \eqn{f(x)}, and compare settings by their error on held-out data (\code{\link{k_fold_cv}}, or \code{new_data} and
 \code{new_y} of \code{\link{summary.bartMachine}}).
+
+Which values are usual, and when to worry: in the package's calibration study (\code{calibration/REPORT.md}; 4 chains of the default lengths) the
+largest \eqn{\hat{R}}{R-hat} of a fit, over \eqn{\sigma^2}, the number of leaves and \eqn{f(x)}, was 1.8 and 1.3 in the median over two collections of
+regression data sets and 1.15 for binary classification, and no regression fit was at 1.01 or below in all. No value separates good fits from bad
+ones; rules that stop at a value did not predict better (\code{calibration/auto_burn_in}), and comparing chains from two kinds of starts did not help
+(\code{calibration/two_starts}). Worry if the predictions you report, or the held-out error, change noticeably with the \code{seed}. Then use more
+chains (\code{num_chains = 8}; see ``Number of chains'' in \code{\link{bartMachine}}) or more draws, and a longer burn-in only if the held-out error
+falls, as it does on some data with little noise.
 
 Caveat: by default (\code{dispersed_starts = FALSE} in \code{\link{bartMachine}}) every chain starts from the same
 state, \code{num_trees} stumps with leaves at zero (only \eqn{\sigma^2} starts from a draw from its prior). Chains

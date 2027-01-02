@@ -107,6 +107,10 @@ The commands have the names of R's functions, without a prefix; the one that fit
 | `bart_machine_aft_survival, times()` | survival curves of a censored model (R's `bart_machine_aft_survival()`) |
 | `bart_machine_hazard_ratio, over(varname)` | the hazard ratio of two sets of observations after `bart_machine_survival` and `bart_machine_competing_risks` (R's `bart_machine_hazard_ratio()`) |
 
+A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
+predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+
 The guide is the help file, `help bartmachine` ([bartmachine.sthlp](bartmachine.sthlp)): the commands, a worked regression with
 intervals and checks of convergence, classification, missing values, importance and selection, cross-validation, partial dependence, saving and
 sharing models, and how to cite. Every command has its help, some a topic with others (the overview links them all): Stata installs at most 100 files of a package; that of `bart_machine` has the options of the models. [bartmachine_example.do](bartmachine_example.do) runs every

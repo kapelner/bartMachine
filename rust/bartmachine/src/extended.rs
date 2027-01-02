@@ -562,6 +562,8 @@ impl ExtendedModel {
 
     /// R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise at the rows of `data`, which only a model with
     /// `heteroskedastic` noise has: a row per row of the data and a column per draw. R's `sd_hat` is the mean over the draws.
+    /// This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the
+    /// responses, so it can be far above their variance.
     pub fn bart_machine_get_sd_posterior(&self, data: &Table<'_>) -> Result<Matrix<f64>> {
         if !self.is_heteroskedastic() {
             return invalid("This model was not built with heteroskedastic = true.");

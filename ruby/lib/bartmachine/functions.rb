@@ -245,6 +245,9 @@ module BartMachine
     # An ordinal response is one given with its `levels` among the options, from the lowest to the highest; `ordinal_link`, `linear_covariates` and `random_intercepts` of
     # {bart_machine_ordinal} can then be given too. The fits are then the in-sample ranked probability scores,
     # small for a good fit, and the covariates can also be linear ones and the column of the random intercepts.
+    # This is the test for whether a column matters given the others; a factor is permuted as a whole. The p-value
+    # does not say how much it matters: for that, compare the error out of sample (`k_fold_cv`) with and without the
+    # column.
     #
     # @param covariates [Array, String, Symbol, Integer, nil] the columns to test: names or numbers from 0
     # @param stop_alpha [Float, nil] R's stop_alpha: stop early once so many permutations fit at least as well that the p-value cannot fall below it
@@ -335,6 +338,9 @@ module BartMachine
     # An ordinal response is one given with its `levels` in `options`, from the lowest to the highest, where `ordinal_link`, `linear_covariates` and `random_intercepts` of
     # {bart_machine_ordinal} can then be too. The selection is among the features of the trees (linear covariates and random intercepts are in every model), and as in R the
     # models have one chain per thread then, so the result depends on num_threads.
+    # Not selected does not mean unimportant. The proportions sum to 1, so a few strong features, which take most of
+    # the splits, push the others below their own proportions under permuted responses, however much they matter; and
+    # every level of a factor is judged by itself. To ask whether a column matters, use `cov_importance_test`.
     #
     # @param num_replicates [Integer] models whose shares of the splits are averaged
     # @param num_trees [Integer] few trees make the features compete
@@ -360,6 +366,9 @@ module BartMachine
     #
     # An ordinal response is one given with its `levels` among the options, from the lowest to the highest; `ordinal_link`, `linear_covariates` and `random_intercepts` of
     # {bart_machine_ordinal} can then be given too. Linear covariates and random intercepts are no features.
+    # The proportions say how the trees use the features, not whether a feature matters: a factor has a proportion per
+    # level (add them up for the column), and strong features take splits from the others. To ask whether a column
+    # matters, use `cov_importance_test`.
     #
     # @param num_trees [Integer] few trees make the features compete for the splits
     # @param type [String, Symbol] "splits", or "trees" to count the trees that use a feature and not its splits

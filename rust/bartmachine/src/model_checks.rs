@@ -1050,6 +1050,10 @@ macro_rules! methods {
             /// R's `check_calibration()`: whether the predicted distributions (or the probabilities of classes) are those of the responses, by tests, a histogram or
             /// bins, and the coverage of prediction intervals. `training`: the data the model was fitted to, which are predicted by cross-validation; `None` is
             /// possible where the options have new data, which a loaded model needs. Not for quantile, survival and causal models.
+            /// A check that is passed is an average over the records: prediction intervals that are too wide for
+            /// small predictions and too narrow for large ones can pass it. If the noise may grow with the
+            /// prediction, also compute the coverage on held-out records by the size of the prediction (by quarters
+            /// of the predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
             pub fn check_calibration<'t>(&self, training: impl Into<Option<&'t Table<'t>>>, options: &CalibrationOptions<'_>) -> Result<CalibrationCheck> {
                 calibration(self, training.into(), options)
             }

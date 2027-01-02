@@ -982,6 +982,10 @@ func checkExtrapolation(ctx context.Context, m checkedModel, training, newData *
 // CheckCalibration is R's check_calibration(): whether the predicted distributions (or the probabilities of classes) are those of the responses, by
 // tests, a histogram or bins, and the coverage of prediction intervals. training are the data the model was fitted to, which are predicted by cross-validation; it may be nil
 // where the options have new data, and a model from a file needs these. nil options are R's defaults. Not for quantile, survival and causal models.
+// A check that is passed is an average over the records: prediction intervals that are too wide for small predictions
+// and too narrow for large ones can pass it. If the noise may grow with the prediction, also compute the coverage on
+// held-out records by the size of the prediction (by quarters of the predictions, say), or fit a heteroskedastic
+// model, whose intervals follow the noise.
 func (m *Model) CheckCalibration(ctx context.Context, training *Table, opts *CalibrationOptions) (*CalibrationCheck, error) {
 	return checkCalibration(ctx, m, training, opts)
 }

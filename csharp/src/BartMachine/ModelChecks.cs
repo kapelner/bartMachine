@@ -6,7 +6,11 @@ public static unsafe class ModelChecks
 {
     /// <summary>R's <c>check_calibration()</c>: whether the predictive distributions fit the responses of rows that the model did not see: the folds of the training data, or new data. For numbers it tests
     /// the probability integral transform and gives the coverage of the prediction intervals, for classes it compares the predicted probabilities with the shares observed. Of regressions, classifications,
-    /// ordinal, multiclass, count and hurdle models, not of quantiles.</summary>
+    /// ordinal, multiclass, count and hurdle models, not of quantiles.
+    /// A check that is passed is an average over the records: prediction intervals that are too wide for small predictions and
+    /// too narrow for large ones can pass it. If the noise may grow with the prediction, also compute the coverage on held-out
+    /// records by the size of the prediction (by quarters of the predictions, say), or fit a heteroskedastic model, whose
+    /// intervals follow the noise.</summary>
     /// <param name="model">The model.</param>
     /// <param name="training">The data the model was fitted to, as for the fit; null is possible with new data, as for a loaded model.</param>
     /// <param name="options"><see cref="CheckOptions.NewData"/>, <see cref="CheckOptions.NewY"/>, <see cref="CheckOptions.NewExposure"/>, <see cref="CheckOptions.NewYUpper"/>, <see cref="CheckOptions.KFolds"/>, <see cref="CheckOptions.FoldsVec"/>, <see cref="CheckOptions.NumBins"/>, <see cref="CheckOptions.ConfLevel"/>, <see cref="CheckOptions.Seed"/>, <see cref="CheckOptions.Plot"/>; null: R's defaults.</param>
