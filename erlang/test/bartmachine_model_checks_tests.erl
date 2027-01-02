@@ -412,7 +412,7 @@ refusals_test_() ->
                     {Model, #{folds_vec => [1, 2]}, "folds_vec must have the fold of each of the 80 training rows"},
                     {Model, #{conf_level => 1}, "conf_level"},
                     {Model, #{num_bins => 1}, "num_bins"},
-                    {Model, #{num_groups => 1}, "there is no option num_groups"},
+                    {Model, #{num_draws => 1}, "there is no option num_draws"},
                     {Model, #{verbose => 1}, "verbose must be true or false"},
                     {Of(log), New#{new_y => [0 || _ <- Y]}, "new_y must be positive: the model is one of log(y)."},
                     {Of(poisson), New#{new_y => [0.5 || _ <- Y]}, "new_y must have whole numbers: the model is of counts."},

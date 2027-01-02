@@ -649,6 +649,8 @@ CalibrationCheck {
     histogram: Option<CalibrationHistogram>,
     /// Without classes only
     coverage: Option<CalibrationCoverage>,
+    /// Without classes only: the coverage of the intervals of one level (the option `coverage_level`) by the size of the prediction
+    coverage_by_prediction: Option<CoverageByPrediction>,
     /// The fold of every training row, from 1 as in R; empty with new data
     folds: Vec<usize>,
 } => figure: Figure;

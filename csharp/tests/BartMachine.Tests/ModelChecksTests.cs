@@ -181,7 +181,7 @@ public class ModelChecksTests
         }
         if (c.Pit != null)
         {
-            Assert.Equal(["table", "histogram", "coverage"], c.TableNames);
+            Assert.Equal(["table", "histogram", "coverage", "coverage_by_prediction"], c.TableNames);
             Assert.Equal(["location", "spread", "skewness", "omnibus", "coverage"], c.Table.Texts("test"));
             Same(at + ".pit", c.Pit);
             SameColumns(at, c.Histogram!, "density");
@@ -505,7 +505,7 @@ public class ModelChecksTests
         Calibration("new_y has levels the model was not trained on: highest.", "ordinal", back with { NewY = unknown });
         Calibration("an array of labels", "class", back);
         Calibration("an array of numbers", "regression", back with { NewY = unknown });
-        Calibration("CheckCalibration() has no NumGroups", "regression", Seeded with { NumGroups = 2 });
+        Calibration("CheckCalibration() has no NumDraws", "regression", Seeded with { NumDraws = 2 });
         Refused("LogPredictiveDensity() has no Plot", () => Model("regression").LogPredictiveDensity(Data, Seeded));
         Refused("Predictions must be \"in_sample\" or \"out_of_fold\"", () => Model("regression").CheckPosteriorPredictive(Data, Seeded with { Predictions = "folds" }));
     }

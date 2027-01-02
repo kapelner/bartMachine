@@ -97,7 +97,7 @@ pub use held_out::HeldOutSummary;
 pub use matrix::{mean, reduce, Matrix, Over};
 pub use model::{predict_bart_machine_arr, Convergence, CountType, Interval, Model, PartialDependence, TestPredictions, TrainingColumn};
 pub use model_checks::{
-    CalibrationBins, CalibrationCheck, CalibrationCoverage, CalibrationHistogram, CalibrationOptions, CalibrationTests, CausalAssumptionsCheck, CausalAssumptionsFigures,
+    CalibrationBins, CalibrationCheck, CalibrationCoverage, CalibrationHistogram, CalibrationOptions, CalibrationTests, CausalAssumptionsCheck, CausalAssumptionsFigures, CoverageByPrediction,
     CausalAssumptionsOptions, CausalBalance, CausalBenchmarks, CausalOverlap, CausalSensitivity, CheckProgress, CheckedPropensity, ErrorRegionsTable, Estimand,
     ExtrapolationCheck, ExtrapolationOptions, ExtrapolationTable, LogDensityTable, LogPredictiveDensity, LogPredictiveDensityOptions, PosteriorPredictiveCheck,
     PosteriorPredictiveOptions, PosteriorPredictiveTable, Predictions, RiskGroups, Statistic, SurvivalBrier, SurvivalCurves, SurvivalPredictionsCheck,

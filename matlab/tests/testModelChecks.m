@@ -256,10 +256,10 @@ d = data();
 o = [{'NumBins', 5, 'FoldsVec', folds()}, quiet()];
 check = checkCalibration(model('regression'), d.X, o{:});
 sameCalibration('given_folds', check);
-o = [{'NumBins', 5, 'NumGroups', 3, 'CoverageLevel', 0.8, 'KFolds', 3}, quiet()];
-sameCalibration('given_groups', checkCalibration(model('regression'), d.X, o{:}));
 one = checkCalibration(model('regression'), d.X, o{:}, 'NumThreads', 1);
 assert(isequaln(one.Raw, check.Raw));
+o = [{'NumBins', 5, 'NumGroups', 3, 'CoverageLevel', 0.8, 'KFolds', 3}, quiet()];
+sameCalibration('given_groups', checkCalibration(model('regression'), d.X, o{:}));
 end
 
 % ---- posterior predictive

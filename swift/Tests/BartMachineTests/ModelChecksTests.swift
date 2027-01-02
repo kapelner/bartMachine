@@ -215,7 +215,7 @@ final class ModelChecksTests: XCTestCase {
         XCTAssertTrue(try table.numbers("n").allSatisfy { $0 == Double(d.rowCount) })
         if d.want[at + ".folds"] == nil { XCTAssertNil(c.folds) } else { same(at + ".folds", c.folds?.map { Double($0) }) }
         if let pit = c.pit {
-            XCTAssertEqual(c.tableNames, ["table", "histogram", "coverage"])
+            XCTAssertEqual(c.tableNames, ["table", "histogram", "coverage", "coverage_by_prediction"])
             XCTAssertEqual(try table.texts("test"), ["location", "spread", "skewness", "omnibus", "coverage"])
             same(at + ".pit", pit)
             let histogram = try XCTUnwrap(c.histogram), coverage = try XCTUnwrap(c.coverage), bins = histogram.rowCount

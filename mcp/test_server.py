@@ -185,7 +185,7 @@ PLOTS = {
     "partial_dependence": (dict(predictor="x1"), (800, 600)),
     "linearity_test": (dict(data=regression, response="y", predictors=["x1", "x2"], num_permutations=5), (800, 600)),
     "check_assumption_homoskedasticity": (dict(tests=["breusch_pagan"]), (800, 600)),
-    "check_calibration": (dict(k_folds=3), (800, 600)),
+    "check_calibration": (dict(k_folds=3), (800, 690)),
     "check_posterior_predictive": (dict(statistics=["variance", "min", "max"]), (800, 690)),
     "check_systematic_error_regions": (dict(k_folds=3), (800, 600)),
     "check_extrapolation": (dict(data=regression[:5]), (800, 600)),

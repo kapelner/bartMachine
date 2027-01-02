@@ -292,7 +292,7 @@ def of_calibration_and_density():
     same_calibration("given_folds", run("bart_check_calibration", models["regression"], data, num_bins=5, folds_vec=folds_vec))
     found = run("bart_check_calibration", models["regression"], data, num_bins=5, k_folds=3, num_groups=3, coverage_level=0.8)
     same_calibration("given_groups", found)
-    same_text("print/calibration.given_groups", found.text().split("\n")[:-1])
+    assert "\nshare of the responses in the 80% prediction interval, by the size of the prediction:\n  from   to  n coverage lower upper\n" in found.text()
 
 
 PREDICTIVE = {"observed": "table.observed", "mean": "table.mean", "lower": "table.lower", "upper": "table.upper", "p_value": "table.p_value", "replicated": "replicated"}

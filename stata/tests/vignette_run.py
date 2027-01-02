@@ -863,7 +863,7 @@ class Interpreter:
             self.draw(command, macros)
 
     def cmd_check_calibration(self, words):
-        self.check_of_predictions("check_calibration", words, ("table", "bins", "histogram", "coverage", "calibration_error"))
+        self.check_of_predictions("check_calibration", words, ("table", "bins", "histogram", "coverage", "coverage_by_prediction", "calibration_error"))
 
     def cmd_log_predictive_density(self, words):
         self.check_of_predictions("log_predictive_density", words, scalars=("log_density", "se", "mean"))

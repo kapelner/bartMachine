@@ -222,7 +222,7 @@ class ModelChecksTest {
             assertNull(c.folds());
         }
         if (c.pit() != null) {
-            assertEquals(List.of("table", "histogram", "coverage"), c.tableNames());
+            assertEquals(List.of("table", "histogram", "coverage", "coverage_by_prediction"), c.tableNames());
             assertEquals(List.of("location", "spread", "skewness", "omnibus", "coverage"), c.table().texts("test"));
             same(at + ".pit", c.pit());
             sameColumns(at, c.histogram(), "density", "density");
@@ -578,7 +578,7 @@ class ModelChecksTest {
         refusedCalibration("new_y has levels the model was not trained on: highest.", "ordinal", seeded().newData(data).newY(unknown));
         refusedCalibration("an array of labels", "class", seeded().newData(data).newY(back));
         refusedCalibration("an array of numbers", "regression", seeded().newData(data).newY(unknown));
-        refusedCalibration("checkCalibration() has no num_groups", "regression", seeded().numGroups(2));
+        refusedCalibration("checkCalibration() has no num_draws", "regression", seeded().numDraws(2));
         refusedCalibration("checkCalibration() has no predictions", "regression", seeded().predictions("in_sample"));
         refused("predictions must be \"in_sample\" or \"out_of_fold\"", () -> CheckOptions.builder().predictions("folds"));
     }

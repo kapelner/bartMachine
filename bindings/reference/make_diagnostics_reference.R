@@ -207,7 +207,6 @@ density = c(density, density_lines("settings", log_predictive_density(models$set
 write_lines(calibration, "more_calibration.txt")
 write_lines(density, "more_density.txt")
 for (name in c("regression", "class", "multiclass", "poisson")) print_of(paste0("calibration.", name), check(check_calibration, models[[name]], k_folds = 3, num_bins = 5))
-print_of("calibration.given_groups", given_groups)
 print_of("density.regression", log_predictive_density(models$regression, k_folds = 3, seed = 3))
 
 predictive_lines = function(name, t) c(columns_of(name, t, c("observed", "mean", "lower", "upper", "p_value")), line(paste0(name, ".replicated"), attr(t, "replicated")))

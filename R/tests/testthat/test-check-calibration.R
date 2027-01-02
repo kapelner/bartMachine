@@ -160,7 +160,7 @@ test_that("count and hurdle models are checked with randomized PITs", {
 	t = check_cal(hurdle)
 	expect_gt(p_of(t, "omnibus"), 0.005)
 	expect_true(all(attr(t, "pit") >= 0 & attr(t, "pit") <= 1))
-	expect_equal(check_cal(fit_count(overdispersed), new_data = X_cal, new_y = overdispersed, new_exposure = rep(1, n_cal))$n, rep(n_cal, 4))
+	expect_equal(check_cal(fit_count(overdispersed), new_data = X_cal, new_y = overdispersed, new_exposure = rep(1, n_cal))$n, rep(n_cal, 5))
 })
 
 test_that("the probabilities of classification models are checked out of fold, for every kind", {
