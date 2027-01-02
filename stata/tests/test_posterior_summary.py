@@ -63,6 +63,7 @@ def test_k_fold_cv(stata):
             errors, _, names = stata.matrix("m_errors")
             assert dict(zip(names, errors[0])) == {key: WANT[f"{name}.{via}.{key}"][0] for key in ("L1_err", "L2_err", "rmse", "PseudoRsq")}
             assert (WARNINGS[1] in result.shown) == ((name, via) == ("cv_unreliable", "mean"))
+        assert stata.draw("plot_y_vs_yhat", "intervals(prediction) threads(2)").shown.count("rows are posterior means") == (name == "cv_unreliable")
     stata.ok("fit", depvar="event", indepvars="x1 x2 g", factorvars="g", options=f"{OPTIONS} classification")
     for command, more in (("cv", {}), ("predict", dict(newvars="c", clevel="95"))):
         result = stata.call(command, model="bartmachine", options="summarize_posterior_via(median)", **more)
