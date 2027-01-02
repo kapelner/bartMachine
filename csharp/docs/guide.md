@@ -383,6 +383,14 @@ using (ModelCheck check = model.CheckCalibration(x, new CheckOptions { KFolds = 
 2   spread -0.9349042 NA 0.3498377 200
 3 skewness  0.2849472 NA 0.7756846 200
 4  omnibus  2.5800739  3 0.4609936 200
+5 coverage  1.2214722  3 0.7478591 200
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+  from   to  n coverage lower upper
+  2.87 10.7 50     0.92 0.812 0.968
+ 10.71 13.4 50     0.92 0.812 0.968
+ 13.45 17.0 50     0.88 0.762 0.944
+ 17.14 26.0 50     0.94 0.838 0.979
 0.940 of the responses are in their 95% intervals
 ```
 

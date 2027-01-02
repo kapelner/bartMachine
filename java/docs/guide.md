@@ -400,6 +400,14 @@ try (ModelCheck check = model.checkCalibration(x, outOfFold, run)) {
 2   spread -2.2368574 NA 0.02529566 200
 3 skewness -0.5150721 NA 0.60650262 200
 4  omnibus  5.3779804  3 0.14612165 200
+5 coverage  2.7173913  3 0.43727991 200
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+  from   to  n coverage lower upper
+  1.86 11.0 50     0.88 0.762 0.944
+ 11.01 14.7 50     0.94 0.838 0.979
+ 14.68 17.8 50     0.96 0.865 0.989
+ 17.85 25.9 50     0.90 0.786 0.957
 0.945 of the responses are in their 95% intervals
 ```
 

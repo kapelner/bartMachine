@@ -381,6 +381,14 @@ let histogram = try calibration.figure!.png(width: 800, height: 700)   // the hi
 2   spread -1.90187310 NA 0.05718775 200
 3 skewness -2.36762828 NA 0.01790251 200
 4  omnibus  9.23099947  3 0.02637217 200
+5 coverage  3.17460317  3 0.36548029 200
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+  from   to  n coverage lower upper
+  1.63 11.2 50     0.96 0.865 0.989
+ 11.29 14.1 50     0.92 0.812 0.968
+ 14.14 18.1 50     0.86 0.738 0.930
+ 18.22 25.8 50     0.90 0.786 0.957
 0.950 of the responses are in their 95% intervals
 ```
 

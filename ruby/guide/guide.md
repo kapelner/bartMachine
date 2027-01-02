@@ -78,7 +78,7 @@ puts model # R's print(model): its summary, from the engine (also model.summary)
 bartMachine v2.4.0 for regression
 
 training data size: n = 200 and p = 10 
-built in 0.1 secs on 2 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0 secs on 2 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 6.124 
 avg sigsq estimate after burn-in: 0.99771 
@@ -322,6 +322,14 @@ check.table.values_at("statistic", "observed", "lower", "upper").transpose.each 
 2   spread -0.3258167 NA 0.7445630 200
 3 skewness -0.8075102 NA 0.4193726 200
 4  omnibus  0.8459510  3 0.8384475 200
+5 coverage  1.2210012  3 0.7479719 200
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+  from   to  n coverage lower upper
+  1.44 10.6 50     0.90 0.786 0.957
+ 10.70 14.7 50     0.92 0.812 0.968
+ 14.72 17.6 50     0.94 0.838 0.979
+ 17.73 24.7 50     0.88 0.762 0.944
 skewness: -0.15, simulated -0.27 to -0.02
 spread: 25.17, simulated 23.37 to 28.67
 ```
@@ -722,9 +730,9 @@ p risks.roles
 
 ```
 grid: [0.08, 0.15, 0.23, 0.32, 0.42, 0.54, 0.72, 1.0, 1.45, 3.2]
-survival of row 1: [0.911, 0.851, 0.796, 0.721, 0.653, 0.557, 0.46, 0.371, 0.258, 0.102]
-RMST: [1.281, 1.255, 1.081], median: [0.72, 0.72, 0.535]
-hazard ratio of dose 0.9 to 0.1 over the grid: 1.158
+survival of row 1: [0.913, 0.852, 0.797, 0.722, 0.655, 0.558, 0.462, 0.371, 0.258, 0.101]
+RMST: [1.283, 1.257, 1.081], median: [0.72, 0.72, 0.535]
+hazard ratio of dose 0.9 to 0.1 over the grid: 1.16
 ["event_1", "event_2"]
 ```
 
@@ -786,7 +794,7 @@ intercept of school a: -3.83
 intercept of school b: -1.34
 intercept of school c: 0.39
 intercept of school d: 3.02
-["mean", "lower", "upper", "prediction_lower", "prediction_upper", "sd_mean"]
+["mean", "lower", "upper", "prediction_lower", "prediction_upper", "sd_mean", "y_hat"]
 ```
 
 A model of censored times takes their logarithm; `bart_machine_aft_survival` turns its predictions into survival curves:
@@ -876,7 +884,7 @@ end
 ```
 
 ```
-0.09 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
+0.03 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
 stopped: BartMachine::Interrupted
 ```
 
