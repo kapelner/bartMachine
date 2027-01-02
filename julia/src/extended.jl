@@ -418,7 +418,8 @@ fit_results(model::BartExtendedModel) =
     summary(model::BartExtendedModel; new_data = nothing, new_y = nothing)
     summary(model::BartBcfModel)
 
-R's `summary()` of the model, or `print()` of a causal forest, line for line. The REPL shows it.
+R's `summary()` of the model, or `print()` of a causal forest, line for line. The REPL shows it. With test data of a model of log(y) a warning says if a few extreme draws rule some of
+the means, and so the RMSE.
 """
 Base.summary(model::BartExtendedModel; new_data = nothing, new_y = nothing) =
     with_held_out(kind_text(:bart_extended_summary, model), held_out(model, new_data, new_y))

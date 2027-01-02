@@ -28,6 +28,10 @@ def test_models_with_additions(stata, name):
         assert f"Posterior {via}" in result.macros["labels"]
         if name == "upper":
             same(stata.ok("errors", varlist="back", model="loaded", options=f"summarize_posterior_via({via})"), ("check_loss", "PseudoR1", "share_below"), f"test_upper.{via}")
+    if name in ("of_log", "unreliable"):  # the held-out RMSE is that of the means
+        bad = name == "unreliable"
+        shown = stata.ok("summary_values", model="loaded", options="threads(2)", depvar="time").shown
+        assert shown.startswith("held-out statistics (n = ") and shown.count("rows are posterior means") == bad and (WARNINGS[0] in shown) == bad
     result = stata.call("predict", newvars="a b", model="loaded", options="credible summarize_posterior_via(median)", clevel="95")
     assert result.rc == 198 and "is of the prediction" in result.error
 
@@ -59,6 +63,7 @@ def test_k_fold_cv(stata):
             errors, _, names = stata.matrix("m_errors")
             assert dict(zip(names, errors[0])) == {key: WANT[f"{name}.{via}.{key}"][0] for key in ("L1_err", "L2_err", "rmse", "PseudoRsq")}
             assert (WARNINGS[1] in result.shown) == ((name, via) == ("cv_unreliable", "mean"))
+        assert stata.draw("plot_y_vs_yhat", "intervals(prediction) threads(2)").shown.count("rows are posterior means") == (name == "cv_unreliable")
     stata.ok("fit", depvar="event", indepvars="x1 x2 g", factorvars="g", options=f"{OPTIONS} classification")
     for command, more in (("cv", {}), ("predict", dict(newvars="c", clevel="95"))):
         result = stata.call(command, model="bartmachine", options="summarize_posterior_via(median)", **more)

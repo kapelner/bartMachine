@@ -233,6 +233,9 @@ data_of <- function(name) {
   data
 }
 
+# The same for what the models make of them (models.R)
+continuous_times_of <- local({ times <- continuous_times_of; function(y) same_everywhere(times(y)) })
+
 # The numbers of a step, to be compared with those of other systems: a checksum, and the first numbers, so that a difference can be judged
 TOLD <- new.env()
 tell <- function(x) {
@@ -602,7 +605,7 @@ if (!is.null(option("from"))) {
   message("bartMachine ", utils::packageVersion("bartMachine"), " in ", dirname(find.package("bartMachine")))
   cases <- SUITES[[SUITE]]$cases(SEED)
   wanted <- listed(option("datasets"))
-  if (is.null(wanted) && is.null(option("case"))) wanted <- c("generated", "real")
+  if (SUITE == "data" && is.null(wanted) && is.null(option("case"))) wanted <- c("generated", "real")
   wanted <- c(setdiff(wanted, c("generated", "real", "large", "cc18", "genes")), if ("cc18" %in% wanted) names(CC18), if ("genes" %in% wanted) names(GENES), if ("large" %in% wanted) names(LARGE), if ("generated" %in% wanted) names(GENERATED), if ("real" %in% wanted) names(REAL))
   only <- function(name, among, chosen) {
     if (length(unknown <- setdiff(chosen, among))) stop("unknown ", name, ": ", paste(unknown, collapse = ", "))

@@ -41,6 +41,12 @@ export function posteriorSummarySuite(name, bart) {
           const found = await m.bartPredictForTestData(X, [...OF.y].reverse(), { summarizePosteriorVia: via });
           for (const what of ["check_loss", "PseudoR1", "share_below"]) same([found[what]], WANT[`test_upper.${via}.${what}`], what);
         }
+        if (model !== "of_log" && model !== "unreliable") continue;
+        const given = { newData: X, newY: OF.time }, warning = model === "unreliable" ? [WARNINGS[0]] : []; // the held-out RMSE is that of the means
+        const { value: s, warned } = await listen(async () => m.summaryValues({ ...given, verbose: true }));
+        assert.deepEqual([s.unreliable_means, warned.map((text) => text.trim())], [model === "unreliable" ? WANT.unreliable_means[0] : 0, warning]);
+        assert.deepEqual((await listen(async () => m.summary({ ...given, verbose: true }))).warned.map((text) => text.trim()), warning);
+        assert.deepEqual((await listen(async () => m.summary(given))).warned, []);
       }
       await refused(load("extended/ordinal.bart").predict(X, { summarizePosteriorVia: "mode" }), NO);
     });
@@ -55,6 +61,8 @@ export function posteriorSummarySuite(name, bart) {
           same(cv.predictions.data, WANT[`${model}.${via}.y_hat`], `${model} ${via}`);
           for (const what of [...ERRORS, "PseudoRsq"]) same(cv.errors[what], WANT[`${model}.${via}.${what}`], `${model} ${via} ${what}`);
           assert.deepEqual(warned.map((text) => text.trim()), model === "cv_unreliable" && via === "mean" ? [WARNINGS[1]] : []);
+          const counts = via === "mean" ? { cv_log: [0], cv_unreliable: WANT.cv_unreliable_means }[model] ?? null : null;
+          assert.deepEqual(cv.unreliableMeans && [...cv.unreliableMeans], counts && [...counts]);
         }
       }
       await refused(bart.kFoldCv(X, OF.event.map(String), {}, { ...OPTIONS, summarizePosteriorVia: "median" }), NO);

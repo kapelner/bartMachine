@@ -418,7 +418,7 @@ enum class CvLoss { brier = 0, log = 1, misclassification = 2, ranked_probabilit
 Results k_fold_cv(const Table& data, const double* y, const FitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
                   CvLoss loss, double prob_rule, int num_threads, const ShareDone& progress = nullptr, SummarizePosteriorVia via = SummarizePosteriorVia::mean);
 // R's warning that a few extreme draws rule the posterior means of a model of log(y) at some rows, so that they can be far too large; "": at none. The number of these rows is
-// unreliable_means of the results of ExtendedModel::predict(), k_fold_cv() and regression_k_fold_cv() (of several points give the largest). (The engine's, declared in bart_summaries.h)
+// unreliable_means of the results of ExtendedModel::predict() and held_out_errors(), k_fold_cv() and regression_k_fold_cv() (of several points give the largest). (The engine's, declared in bart_summaries.h)
 std::string unreliable_means_warning(int num_unreliable, int num_rows);
 
 enum class CvSearch { grid = 0, random = 1, halving = 2, bayesopt = 3 };

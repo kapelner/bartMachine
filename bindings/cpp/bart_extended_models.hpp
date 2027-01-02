@@ -109,7 +109,8 @@ class ExtendedModel {
   std::string summary(const std::string& version) const;
   Results summary_values() const;  // the numbers of the list that R's summary() returns, as BartModel::summary_values(); ordinal: misclassification_error
   // As BartModel::held_out_errors(), with the prob_rule of the model, on the scale of y for a model of log(y); ordinal: y holds the levels from 0, and the
-  // Brier score is the multiclass one. An error for a censored response and for a quantile model, whose errors are quantile_error_values().
+  // Brier score is the multiclass one. Of a model of log(y) also unreliable_means (1), as predict() gives it. An error for a censored response and for a quantile model, whose errors
+  // are quantile_error_values().
   Results held_out_errors(const Table& data, const double* y, int num_threads) const;
   std::string new_data_warning(const Table& data) const;
   // In the program that built the model (else empty): in_sample_mean (n) and, ordinal, class_probs (n x K), class (n), misclassification_error;

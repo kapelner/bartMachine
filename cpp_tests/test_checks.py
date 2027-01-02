@@ -308,7 +308,7 @@ for name, y, given in (("mixed", columns["y"], dict(linear_covariates=linear, nu
         assert "> 1.01, common for BART: see bart_machine_convergence_diagnostics() \n" in text and "held-out" not in text, text
         assert "\nsampling error of the mean prediction: NA (the variance of a censored response is not known) \n" in text, text
     else:
-        assert same(want, f"errors_{name}", call(lib.bart_extended_held_out_errors, m, data, reverse, 2)) == set()
+        assert same(want, f"errors_{name}", call(lib.bart_extended_held_out_errors, m, data, reverse, 2)) == ({"unreliable_means"} if name == "of_log" else set())
         text = summary_with_errors(text_of(lib.bart_extended_summary, m), lambda out: lib.bart_extended_held_out_errors(m, data, reverse, 2, out))
         assert ("held-out statistics (n = 80, on the scale of y):" if name == "of_log" else "held-out statistics (n = 80):") in text, text
     if name == "of_log":

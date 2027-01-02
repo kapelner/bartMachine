@@ -16,7 +16,8 @@ import (
 // HeldOutData are test data for the held-out errors of Summary and SummaryValues, R's summary(new_data = , new_y = ): rows that the model was not fitted to
 // (this is not checked) and their responses. The errors are held_out_n (the rows) and, for a regression, held_out_rmse and held_out_coverage (the share of
 // responses within their 95% prediction interval), both on the scale of the response also for a model of its logarithm; else
-// held_out_misclassification_error and held_out_brier_score. A model with a censored response has none.
+// held_out_misclassification_error and held_out_brier_score. A model with a censored response has none. Of a model of the logarithm there is also unreliable_means, as in the results
+// of Predict: of how many rows a few extreme draws rule the mean, and so the RMSE. If the model is verbose (SetVerbose), R's warning about them is written to the standard error.
 type HeldOutData struct {
 	// NewData has the columns of the training data.
 	NewData *Table
@@ -110,10 +111,19 @@ func (m *Model) heldOut(test []HeldOutData, classes []string, probRuleClass floa
 }
 
 func (m *ExtendedModel) heldOut(test []HeldOutData, text string) (Results, string, error) {
-	return heldOut(test, m.Classes(), m.numThreads, text, m.use,
+	errors, text, err := heldOut(test, m.Classes(), m.numThreads, text, m.use,
 		func(table *C.bart_table, y *C.double, threads C.int32_t, _ *session, _ []float64, out **C.bart_results) C.bart_status {
 			return C.bart_extended_held_out_errors(m.model, table, y, threads, out)
 		})
+	if err == nil && len(test) > 0 {
+		err = m.use(context.Background(), func(s *session) error {
+			if !m.verbose {
+				return nil
+			}
+			return s.warnOfUnreliableMeans(errors, test[0].NewData.numRows)
+		})
+	}
+	return errors, text, err
 }
 
 func (m *MulticlassModel) heldOut(test []HeldOutData, text string) (Results, string, error) {

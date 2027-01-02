@@ -3777,6 +3777,17 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
       heteroskedastic models gains 37.6 (20.4) and chooses the right kind in 81% (varying noise) and 99% (constant), but raises the RMSE by 23 to 31% on 3 of 10 real data sets. On 20 new splits at the same settings the loss held on boston (1.194 (0.032)) and
       parkinsonstotal (1.246 (0.022)), where the model takes the signal of a few extreme rows for noise, and not on cpu (0.966 (0.130)); on forestfires the RMSE was 29% lower.
 
+### A sampled number of trees (SizeBART)
+
+- [x] **Decided against: SizeBART**, a prior on the number of trees, so that one fit learns it instead of cross-validating `num_trees` (arXiv 2612.32372; the maintainer, 2027-01-02). A finding of the algorithm audit of 2027-01-01. A prototype written from the paper,
+      for regression with a constant variance, samples the right posterior (an exact check in 6 settings), and fails the rule fixed beforehand. 46 data sets, 12 replicates each, no failed fit; the study, the rules and the prototype as a patch are in `calibration/sizebart/` on the branch
+      `audit-sizebart` (GitHub runs 53325328596, 53330809690 and 53333228924).
+    - *Against it.* On 35 real data sets its error is 6.7% (SE 2.6) above that of 200 trees and no better than that of 50 (+0.9%, 0.8). The number of trees does not mix: its R-hat is 2.1 in the median and below 1.05 in 1 of 552 fits, and after 15,000 iterations chains that
+      started at 34 and at 200 trees still disagree in 4 of 8 problems. Where they agree on real data, it goes to about 190 to 200, close to its upper limit.
+    - *For it.* On 11 simulated functions its error is 14% (4.7) below that of 200 trees and 7% (2.7) below that of 50, and it takes 0.38 of the CPU time of 200 trees.
+    - *Limits.* The prototype leaves out some moves of the paper (births from the best single splits, grafts into several leaves, redrawn cut points), with which it may mix better. Classification and more than 3,000 rows were not studied.
+    - *Found on the way.* On the same real data sets 200 trees have an error 5.9% (2.2) below that of the default of 50, at 4 times the CPU time; on the simulated functions it is 7% (2.4) above. Not decided: a change of the default needs a study of its own, with classification.
+
 ### Heteroskedastic models: chains that start at a constant variance
 
 - [x] **Decided against: `constant_variance_share`** (the maintainer, 2026-12-30). The option fits the mean at a constant variance during a share of the burn-in, before the variance forest gives the weights, so that chains do not take a few rows with responses far from the

@@ -171,7 +171,7 @@ export function checksSuite(name, bart) {
       const test = { newData: x, newY: Array.from(y).reverse() };
       const list = model.summaryValues(test), errors = Object.fromEntries(Object.entries(list).filter(([name]) => name.startsWith("held_out")));
       sameList(kind, key, errors);
-      assert.deepEqual(Object.keys(list).filter((name) => !(name in errors)), Object.keys(model.summaryValues()));
+      assert.deepEqual(Object.keys(list).filter((name) => !(name in errors)), [...Object.keys(model.summaryValues()), ...(key === "errors_of_log" ? ["unreliable_means"] : [])]);
       const text = model.summary(test);
       assert.ok(text.includes(`held-out statistics (n = ${y.length}`) && !text.includes("held-out error:") && model.summary().includes("held-out error:"));
       return text;

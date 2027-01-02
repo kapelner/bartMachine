@@ -104,6 +104,7 @@ MODELS <- list(
   interval_censored = list(kind = "bart", fit = function(X, y, args) { # a third observed, a third in an interval, a third only known to be above y
     width <- rep(c(0, 1, Inf), length.out = length(y)) * max(stats::sd(y), 1e-300)
     width[is.nan(width)] <- 0
+    width <- signif(width, 6) # sd() has other last bits on other systems
     do.call(fit_as_given, c(list(X = X, y = y, y_upper = y + width), args))
   }),
   linear_and_groups = list(kind = "bart", linear = first_numeric, fit = function(X, y, args) {

@@ -147,12 +147,14 @@ extension BartModel {
 }
 
 extension ExtendedModel {
-    /// The list that R's `summary()` returns, unrounded: the numbers behind ``summary(test:threads:)``. An ordinal model has `misclassification_error`, but no `rhat`.
+    /// The list that R's `summary()` returns, unrounded: the numbers behind ``summary(test:threads:verbose:)``. An ordinal model has `misclassification_error`, but no `rhat`.
+    /// With test data a model of the logarithm of the response also has `unreliable_means`, as `predict`.
     /// - Parameters:
     ///   - test: as for `summary`: the list then has the held-out errors too
     ///   - threads: the most threads of the predictions of these rows; `nil`: one per processor
-    public func summaryValues(test: HeldOutData? = nil, threads: Int? = nil) throws -> SummaryValues {
-        let errors = try test.map { try heldOut($0, try summary(), threads).values }
+    ///   - verbose: as for `summary`
+    public func summaryValues(test: HeldOutData? = nil, threads: Int? = nil, verbose: Bool = false) throws -> SummaryValues {
+        let errors = try test.map { try heldOut($0, try summary(), threads, verbose).values }
         return try SummaryValues(kind == .ordinal ? "ordinal" : isClassification ? "classification" : "regression", errors: errors) { bart_extended_summary_values(model, &$0) }
     }
 

@@ -46,6 +46,12 @@ def test_models_with_additions(name):
         if name == "upper":
             test = model.bart_predict_for_test_data(X, Y[::-1], summarize_posterior_via=via)
             assert all(same(test[what], WANT[f"test_upper.{via}.{what}"]) for what in ("check_loss", "PseudoR1", "share_below"))
+    if model.log_response:  # the held-out RMSE is that of the means
+        bad, given = name == "unreliable", dict(new_data=X, new_y=OF["time"])
+        values, said = told(lambda: model.summary_values(**given))
+        assert said == WARNINGS[:bad] and values["unreliable_means"] == (WANT["unreliable_means"][0] if bad else 0) and isinstance(values["unreliable_means"], int)
+        assert told(lambda: model.summary(**given))[1] == WARNINGS[:bad]
+        assert told(lambda: bartmachine.plots.plot_y_vs_yhat(model, X, OF["time"], intervals="prediction"))[1] == WARNINGS[:bad]
     if name == "unreliable":
         assert same(told(lambda: model.predict(X))[0]["unreliable_means"], WANT["unreliable_means"])
         assert told(lambda: model.bart_machine_get_sd_posterior(X))[1] == []  # gives no means

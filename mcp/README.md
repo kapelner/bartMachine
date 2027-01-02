@@ -71,7 +71,7 @@ probability 0.9, fit two models, with 0.05 and 0.95. The tools about the mean of
 `fit_model` with `response_transform: "log"` models log(y) for a response above 0 and predicts on the scale of y. It wins when effects and noise are
 multiplicative and loses when they are additive: compare the two with `cross_validate`, whose errors are on the scale of y either way.
 With `heteroskedastic` too, give `predict` and `cross_validate` `summarize_posterior_via: "median"`: a few extreme draws can make the posterior mean of such a model far too large, and the
-`warnings` of `predict` then say at how many rows they do.
+`warnings` of both tools then say at how many rows they do.
 
 | Tool | Scale of its numbers for a model of log(y) |
 |---|---|

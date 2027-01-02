@@ -42,7 +42,7 @@ folds <- or_null(function(v) is.integer(v) && length(v) == ROWS && !anyNA(v) && 
 # By the name of the argument, or as function$argument. The functions are so consistent that few need the second
 DOMAINS <- list(
   num_trees = whole(1), num_burn_in = whole(0), num_samples = or_null(whole(1)), num_iterations_after_burn_in = whole(1), alpha = number(0, 1), beta = function(v) one_number(v) && v >= 0 && v < Inf, k = positive, q = below_one, nu = positive,
-  prob_rule_class = or_null(number(0, 1)), mh_prob_steps = function(v) numbers(positive)(v) && length(v) == 3, debug_log = flag, run_in_sample = flag, s_sq_y = among("mse", "var"), sig_sq_est = or_null(positive),
+  prob_rule_class = or_null(number(0, 1)), mh_prob_steps = function(v) numbers(positive)(v) && length(v) == 3, debug_log = flag, run_in_sample = flag, s_sq_y = among("mse", "mse_df", "var"), summarize_posterior_via = among("mean", "median", "mode"), sig_sq_est = or_null(positive),
   print_tree_illustrations = flag, cov_prior_vec = or_null(function(v) numbers(positive)(v) && length(v) == 6), interaction_constraints = or_null(function(v) is.list(v) && length(v) > 0 && all(unlist(v) %in% 1:4)), use_missing_data = flag,
   missing_indicators = flag, impute_for_lm = flag, mem_cache_for_speed = flag, flush_indices_to_save_RAM = flag, serialize = flag, seed = or_null(whole(-.Machine$integer.max)), use_xoshiro = flag, verbose = flag,
   num_chains = or_null(whole(1)), dispersed_starts = flag, thin = whole(1), num_cuts = or_null(whole(1, 1e6)), change_any_node = flag, sample_k = or_null(flag), num_warm_start = whole(0, 10), sparse = flag,

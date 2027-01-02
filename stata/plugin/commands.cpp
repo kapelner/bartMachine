@@ -5186,6 +5186,7 @@ void data_figures(const Fitted& fitted, const Options& options, Figures& parts) 
     check(bart_extended_predict(fitted.extended.get(), at.get(), conf_level, 0, threads, &out));
     const Results r(out);
     y_hat = r["mean"];
+    say_unreliable_means(r, size(n));
     if (which == 2 && !std::isnan(fitted.quantile())) {
       throw Fail(198, "plot_y_vs_yhat does not support prediction intervals of quantile models: fit two models, one for each end");
     }
@@ -6347,6 +6348,7 @@ void held_out(const Fitted& fitted, const std::string& depvar, double rule, int 
   const std::string without = text_of_summary(fitted, rule);
   const std::string with = text_of([&](char* buffer, std::size_t* bytes) { return bart_summary_with_held_out(without.c_str(), errors.get(), buffer, bytes); });
   say_lines(with.substr(with.rfind("held-out statistics")));
+  say_unreliable_means(errors, y.size());  // the RMSE is that of these means
 }
 
 // bartmachine_summary [depvar] [if] [in] [, prob_rule_class(#) type(splits|trees) level(#) threads(#)]: the numbers of the list that R's summary() returns, with those of

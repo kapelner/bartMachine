@@ -206,7 +206,7 @@ public final class ExtendedModel: @unchecked Sendable {
     }
 
     /// R's `bart_predict_for_test_data()` of a model of a ``quantile``: the predicted quantiles of rows whose response is known, and their errors. Those of the other models are in
-    /// ``summaryValues(test:threads:)``.
+    /// ``summaryValues(test:threads:verbose:)``.
     /// - Parameters:
     ///   - newData: new data
     ///   - newY: the responses, one per row
@@ -337,9 +337,10 @@ public final class ExtendedModel: @unchecked Sendable {
     /// - Parameters:
     ///   - test: rows that the model was not fitted to and their responses, for the held-out errors, as ``BartModel/summary(classLabels:probRuleClass:test:threads:)``
     ///   - threads: the most threads of the predictions of these rows; `nil`: one per processor
-    public func summary(test: HeldOutData? = nil, threads: Int? = nil) throws -> String {
+    ///   - verbose: whether to print to the standard error R's warning if a few extreme draws rule some of the means of a model of the logarithm of the response, and so the RMSE
+    public func summary(test: HeldOutData? = nil, threads: Int? = nil, verbose: Bool = false) throws -> String {
         let text = try textOf { bart_extended_summary(model, $0, $1) }
-        return try test.map { try heldOut($0, text, threads).text } ?? text
+        return try test.map { try heldOut($0, text, threads, verbose).text } ?? text
     }
 }
 

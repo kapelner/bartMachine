@@ -80,6 +80,22 @@ final class PosteriorSummaryTest extends TestCase
                         [$e->checkLoss, $e->pseudoR1, $e->shareBelow]);
                 }
             }
+            if ($name === 'of_log' || $name === 'unreliable') { // the held-out RMSE is that of the means
+                $warning = $name === 'unreliable' ? [self::$warnings[0]] : [];
+                $s = null;
+                [, $warned] = StudiesTest::printed(static function () use (&$s, $model): void {
+                    $s = $model->summaryValues(self::$x, self::$time, 2, verbose: true);
+                });
+                self::assertSame([$warning, $name === 'unreliable' ? self::$want['unreliable_means'] : [0.0]], [$warned, $s->values->values('unreliable_means')]);
+                [, $warned] = StudiesTest::printed(static function () use ($model): void {
+                    $model->summary(self::$x, self::$time, 2, verbose: true);
+                });
+                self::assertSame($warning, $warned);
+                [, $warned] = StudiesTest::printed(static function () use ($model): void {
+                    $model->summary(self::$x, self::$time, 2);
+                });
+                self::assertSame([], $warned);
+            }
         }
         StudiesTest::refused(self::NO, static fn () => self::load('extended/ordinal.bart')->predict(self::$x, summarizePosteriorVia: 'mode'));
     }
