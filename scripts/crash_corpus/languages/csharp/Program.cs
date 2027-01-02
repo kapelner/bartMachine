@@ -8,6 +8,7 @@ string corpus = args[0];
 int first = args.Length > 2 ? int.Parse(args[2]) : 0;
 using var output = new FileStream(args[1], FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
 var data = new Dictionary<string, List<Column>>();
+ILookup<string, string[]> analyses = Read(Path.Combine(corpus, "analyses.txt")).ToLookup(f => f[0], f => f[1..]);
 foreach (Case c in Cases(Read(Path.Combine(corpus, "cases.txt"))))
 {
     if (int.Parse(c.Id) < first)
@@ -27,7 +28,7 @@ foreach (Case c in Cases(Read(Path.Combine(corpus, "cases.txt"))))
             Say("fit", "ok");
             foreach (string what in new[] { "training", "odd" })
             {
-                Attempt(what, () => WritePredictions(what, c, m, Table(c.Tables[what])));
+                Attempt(what, () => Write(what, Predictions(c, m, Table(c.Tables[what]))));
             }
             if (!c.Arguments.ContainsKey("factor_orders")) // no language can write a model with them
             {
@@ -35,7 +36,7 @@ foreach (Case c in Cases(Read(Path.Combine(corpus, "cases.txt"))))
                 {
                     if (loaded != null)
                     {
-                        Attempt("loaded", () => WritePredictions("loaded", c, loaded, Table(training)));
+                        Attempt("loaded", () => Write("loaded", Predictions(c, loaded, Table(training))));
                     }
                 }
                 using ISavedModel? again = Attempt("threads", () => Fit(c, Table(x), 1));
@@ -43,6 +44,10 @@ foreach (Case c in Cases(Read(Path.Combine(corpus, "cases.txt"))))
                 {
                     Attempt("threads", () => Saved(again, "threads"))?.Dispose();
                 }
+            }
+            foreach (string[] f in analyses[c.Id])
+            {
+                Attempt("fn:" + f[0], () => Write("fn:" + f[0], Analysis(c, (BartModel)m, Table(x), f[0], f[1..])));
             }
             if (x.Count > 1 && Attempt("lacking", () => Predictions(c, m, Table(training.Skip(1)))) != null)
             {
@@ -96,9 +101,9 @@ ISavedModel Saved(ISavedModel m, string what)
     }
 }
 
-string WritePredictions(string what, Case c, ISavedModel m, BartData x)
+string Write(string what, List<(string, IEnumerable<double>)> results)
 {
-    foreach ((string name, IEnumerable<double> values) in Predictions(c, m, x))
+    foreach ((string name, IEnumerable<double> values) in results)
     {
         Say([what, name, .. values.Select(v => double.IsInfinity(v) ? v > 0 ? "Inf" : "-Inf" : v.ToString("R"))]);
     }
@@ -185,7 +190,7 @@ static IEnumerable<Case> Cases(string[][] lines)
     }
 }
 
-static ISavedModel Fit(Case c, BartData x, int threads)
+static Settings SettingsOf(Case c)
 {
     BartOptions o = c.Function == "bart_machine_bcf" ? BcfModel.DefaultOptions : new BartOptions();
     var e = new ExtendedOptions();
@@ -257,11 +262,20 @@ static ISavedModel Fit(Case c, BartData x, int threads)
     {
         o = o with { InteractionConstraints = groups };
     }
+    return new Settings(o, e, m, w, bcf, cv);
+}
+
+// Of bart_machine; R predicts the probability of the first level
+static Response ResponseOf(Case c) => c.Levels == null ? Response.Numeric(Numbers(c.Arguments["y"])) : Response.Classes(c.Arguments["y"], c.Levels[0]);
+
+static ISavedModel Fit(Case c, BartData x, int threads)
+{
+    (BartOptions o, ExtendedOptions e, MulticlassOptions m, WrapperOptions w, BcfOptions bcf, CvOptions cv) = SettingsOf(c);
+    Dictionary<string, string[]> a = c.Arguments;
     double[] Of(string name) => Numbers(a[name]);
     return c.Function switch
     {
-        // R predicts the probability of the first level
-        "bart_machine" => Bart.BartMachine(x, c.Levels == null ? Response.Numeric(Of("y")) : Response.Classes(a["y"], c.Levels[0]), o, threads),
+        "bart_machine" => Bart.BartMachine(x, ResponseOf(c), o, threads),
         "bart_machine_cv" => Bart.BartMachineCV(x, Response.Numeric(Of("y")), o, cv, threads).Model,
         "bart_machine_extended" => Bart.BartMachineExtended(x, Response.Numeric(Of("y")), o, e, threads),
         "bart_machine_multiclass" => Bart.BartMachineMulticlass(x, Response.Classes(a["y"]), o, m, threads),
@@ -311,6 +325,93 @@ static List<(string, IEnumerable<double>)> Predictions(Case c, ISavedModel model
     };
 }
 
+// A matrix column by column
+static IEnumerable<double> ByColumn<T>(T[,] v) => Enumerable.Range(0, v.GetLength(1)).SelectMany(j => Enumerable.Range(0, v.GetLength(0)).Select(i => Convert.ToDouble(v[i, j])));
+
+// The results of an analysis function, on one thread as R's: refits of a classification have a chain per thread
+static List<(string, IEnumerable<double>)> Analysis(Case c, BartModel m, BartData x, string name, string[] values)
+{
+    BartOptions o = SettingsOf(c).Options;
+    Response y = ResponseOf(c);
+    BartData training = Table(c.Tables["training"]);
+    static List<(string, IEnumerable<double>)> Some(params (string, IEnumerable<double>?)[] results) => results.Where(r => r.Item2 != null).Select(r => (r.Item1, r.Item2!)).ToList();
+    static List<(string, IEnumerable<double>)> Columns(ModelCheck t, string[] names, params (string, IEnumerable<double>?)[] more) =>
+        [.. names.Where(t.Table!.Names.Contains).Select(n => (n, (IEnumerable<double>)t.Table.Numbers(n))), .. Some(more)];
+    static List<(string, IEnumerable<double>)> Tests(AssumptionChecks t) => [("statistic", t.Tests.Select(v => v.Statistic)), ("p_value", t.Tests.Select(v => v.PValue))];
+    static List<(string, IEnumerable<double>)> Permuted(PermutationTestResult t) => [("fit", [t.Fit]), ("permuted_fits", t.PermutedFits), ("p_value", [t.PValue])];
+    static IEnumerable<double>? OrNone(double[,]? v) => v == null ? null : ByColumn(v);
+    switch (name)
+    {
+        case "get_var_counts_over_chain": return [("splits", ByColumn(m.GetVarCountsOverChain(CountType.Splits))), ("trees", ByColumn(m.GetVarCountsOverChain(CountType.Trees)))];
+        case "get_var_props_over_chain": return [("splits", m.GetVarPropsOverChain(CountType.Splits)), ("trees", m.GetVarPropsOverChain(CountType.Trees))];
+        case "get_sigsqs": return [("sigsqs", m.GetSigsqs())];
+        case "bart_machine_convergence_diagnostics":
+            NamedArrays d = m.BartMachineConvergenceDiagnostics(x, new ConvergenceOptions { NumRows = 5 }, 1).Values;
+            return new[] { "rhat", "ess_bulk", "ess_tail", "geweke_z_max", "max_rhat" }.Select(n => (n, (IEnumerable<double>)d.Vector(n))).ToList();
+        case "check_assumption_homoskedasticity":
+            AssumptionChecks h = m.CheckAssumptionHomoskedasticity(x, new HomoskedasticityOptions { NumPermutations = 3, NumTrees = 5, Seed = 1, Plot = false }, 1);
+            return [.. Tests(h), ("residuals", h.Residuals)];
+        case "check_assumption_independence":
+            return Tests(m.CheckAssumptionIndependence(new IndependenceOptions
+            {
+                Order = Enumerable.Range(0, x.Rows).Select(i => (double)(x.Rows - i)).ToArray(), NumPermutations = 9, BartPermutations = 3, NumTrees = 5, Seed = 1,
+            }, 1));
+        case "check_assumption_error_normality": return Tests(m.CheckAssumptionErrorNormality(false));
+        case "check_calibration":
+        {
+            using ModelCheck t = m.CheckCalibration(x, new CheckOptions { KFolds = 2, NumBins = 5, Seed = 1, Plot = false }, 1);
+            return Columns(t, ["statistic", "p_value"], ("folds", t.Folds?.Select(f => (double)f)), ("pit", t.Pit), ("p_hat", OrNone(t.PHat)));
+        }
+        case "log_predictive_density":
+        {
+            using ModelCheck t = m.LogPredictiveDensity(x, new CheckOptions { KFolds = 2, Seed = 1 }, 1);
+            return Columns(t, ["log_density", "se", "mean"], ("pointwise", t.Pointwise));
+        }
+        case "check_posterior_predictive":
+        {
+            using ModelCheck t = m.CheckPosteriorPredictive(x, new CheckOptions { Statistics = ["mean", "variance", "min", "max"], NumDraws = 20, Seed = 1, Plot = false }, 1);
+            return Columns(t, ["observed", "mean", "lower", "upper", "p_value"], ("replicated", OrNone(t.Replicated)));
+        }
+        case "check_systematic_error_regions":
+        {
+            using ModelCheck t = m.CheckSystematicErrorRegions(x, new CheckOptions { NumSignFlips = 9, KFolds = 2, Seed = 1, Plot = false }, 1);
+            return Columns(t, ["n", "mean_error", "lower", "upper", "statistic", "p_value", "share_of_mse"], ("errors", t.Errors));
+        }
+        case "check_extrapolation":
+        {
+            using ModelCheck t = m.CheckExtrapolation(x, Table(c.Tables["odd"]), false, 1);
+            return Columns(t, ["dissimilarity", "flagged"], ("threshold", t.Threshold is double v ? [v] : null));
+        }
+        case "cov_importance_test": return Permuted(Bart.CovImportanceTest(x, y, o, [values[0]], 3, 1));
+        case "linearity_test": return Permuted(Bart.LinearityTest(x, Numbers(c.Arguments["y"]), o, 3, numThreads: 1));
+        case "k_fold_cv":
+            CrossValidation cv = Bart.KFoldCv(x, y, o, new Grid(), 2, 1);
+            return Some(("predictions", ByColumn(cv.Predictions)), ("folds", cv.Folds.Select(f => (double)f)), ("rmse", cv.Rmse), ("L1_err", cv.L1Err), ("brier_score", cv.BrierScore),
+                ("log_loss", cv.LogLoss));
+        case "investigate_var_importance": return [("mean", Bart.InvestigateVarImportance(x, y, o, 2, 5, numThreads: 1).Mean())];
+        case "interaction_investigator": return [("mean", ByColumn(Bart.InteractionInvestigator(x, y, o, 2, 5, 1).Mean))];
+        case "var_selection_by_permute": return [("inclusion", Bart.VarSelectionByPermute(x, y, o, 2, 3, 5, 0.05, 1).Inclusion)];
+        case "rmse_by_num_trees": return [("rmses", ByColumn(Bart.RmseByNumTrees(x, y, o, [2, 5], 1, numThreads: 1)))];
+        case "pd_plot": return [("averages", ByColumn(m.PdPlot(x, values[0], Numbers(values[1..]), plot: false, numThreads: 1).Averages))];
+        case "get_projection_weights": return [("weights", ByColumn(m.GetProjectionWeights(x, newData: training, numThreads: 1)))];
+        case "tidy.bartMachine": return [("inclusion_proportion", m.Tidy().Select(f => f.InclusionProportion)), ("count", m.Tidy().Select(f => (double)f.Count))];
+        case "glance.bartMachine":
+            Glance g = m.Glance();
+            return new (string, double?)[]
+            {
+                ("nobs", g.Nobs), ("num_predictors", g.NumPredictors), ("num_trees", g.NumTrees), ("num_samples", g.NumSamples), ("num_chains", g.NumChains), ("rhat", g.Rhat),
+                ("sigma", g.Sigma), ("rmse", g.Rmse), ("r.squared", g.RSquared), ("quantile", g.Quantile), ("check_loss", g.CheckLoss), ("pseudo.r1", g.PseudoR1),
+                ("misclassification_error", g.MisclassificationError),
+            }.Select(v => (v.Item1, (IEnumerable<double>)[v.Item2 ?? double.NaN])).ToList();
+        case "bartMachineArr":
+            BartModel[] models = Bart.BartMachineArr(x, y, o, 2, 1);
+            double[] mean = Bart.PredictBartMachineArr(models, training, 1);
+            Array.ForEach(models, model => model.Dispose());
+            return [("mean", mean)];
+        default: throw new NotSupportedException("the runner does not know the analysis " + name);
+    }
+}
+
 static string Summary(ISavedModel model) => model switch
 {
     BartModel m => m.Summary(),
@@ -323,6 +424,9 @@ static string Summary(ISavedModel model) => model switch
 
 /// <summary>A column as the files have it: the numbers, or the values of a factor (null is missing) and its levels.</summary>
 internal sealed record Column(string Name, double[]? Numbers, string?[]? Values, string[]? Levels);
+
+/// <summary>The arguments of a case as the options of every kind of model.</summary>
+internal sealed record Settings(BartOptions Options, ExtendedOptions Extended, MulticlassOptions Multiclass, WrapperOptions Wrapper, BcfOptions Bcf, CvOptions Cv);
 
 internal sealed record Case(string Id, string Dataset, string Model, string Function)
 {

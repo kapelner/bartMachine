@@ -135,7 +135,10 @@ public class Run {
         return all;
     }
 
-    static SavedModel fit(Case c, DataTable x, int threads) {
+    /** The arguments of a case as the options of every kind of model. */
+    record Settings(BartOptions options, ExtendedOptions extended, MulticlassOptions multiclass, WrapperOptions wrapper, BcfOptions bcf, CvOptions cv) {}
+
+    static Settings settings(Case c) {
         BartOptions.Builder o = c.function.equals("bart_machine_bcf") ? BcfModel.defaultOptions().toBuilder() : BartOptions.builder();
         ExtendedOptions.Builder e = ExtendedOptions.builder();
         MulticlassOptions.Builder m = MulticlassOptions.builder();
@@ -218,23 +221,34 @@ public class Run {
         if (c.lists.containsKey("interaction_constraints")) {
             o.interactionConstraints(c.lists.get("interaction_constraints").stream().map(List::of).toList());
         }
-        BartOptions options = o.build();
+        return new Settings(o.build(), e.build(), m.build(), w.build(), bcf.build(), cv.build());
+    }
+
+    /** Of bart_machine; R predicts the probability of the first level. */
+    static Response response(Case c) {
+        String[] y = c.arguments.get("y");
+        return c.levels == null ? Response.numeric(numbers(y)) : Response.classes(y, c.levels.get(0));
+    }
+
+    static SavedModel fit(Case c, DataTable x, int threads) {
+        Settings s = settings(c);
+        BartOptions options = s.options;
         RunOptions run = RunOptions.threads(threads);
+        Map<String, String[]> a = c.arguments;
         String[] y = a.get("y");
         return switch (c.function) {
-            // R predicts the probability of the first level
-            case "bart_machine" -> Bart.bartMachine(x, c.levels == null ? Response.numeric(numbers(y)) : Response.classes(y, c.levels.get(0)), options, run);
-            case "bart_machine_cv" -> Bart.bartMachineCV(x, Response.numeric(numbers(y)), options, cv.build(), run).model();
-            case "bart_machine_extended" -> Bart.bartMachineExtended(x, Response.numeric(numbers(y)), options, e.build(), run);
-            case "bart_machine_multiclass" -> Bart.bartMachineMulticlass(x, Response.classes(y), options, m.build(), run);
-            case "bart_machine_ordinal" -> Bart.bartMachineOrdinal(x, y, c.levels, options, e.build(), run);
-            case "bart_machine_count" -> Bart.bartMachineCount(x, numbers(y), options, w.build(), run);
-            case "bart_machine_hurdle" -> Bart.bartMachineHurdle(x, numbers(y), options, w.build(), run);
-            case "bart_machine_survival" -> Bart.bartMachineSurvival(x, numbers(a.get("time")), integers(a.get("event")), options, w.build(), run);
-            case "bart_machine_competing_risks" -> Bart.bartMachineCompetingRisks(x, numbers(a.get("time")), integers(a.get("event")), options, w.build(), run);
-            case "bart_machine_recurrent" -> Bart.bartMachineRecurrent(x, histories(c), numbers(a.get("end_time")), options, w.build(), run);
-            case "bart_machine_causal" -> Bart.bartMachineCausal(x, numbers(a.get("treatment")), numbers(y), options, w.build(), run);
-            case "bart_machine_bcf" -> Bart.bartMachineBcf(x, numbers(a.get("treatment")), numbers(y), options, bcf.build(), run);
+            case "bart_machine" -> Bart.bartMachine(x, response(c), options, run);
+            case "bart_machine_cv" -> Bart.bartMachineCV(x, Response.numeric(numbers(y)), options, s.cv, run).model();
+            case "bart_machine_extended" -> Bart.bartMachineExtended(x, Response.numeric(numbers(y)), options, s.extended, run);
+            case "bart_machine_multiclass" -> Bart.bartMachineMulticlass(x, Response.classes(y), options, s.multiclass, run);
+            case "bart_machine_ordinal" -> Bart.bartMachineOrdinal(x, y, c.levels, options, s.extended, run);
+            case "bart_machine_count" -> Bart.bartMachineCount(x, numbers(y), options, s.wrapper, run);
+            case "bart_machine_hurdle" -> Bart.bartMachineHurdle(x, numbers(y), options, s.wrapper, run);
+            case "bart_machine_survival" -> Bart.bartMachineSurvival(x, numbers(a.get("time")), integers(a.get("event")), options, s.wrapper, run);
+            case "bart_machine_competing_risks" -> Bart.bartMachineCompetingRisks(x, numbers(a.get("time")), integers(a.get("event")), options, s.wrapper, run);
+            case "bart_machine_recurrent" -> Bart.bartMachineRecurrent(x, histories(c), numbers(a.get("end_time")), options, s.wrapper, run);
+            case "bart_machine_causal" -> Bart.bartMachineCausal(x, numbers(a.get("treatment")), numbers(y), options, s.wrapper, run);
+            case "bart_machine_bcf" -> Bart.bartMachineBcf(x, numbers(a.get("treatment")), numbers(y), options, s.bcf, run);
             default -> throw new AssertionError("the runner does not know " + c.function);
         };
     }
@@ -302,6 +316,130 @@ public class Run {
         return r;
     }
 
+    static double[] doubles(int[] v) {
+        return Arrays.stream(v).asDoubleStream().toArray();
+    }
+
+    /** Counts of draws x features, column by column. */
+    static double[] byColumn(int[][] counts) {
+        return IntStream.range(0, counts[0].length).boxed().flatMapToDouble(j -> Arrays.stream(counts).mapToDouble(draw -> draw[j])).toArray();
+    }
+
+    /** The columns of these names that the table has. */
+    static Map<String, double[]> columns(ModelCheck check, String... names) {
+        Map<String, double[]> r = new LinkedHashMap<>();
+        for (String name : names) {
+            if (check.table().names().contains(name)) {
+                r.put(name, check.table().numbers(name));
+            }
+        }
+        return r;
+    }
+
+    static Map<String, double[]> of(AssumptionChecks t) {
+        return new LinkedHashMap<>(Map.of("statistic", t.tests().stream().mapToDouble(AssumptionTest::statistic).toArray(),
+                "p_value", t.tests().stream().mapToDouble(AssumptionTest::pValue).toArray()));
+    }
+
+    static Map<String, double[]> of(PermutationTest t) {
+        return Map.of("fit", new double[] {t.fit()}, "permuted_fits", t.permutedFits(), "p_value", new double[] {t.pValue()});
+    }
+
+    /** The results of an analysis function (null: there is none), a matrix column by column; on one thread as R's: refits of a classification have a chain per thread. */
+    static Map<String, double[]> analysis(Case c, BartModel m, DataTable x, String name, String[] values) {
+        BartOptions o = settings(c).options;
+        Response y = response(c);
+        RunOptions one = RunOptions.threads(1);
+        CheckOptions.Builder check = CheckOptions.builder().seed(1);
+        Map<String, double[]> r = new LinkedHashMap<>();
+        switch (name) {
+            case "get_var_counts_over_chain" -> {
+                r.put("splits", byColumn(m.getVarCountsOverChain(CountType.SPLITS)));
+                r.put("trees", byColumn(m.getVarCountsOverChain(CountType.TREES)));
+            }
+            case "get_var_props_over_chain" -> {
+                r.put("splits", m.getVarPropsOverChain(CountType.SPLITS));
+                r.put("trees", m.getVarPropsOverChain(CountType.TREES));
+            }
+            case "get_sigsqs" -> r.put("sigsqs", m.getSigsqs());
+            case "bart_machine_convergence_diagnostics" -> r = pick(m.bartMachineConvergenceDiagnostics(x, new ConvergenceOptions(5, null, 1.01, 0.1, 0.5, 1.96, 10), 1).values(),
+                    "rhat", "ess_bulk", "ess_tail", "geweke_z_max", "max_rhat");
+            case "check_assumption_homoskedasticity" -> {
+                AssumptionChecks t = m.checkAssumptionHomoskedasticity(x, HomoskedasticityOptions.defaults().withPermutations(3, 5).withSeed(1).withPlot(false), one);
+                r = of(t);
+                r.put("residuals", t.residuals());
+            }
+            case "check_assumption_independence" -> r = of(m.checkAssumptionIndependence(IndependenceOptions.defaults()
+                    .withOrder(IntStream.range(0, x.rows()).mapToDouble(i -> x.rows() - i).toArray()).withPermutations(9, 3, 5).withSeed(1), one));
+            case "check_assumption_error_normality" -> r = of(m.checkAssumptionErrorNormality(false));
+            case "check_calibration" -> {
+                ModelCheck t = m.checkCalibration(x, check.kFolds(2).numBins(5).plot(false).build(), one);
+                r = columns(t, "statistic", "p_value");
+                r.put("folds", t.folds() == null ? null : doubles(t.folds()));
+                r.put("pit", t.pit());
+                r.put("p_hat", t.pHat() == null ? null : t.pHat().toArray());
+            }
+            case "log_predictive_density" -> {
+                ModelCheck t = m.logPredictiveDensity(x, check.kFolds(2).build(), one);
+                r = columns(t, "log_density", "se", "mean");
+                r.put("pointwise", t.pointwise());
+            }
+            case "check_posterior_predictive" -> {
+                ModelCheck t = m.checkPosteriorPredictive(x, check.statistics("mean", "variance", "min", "max").numDraws(20).plot(false).build(), one);
+                r = columns(t, "observed", "mean", "lower", "upper", "p_value");
+                r.put("replicated", t.replicated().toArray());
+            }
+            case "check_systematic_error_regions" -> {
+                ModelCheck t = m.checkSystematicErrorRegions(x, check.numSignFlips(9).kFolds(2).plot(false).build(), one);
+                r = columns(t, "n", "mean_error", "lower", "upper", "statistic", "p_value", "share_of_mse");
+                r.put("errors", t.errors());
+            }
+            case "check_extrapolation" -> {
+                ModelCheck t = m.checkExtrapolation(x, table(c.tables.get("odd")), false, one);
+                r = columns(t, "dissimilarity", "flagged");
+                r.put("threshold", t.threshold() == null ? null : new double[] {t.threshold()});
+            }
+            case "cov_importance_test" -> r = of(Bart.covImportanceTest(x, y, o, List.of(values[0]), 3, one));
+            case "linearity_test" -> r = of(Bart.linearityTest(x, numbers(c.arguments.get("y")), o, 3, Double.NaN, one));
+            case "k_fold_cv" -> {
+                CrossValidation cv = Bart.kFoldCv(x, y, o, Grid.builder().build(), 2, one);
+                r.put("predictions", cv.predictions().toArray());
+                r.put("folds", doubles(cv.folds()));
+                r.put("rmse", cv.rmse());
+                r.put("L1_err", cv.l1Err());
+                r.put("brier_score", cv.brierScore());
+                r.put("log_loss", cv.logLoss());
+            }
+            case "investigate_var_importance" -> r.put("mean", Bart.investigateVarImportance(x, y, o, 2, 5, CountType.SPLITS, one).mean());
+            case "interaction_investigator" -> r.put("mean", Bart.interactionInvestigator(x, y, o, 2, 5, one).mean().toArray());
+            case "var_selection_by_permute" -> r.put("inclusion", Bart.varSelectionByPermute(x, y, o, new SelectionOptions(2, 3, 5, 0.05), one).inclusion());
+            case "rmse_by_num_trees" -> r.put("rmses", Bart.rmseByNumTrees(x, y, o, new int[] {2, 5}, 1, false, 0.3, one).toArray());
+            case "pd_plot" -> r.put("averages", m.pdPlot(x, values[0], numbers(from(values, 1)), 0.95, false, 1).averages().toArray());
+            case "get_projection_weights" -> r.put("weights", m.getProjectionWeights(x, table(c.tables.get("training")), 1).toArray());
+            case "tidy.bartMachine" -> {
+                r.put("inclusion_proportion", m.tidy().stream().mapToDouble(FeatureUse::inclusionProportion).toArray());
+                r.put("count", m.tidy().stream().mapToDouble(FeatureUse::count).toArray());
+            }
+            case "glance.bartMachine" -> {
+                Glance g = m.glance();
+                String[] names = {"nobs", "num_predictors", "num_trees", "num_samples", "num_chains", "rhat", "sigma", "rmse", "r.squared", "quantile", "check_loss", "pseudo.r1",
+                    "misclassification_error"};
+                double[] v = {g.nobs(), g.numPredictors(), g.numTrees(), g.numSamples(), g.numChains(), g.rhat(), g.sigma(), g.rmse(), g.rSquared(), g.quantile(), g.checkLoss(),
+                    g.pseudoR1(), g.misclassificationError()};
+                for (int i = 0; i < names.length; i++) {
+                    r.put(names[i], new double[] {v[i]});
+                }
+            }
+            case "bartMachineArr" -> {
+                List<BartModel> models = Bart.bartMachineArr(x, y, o, 2, one);
+                r.put("mean", Bart.predictBartMachineArr(models, table(c.tables.get("training")), 1));
+                models.forEach(BartModel::close);
+            }
+            default -> throw new AssertionError("the runner does not know the analysis " + name);
+        }
+        return r;
+    }
+
     static <T> T attempt(String what, Action<T> action) throws IOException {
         try {
             return action.run();
@@ -326,11 +464,13 @@ public class Run {
         }
     }
 
-    static Void writePredictions(String what, Case c, SavedModel m, DataTable x) throws IOException {
-        for (Map.Entry<String, double[]> r : predictions(c, m, x).entrySet()) {
-            List<Object> fields = new ArrayList<>(List.of(what, r.getKey()));
-            Arrays.stream(r.getValue()).mapToObj(Run::text).forEach(fields::add);
-            say(fields.toArray());
+    static Void write(String what, Map<String, double[]> results) throws IOException {
+        for (Map.Entry<String, double[]> r : results.entrySet()) {
+            if (r.getValue() != null) {
+                List<Object> fields = new ArrayList<>(List.of(what, r.getKey()));
+                Arrays.stream(r.getValue()).mapToObj(Run::text).forEach(fields::add);
+                say(fields.toArray());
+            }
         }
         return null;
     }
@@ -350,6 +490,10 @@ public class Run {
         int first = args.length > 2 ? Integer.parseInt(args[2]) : 0;
         out = Files.newOutputStream(Path.of(args[1]), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         Map<String, List<Column>> data = new HashMap<>();
+        Map<String, List<String[]>> analyses = new HashMap<>();
+        for (String[] f : read(corpus.resolve("analyses.txt"))) {
+            analyses.computeIfAbsent(f[0], id -> new ArrayList<>()).add(from(f, 1));
+        }
         for (Case c : cases(read(corpus.resolve("cases.txt")))) {
             if (Integer.parseInt(c.id) < first) {
                 continue;
@@ -363,12 +507,12 @@ public class Run {
                 if (m != null) {
                     say("fit", "ok");
                     for (String what : List.of("training", "odd")) {
-                        attempt(what, () -> writePredictions(what, c, m, table(c.tables.get(what))));
+                        attempt(what, () -> write(what, predictions(c, m, table(c.tables.get(what)))));
                     }
                     if (!c.arguments.containsKey("factor_orders")) { // no language can write a model with them
                         try (SavedModel loaded = attempt("saved", () -> saved(m, "saved"))) {
                             if (loaded != null) {
-                                attempt("loaded", () -> writePredictions("loaded", c, loaded, table(training)));
+                                attempt("loaded", () -> write("loaded", predictions(c, loaded, table(training))));
                             }
                         }
                         try (SavedModel again = attempt("threads", () -> fit(c, table(x), 1))) {
@@ -376,6 +520,9 @@ public class Run {
                                 try (SavedModel unused = attempt("threads", () -> saved(again, "threads"))) { }
                             }
                         }
+                    }
+                    for (String[] f : analyses.getOrDefault(c.id, List.of())) {
+                        attempt("fn:" + f[0], () -> write("fn:" + f[0], analysis(c, (BartModel) m, table(x), f[0], from(f, 1))));
                     }
                     if (x.size() > 1 && attempt("lacking", () -> predictions(c, m, table(training.subList(1, training.size())))) != null) {
                         say("lacking", "ok");
