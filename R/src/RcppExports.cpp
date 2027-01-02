@@ -311,6 +311,18 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_match_columns_cpp
+Rcpp::IntegerVector bart_match_columns_cpp(Rcpp::CharacterVector training_names, Rcpp::CharacterVector given_names);
+RcppExport SEXP _bartMachine_bart_match_columns_cpp(SEXP training_namesSEXP, SEXP given_namesSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::CharacterVector >::type training_names(training_namesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::CharacterVector >::type given_names(given_namesSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_match_columns_cpp(training_names, given_names));
+    return rcpp_result_gen;
+END_RCPP
+}
 // bart_nodes_cpp
 Rcpp::List bart_nodes_cpp(Rcpp::List forest, int g, Rcpp::Nullable<Rcpp::NumericMatrix> x, bool classification, Rcpp::Nullable<Rcpp::NumericMatrix> sigsqs, int num_samples, int num_chains, int num_burn_in, int thin, double k);
 RcppExport SEXP _bartMachine_bart_nodes_cpp(SEXP forestSEXP, SEXP gSEXP, SEXP xSEXP, SEXP classificationSEXP, SEXP sigsqsSEXP, SEXP num_samplesSEXP, SEXP num_chainsSEXP, SEXP num_burn_inSEXP, SEXP thinSEXP, SEXP kSEXP) {
@@ -2128,6 +2140,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_acceptances_cpp", (DL_FUNC) &_bartMachine_bart_acceptances_cpp, 2},
     {"_bartMachine_bart_interaction_summary_cpp", (DL_FUNC) &_bartMachine_bart_interaction_summary_cpp, 1},
     {"_bartMachine_bart_model_matrix_cpp", (DL_FUNC) &_bartMachine_bart_model_matrix_cpp, 5},
+    {"_bartMachine_bart_match_columns_cpp", (DL_FUNC) &_bartMachine_bart_match_columns_cpp, 2},
     {"_bartMachine_bart_nodes_cpp", (DL_FUNC) &_bartMachine_bart_nodes_cpp, 10},
     {"_bartMachine_bart_random_folds_cpp", (DL_FUNC) &_bartMachine_bart_random_folds_cpp, 3},
     {"_bartMachine_bart_replicates_cpp", (DL_FUNC) &_bartMachine_bart_replicates_cpp, 7},

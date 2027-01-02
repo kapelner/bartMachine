@@ -807,6 +807,17 @@ Rcpp::List bart_model_matrix_cpp(Rcpp::List columns, int n, bool missing_indicat
                             Rcpp::Named("data_column") = m.data_column, Rcpp::Named("num_levels") = m.num_levels);
 }
 
+// Which of the given names is each of the training data's (1-based), NA if none; names that occur several times are told apart by their order
+// [[Rcpp::export]]
+Rcpp::IntegerVector bart_match_columns_cpp(Rcpp::CharacterVector training_names, Rcpp::CharacterVector given_names) {
+  const std::vector<int> at = bart::match_columns(utf8(training_names), utf8(given_names));
+  Rcpp::IntegerVector out(at.size());
+  for (std::size_t j = 0; j < at.size(); j++) {
+    out[j] = at[j] < 0 ? NA_INTEGER : at[j] + 1;
+  }
+  return out;
+}
+
 // The nodes of the trees of kept sample g (0-based) as nested lists, one per tree. x: the training data, or NULL. sigsqs: the record of
 // sigma^2 (the fit's sigsqs), or NULL; with the other numbers for the iteration before kept sample g. k: NA if unknown.
 // [[Rcpp::export]]

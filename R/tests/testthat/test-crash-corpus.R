@@ -39,6 +39,20 @@ test_that("columns of the matrix that share a name keep their own values in new 
 	expect_identical(predict(m, X[1:3], verbose = FALSE), predict(m, X, verbose = FALSE))
 })
 
+test_that("columns are matched by name, those that share one by their order, and those that R renamed by their new name", {
+	match_columns = bartMachine:::match_columns
+	expect_identical(match_columns(c("a", "b", "c"), c("c", "x", "a", "b")), c(3L, 4L, 1L))
+	expect_identical(match_columns(c("a", "b", "a"), c("a", "a", "b")), c(1L, 3L, 2L))
+	expect_identical(match_columns(c("a", "a", "b"), c("b", "a", "a.1")), c(2L, 3L, 1L))
+	expect_identical(match_columns(c("a", "b"), "b"), c(NA, 1L))
+	expect_identical(match_columns("\u00e9", iconv("\u00e9", "UTF-8", "latin1")), 1L) # the same name in another encoding
+	X = X_cc
+	X$m = matrix(1, n_cc, 2)
+	X$d = data.frame(u = 1:n_cc, v = 1)
+	expect_length(bartMachine:::without_matrix_columns(X), ncol(X_cc) + 4)
+	expect_identical(bartMachine:::without_matrix_columns(X_cc), X_cc)
+})
+
 test_that("random intercepts and causal forests keep both of two columns of a name; the additions cannot name one of them", {
 	X = setNames(data.frame(runif(n_cc), X_cc$x1, X_cc$g), c("x", "x", "g"))
 	m = fit_cc(X, 4 * X_cc$x1, random_intercepts = "g")

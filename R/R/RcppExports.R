@@ -93,6 +93,10 @@ bart_model_matrix_cpp <- function(columns, n, missing_indicators, features, fact
     .Call(`_bartMachine_bart_model_matrix_cpp`, columns, n, missing_indicators, features, factor_orders)
 }
 
+bart_match_columns_cpp <- function(training_names, given_names) {
+    .Call(`_bartMachine_bart_match_columns_cpp`, training_names, given_names)
+}
+
 bart_nodes_cpp <- function(forest, g, x, classification, sigsqs, num_samples, num_chains, num_burn_in, thin, k) {
     .Call(`_bartMachine_bart_nodes_cpp`, forest, g, x, classification, sigsqs, num_samples, num_chains, num_burn_in, thin, k)
 }

@@ -43,7 +43,9 @@ pre_process_training_data = function(data, use_missing_data_dummies_as_covars = 
 
 ##private: a data frame whose matrices, if it has some as columns, are columns of numbers
 without_matrix_columns = function(data){
-	if (any(vapply(data, function(column) length(dim(column)) == 2, NA))){
+	#only a column with dimensions or a class can have two: is.matrix() and is.object() are fast, which counts with thousands of columns
+	candidates = .subset(data, vapply(data, is.matrix, NA) | vapply(data, is.object, NA))
+	if (any(vapply(candidates, function(column) length(dim(column)) == 2, NA))){
 		data = do.call(data.frame, c(as.list(data), list(check.names = FALSE)))
 	}
 	data
@@ -80,9 +82,11 @@ without_columns = function(data, dropped){
 ##private: which of the names given is each column of the training data, NA if none. Of several columns with the same name the first is the first, and
 ##so on, also if R has made their names unique in the meantime (as subsetting columns does)
 match_columns = function(training_names, given_names){
-	numbered = function(names) paste(names, stats::ave(seq_along(names), names, FUN = seq_along), sep = "\r")
-	at = match(numbered(training_names), numbered(given_names))
-	ifelse(is.na(at), match(make.unique(training_names), given_names), at)
+	at = bart_match_columns_cpp(training_names, given_names)
+	if (anyNA(at) && anyDuplicated(training_names)){
+		at = ifelse(is.na(at), match(make.unique(training_names), given_names), at)
+	}
+	at
 }
 
 ##private: the numeric matrix of a data frame, built in C++: the numeric columns, then the dummies of the factors (and character

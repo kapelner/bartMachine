@@ -580,12 +580,18 @@ std::vector<double> BartModel::Data::encode(const Table& data) const {
   // the columns in the order of the training data, then the others: model_matrix() tells columns of the same name apart by their order
   std::vector<DataColumn> ordered;
   std::vector<char> taken(table.columns.size(), 0);
+  std::vector<std::string> training_names, given_names;
   for (const TrainingColumn& c : columns_) {
-    std::size_t j = 0;
-    while (j < table.columns.size() && (taken[j] || table.columns[j].name != c.name)) {
-      j++;
-    }
-    require(j < table.columns.size(), "the data have no column \"" + c.name + "\"");
+    training_names.push_back(c.name);
+  }
+  for (const DataColumn& c : table.columns) {
+    given_names.push_back(c.name);
+  }
+  const std::vector<int> at = match_columns(training_names, given_names);
+  for (std::size_t i = 0; i < columns_.size(); i++) {
+    const TrainingColumn& c = columns_[i];
+    const int j = at[i];
+    require(j >= 0, "the data have no column \"" + c.name + "\"");
     taken[j] = 1;
     DataColumn* found = &table.columns[j];
     require(found->is_factor == c.is_factor, "column \"" + c.name + "\" must " + (c.is_factor ? "" : "not ") + "be a factor, as in the training data");

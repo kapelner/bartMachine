@@ -113,3 +113,21 @@ TEST_CASE("options") {
   bad([](bart::Options& x) { x.sample_k = 2; });
   bad([](bart::Options& x) { x.sparse = 2; });
 }
+
+TEST_CASE("columns are matched by name, and those that share a name by their order") {
+  using Names = std::vector<std::string>;
+  CHECK(bart::match_columns({"a", "b", "c"}, {"c", "x", "a", "b"}) == std::vector<int>{2, 3, 0});
+  CHECK(bart::match_columns({"a", "b", "a", "a"}, {"a", "a", "b"}) == std::vector<int>{0, 2, 1, -1});
+  CHECK(bart::match_columns({"a", "b"}, {"b", "a", "a", "b"}) == std::vector<int>{1, 0});
+  CHECK(bart::match_columns({"a", ""}, {}) == std::vector<int>{-1, -1});
+  CHECK(bart::match_columns({}, {"a"}).empty());
+  // as many names as a wide table has, in the other order
+  Names training, given;
+  std::vector<int> expected;
+  for (int j = 0; j < 20000; j++) {
+    training.push_back("x" + std::to_string(j));
+    given.push_back("x" + std::to_string(19999 - j));
+    expected.push_back(19999 - j);
+  }
+  CHECK(bart::match_columns(training, given) == expected);
+}

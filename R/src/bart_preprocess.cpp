@@ -224,6 +224,34 @@ std::vector<DataColumn> beside_added_columns_as_in(std::vector<DataColumn> colum
   return columns;
 }
 
+std::vector<int> match_columns(const std::vector<std::string>& training_names, const std::vector<std::string>& given_names) {
+  struct Places {  // of the given columns with a name: the first that is not taken, and the last
+    int next, last;
+  };
+  std::unordered_map<std::string, Places> places;
+  places.reserve(given_names.size());
+  std::vector<int> after(given_names.size(), -1);  // the next column of the same name
+  for (int j = 0; j < static_cast<int>(given_names.size()); j++) {
+    const auto found = places.emplace(given_names[j], Places{j, j});
+    if (!found.second) {
+      Places& p = found.first->second;
+      after[p.last] = j;
+      p.last = j;
+    }
+  }
+  std::vector<int> out;
+  out.reserve(training_names.size());
+  for (const std::string& name : training_names) {
+    const auto found = places.find(name);
+    const int j = found == places.end() ? -1 : found->second.next;
+    if (j >= 0) {
+      found->second.next = after[j];
+    }
+    out.push_back(j);
+  }
+  return out;
+}
+
 std::string renamed_columns_warning(const std::vector<DataColumn>& columns, const std::vector<DataColumn>& renamed) {
   std::string out;
   for (std::size_t j = 0; j < columns.size(); j++) {

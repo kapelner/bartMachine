@@ -34,6 +34,9 @@ struct ModelMatrix {
 ModelMatrix model_matrix(const std::vector<DataColumn>& columns, int n, bool missing_indicators,
                          const std::vector<std::string>* features, int factor_orders = 0);
 
+// Which of the given names is each of the training data's: its index (0-based), -1 if none. Of several columns with the same name the first is the first, and so on
+std::vector<int> match_columns(const std::vector<std::string>& training_names, const std::vector<std::string>& given_names);
+
 // A covariate of numbers with the name of a column that the model adds (reserved) is called "x_<name>" in the matrix, with more "x_" if the data have such a column: the
 // columns with these names. Only the names in the matrix change: the data, also new data, keep theirs.
 std::vector<DataColumn> beside_added_columns(std::vector<DataColumn> columns, const std::vector<std::string>& reserved);
