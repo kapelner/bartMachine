@@ -301,6 +301,14 @@ def test_the_check_of_extrapolation_is_rs(name):
     printed(f"extrapolation.{name}", check)
 
 
+def test_extrapolation_of_a_model_without_splits_weighs_all_predictors_alike():
+    y = [float(i % 7) for i in range(len(OF["x1"]))]
+    m = bartmachine.bart_machine(X, y, alpha=1e-12, num_trees=3, num_burn_in=5, num_samples=10, num_chains=1, seed=1)
+    check = m.check_extrapolation(X, {"x1": [0.5, 90.0], "x2": [0.5, 0.5], "g": G[:2]}, plot=False, num_threads=THREADS)
+    assert list(check.weights) == [1.0] * len(check.weights)
+    assert check.table["dissimilarity"][0] < check.table["dissimilarity"][1] and check.table["flagged"][1] is True
+
+
 def test_the_result_can_be_copied_and_read_as_a_data_frame():
     pd = pytest.importorskip("pandas")
     check = model("ordinal").check_calibration(X, k_folds=3, **OPTIONS)
