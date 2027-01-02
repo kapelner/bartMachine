@@ -89,7 +89,7 @@ def same_summary(stata, want, name, model="bartmachine"):
     result = stata.ok("summary_values", model=model, options="")
     expected = {key[len(name) + 1 :]: values for key, values in want.items() if key.startswith(name + ".")}
     assert expected
-    for key in ("n", "p", "num_trees", "num_burn_in", "num_samples", "num_chains", "thin", "use_missing_data", "rhat", "sampling_error", "sig_sq_est", "sigsq_mean", "L1_err", "L2_err", "rmse",
+    for key in ("n", "p", "num_trees", "num_burn_in", "num_samples", "num_chains", "thin", "use_missing_data", "rhat", "sampling_error", "sig_sq_est", "sigsq_mean", "noise_sd_min", "noise_sd_median", "noise_sd_max", "L1_err", "L2_err", "rmse",
                 "PseudoRsq", "normality_p_val", "zero_mean_p_val", "misclassification_error"):
         got = result.macros[key]
         actual = [math.nan if got == "." else float(got)]
