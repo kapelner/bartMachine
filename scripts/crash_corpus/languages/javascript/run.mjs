@@ -12,6 +12,7 @@ const out = openSync(resultsFile, "a");
 const say = (...fields) => writeSync(out, fields.map((f) => String(f).replace(/[\t\n\r]/g, " ")).join("\t") + "\n"); // not buffered: a crash loses nothing
 const read = (path) => readFileSync(path, "utf8").split("\n").slice(0, -1).map((line) => line.split("\t"));
 const number = (text) => (text === "Inf" ? Infinity : text === "-Inf" ? -Infinity : Number(text)); // NaN is a missing value
+const written = (v) => String(v).replace("Infinity", "Inf");
 const camel = (name) => name.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
 
 // The columns (a Map, which keeps their order) from the line after the head, until a line that is none
@@ -57,7 +58,8 @@ const FUNCTIONS = { bart_machine: "bartMachine", bart_machine_cv: "bartMachineCV
 const FIRST_ARGUMENTS = { bart_machine_causal: ["treatment", "y"], bart_machine_bcf: ["treatment", "y"], bart_machine_survival: ["time", "event"],
   bart_machine_competing_risks: ["time", "event"], bart_machine_recurrent: ["event_times", "end_time"], bart_machine_ordinal: ["y", "levels"] };
 
-async function fit(c, x, numThreads) {
+// What comes after the predictors: the response and the like, and the options by this package's names
+function argumentsOf(c) {
   const a = { ...c.arguments };
   if (a.nu_cvs) {
     a.nu_q_cvs = a.nu_cvs.map((nu, i) => [nu, a.q_cvs[i]]);
@@ -72,7 +74,11 @@ async function fit(c, x, numThreads) {
     delete a[name];
     return value;
   });
-  const options = Object.fromEntries(Object.entries(a).map(([name, value]) => [camel(name), value]));
+  return [given, Object.fromEntries(Object.entries(a).map(([name, value]) => [camel(name), value]))];
+}
+
+async function fit(c, x, numThreads) {
+  const [given, options] = argumentsOf(c);
   const m = await bart[FUNCTIONS[c.function] ?? camel(c.function)](x, ...given, { ...options, numThreads });
   return c.function === "bart_machine_cv" ? m.model : m;
 }
@@ -102,6 +108,64 @@ async function predictions(c, m, x) {
   return Object.fromEntries(picked.map(([name, v]) => [name, v instanceof bart.Matrix ? (byColumn ? v.data : v.toArrays().flat()) : v]));
 }
 
+// The analysis functions, by R's names: {result: numbers, or a matrix (column by column)}, on one thread as R's: refits of a classification have a chain per thread.
+// a: the options of the case, k: its positive class, v: what follows the name in analyses.txt
+const one = { numThreads: 1 }, seeded = { seed: 1, numThreads: 1 }, drawn = { ...seeded, plot: false };
+const columns = (check, names, ...more) => ({ // columns of the table of a check, and its other results
+  ...Object.fromEntries(names.filter((name) => name in check.table[0]).map((name) => [name, check.table.map((row) => row[name])])),
+  ...Object.fromEntries(more.filter((name) => camel(name) in check).map((name) => [name, check[camel(name)]])) });
+const ofFeatures = (m, values) => m.features.map((name) => values[name]);
+const permuted = (t) => ({ fit: t.fit, permuted_fits: t.permutedFits, p_value: t.pValue });
+const without = (name, { [name]: _, ...others }) => others;
+const TYPES = ["splits", "trees"], TEST = ["statistic", "p_value"];
+const ANALYSES = {
+  get_var_counts_over_chain: ({ m }) => Object.fromEntries(TYPES.map((type) => [type, m.getVarCountsOverChain({ type })])),
+  get_var_props_over_chain: ({ m }) => Object.fromEntries(TYPES.map((type) => [type, ofFeatures(m, m.getVarPropsOverChain({ type }))])),
+  get_sigsqs: ({ m }) => ({ sigsqs: m.getSigsqs() }),
+  bart_machine_convergence_diagnostics: async ({ m, x }) => {
+    const { rhat, ess_bulk, ess_tail, geweke_z_max, max_rhat } = (await m.bartMachineConvergenceDiagnostics(x, { numRows: 5, ...one })).results;
+    return { rhat, ess_bulk, ess_tail, geweke_z_max, max_rhat };
+  },
+  check_assumption_homoskedasticity: async ({ m, x }) => columns(await m.checkAssumptionHomoskedasticity(x, { numPermutations: 3, numTrees: 5, ...drawn }), TEST, "residuals"),
+  check_assumption_independence: async ({ m, y }) =>
+    columns(await m.checkAssumptionIndependence({ order: y.map((_, i) => y.length - i), numPermutations: 9, bartPermutations: 3, numTrees: 5, ...seeded }), TEST),
+  check_assumption_error_normality: ({ m }) => columns(m.checkAssumptionErrorNormality({ plot: false }), TEST),
+  check_calibration: async ({ m, x }) => columns(await m.checkCalibration(x, { kFolds: 2, numBins: 5, ...drawn }), TEST, "folds", "pit", "p_hat"),
+  log_predictive_density: async ({ m, x }) => columns(await m.logPredictiveDensity(x, { kFolds: 2, ...seeded }), ["log_density", "se", "mean"], "pointwise"),
+  check_posterior_predictive: async ({ m, x }) => columns(await m.checkPosteriorPredictive(x, { statistics: ["mean", "variance", "min", "max"], numDraws: 20, ...drawn }),
+    ["observed", "mean", "lower", "upper", "p_value"], "replicated"),
+  check_systematic_error_regions: async ({ m, x }) => columns(await m.checkSystematicErrorRegions(x, { numSignFlips: 9, kFolds: 2, ...drawn }),
+    ["n", "mean_error", "lower", "upper", "statistic", "p_value", "share_of_mse"], "errors"),
+  check_extrapolation: async ({ c, m, x }) => columns(await m.checkExtrapolation(x, c.odd, { plot: false, ...one }), ["dissimilarity", "flagged"], "threshold"),
+  cov_importance_test: async ({ x, y, a, k, v }) => permuted(await bart.covImportanceTest(x, y, { covariates: v[0], numPermutations: 3, ...k, ...a, ...one })),
+  linearity_test: async ({ x, y, a }) => permuted(await bart.linearityTest(x, y, { numPermutations: 3, ...a, ...one })),
+  k_fold_cv: async ({ x, y, a, k }) => {
+    const { predictions, folds, errors } = await bart.kFoldCv(x, y, {}, { kFolds: 2, ...k, ...a, ...one });
+    return { predictions, folds, ...errors };
+  },
+  investigate_var_importance: async ({ m, x, y, a, k }) =>
+    ({ mean: ofFeatures(m, (await bart.investigateVarImportance(x, y, { ...k, ...a, numReplicates: 2, numTrees: 5, ...one })).mean) }),
+  interaction_investigator: async ({ x, y, a, k }) => ({ mean: (await bart.interactionInvestigator(x, y, { ...k, ...a, numReplicates: 2, numTrees: 5, ...one })).mean }),
+  var_selection_by_permute: async ({ m, x, y, a, k }) => ({
+    inclusion: ofFeatures(m, (await bart.varSelectionByPermute(x, y, { numReplicates: 2, numPermutations: 3, numTrees: 5, model: a, ...k, ...one })).inclusionProportions) }),
+  rmse_by_num_trees: async ({ x, y, a }) => ({ rmses: (await bart.rmseByNumTrees(x, y, [2, 5], { numReplicates: 1, ...without("numTrees", a), ...one })).rmses }),
+  pd_plot: async ({ m, x, v }) => ({ averages: (await m.pdPlot(x, v[0], v.slice(1).map(number), { plot: false, ...one })).averages }),
+  get_projection_weights: async ({ c, m, x }) => ({ weights: await m.getProjectionWeights(x, c.training, one) }),
+  "tidy.bartMachine": ({ m }) => columns({ table: m.tidy() }, ["inclusion_proportion", "count"]),
+  "glance.bartMachine": ({ m }) => without("pred_type", m.glance()),
+  bartMachineArr: async ({ c, x, y, a, k }) => ({ mean: await bart.predictBartMachineArr(await bart.bartMachineArr(x, y, 2, { ...k, ...a, ...one }), c.training, one) }),
+};
+
+async function writeAnalysis(c, m, x, name, v) {
+  const [[y], { positiveClass, ...a }] = argumentsOf(c);
+  if (!(name in ANALYSES)) throw new ReferenceError(`the runner does not know the analysis ${name}`);
+  const results = await ANALYSES[name]({ c, m, x, y, a, k: positiveClass === undefined ? {} : { positiveClass }, v });
+  for (const [result, values] of Object.entries(results)) {
+    const all = values instanceof bart.Matrix ? values.data : typeof values === "number" ? [values] : values;
+    say(`fn:${name}`, result, ...Array.from(all, (value) => (value === null ? "NaN" : written(Number(value)))));
+  }
+}
+
 // Errors of JavaScript itself, not of the package (which throws BartError, and TypeError with a text of its own), or an argument that the function does not know
 const internal = (e) => !(e instanceof Error) || e instanceof RangeError || e instanceof ReferenceError || e instanceof SyntaxError
   || (e instanceof TypeError && /^Cannot |undefined|is not (a function|iterable|a constructor|an option of)|^there is no option /.test(e.message));
@@ -128,10 +192,10 @@ async function saved(m, what) {
 }
 
 async function writePredictions(what, c, m, x) {
-  for (const [name, values] of Object.entries(await predictions(c, m, x))) say(what, name, ...Array.from(values, (v) => String(v).replace("Infinity", "Inf")));
+  for (const [name, values] of Object.entries(await predictions(c, m, x))) say(what, name, ...Array.from(values, written));
 }
 
-const tables = new Map();
+const tables = new Map(), analyses = read(join(corpus, "analyses.txt"));
 for (const c of cases()) {
   if (Number(c.id) < Number(first)) continue;
   say("case", c.id, c.dataset, c.model);
@@ -147,6 +211,7 @@ for (const c of cases()) {
       const again = await attempt("threads", () => fit(c, x, 1));
       if (again !== null) await attempt("threads", () => saved(again, "threads"));
     }
+    for (const [, name, ...v] of analyses.filter(([id]) => id === c.id)) await attempt(`fn:${name}`, () => writeAnalysis(c, m, x, name, v));
     if (x.size > 1 && (await attempt("lacking", () => predictions(c, m, new Map([...c.training].slice(1))))) !== null) say("lacking", "ok");
     if ((await attempt("text", () => m.summary())) !== null) say("text", "ok");
   }
