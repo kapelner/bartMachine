@@ -298,6 +298,7 @@ Arguments of `bartMachine()` (2.3.0), most of which can be combined: an effect k
 depends on `x` (`heteroskedastic`). The trees do not split on a column of `linear_covariates` or `random_intercepts`.
 
 `pd_plot`, `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute` and `cov_importance_test` refuse these models, but the ordinal ones: use a model without the additions for them.
+The printed summary of a model of varying noise gives the range and the median of the noise's standard deviation over the training rows (2.4.0).
 Whether the noise varies: compare both models by `heteroskedastic_cvs` (recipe 3) or by the coverage in recipe 16. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
 Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
 

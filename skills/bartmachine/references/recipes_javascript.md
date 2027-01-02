@@ -185,6 +185,7 @@ assert(Array.from(h.prob_zero).every((p) => p >= 0 && p <= 1));
 R's `linear_covariates`, `random_intercepts`, `censored` / `y_upper` and `heteroskedastic` of `bartMachine()`, which can be combined, and its ordered factors:
 
 `pdPlot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `interactionInvestigator` don't take these options either: use models without them there.
+The printed summary of a model of varying noise gives the range and the median of the noise's standard deviation over the training rows.
 Whether the noise varies: compare both models by `heteroskedasticCvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
 Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
 

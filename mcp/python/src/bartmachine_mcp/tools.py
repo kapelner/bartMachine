@@ -412,7 +412,10 @@ class Session:
                     s = with_scale(f, {**s, "response_transform": "log"})
                 if f.quantile is None:
                     s["training_rmse"], s["training_pseudo_r2"] = f.fit_errors.get("rmse"), f.fit_errors.get("PseudoRsq")
-                    s["sigma_estimate"] = math.sqrt(float(np.mean(f.trees.get_sigsqs())))
+                    if f.extended and m.heteroskedastic:  # its sigma is a constant; a loaded model does not know the noise of its training rows
+                        s |= {name: value for name, value in m.summary_values().items() if name.startswith("noise_sd_") and not math.isnan(value)}
+                    else:
+                        s["sigma_estimate"] = math.sqrt(float(np.mean(f.trees.get_sigsqs())))
                 else:  # no sigma: that of the model is not the noise's
                     s |= {"quantile": f.quantile, "k": m.summary_values().get("prior_k"), "training_check_loss": f.fit_errors.get("check_loss"),
                           "training_pseudo_r1": f.fit_errors.get("PseudoR1"), "training_share_below": f.fit_errors.get("share_below")}

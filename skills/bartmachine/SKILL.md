@@ -69,8 +69,8 @@ The names and calls are R's; where another language differs, the rule says so.
 12. **Noise that varies** (2.3.0): fit `heteroskedastic = TRUE` whenever prediction intervals matter: its intervals follow the noise, and it costs little where the noise is
     constant. With constant noise assumed, intervals can be right on average and too wide for small, too narrow for large predictions. `check_assumption_homoskedasticity(fit)` tests a plain
     model three ways (Breusch-Pagan: variance linear in the predictors; White: variance that follows the mean; a BART permutation test: any dependence, also on a predictor not in
-    the mean); `check_assumption_error_normality(fit)` checks normal noise. Of a heteroskedastic model, `bart_machine_get_sd_posterior()` gives the noise per row; the "avg sigsq" of
-    its summary is a constant, the squared range of `y`, and no sign of a bad fit. `investigate_var_importance()`, `var_selection_by_permute()`, `cov_importance_test()` and
+    the mean); `check_assumption_error_normality(fit)` checks normal noise. Of a heteroskedastic model, `bart_machine_get_sd_posterior()` gives the noise per row, and `summary()` its
+    range and median over the training rows (`noise_sd_min`, `noise_sd_median`, `noise_sd_max` of its list; before 2.4.0 it printed an "avg sigsq" that is a constant). `investigate_var_importance()`, `var_selection_by_permute()`, `cov_importance_test()` and
     `pd_plot()` refuse it: use a plain model of the same data for them. For a positive, right-skewed `y` also try `response_transform = "log"`, which models `log(y)` and predicts on the scale of `y`: it wins
     when effects are multiplicative and loses when they are additive, which the tests cannot tell, so compare by `k_fold_cv(...)$rmse` (on the scale of `y` for both).
     If the noise is alike everywhere but not normal (skewed, several modes, heavy tails), `nonparametric_errors = TRUE` estimates its distribution, for prediction intervals of

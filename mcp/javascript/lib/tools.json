@@ -85,7 +85,7 @@
    },
    "heteroskedastic": {
     "type": "boolean",
-    "description": "Regression: the noise variance varies with the predictors (a second forest), so the prediction intervals are wider where the noise is larger. To see whether it helps, compare log_density of cross_validate with and without it."
+    "description": "Regression: the noise variance varies with the predictors (a second forest), so the prediction intervals are wider where the noise is larger. To see whether it helps, compare log_density of cross_validate with and without it. The summary then has the smallest, median and largest standard deviation of the noise over the training rows (noise_sd_min, noise_sd_median, noise_sd_max) in place of sigma_estimate."
    },
    "variance_prior_sd": {
     "type": "number",

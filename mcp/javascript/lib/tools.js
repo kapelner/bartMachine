@@ -349,8 +349,12 @@ export class Session {
       };
       if (f.kind === "regression") {
         if (f.log) Object.assign(s, { response_transform: "log", scale: LOG_SCALE });
+        const noise = () => { // of a heteroskedastic model, whose sigma is a constant; a loaded one does not know the noise of its training rows
+          const { noise_sd_min, noise_sd_median, noise_sd_max } = m.summaryValues();
+          return Number.isNaN(noise_sd_min) ? {} : { noise_sd_min, noise_sd_median, noise_sd_max };
+        };
         Object.assign(s, quantileOf(f) === null
-          ? { training_rmse: f.errors.rmse, training_pseudo_r2: f.errors.PseudoRsq, sigma_estimate: Math.sqrt(mean(trees.getSigsqs())) }
+          ? { training_rmse: f.errors.rmse, training_pseudo_r2: f.errors.PseudoRsq, ...(isExtended(f) && m.heteroskedastic ? noise() : { sigma_estimate: Math.sqrt(mean(trees.getSigsqs())) }) }
           : { // no sigma: that of the model is not the noise's
             quantile: quantileOf(f), k: m.summaryValues().prior_k, training_check_loss: f.errors.check_loss, training_pseudo_r1: f.errors.PseudoR1,
             training_share_below: f.errors.share_below,

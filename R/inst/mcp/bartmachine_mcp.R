@@ -201,7 +201,12 @@ model_summary <- function(id, fit) {
       if (is.null(quantile_of(fit))) {
         s$training_rmse <- fit$rmse_train
         s$training_pseudo_r2 <- fit$PseudoRsq
-        s$sigma_estimate <- safe(sqrt(mean(quietly(get_sigsqs(fit, verbose = FALSE)))))
+        if (isTRUE(fit$additions$heteroskedastic)) {                  # its sigma is a constant; a loaded model does not know the noise of its training rows
+          noise <- summary(fit, verbose = FALSE)[c("noise_sd_min", "noise_sd_median", "noise_sd_max")]
+          s <- c(s, noise[!is.na(unlist(noise))])
+        } else {
+          s$sigma_estimate <- safe(sqrt(mean(quietly(get_sigsqs(fit, verbose = FALSE)))))
+        }
       } else {                                                        # no sigma: that of the model is not the noise's
         s <- c(s, list(quantile = quantile_of(fit), k = fit$k))
         s$training_check_loss <- fit$check_loss_train
@@ -471,7 +476,9 @@ TOOLS <- list(
       upper_column = list(type = "string", description = "Regression with interval censoring: a column with the upper ends of the intervals (the response holds the lower ends)."),
       heteroskedastic = list(type = "boolean", description = paste(
         "Regression: the noise variance varies with the predictors (a second forest), so the prediction intervals are wider",
-        "where the noise is larger. To see whether it helps, compare log_density of cross_validate with and without it.")),
+        "where the noise is larger. To see whether it helps, compare log_density of cross_validate with and without it.",
+        "The summary then has the smallest, median and largest standard deviation of the noise over the training rows",
+        "(noise_sd_min, noise_sd_median, noise_sd_max) in place of sigma_estimate.")),
       variance_prior_sd = list(type = "number", description = paste(
         "With heteroskedastic: how much the noise may vary a priori, from 0.01 to 10 (default 1.5). Its standard deviation is",
         "within a factor of exp(variance_prior_sd) of the overall one with a probability of about 95%. Try 0.75 if a small",
