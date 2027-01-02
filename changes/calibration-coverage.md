@@ -33,3 +33,13 @@ dearest quarter. `check_calibration()` now shows this itself, for every model wi
 
 *First run* (seeds 5001-5400; the comparison with the level): constant noise 3.8%, with 100 records 7.5%, **with 300 new records 11.7%: failed** (limit 8%; `spread`, which was there before, rejects 16.8% there). An error of the estimated
 sigma moves the coverage of all new records together; out of fold it cancels between the folds. *Changed, before any other result was used:* the test compares the groups with each other only, where that error cancels. It is judged by the same rule in a second run with the seeds 200001-200400.
+
+## NEWS: New functions and options
+* `check_calibration()` of regression, count and hurdle models also shows whether the prediction intervals hold for small and for large predictions: the share of the responses in the 90% intervals (`coverage_level`) in 4 groups
+  (`num_groups`) by the size of the held-out prediction, with an interval of its own (attribute `"coverage_by_prediction"`, printed below the tests, and a third panel of the plot), and a test, `coverage`, of whether that share differs
+  between the groups. A model with constant noise can pass the other tests while its intervals are too wide for small and too narrow for large predictions. The other tests and numbers are as before. In all 14 languages and the
+  three MCP servers.
+
+## FINISHED: Model diagnostics
+- [x] **`check_calibration()` by the size of the prediction** (2027-01-02, branch `calibration-coverage`): see the design above, and `calibration/model_diagnostics/` for its level and power. One function of the engine, `coverage_by_prediction()` in `bart_checks.h`; nothing is fitted again.
+SIMULATION_RESULTS

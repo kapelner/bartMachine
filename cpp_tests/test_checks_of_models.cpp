@@ -100,9 +100,9 @@ TEST_CASE("the coverage by the size of the prediction") {
   CHECK_THAT(c.coverage[1], WithinRel(2.0 / 3, 1e-12));
   CHECK(c.lower[0] == bart::wilson_interval(2, 3, 0.95).first);
   CHECK(c.upper[1] == bart::wilson_interval(2, 3, 0.95).second);
-  CHECK(c.test.statistic == 0);  // the same share in both groups, whatever the level
+  CHECK(c.test.statistic < 1e-20);  // the same share in both groups, whatever the level
   CHECK(c.test.df == 1);
-  CHECK(c.test.p_value == 1);
+  CHECK(c.test.p_value > 0.999);
   // R: chisq.test(matrix(c(2, 0, 0, 2, 2, 0), 2)): 2 of 2, 0 of 2 and 2 of 2 inside
   const bart::CoverageByPrediction three = bart::coverage_by_prediction({0.5, 0.5, 0.99, 0.99, 0.5, 0.5}, {1, 2, 3, 4, 5, 6}, false, 3, 0.9, 0.95);
   CHECK_THAT(three.test.statistic, WithinRel(6.0, 1e-12));

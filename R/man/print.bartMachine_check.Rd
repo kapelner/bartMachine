@@ -9,7 +9,7 @@
 \arguments{
 \item{x}{An object of class ``bartMachine_check''.}
 
-\item{digits}{The number of significant digits.}
+\item{digits}{The number of significant digits. Without it, the tests of \code{\link{check_calibration}} have those of other data frames (\code{getOption("digits")}).}
 
 \item{\dots}{Not used.}
 }
@@ -17,7 +17,7 @@
 The object, invisibly.
 }
 \description{
-Prints the main tables of the result of \code{\link{check_survival_predictions}} or \code{\link{check_causal_assumptions}}.
+Prints the main tables of the result of \code{\link{check_survival_predictions}}, \code{\link{check_causal_assumptions}} or (regression, count and hurdle models) \code{\link{check_calibration}}.
 }
 \author{
 Adam Kapelner

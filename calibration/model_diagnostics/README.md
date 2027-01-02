@@ -10,3 +10,9 @@
   the spread in 82% and by the omnibus test in 42%, as calibration is an average over the records.
 - **In sample or out of fold** makes little difference for the posterior predictive checks (e.g. the maximum with exponential errors: 73% and 70%), so the cheaper one is the default.
 - A model without a useful predictor is calibrated, only less sharp: no check of its own predictors finds it (`search_in` of `check_systematic_error_regions()` looks in other variables).
+
+## Coverage by the size of the prediction
+
+`coverage_by_prediction.R` counts how often the test `coverage` of `check_calibration()` rejects: whether the 90% prediction intervals hold equally in four groups by the size of the held-out prediction. 400 data sets per
+situation, 300 records unless something else is said. The rule was fixed before the first fit (`git show aa18dd1d`): with right models at most 8% at 5% (5% plus 2.75 standard errors), and at least 80% and more than `spread` when the noise grows with the mean.
+RESULTS
