@@ -7038,7 +7038,7 @@ check_calibration, seed(1) threads(`threads') noplot nolog
 <!-- R: 1839 -->
 
 <!-- end only -->
-The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 53.1%, 81.2% and 91.9% of the prices.
+The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum of the three squares. `coverage` tests whether the 90% intervals hold equally for small and for large predictions; the table below the tests has their coverage in four groups by the size of the prediction. None of the tests finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 53.1%, 81.2% and 91.9% of the prices.
 
 The check does not depend on the kind of noise, so it also serves for models with censored responses, unequal noise or nonparametric errors, where a test of normal residuals does not apply, and for counts. Models of a quantile have no predictive distribution and are refused. We use counts to show a model that fails. {{bart_machine_count}} fits Poisson and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts drawn by R with `set.seed(1)` (in `data/counts.csv`), vary more than a Poisson distribution allows:
 
@@ -7254,9 +7254,9 @@ The large positive `spread` says that the intervals of the Poisson model are far
 ![Calibration of the Poisson model](images/vignette_calibration_poisson.png) ![Calibration of the negative binomial model](images/vignette_calibration_negative_binomial.png)
 
 <!-- end only -->
-In each figure, the histogram of the PITs should be flat, within the band, and the share of the responses in the central interval of each level should follow the dashed line. The Poisson model's intervals are too narrow at every level.
+In each figure, the histogram of the PITs should be flat, within the band, and the share of the responses in the central interval of each level should follow the dashed line. The last panel has the share of the responses in the 90% interval for each group of predictions, which should be near 90% in all of them. The Poisson model's intervals are too narrow at every level.
 
-Calibration is an average over the rows. Intervals that are too wide for some rows and too narrow for others can be right on the whole, as those of a model with one $\sigma^2$ are when the noise changes with a predictor; the tests of *Constant variance* look for that. In a small simulation in R (60 data sets of 300 rows per model; `calibration/model_diagnostics/` in the repository) the tests rejected right models in 0 to 7% of the data sets at the 5% level and found overdispersed counts always.
+Calibration is an average over the rows. Intervals that are too wide for some rows and too narrow for others can be right on the whole, as those of a model with one $\sigma^2$ are when the noise changes with a predictor. `coverage` finds this where the noise changes with the size of the prediction; the tests of *Constant variance* look for it in the predictors too. In a small simulation in R (60 data sets of 300 rows per model; `calibration/model_diagnostics/` in the repository) the tests rejected right models in 0 to 7% of the data sets at the 5% level and found overdispersed counts always.
 
 <!-- only swift -->
 #### Simulated against observed responses
