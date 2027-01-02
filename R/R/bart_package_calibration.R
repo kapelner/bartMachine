@@ -325,9 +325,11 @@ with_levels = function(probabilities, bart_machine){
 #' }
 #' @export
 check_calibration = function(bart_machine, new_data = NULL, new_y = NULL, new_exposure = NULL, new_y_upper = NULL, k_folds = 5, folds_vec = NULL, num_bins = 10,
-		conf_level = 0.95, seed = NULL, plot = TRUE, verbose = FALSE){
+		num_groups = 4, coverage_level = 0.9, conf_level = 0.95, seed = NULL, plot = TRUE, verbose = FALSE){
 	kind = kind_for_checks(bart_machine, "check_calibration()")
 	assert_int(num_bins, lower = 2)
+	assert_int(num_groups, lower = 1)
+	assert_number(coverage_level, lower = .Machine$double.eps, upper = 1 - .Machine$double.eps)
 	assert_number(conf_level, lower = .Machine$double.eps, upper = 1 - .Machine$double.eps)
 	assert_int(seed, null.ok = TRUE)
 	assert_flag(plot)
@@ -351,12 +353,17 @@ check_calibration = function(bart_machine, new_data = NULL, new_y = NULL, new_ex
 		attr(out, "plot") = probability_calibration_plot(bins, shown, conf_level)
 	} else {
 		pit = bart_integral_transforms_cpp(checked$scores$below, checked$scores$at_most, seed, as.integer(num_bins), (1 : 99) / 100, conf_level)
-		out = do.call(rbind, lapply(c("location", "spread", "skewness", "omnibus"), function(test) as_row(test, pit[[test]])))
+		by_prediction = bart_coverage_by_prediction_cpp(pit$pit, as.numeric(checked$mean), kind == "regression" && models_log_response(bart_machine), as.integer(num_groups),
+			coverage_level, conf_level)
+		out = rbind(do.call(rbind, lapply(c("location", "spread", "skewness", "omnibus"), function(test) as_row(test, pit[[test]]))), as_row("coverage", by_prediction$test))
 		attr(out, "pit") = pit$pit
 		attr(out, "histogram") = data.frame(from = (seq_len(num_bins) - 1) / num_bins, to = seq_len(num_bins) / num_bins, density = pit$density, lower = pit$density_lower,
 			upper = pit$density_upper)
 		attr(out, "coverage") = pit$coverage
-		attr(out, "plot") = pit_plot(attr(out, "histogram"), pit$coverage, conf_level)
+		attr(out, "coverage_by_prediction") = by_prediction$groups
+		attr(out, "coverage_level") = coverage_level
+		attr(out, "plot") = pit_plot(attr(out, "histogram"), pit$coverage, by_prediction$groups, coverage_level, conf_level)
+		class(out) = c("bartMachine_check", "data.frame") #to print the coverage by prediction too
 	}
 	attr(out, "folds") = checked$folds
 	if (plot){
@@ -382,23 +389,28 @@ probability_calibration_plot = function(bins, y_levels, conf_level){
 	if (length(y_levels) > 1) out + ggplot2::facet_wrap(~ level) else out
 }
 
-##private: the histogram of the PITs and the coverage of all central intervals, in one plot of two panels
-pit_plot = function(histogram, coverage, conf_level){
-	panels = c("Density of the PIT", "Share of the responses in the\ncentral interval of each level")
+##private: the histogram of the PITs, the coverage of all central intervals and that of one level by the size of the prediction, in one plot of three panels
+pit_plot = function(histogram, coverage, by_prediction, coverage_level, conf_level){
+	panels = c("Density of the PIT", "Share of the responses in the\ncentral interval of each level",
+		paste0("Share of the responses in the ", format(100 * coverage_level), "%\ninterval, by the size of the prediction"))
 	of_panel = function(k) factor(panels[k], levels = panels)
 	bars = data.frame(panel = of_panel(1), x = (histogram$from + histogram$to) / 2, value = histogram$density)
 	band = data.frame(panel = of_panel(1), x = c(0, 1), lower = histogram$lower[1], upper = histogram$upper[1])
 	curve = data.frame(panel = of_panel(2), x = coverage$level, value = coverage$coverage, lower = coverage$lower, upper = coverage$upper)
-	reference = data.frame(panel = of_panel(1 : 2), slope = c(0, 1), value = c(1, 0))
+	groups = data.frame(panel = of_panel(3), x = (by_prediction$from + by_prediction$to) / 2, by_prediction)
+	reference = data.frame(panel = of_panel(1 : 3), slope = c(0, 1, 0), value = c(1, 0, coverage_level))
 	ggplot2::ggplot(bars, ggplot2::aes(x = x)) +
 		ggplot2::geom_col(ggplot2::aes(y = value), fill = "gray70", color = "white", width = 1 / nrow(bars)) +
 		ggplot2::geom_ribbon(data = band, ggplot2::aes(ymin = lower, ymax = upper), fill = "blue", alpha = 0.15) +
 		ggplot2::geom_ribbon(data = curve, ggplot2::aes(ymin = lower, ymax = upper), fill = "blue", alpha = 0.15) +
 		ggplot2::geom_line(data = curve, ggplot2::aes(y = value), color = "blue") +
+		ggplot2::geom_linerange(data = groups, ggplot2::aes(ymin = lower, ymax = upper), color = "blue") +
+		ggplot2::geom_segment(data = groups, ggplot2::aes(x = from, xend = to, y = coverage, yend = coverage), color = "blue") +
+		ggplot2::geom_point(data = groups, ggplot2::aes(y = coverage), color = "blue") +
 		ggplot2::geom_abline(data = reference, ggplot2::aes(slope = slope, intercept = value), linetype = "dashed") +
 		ggplot2::facet_wrap(~ panel, scales = "free") +
 		ggplot2::labs(title = paste0("Assessment of the Predictive Distribution\nHeld-out responses, with ", format(100 * conf_level), "% bands"),
-			x = "PIT (left), Level of the Interval (right)", y = NULL)
+			x = "PIT (left), Level of the Interval (middle), Prediction (right)", y = NULL)
 }
 
 #' Out-of-fold Log Predictive Density

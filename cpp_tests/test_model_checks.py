@@ -23,7 +23,7 @@ class CheckOptions(c.Structure):
                 ("num_folds_vec", i32), ("conf_level", f64), ("has_seed", i32), ("seed", i32), ("num_bins", i32), ("statistics", ptr), ("statistic_names", ptr),
                 ("num_statistics", i32), ("out_of_fold", i32), ("num_draws", i32), ("times", ptr), ("num_times", i32), ("num_groups", i32), ("log_scale", i32),
                 ("estimand", i32), ("model_propensity", i32), ("propensity", ptr), ("num_propensity", i32), ("search_in", ptr), ("max_depth", i32), ("min_size", i32),
-                ("num_sign_flips", i32)]
+                ("num_sign_flips", i32), ("coverage_level", f64)]
 
 
 lib.bart_results_num_texts.restype = c.c_int64
@@ -240,7 +240,7 @@ def same_calibration(name, found):
     else:
         assert "folds" not in found.numbers
     if "pit" in found.numbers:
-        assert found.texts["table.test"] == ["location", "spread", "skewness", "omnibus"]
+        assert found.texts["table.test"] == ["location", "spread", "skewness", "omnibus", "coverage"]
         same_columns("calibration", name, found, {"pit": "pit", "density": "histogram.density"})
         bins = len(found.numbers["histogram.from"])
         assert found.numbers["histogram.from"] == [b / bins for b in range(bins)] and found.numbers["histogram.to"] == [(b + 1) / bins for b in range(bins)]
@@ -250,6 +250,8 @@ def same_calibration(name, found):
         for to, column in {"coverage": "coverage", "coverage_lower": "lower", "coverage_upper": "upper"}.items():
             same(f"calibration/{name}.{to}", [found.numbers["coverage." + column][i] for i in SOME])
         assert found.numbers["coverage.level"] == [i / 100 for i in range(1, 100)]
+        same_columns("calibration", name, found, {"group_" + column: "coverage_by_prediction." + column for column in ("from", "to", "n", "coverage", "lower", "upper")})
+        assert found.numbers["coverage_level"] == [0.8 if name == "given_groups" else 0.9]
         return
     levels = found.texts["levels"]
     assert levels == (["1", "0"] if "class" in name.split("_") else LEVELS)
@@ -288,6 +290,9 @@ def of_calibration_and_density():
         if "print/density." + name in want_text:
             same_text("print/density." + name, found.text().split("\n")[:-1])
     same_calibration("given_folds", run("bart_check_calibration", models["regression"], data, num_bins=5, folds_vec=folds_vec))
+    found = run("bart_check_calibration", models["regression"], data, num_bins=5, k_folds=3, num_groups=3, coverage_level=0.8)
+    same_calibration("given_groups", found)
+    same_text("print/calibration.given_groups", found.text().split("\n")[:-1])
 
 
 PREDICTIVE = {"observed": "table.observed", "mean": "table.mean", "lower": "table.lower", "upper": "table.upper", "p_value": "table.p_value", "replicated": "replicated"}
@@ -482,6 +487,8 @@ def of_refusals(discrete, effect):
     refuse(calibration, r, data, "folds_vec must have the fold of each of the 80 training rows", folds_vec=[1, 2])
     refuse(calibration, r, data, "conf_level", conf_level=1.0)
     refuse(calibration, r, data, "num_bins", num_bins=1)
+    refuse(calibration, r, data, "num_groups must be at least 1", num_groups=-1)
+    refuse(calibration, r, data, "coverage_level must be between 0 and 1", coverage_level=1.0)
     refuse(predictive, models["class"], data, "for the probabilities of a classification model see check_calibration().")
     refuse(predictive, models["censored"], data, "check_posterior_predictive() does not support censored responses")
     refuse(predictive, r, data, "statistics must have names of statistics (mean, variance, skewness, min, max, share_zeros)", statistics=["median"])

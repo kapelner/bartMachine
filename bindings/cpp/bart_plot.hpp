@@ -147,9 +147,12 @@ Figure variable_selection(const SelectedVariables& selection, int num_plot);
 // check_calibration() of classes: the points of the levels one after the other, with the level of each; a panel per level of `levels`
 Figure probability_calibration(const std::vector<std::string>& point_level, const std::vector<double>& predicted, const std::vector<double>& observed,
                                const std::vector<double>& lower, const std::vector<double>& upper, const std::vector<std::string>& levels, double conf_level);
-// and of other models: the density of the PIT in equal parts of (0, 1) with its band, and the coverage of the central intervals
+// and of other models: the density of the PIT in equal parts of (0, 1) with its band, the coverage of the central intervals, and that of the intervals of
+// coverage_level in groups by the size of the prediction (from, to)
 Figure predictive_calibration(const std::vector<double>& density, double density_lower, double density_upper, const std::vector<double>& level,
-                              const std::vector<double>& coverage, const std::vector<double>& lower, const std::vector<double>& upper, double conf_level);
+                              const std::vector<double>& coverage, const std::vector<double>& lower, const std::vector<double>& upper, const std::vector<double>& from,
+                              const std::vector<double>& to, const std::vector<double>& group_coverage, const std::vector<double>& group_lower,
+                              const std::vector<double>& group_upper, double coverage_level, double conf_level);
 // check_posterior_predictive(): replicated, sets x statistics; a panel per statistic
 Figure posterior_predictive(const std::vector<std::string>& statistic, const std::vector<double>& observed, const std::vector<double>& p_value,
                             const std::vector<double>& replicated);

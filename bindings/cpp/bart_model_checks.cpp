@@ -274,6 +274,8 @@ Results check_calibration(const AnyModel& model, const Table* training, const Ch
   const CheckSubject s = subject_of(model);
   check_kind(s, what);
   demand(o.num_bins >= 2, "num_bins must be at least 2");
+  demand(o.num_groups >= 0, "num_groups must be at least 1");
+  demand(o.coverage_level > 0 && o.coverage_level < 1, "coverage_level must be between 0 and 1");
   const double conf = level_of(o);
   const std::int32_t seed = seed_of(o);
   const Predictions checked = predictions_of(s, training, o, seed, num_threads, progress, what);
@@ -320,6 +322,8 @@ Results check_calibration(const AnyModel& model, const Table* training, const Ch
     tests.add("spread", t.spread, n);
     tests.add("skewness", t.skewness, n);
     tests.add("omnibus", t.omnibus, n);
+    const CoverageByPrediction by_prediction = coverage_by_prediction(u, checked.mean, s.log_response, o.num_groups == 0 ? 4 : o.num_groups, o.coverage_level, conf);
+    tests.add("coverage", by_prediction.test, n);
     tests.put_into(out);
     put(out, "pit", u);
     const Histogram h = uniform_histogram(u, o.num_bins, conf);
@@ -341,6 +345,13 @@ Results check_calibration(const AnyModel& model, const Table* training, const Ch
     put(out, "coverage.coverage", c.coverage);
     put(out, "coverage.lower", c.lower);
     put(out, "coverage.upper", c.upper);
+    put(out, "coverage_by_prediction.from", by_prediction.from);
+    put(out, "coverage_by_prediction.to", by_prediction.to);
+    put(out, "coverage_by_prediction.n", by_prediction.count);
+    put(out, "coverage_by_prediction.coverage", by_prediction.coverage);
+    put(out, "coverage_by_prediction.lower", by_prediction.lower);
+    put(out, "coverage_by_prediction.upper", by_prediction.upper);
+    put(out, "coverage_level", o.coverage_level);
   }
   put_folds(out, checked.folds);
   put(out, "conf_level", conf);
@@ -547,7 +558,7 @@ Results check_survival_predictions(const AnyModel& model, const Table* training,
   for (std::size_t k = 0; k < o.times.size(); k++) {
     demand(std::isfinite(o.times[k]) && o.times[k] > (k == 0 ? 0 : o.times[k - 1]), "times must be positive and increase");
   }
-  demand(o.num_groups >= 1, "num_groups must be at least 1");
+  demand(o.num_groups >= 0, "num_groups must be at least 1");
   const double conf = level_of(o);
   const int num_given = (o.new_data != nullptr) + !o.new_time.empty() + !o.new_event.empty();
   demand(num_given == 0 || num_given == 3, "Give new_data, new_time and new_event together.");
@@ -592,7 +603,7 @@ Results check_survival_predictions(const AnyModel& model, const Table* training,
     refuse_incomplete(s, *o.new_data);
     h = s.survival_at(*o.new_data, time, times, o.log_scale, num_threads);
   }
-  const SurvivalChecks e = survival_checks(h.survival, times, time, event, h.cumulative_hazard, h.hazard_variance, o.num_groups, conf);
+  const SurvivalChecks e = survival_checks(h.survival, times, time, event, h.cumulative_hazard, h.hazard_variance, o.num_groups == 0 ? 3 : o.num_groups, conf);
 
   Results out;
   put_texts(out, "title", {"Survival predictions of " + std::to_string(time.size()) + " subjects (" + std::to_string(e.all.observed.at(0)) + " events), " +
@@ -958,7 +969,14 @@ std::string check_text(const Results& check, int digits) {
   const std::string& name = check_named(check);
   demand(digits >= 0 && digits <= 22, "digits must be from 1 to 22, or 0 for R's default");
   if (name != "check_survival_predictions" && name != "check_causal_assumptions") {
-    return text_of_table(check, "table", digits == 0 ? 7 : digits, true);
+    std::string out = text_of_table(check, "table", digits == 0 ? 7 : digits, true);
+    if (find_or_null(check, "coverage_by_prediction.from") != nullptr) {
+      std::string level = internal::r_format({100 * find(check, "coverage_level").values[0]}, 7)[0];
+      level.erase(0, level.find_first_not_of(' '));
+      out += "\nshare of the responses in the " + level + "% prediction interval, by the size of the prediction:\n" +
+             text_of_table(check, "coverage_by_prediction", digits == 0 ? 3 : digits, false);
+    }
+    return out;
   }
   std::string out = texts_named(check, "title").at(0) + "\n";
   const std::vector<std::string> tables =
@@ -987,7 +1005,9 @@ plot::Figure check_figure(const Results& check, int which) {
                                            texts_named(check, "shown_levels"), conf());
     }
     return plot::predictive_calibration(numbers("histogram.density"), numbers("histogram.lower")[0], numbers("histogram.upper")[0], numbers("coverage.level"),
-                                        numbers("coverage.coverage"), numbers("coverage.lower"), numbers("coverage.upper"), conf());
+                                        numbers("coverage.coverage"), numbers("coverage.lower"), numbers("coverage.upper"), numbers("coverage_by_prediction.from"),
+                                        numbers("coverage_by_prediction.to"), numbers("coverage_by_prediction.coverage"), numbers("coverage_by_prediction.lower"),
+                                        numbers("coverage_by_prediction.upper"), numbers("coverage_level")[0], conf());
   }
   if (name == "check_posterior_predictive") {
     return plot::posterior_predictive(texts_named(check, "table.statistic"), numbers("table.observed"), numbers("table.p_value"), numbers("replicated"));

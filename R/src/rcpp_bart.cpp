@@ -2890,6 +2890,15 @@ Rcpp::List bart_integral_transforms_cpp(std::vector<double> below, std::vector<d
                                                         Rcpp::Named("upper") = c.upper));
 }
 
+// The coverage of the central intervals of one level by the size of the prediction (log_scale: predictions of log(y))
+// [[Rcpp::export]]
+Rcpp::List bart_coverage_by_prediction_cpp(std::vector<double> pit, std::vector<double> predicted, bool log_scale, int num_groups, double level, double conf) {
+  const bart::CoverageByPrediction c = bart::coverage_by_prediction(pit, predicted, log_scale, num_groups, level, conf);
+  return Rcpp::List::create(Rcpp::Named("groups") = Rcpp::DataFrame::create(Rcpp::Named("from") = c.from, Rcpp::Named("to") = c.to, Rcpp::Named("n") = c.count,
+                                                                             Rcpp::Named("coverage") = c.coverage, Rcpp::Named("lower") = c.lower, Rcpp::Named("upper") = c.upper),
+                            Rcpp::Named("test") = test_to_r(c.test));
+}
+
 // The sum of log densities, its standard error and their mean
 // [[Rcpp::export]]
 Rcpp::NumericVector bart_log_score_cpp(std::vector<double> ln_density) {

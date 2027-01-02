@@ -84,6 +84,17 @@ struct CoverageCurve {
 };
 CoverageCurve coverage_curve(const std::vector<double>& u, const std::vector<double>& levels, double conf);
 
+// The share of u in the central interval of one level (|2 u - 1| <= level) by groups of about equally many records of similar predictions (score_groups()), which
+// must not depend on the responses that u is of: held-out ones. from, to: the smallest and the largest prediction of a group (their exp with log_scale); lower,
+// upper: the Wilson interval of the share. test: sum over the groups of (inside - n level)^2 / (n level (1 - level)), about chi^2 with one degree of freedom per
+// group if all u are uniform; large if the shares differ between the groups or all from the level
+struct CoverageByPrediction {
+  std::vector<double> from, to, coverage, lower, upper;
+  std::vector<int> count;
+  CheckTest test;
+};
+CoverageByPrediction coverage_by_prediction(const std::vector<double>& u, const std::vector<double>& predicted, bool log_scale, int num_groups, double level, double conf);
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Posterior predictive checks: new responses of the same records, one set per posterior draw, and statistics of them
 

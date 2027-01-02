@@ -49,13 +49,14 @@ struct CheckOptions {
   bool has_seed = false;                   // false: a fresh one
   std::int32_t seed = 0;
   int num_bins = 10;                       // check_calibration()
+  double coverage_level = 0.9;             // of the intervals whose coverage it gives by the size of the prediction
   // check_posterior_predictive(). statistics: names of STATISTICS, or "" for a function of the user's; statistic_names: empty, or the names that the user gave ("": none)
   std::vector<std::string> statistics, statistic_names;
   bool out_of_fold = false;                // predictions = "out_of_fold"
   int num_draws = 1000;
   // check_survival_predictions()
   std::vector<double> times;               // empty: chosen from the data
-  int num_groups = 3;
+  int num_groups = 0;                      // 0: 3 groups of subjects by their risk; check_calibration(): 4 groups by the size of the prediction
   bool log_scale = true;                   // a model with censored responses is of the logarithm of the time
   // check_causal_assumptions()
   int estimand = 0;                        // 0 ATE, 1 ATT, 2 ATC

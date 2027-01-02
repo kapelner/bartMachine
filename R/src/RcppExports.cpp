@@ -1746,6 +1746,22 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_coverage_by_prediction_cpp
+Rcpp::List bart_coverage_by_prediction_cpp(std::vector<double> pit, std::vector<double> predicted, bool log_scale, int num_groups, double level, double conf);
+RcppExport SEXP _bartMachine_bart_coverage_by_prediction_cpp(SEXP pitSEXP, SEXP predictedSEXP, SEXP log_scaleSEXP, SEXP num_groupsSEXP, SEXP levelSEXP, SEXP confSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< std::vector<double> >::type pit(pitSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type predicted(predictedSEXP);
+    Rcpp::traits::input_parameter< bool >::type log_scale(log_scaleSEXP);
+    Rcpp::traits::input_parameter< int >::type num_groups(num_groupsSEXP);
+    Rcpp::traits::input_parameter< double >::type level(levelSEXP);
+    Rcpp::traits::input_parameter< double >::type conf(confSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_coverage_by_prediction_cpp(pit, predicted, log_scale, num_groups, level, conf));
+    return rcpp_result_gen;
+END_RCPP
+}
 // bart_log_score_cpp
 Rcpp::NumericVector bart_log_score_cpp(std::vector<double> ln_density);
 RcppExport SEXP _bartMachine_bart_log_score_cpp(SEXP ln_densitySEXP) {
@@ -2175,6 +2191,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_held_out_hurdle_cpp", (DL_FUNC) &_bartMachine_bart_held_out_hurdle_cpp, 12},
     {"_bartMachine_bart_held_out_survival_cpp", (DL_FUNC) &_bartMachine_bart_held_out_survival_cpp, 13},
     {"_bartMachine_bart_integral_transforms_cpp", (DL_FUNC) &_bartMachine_bart_integral_transforms_cpp, 6},
+    {"_bartMachine_bart_coverage_by_prediction_cpp", (DL_FUNC) &_bartMachine_bart_coverage_by_prediction_cpp, 6},
     {"_bartMachine_bart_log_score_cpp", (DL_FUNC) &_bartMachine_bart_log_score_cpp, 1},
     {"_bartMachine_bart_normal_replicates_cpp", (DL_FUNC) &_bartMachine_bart_normal_replicates_cpp, 5},
     {"_bartMachine_bart_error_replicates_cpp", (DL_FUNC) &_bartMachine_bart_error_replicates_cpp, 5},

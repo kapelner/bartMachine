@@ -89,6 +89,53 @@ TEST_CASE("the predictive distribution of the two-part model") {
   CHECK_THAT(two.ln_density[0], WithinRel(std::log(0.5 * (0.7 * density(l) + 0.5 * density((l - 1) / 2) / 2) / 2), 1e-12));
 }
 
+TEST_CASE("the coverage by the size of the prediction") {
+  // by hand: |2 u - 1| = 0.2, 0.98, 0.5, 0.94, 0, 0.88, and the predictions in another order than the records
+  const std::vector<double> u = {0.6, 0.99, 0.25, 0.03, 0.5, 0.94}, predicted = {5, 1, 2, 6, 3, 4};
+  const bart::CoverageByPrediction c = bart::coverage_by_prediction(u, predicted, false, 2, 0.9, 0.95);
+  CHECK(c.from == std::vector<double>{1, 4});
+  CHECK(c.to == std::vector<double>{3, 6});
+  CHECK(c.count == std::vector<int>{3, 3});
+  CHECK_THAT(c.coverage[0], WithinRel(2.0 / 3, 1e-12));
+  CHECK_THAT(c.coverage[1], WithinRel(2.0 / 3, 1e-12));
+  CHECK(c.lower[0] == bart::wilson_interval(2, 3, 0.95).first);
+  CHECK(c.upper[1] == bart::wilson_interval(2, 3, 0.95).second);
+  CHECK_THAT(c.test.statistic, WithinRel(2 * (2 - 2.7) * (2 - 2.7) / 0.27, 1e-12));
+  CHECK(c.test.df == 2);
+  CHECK_THAT(c.test.p_value, WithinRel(std::exp(-c.test.statistic / 2), 1e-10));  // chi^2 with 2 degrees of freedom
+  // predictions of log(y): the same groups, in the unit of y
+  const bart::CoverageByPrediction logs = bart::coverage_by_prediction(u, predicted, true, 2, 0.9, 0.95);
+  CHECK_THAT(logs.from[1], WithinRel(std::exp(4.0), 1e-14));
+  CHECK(logs.coverage == c.coverage);
+  CHECK(logs.test.statistic == c.test.statistic);
+  // equal predictions stay together: one group is left, and the test has as many degrees of freedom as groups
+  const bart::CoverageByPrediction one = bart::coverage_by_prediction(u, std::vector<double>(6, 1), false, 4, 0.9, 0.95);
+  CHECK(one.count == std::vector<int>{6});
+  CHECK(one.test.df == 1);
+  CHECK(bart::coverage_by_prediction({0.5}, {1}, false, 4, 0.9, 0.95).coverage == std::vector<double>{1});
+  CHECK_THROWS(bart::coverage_by_prediction(u, {1, 2}, false, 2, 0.9, 0.95));
+  CHECK_THROWS(bart::coverage_by_prediction(u, predicted, false, 0, 0.9, 0.95));
+  CHECK_THROWS(bart::coverage_by_prediction(u, predicted, false, 2, 1, 0.95));
+
+  // its level, and a noise that grows with the prediction under intervals that are right on the average
+  bart::Rng rng(2);
+  int rejected = 0, found = 0;
+  for (int rep = 0; rep < 2000; rep++) {
+    std::vector<double> right(200), wrong(200), of(200);
+    for (int i = 0; i < 200; i++) {
+      right[i] = rng.uniform();
+      of[i] = rng.uniform();
+      const double x = of[i] < 0.5 ? 0.6 * right[i] + 0.2 : right[i];
+      wrong[i] = of[i] < 0.5 ? x : right[i] < 0.2 ? right[i] / 10 : right[i];
+    }
+    rejected += bart::coverage_by_prediction(right, of, false, 4, 0.9, 0.95).test.p_value < 0.05;
+    found += bart::coverage_by_prediction(wrong, of, false, 4, 0.9, 0.95).test.p_value < 0.05;
+  }
+  CHECK(rejected > 70);
+  CHECK(rejected < 130);
+  CHECK(found > 1900);
+}
+
 TEST_CASE("the tests of uniformity and the coverage curve") {
   // by hand: x = 2 u - 1 = -0.5, 0.5, 0.8: sqrt(3) * 0.8 / sqrt(3) = 0.8
   const std::vector<double> u = {0.25, 0.75, 0.9};
