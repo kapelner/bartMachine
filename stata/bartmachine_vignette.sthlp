@@ -1197,11 +1197,42 @@ coverage fell from 0.972 to 0.940 (10 data sets; BART on one of them: 18% worse)
 10 and q = 0.75 made the burn-in matter little (coverage 0.958 and 0.955, and 0.980 and 0.972), but not with n = 1,000 (RMSE 9% and 11% worse). So the
 default burn-in of 250 iterations is not raised: a large R̂ of σ² at the default chain lengths is expected, and what to check is the held-out error
 and the coverage. The code and results are in the repository, {cmd:calibration/sigma_drift/}. Why bartMachine does not find the end of the burn-in by
-itself, and what to do instead, is told in {browse "https://kapelner.github.io/bartMachine/articles/burn-in.html":a page of its own}.{p_end}
+itself, and what to do instead, is told on {browse "https://kapelner.github.io/bartMachine/articles/burn-in.html":a page for all languages}.{p_end}
 
 {pstd}
 Where 250 iterations are far too few, the start from good trees ({cmd:num_warm_start(5)}) helped as much as thousands more or beyond that: on a data set
 with 1,000 predictors, of which three matter, the RMSE fell from 7.1 to 1.3, against 5.3 with 2,000 burn-in iterations.{p_end}
+
+{pstd}
+Whether a longer burn-in helps on your data, cross-validation can tell. We compare 250, 1,000 and 4,000 burn-in iterations on 1,000 records of ten
+predictors, for two responses: the smooth Friedman function, and a function with jumps and little noise. Every value gets the same five folds
+({cmd:folds_vec}), in which the rows take turns. The data are simulated by R and read from a file. The errors are out-of-fold RMSEs:{p_end}
+
+{p 8 12 2}{cmd:. import delimited using "`data'/burn_in.csv", clear}{p_end}
+{p 8 12 2}{cmd:. generate fold = mod(_n - 1, 5) + 1}{p_end}
+{p 8 12 2}{cmd:. matrix BURN = J(2, 3, .)}{p_end}
+{p 8 12 2}{cmd:. matrix rownames BURN = smooth jumps}{p_end}
+{p 8 12 2}{cmd:. matrix colnames BURN = b250 b1000 b4000}{p_end}
+{p 8 12 2}{cmd:. foreach i in 1 2 {c -(}}{p_end}
+{p 8 12 2}{cmd:    local y : word `i' of smooth jumps}{p_end}
+{p 8 12 2}{cmd:    quietly bart_machine `y' x1-x10, num_chains(4) seed(1) threads(`threads') name(burn) nolog}{p_end}
+{p 8 12 2}{cmd:    foreach j in 1 2 3 {c -(}}{p_end}
+{p 8 12 2}{cmd:        local b : word `j' of 250 1000 4000}{p_end}
+{p 8 12 2}{cmd:        quietly k_fold_cv, folds_vec(fold) num_burn_in(`b') num_chains(4) nolog}{p_end}
+{p 8 12 2}{cmd:        matrix BURN[`i', `j'] = r(best_loss)}{p_end}
+{p 8 12 2}{cmd:    {c )-}}{p_end}
+{p 8 12 2}{cmd:. {c )-}}{p_end}
+{p 8 12 2}{cmd:. matrix list BURN, format(%5.3f)}{p_end}
+
+                     b250       b1000       b4000
+      smooth        1.184       1.157       1.197
+       jumps        1.080       0.967       1.114
+
+
+{pstd}
+For the smooth function, 4,000 iterations were the worst choice; for the one with jumps, 1,000 beat 250. Both results came back with three more seeds.
+The small difference between 250 and 1,000 for the smooth function did not: it changed its sign. So trust a difference only if it comes back with
+another seed.{p_end}
 
 {pstd}
 {bf:Building in the background.} Long chains on a large data set can take minutes or hours. The engine can run them on threads of its own, so Stata need not wait for the model: you
@@ -1284,8 +1315,8 @@ build.{p_end}
 These numbers only inform; nothing stops by itself. The sampling error does not see what is left of the burn-in. A small R̂ does not prove
 convergence, and a large one, which is common for BART, does not mean that the model predicts badly. In our study, rules that ended the burn-in by the
 convergence of the chains hardly ever ended it except where the chains were already good after 250 iterations, and where they did not, the longer
-burn-in made the predictions worse for one function and better for another (the {browse "https://kapelner.github.io/bartMachine/articles/burn-in.html":vignette on the burn-in}, whose studies were run in R on the same engine, has the details). If you stop
-when R̂ looks good, that is optional stopping: the R̂ of the stopped model is then too optimistic.{p_end}
+burn-in made the predictions worse for one function and better for another (the {browse "https://kapelner.github.io/bartMachine/articles/burn-in.html":page on the burn-in} has these studies). If you stop when R̂ looks good, that is optional stopping:
+the R̂ of the stopped model is then too optimistic.{p_end}
 
 {pstd}
 {bf:A manual stop.} The same model again, but now we do not have the patience:{p_end}
@@ -2134,7 +2165,7 @@ give the five true covariates ten times the weight of the others and compare the
     bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 100 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.267 
     avg sigsq estimate after burn-in: 1.05519 
@@ -2949,7 +2980,7 @@ and saves it; the file written here is R's, byte for byte, so it has R's size, a
     bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
@@ -3045,7 +3076,7 @@ the seed, so that with {cmd:num_chains()} a seeded model is the same for any num
     bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
@@ -3147,7 +3178,7 @@ models of the folds have four chains here:{p_end}
     
     k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
     training data size: n = 332 and p = 7 
-    built in 0.2 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1500 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
     sampling error of the mean prediction: 0.00044 of the variance of y (4 chains)
