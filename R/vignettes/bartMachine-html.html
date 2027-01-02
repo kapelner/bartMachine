@@ -15790,7 +15790,7 @@ effective sample sizes.</figcaption>
 <code>thin = k</code>, a chain runs <span class="math inline">\(k\)</span> Gibbs iterations after burn-in for
 every draw it keeps, so the same number of draws covers a longer stretch
 of the chain. The sampling after burn-in takes about <span class="math inline">\(k\)</span> times as long,
-but the memory for the trees and the prediction time do not change. For the model above:</p>
+but the memory for the trees and the prediction time do not change. For <code>bart_machine_fr</code> again:</p>
 <div class="sourceCode" id="cb37" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a>bart_machine_thin <span class="ot">&lt;-</span> <span class="fu">bartMachine</span>(X_fr, y_fr, <span class="at">num_chains =</span> <span class="dv">4</span>,</span>
 <span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a>   <span class="at">dispersed_starts =</span> <span class="cn">TRUE</span>, <span class="at">thin =</span> <span class="dv">20</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span>
 <span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a>diagnostics <span class="ot">&lt;-</span> <span class="fu">bart_machine_convergence_diagnostics</span>(bart_machine_thin,</span>
