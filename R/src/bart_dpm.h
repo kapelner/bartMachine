@@ -121,7 +121,7 @@ double student_t_quantile(double p, double nu);
 std::vector<double> error_mixture_intervals(const ErrorDraws& errors, const std::vector<double>& means, int n, double range, double conf, int num_cores);
 
 // The distribution function and the log density of the same mixture at the response y of every row (bart_checks.h)
-PredictiveScores error_mixture_scores(const ErrorDraws& errors, const std::vector<double>& means, const std::vector<double>& y, double range, int num_cores);
+PredictiveScores error_mixture_scores(const ErrorDraws& errors, const std::vector<double>& means, const std::vector<double>& y, double range, int num_cores, bool joint = false);
 
 // n x min(R, num_samples) new responses, from evenly spaced samples (spaced_draws): means plus an error of the sample's distribution, drawn one after the other
 std::vector<double> error_mixture_replicates(const ErrorDraws& errors, const std::vector<double>& means, int n, double range, int R, std::int32_t seed);

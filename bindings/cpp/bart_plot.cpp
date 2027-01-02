@@ -1998,6 +1998,13 @@ Figure predictive_calibration(const std::vector<double>& density, double density
   groups.y_label = "Share of the responses in the\n" + percent(coverage_level) + "% prediction interval";
   groups.layers = {segments(center, group_lower, center, group_upper, BLUE), segments(from, group_coverage, to, group_coverage, BLUE), points(center, group_coverage, BLUE),
                    abline(coverage_level, 0, true)};
+  // the dashed line is in view wherever the shares are
+  groups.y_min = coverage_level;
+  groups.y_max = coverage_level;
+  for (std::size_t g = 0; g < from.size(); g++) {
+    groups.y_min = std::min(groups.y_min, group_lower[g]);
+    groups.y_max = std::max(groups.y_max, group_upper[g]);
+  }
   Figure out;
   out.panels = {std::move(left), std::move(right), std::move(groups)};
   return out;

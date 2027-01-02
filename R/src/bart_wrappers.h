@@ -341,7 +341,7 @@ HurdlePrediction hurdle_at(const ModelView& zero_model, const ModelView& positiv
 
 // The predictive distribution at the responses y of the rows (bart_checks.h: hurdle_scores)
 PredictiveScores hurdle_scores_at(const ModelView& zero_model, const ModelView& positive_model, bool log_transform, const std::vector<std::string>& features,
-                                  const std::vector<DataColumn>& covariates, int n, const std::vector<double>& y, int num_threads);
+                                  const std::vector<DataColumn>& covariates, int n, const std::vector<double>& y, int num_threads, bool joint = false);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Count regression with log-linear BART (Murray 2021; bart_log_linear.h): y_i is Poisson, or negative binomial with the variance mean + mean^2 / kappa,

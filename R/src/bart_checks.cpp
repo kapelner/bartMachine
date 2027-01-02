@@ -60,7 +60,32 @@ std::pair<double, double> wilson_interval(double successes, double n, double con
   return {successes == 0 ? 0 : std::max(0.0, center - half), successes == n ? 1 : std::min(1.0, center + half)};
 }
 
-ProbabilityCalibration probability_calibration(const double* prob, const double* outcome, int n, int num_bins, double conf) {
+// What the covariances between the records add to the variance of sum_i w_i y_i, for outcomes with the probabilities draws[i, g] given draw g
+static double joint_variance(const std::vector<double>& w, const double* draws, int G) {
+  const int n = static_cast<int>(w.size());
+  std::vector<double> sums(G, 0);
+  double within = 0;
+  for (int i = 0; i < n; i++) {
+    double mean = 0, squares = 0;
+    for (int g = 0; g < G; g++) {
+      mean += draws[static_cast<std::size_t>(g) * n + i];
+    }
+    mean /= G;
+    for (int g = 0; g < G; g++) {
+      const double d = w[i] * (draws[static_cast<std::size_t>(g) * n + i] - mean);
+      sums[g] += d;
+      squares += d * d;
+    }
+    within += squares;
+  }
+  double total = 0;
+  for (const double v : sums) {
+    total += v * v;
+  }
+  return (total - within) / G;
+}
+
+ProbabilityCalibration probability_calibration(const double* prob, const double* outcome, int n, int num_bins, double conf, const double* draws, int G) {
   check_that(n >= 1 && num_bins >= 1, "calibration: there must be records and at least one group");
   check_that(conf > 0 && conf < 1, "calibration: the level of the intervals must be in (0, 1)");
   for (int i = 0; i < n; i++) {
@@ -96,20 +121,144 @@ ProbabilityCalibration probability_calibration(const double* prob, const double*
   }
   out.error = error / n;
   double difference = 0, variance = 0, score = 0, score_variance = 0;
+  std::vector<double> weight(n);
   for (int i = 0; i < n; i++) {
     const double p = prob[i], v = p * (1 - p), d = 1 - 2 * p;
+    weight[i] = d;
     difference += outcome[i] - p;
     variance += v;
     score += (outcome[i] - p) * d;
     score_variance += d * d * v;
+  }
+  if (draws != nullptr) {
+    variance += joint_variance(std::vector<double>(n, 1), draws, G);
+    score_variance += joint_variance(weight, draws, G);
   }
   out.location = z_test(variance > 0 ? difference / std::sqrt(variance) : NaN);
   out.spread = z_test(score_variance > 0 ? score / std::sqrt(score_variance) : NaN);
   return out;
 }
 
+const std::vector<double>& cut_quantiles() {
+  static const std::vector<double> z = [] {
+    std::vector<double> out;
+    for (int c = 1; c < 32; c++) {
+      out.push_back(normal_quantile_exact(c / 32.0));
+    }
+    return out;
+  }();
+  return z;
+}
+
+std::vector<double> joint_covariance(int n, int R, int num_threads, const std::function<CutFunction()>& cuts) {
+  check_that(n >= 1 && R >= 1, "joint covariance: there must be records and draws");
+  constexpr int SIZE = 64;  // records per block: the blocks, and so the order of the sums, do not depend on the number of threads
+  struct Part {
+    std::vector<double> sums;  // over the records, 3 x R
+    double within[9] = {};
+  };
+  std::vector<Part> parts((n + SIZE - 1) / SIZE);
+  parallel_blocks(static_cast<int>(parts.size()), num_threads, [&]() {
+    return [&, cut = cuts(), cdf = std::vector<double>(), mean = std::vector<double>(static_cast<std::size_t>(3) * R)](int b) mutable {
+      Part& part = parts[b];
+      part.sums.assign(static_cast<std::size_t>(3) * R, 0);
+      for (int i = b * SIZE; i < std::min(n, (b + 1) * SIZE); i++) {
+        const int num = cut(i, cdf);
+        if (num == 0) {
+          continue;
+        }
+        // The average over each cell of the three Legendre polynomials of uniformity_tests(), from their integrals
+        std::fill(mean.begin(), mean.end(), 0.0);
+        double from = 0, before[3] = {}, integral[3] = {0, 0, 0};
+        for (int c = 0; c <= num; c++) {
+          double to = 0;
+          if (c < num) {
+            const double* f = cdf.data() + static_cast<std::size_t>(c) * R;
+            for (int g = 0; g < R; g++) {
+              to += f[g];
+            }
+            to = std::min(1.0, std::max(from, to / R));
+          } else {
+            to = 1;
+          }
+          const double x = 2 * to - 1, x2 = x * x;
+          const double at[3] = {std::sqrt(3.0) * (x2 - 1) / 4, std::sqrt(5.0) * x * (x2 - 1) / 4, std::sqrt(7.0) * (x2 - 1) * (5 * x2 - 1) / 16};
+          for (int k = 0; k < 3; k++) {
+            const double average = to > from ? (at[k] - integral[k]) / (to - from) : before[k];
+            // sum over the cells of average * (F(c) - F(c - 1)), by parts
+            if (c > 0) {
+              const double* f = cdf.data() + static_cast<std::size_t>(c - 1) * R;
+              double* m = mean.data() + static_cast<std::size_t>(k) * R;
+              for (int g = 0; g < R; g++) {
+                m[g] += f[g] * (before[k] - average);
+              }
+            }
+            if (c == num) {
+              double* m = mean.data() + static_cast<std::size_t>(k) * R;
+              for (int g = 0; g < R; g++) {
+                m[g] += average;
+              }
+            }
+            before[k] = average;
+            integral[k] = at[k];
+          }
+          from = to;
+        }
+        for (int k = 0; k < 3; k++) {
+          const double* a = mean.data() + static_cast<std::size_t>(k) * R;
+          for (int l = 0; l <= k; l++) {
+            const double* d = mean.data() + static_cast<std::size_t>(l) * R;
+            double sum = 0;
+            for (int g = 0; g < R; g++) {
+              sum += a[g] * d[g];
+            }
+            part.within[3 * k + l] += sum;
+          }
+        }
+        for (std::size_t j = 0; j < mean.size(); j++) {
+          part.sums[j] += mean[j];
+        }
+      }
+    };
+  });
+  std::vector<double> sums(static_cast<std::size_t>(3) * R, 0), out(9);
+  double within[9] = {};
+  for (const Part& part : parts) {
+    for (std::size_t j = 0; j < sums.size(); j++) {
+      sums[j] += part.sums[j];
+    }
+    for (int k = 0; k < 9; k++) {
+      within[k] += part.within[k];
+    }
+  }
+  for (int k = 0; k < 3; k++) {
+    for (int l = 0; l <= k; l++) {
+      double sum = 0;
+      for (int g = 0; g < R; g++) {
+        sum += sums[static_cast<std::size_t>(k) * R + g] * sums[static_cast<std::size_t>(l) * R + g];
+      }
+      out[3 * k + l] = out[3 * l + k] = (k == l ? 1 : 0) + (sum - within[3 * k + l]) / (static_cast<double>(R) * n);
+    }
+  }
+  return out;
+}
+
+// The points of a continuous response: as if its mixture over the draws were normal
+static std::vector<double> mean_and_sd_of_row(const double* means, int n, int i, const std::vector<int>& draws, double variance) {
+  double mean = 0, squares = 0;
+  for (const int g : draws) {
+    mean += means[static_cast<std::size_t>(g) * n + i];
+  }
+  mean /= static_cast<double>(draws.size());
+  for (const int g : draws) {
+    const double d = means[static_cast<std::size_t>(g) * n + i] - mean;
+    squares += d * d;
+  }
+  return {mean, std::sqrt(variance + squares / static_cast<double>(draws.size()))};
+}
+
 PredictiveScores normal_scores(const std::vector<double>& means, const std::vector<double>& variances, const std::vector<double>& y,
-                               const std::vector<double>& upper, int G, int num_threads) {
+                               const std::vector<double>& upper, int G, int num_threads, bool joint) {
   const int n = static_cast<int>(y.size());
   const std::size_t size = static_cast<std::size_t>(n) * G;
   check_that(G >= 1 && means.size() == size && (variances.size() == size || variances.size() == static_cast<std::size_t>(G)) &&
@@ -141,6 +290,33 @@ PredictiveScores normal_scores(const std::vector<double>& means, const std::vect
       out.ln_density[i] = ln_mean_exp(ln);
     };
   });
+  if (joint) {
+    const std::vector<int> used = spaced_draws(G, JOINT_DRAWS);
+    const int R = static_cast<int>(used.size());
+    out.covariance = joint_covariance(n, R, num_threads, [&]() -> CutFunction {
+      return [&, R, z = std::vector<double>(R), sd = std::vector<double>(R)](int i, std::vector<double>& cdf) mutable {
+        if (!upper.empty() && upper[i] > y[i]) {
+          return 0;
+        }
+        double variance = 0;
+        for (int r = 0; r < R; r++) {
+          const double v = by_draw ? variances[used[r]] : variances[static_cast<std::size_t>(used[r]) * n + i];
+          variance += v;
+          sd[r] = std::sqrt(v);
+        }
+        const std::vector<double> at = mean_and_sd_of_row(means.data(), n, i, used, variance / R);
+        const std::vector<double>& q = cut_quantiles();
+        cdf.resize(q.size() * R);
+        for (std::size_t c = 0; c < q.size(); c++) {
+          for (int r = 0; r < R; r++) {
+            z[r] = (at[0] + at[1] * q[c] - means[static_cast<std::size_t>(used[r]) * n + i]) / sd[r];
+          }
+          kernels().normal_cdfs_unclamped(z.data(), cdf.data() + c * R, R);
+        }
+        return static_cast<int>(q.size());
+      };
+    });
+  }
   return out;
 }
 
@@ -175,7 +351,7 @@ std::vector<double> normal_ln_density(const std::vector<double>& means, const st
   return out;
 }
 
-PredictiveScores count_scores(const std::vector<double>& means, const std::vector<double>& dispersion, const std::vector<double>& y, int G, int num_threads) {
+PredictiveScores count_scores(const std::vector<double>& means, const std::vector<double>& dispersion, const std::vector<double>& y, int G, int num_threads, bool joint) {
   const int n = static_cast<int>(y.size());
   check_that(G >= 1 && means.size() == static_cast<std::size_t>(n) * G && (dispersion.empty() || dispersion.size() == static_cast<std::size_t>(G)),
              "predictive scores: the sizes of the draws and the counts do not agree");
@@ -198,11 +374,40 @@ PredictiveScores count_scores(const std::vector<double>& means, const std::vecto
       out.ln_density[i] = ln_mean_exp(ln);
     };
   });
+  if (joint) {
+    const std::vector<int> used = spaced_draws(G, JOINT_DRAWS);
+    const int R = static_cast<int>(used.size());
+    out.covariance = joint_covariance(n, R, num_threads, [&]() -> CutFunction {
+      return [&, R](int i, std::vector<double>& cdf) {
+        double variance = 0;
+        for (const int g : used) {
+          const double m = means[static_cast<std::size_t>(g) * n + i];
+          variance += m + (dispersion.empty() ? 0 : m * m / dispersion[g]);
+        }
+        const std::vector<double> at = mean_and_sd_of_row(means.data(), n, i, used, variance / R);
+        // whole numbers, as if the mixture were lognormal: every one of them where there are few
+        const double s2 = portable_log1p(at[1] * at[1] / (at[0] * at[0])), center = portable_log(at[0]) - s2 / 2;
+        cdf.clear();
+        double last = -1;
+        for (const double q : cut_quantiles()) {
+          const double count = std::floor(portable_exp(center + std::sqrt(s2) * q));
+          if (count == last) {
+            continue;
+          }
+          last = count;
+          for (const int g : used) {
+            cdf.push_back(count_cdf(count, means[static_cast<std::size_t>(g) * n + i], dispersion.empty() ? INF : dispersion[g]));
+          }
+        }
+        return static_cast<int>(cdf.size() / static_cast<std::size_t>(R));
+      };
+    });
+  }
   return out;
 }
 
 PredictiveScores hurdle_scores(const std::vector<double>& positive, const std::vector<double>& location, const std::vector<double>& sigsqs, bool log_scale,
-                               const std::vector<double>& y, int num_threads) {
+                               const std::vector<double>& y, int num_threads, bool joint) {
   const int n = static_cast<int>(y.size()), G = static_cast<int>(sigsqs.size());
   check_that(G >= 1 && positive.size() == static_cast<std::size_t>(n) * G && location.size() == positive.size(),
              "predictive scores: the sizes of the draws and the responses do not agree");
@@ -226,6 +431,46 @@ PredictiveScores hurdle_scores(const std::vector<double>& positive, const std::v
       out.ln_density[i] = ln_mean_exp(ln);
     };
   });
+  if (joint) {
+    const std::vector<int> used = spaced_draws(G, JOINT_DRAWS);
+    const int R = static_cast<int>(used.size());
+    double variance = 0;
+    for (const int g : used) {
+      variance += sigsqs[g] / R;
+    }
+    out.covariance = joint_covariance(n, R, num_threads, [&, variance]() -> CutFunction {
+      return [&, variance, R](int i, std::vector<double>& cdf) {
+        const std::vector<double> at = mean_and_sd_of_row(location.data(), n, i, used, variance);
+        cdf.clear();
+        // the positive part's distribution function at a value, with or without the zeros
+        const auto add = [&](double value, bool with_zeros) {
+          for (const int g : used) {
+            const std::size_t k = static_cast<std::size_t>(g) * n + i;
+            cdf.push_back(positive[k] * normal_cdf_unclamped((value - location[k]) / std::sqrt(sigsqs[g])) + (with_zeros ? 1 - positive[k] : 0));
+          }
+        };
+        bool zeros = false;
+        const auto pass_zero = [&]() {
+          if (!log_scale) {
+            add(0, false);
+          }
+          add(log_scale ? -INF : 0, true);
+          zeros = true;
+        };
+        for (const double q : cut_quantiles()) {
+          const double value = at[0] + at[1] * q;
+          if (!zeros && (log_scale || value > 0)) {
+            pass_zero();
+          }
+          add(value, zeros);
+        }
+        if (!zeros) {
+          pass_zero();
+        }
+        return static_cast<int>(cdf.size() / static_cast<std::size_t>(R));
+      };
+    });
+  }
   return out;
 }
 
@@ -240,7 +485,8 @@ std::vector<double> integral_transforms(const std::vector<double>& below, const 
   return u;
 }
 
-UniformityTests uniformity_tests(const std::vector<double>& u) {
+UniformityTests uniformity_tests(const std::vector<double>& u, const std::vector<double>& covariance) {
+  check_that(covariance.empty() || covariance.size() == 9, "the covariance of the three statistics must be 3 x 3");
   UniformityTests out;
   const double n = static_cast<double>(u.size());
   if (u.empty()) {
@@ -258,6 +504,27 @@ UniformityTests uniformity_tests(const std::vector<double>& u) {
   out.spread = z_test(second / root);
   out.skewness = z_test(third / root);
   out.omnibus.statistic = (first * first + second * second + third * third) / n;
+  if (!covariance.empty()) {
+    const double t[3] = {first / root, second / root, third / root};
+    CheckTest* const tests[3] = {&out.location, &out.spread, &out.skewness};
+    // the sum of the squares of L^-1 t, with the Cholesky factor L of the covariance: chi^2 with 3 degrees of freedom
+    double L[3][3] = {}, z[3] = {};
+    out.omnibus.statistic = 0;
+    for (int k = 0; k < 3; k++) {
+      *tests[k] = z_test(t[k] / std::sqrt(covariance[4 * k]));
+      z[k] = t[k];
+      for (int l = 0; l <= k; l++) {
+        double v = covariance[3 * k + l];
+        for (int j = 0; j < l; j++) {
+          v -= L[k][j] * L[l][j];
+        }
+        L[k][l] = l < k ? v / L[l][l] : std::sqrt(v);
+        z[k] -= l < k ? L[k][l] * z[l] : 0;
+      }
+      z[k] /= L[k][k];
+      out.omnibus.statistic += z[k] * z[k];
+    }
+  }
   out.omnibus.df = 3;
   out.omnibus.p_value = chisq_upper_tail(out.omnibus.statistic, 3);
   return out;

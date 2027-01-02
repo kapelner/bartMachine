@@ -1592,8 +1592,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // bart_probability_calibration_cpp
-Rcpp::List bart_probability_calibration_cpp(Rcpp::NumericVector prob, Rcpp::NumericVector outcome, int num_bins, double conf);
-RcppExport SEXP _bartMachine_bart_probability_calibration_cpp(SEXP probSEXP, SEXP outcomeSEXP, SEXP num_binsSEXP, SEXP confSEXP) {
+Rcpp::List bart_probability_calibration_cpp(Rcpp::NumericVector prob, Rcpp::NumericVector outcome, int num_bins, double conf, Rcpp::NumericMatrix draws);
+RcppExport SEXP _bartMachine_bart_probability_calibration_cpp(SEXP probSEXP, SEXP outcomeSEXP, SEXP num_binsSEXP, SEXP confSEXP, SEXP drawsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -1601,13 +1601,14 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< Rcpp::NumericVector >::type outcome(outcomeSEXP);
     Rcpp::traits::input_parameter< int >::type num_bins(num_binsSEXP);
     Rcpp::traits::input_parameter< double >::type conf(confSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_probability_calibration_cpp(prob, outcome, num_bins, conf));
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type draws(drawsSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_probability_calibration_cpp(prob, outcome, num_bins, conf, draws));
     return rcpp_result_gen;
 END_RCPP
 }
 // bart_normal_scores_cpp
-Rcpp::List bart_normal_scores_cpp(Rcpp::NumericMatrix means, Rcpp::NumericMatrix variances, std::vector<double> y, std::vector<double> upper, int num_cores);
-RcppExport SEXP _bartMachine_bart_normal_scores_cpp(SEXP meansSEXP, SEXP variancesSEXP, SEXP ySEXP, SEXP upperSEXP, SEXP num_coresSEXP) {
+Rcpp::List bart_normal_scores_cpp(Rcpp::NumericMatrix means, Rcpp::NumericMatrix variances, std::vector<double> y, std::vector<double> upper, int num_cores, bool joint);
+RcppExport SEXP _bartMachine_bart_normal_scores_cpp(SEXP meansSEXP, SEXP variancesSEXP, SEXP ySEXP, SEXP upperSEXP, SEXP num_coresSEXP, SEXP jointSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -1616,13 +1617,14 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< std::vector<double> >::type y(ySEXP);
     Rcpp::traits::input_parameter< std::vector<double> >::type upper(upperSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_normal_scores_cpp(means, variances, y, upper, num_cores));
+    Rcpp::traits::input_parameter< bool >::type joint(jointSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_normal_scores_cpp(means, variances, y, upper, num_cores, joint));
     return rcpp_result_gen;
 END_RCPP
 }
 // bart_error_scores_cpp
-Rcpp::List bart_error_scores_cpp(Rcpp::List forest, Rcpp::List augmented, Rcpp::NumericMatrix means, std::vector<double> y, int num_cores);
-RcppExport SEXP _bartMachine_bart_error_scores_cpp(SEXP forestSEXP, SEXP augmentedSEXP, SEXP meansSEXP, SEXP ySEXP, SEXP num_coresSEXP) {
+Rcpp::List bart_error_scores_cpp(Rcpp::List forest, Rcpp::List augmented, Rcpp::NumericMatrix means, std::vector<double> y, int num_cores, bool joint);
+RcppExport SEXP _bartMachine_bart_error_scores_cpp(SEXP forestSEXP, SEXP augmentedSEXP, SEXP meansSEXP, SEXP ySEXP, SEXP num_coresSEXP, SEXP jointSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -1631,13 +1633,14 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type means(meansSEXP);
     Rcpp::traits::input_parameter< std::vector<double> >::type y(ySEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_error_scores_cpp(forest, augmented, means, y, num_cores));
+    Rcpp::traits::input_parameter< bool >::type joint(jointSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_error_scores_cpp(forest, augmented, means, y, num_cores, joint));
     return rcpp_result_gen;
 END_RCPP
 }
 // bart_count_scores_cpp
-Rcpp::List bart_count_scores_cpp(Rcpp::NumericMatrix means, std::vector<double> dispersion, std::vector<double> y, int num_cores);
-RcppExport SEXP _bartMachine_bart_count_scores_cpp(SEXP meansSEXP, SEXP dispersionSEXP, SEXP ySEXP, SEXP num_coresSEXP) {
+Rcpp::List bart_count_scores_cpp(Rcpp::NumericMatrix means, std::vector<double> dispersion, std::vector<double> y, int num_cores, bool joint);
+RcppExport SEXP _bartMachine_bart_count_scores_cpp(SEXP meansSEXP, SEXP dispersionSEXP, SEXP ySEXP, SEXP num_coresSEXP, SEXP jointSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -1645,13 +1648,14 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< std::vector<double> >::type dispersion(dispersionSEXP);
     Rcpp::traits::input_parameter< std::vector<double> >::type y(ySEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_count_scores_cpp(means, dispersion, y, num_cores));
+    Rcpp::traits::input_parameter< bool >::type joint(jointSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_count_scores_cpp(means, dispersion, y, num_cores, joint));
     return rcpp_result_gen;
 END_RCPP
 }
 // bart_hurdle_scores_cpp
-Rcpp::List bart_hurdle_scores_cpp(Rcpp::List zero_model, Rcpp::List positive_model, bool log_transform, Rcpp::CharacterVector features, Rcpp::List columns, int n, std::vector<double> y, int num_cores);
-RcppExport SEXP _bartMachine_bart_hurdle_scores_cpp(SEXP zero_modelSEXP, SEXP positive_modelSEXP, SEXP log_transformSEXP, SEXP featuresSEXP, SEXP columnsSEXP, SEXP nSEXP, SEXP ySEXP, SEXP num_coresSEXP) {
+Rcpp::List bart_hurdle_scores_cpp(Rcpp::List zero_model, Rcpp::List positive_model, bool log_transform, Rcpp::CharacterVector features, Rcpp::List columns, int n, std::vector<double> y, int num_cores, bool joint);
+RcppExport SEXP _bartMachine_bart_hurdle_scores_cpp(SEXP zero_modelSEXP, SEXP positive_modelSEXP, SEXP log_transformSEXP, SEXP featuresSEXP, SEXP columnsSEXP, SEXP nSEXP, SEXP ySEXP, SEXP num_coresSEXP, SEXP jointSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -1663,7 +1667,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< int >::type n(nSEXP);
     Rcpp::traits::input_parameter< std::vector<double> >::type y(ySEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_hurdle_scores_cpp(zero_model, positive_model, log_transform, features, columns, n, y, num_cores));
+    Rcpp::traits::input_parameter< bool >::type joint(jointSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_hurdle_scores_cpp(zero_model, positive_model, log_transform, features, columns, n, y, num_cores, joint));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1782,8 +1787,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // bart_integral_transforms_cpp
-Rcpp::List bart_integral_transforms_cpp(std::vector<double> below, std::vector<double> at_most, int seed, int num_bins, std::vector<double> levels, double conf);
-RcppExport SEXP _bartMachine_bart_integral_transforms_cpp(SEXP belowSEXP, SEXP at_mostSEXP, SEXP seedSEXP, SEXP num_binsSEXP, SEXP levelsSEXP, SEXP confSEXP) {
+Rcpp::List bart_integral_transforms_cpp(std::vector<double> below, std::vector<double> at_most, int seed, int num_bins, std::vector<double> levels, double conf, std::vector<double> covariance);
+RcppExport SEXP _bartMachine_bart_integral_transforms_cpp(SEXP belowSEXP, SEXP at_mostSEXP, SEXP seedSEXP, SEXP num_binsSEXP, SEXP levelsSEXP, SEXP confSEXP, SEXP covarianceSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -1793,7 +1798,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< int >::type num_bins(num_binsSEXP);
     Rcpp::traits::input_parameter< std::vector<double> >::type levels(levelsSEXP);
     Rcpp::traits::input_parameter< double >::type conf(confSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_integral_transforms_cpp(below, at_most, seed, num_bins, levels, conf));
+    Rcpp::traits::input_parameter< std::vector<double> >::type covariance(covarianceSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_integral_transforms_cpp(below, at_most, seed, num_bins, levels, conf, covariance));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -2235,17 +2241,17 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_soft_build_cpp", (DL_FUNC) &_bartMachine_bart_soft_build_cpp, 8},
     {"_bartMachine_bart_soft_posterior_cpp", (DL_FUNC) &_bartMachine_bart_soft_posterior_cpp, 4},
     {"_bartMachine_bart_intervals_of_draws_cpp", (DL_FUNC) &_bartMachine_bart_intervals_of_draws_cpp, 6},
-    {"_bartMachine_bart_probability_calibration_cpp", (DL_FUNC) &_bartMachine_bart_probability_calibration_cpp, 4},
-    {"_bartMachine_bart_normal_scores_cpp", (DL_FUNC) &_bartMachine_bart_normal_scores_cpp, 5},
-    {"_bartMachine_bart_error_scores_cpp", (DL_FUNC) &_bartMachine_bart_error_scores_cpp, 5},
-    {"_bartMachine_bart_count_scores_cpp", (DL_FUNC) &_bartMachine_bart_count_scores_cpp, 4},
-    {"_bartMachine_bart_hurdle_scores_cpp", (DL_FUNC) &_bartMachine_bart_hurdle_scores_cpp, 8},
+    {"_bartMachine_bart_probability_calibration_cpp", (DL_FUNC) &_bartMachine_bart_probability_calibration_cpp, 5},
+    {"_bartMachine_bart_normal_scores_cpp", (DL_FUNC) &_bartMachine_bart_normal_scores_cpp, 6},
+    {"_bartMachine_bart_error_scores_cpp", (DL_FUNC) &_bartMachine_bart_error_scores_cpp, 6},
+    {"_bartMachine_bart_count_scores_cpp", (DL_FUNC) &_bartMachine_bart_count_scores_cpp, 5},
+    {"_bartMachine_bart_hurdle_scores_cpp", (DL_FUNC) &_bartMachine_bart_hurdle_scores_cpp, 9},
     {"_bartMachine_bart_held_out_cpp", (DL_FUNC) &_bartMachine_bart_held_out_cpp, 15},
     {"_bartMachine_bart_multiclass_held_out_cpp", (DL_FUNC) &_bartMachine_bart_multiclass_held_out_cpp, 10},
     {"_bartMachine_bart_held_out_counts_cpp", (DL_FUNC) &_bartMachine_bart_held_out_counts_cpp, 14},
     {"_bartMachine_bart_held_out_hurdle_cpp", (DL_FUNC) &_bartMachine_bart_held_out_hurdle_cpp, 12},
     {"_bartMachine_bart_held_out_survival_cpp", (DL_FUNC) &_bartMachine_bart_held_out_survival_cpp, 13},
-    {"_bartMachine_bart_integral_transforms_cpp", (DL_FUNC) &_bartMachine_bart_integral_transforms_cpp, 6},
+    {"_bartMachine_bart_integral_transforms_cpp", (DL_FUNC) &_bartMachine_bart_integral_transforms_cpp, 7},
     {"_bartMachine_bart_coverage_by_prediction_cpp", (DL_FUNC) &_bartMachine_bart_coverage_by_prediction_cpp, 6},
     {"_bartMachine_bart_log_score_cpp", (DL_FUNC) &_bartMachine_bart_log_score_cpp, 1},
     {"_bartMachine_bart_normal_replicates_cpp", (DL_FUNC) &_bartMachine_bart_normal_replicates_cpp, 5},

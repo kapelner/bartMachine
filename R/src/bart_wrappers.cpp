@@ -1313,13 +1313,13 @@ HurdlePrediction hurdle_at(const ModelView& zero_model, const ModelView& positiv
 }
 
 PredictiveScores hurdle_scores_at(const ModelView& zero_model, const ModelView& positive_model, bool log_transform, const std::vector<std::string>& features,
-                                  const std::vector<DataColumn>& covariates, int n, const std::vector<double>& y, int num_threads) {
+                                  const std::vector<DataColumn>& covariates, int n, const std::vector<double>& y, int num_threads, bool joint) {
   const int G = zero_model.forest.num_samples;
   check_argument(positive_model.forest.num_samples == G && positive_model.kept_sigsqs != nullptr && static_cast<int>(y.size()) == n,
                  "the two parts must have the same number of posterior samples, and there must be a response per row");
   const ModelMatrix m = covariate_matrix(covariates, n, &features);
   return hurdle_scores(draws_of(zero_model, m, num_threads), draws_of(positive_model, m, num_threads),
-                       std::vector<double>(positive_model.kept_sigsqs, positive_model.kept_sigsqs + G), log_transform, y, num_threads);
+                       std::vector<double>(positive_model.kept_sigsqs, positive_model.kept_sigsqs + G), log_transform, y, num_threads, joint);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

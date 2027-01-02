@@ -104,13 +104,15 @@ struct CheckSubject {
   std::vector<int> event;               // discrete-time survival
   std::vector<double> grid;             // its times
 
-  // At new rows. y: as modelled (kind classes: not used); upper: empty, or the upper ends
+  // At new rows. y: as modelled (kind classes: not used); upper: empty, or the upper ends. joint: also what the tests of check_calibration() need, as one model
+  // predicts all of these rows (joint_covariance() in the scores; draws)
   struct AtNew {
     PredictiveScores scores;
     std::vector<double> mean;           // the prediction, as modelled
     std::vector<double> probabilities;  // kind classes: n x levels
+    std::vector<double> draws;          // joint: n x posterior draws x levels (of a binary model only its first level)
   };
-  std::function<AtNew(const Table& data, const std::vector<double>& y, const std::vector<double>& upper, const double* exposure, int num_threads)> at_new;
+  std::function<AtNew(const Table& data, const std::vector<double>& y, const std::vector<double>& upper, const double* exposure, int num_threads, bool joint)> at_new;
   // From the folds of the training data
   std::function<HeldOut(const Table& training, const HeldOutOptions& options, int num_threads, const ShareDone& progress)> held_out;
   std::function<std::vector<double>(const Table& training, const HeldOutOptions& options, int num_threads, const ShareDone& progress)> held_out_probabilities;

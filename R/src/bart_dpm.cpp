@@ -659,7 +659,7 @@ std::vector<double> error_mixture_intervals(const ErrorDraws& errors, const std:
   return out;
 }
 
-PredictiveScores error_mixture_scores(const ErrorDraws& errors, const std::vector<double>& means, const std::vector<double>& y, double range, int num_cores) {
+PredictiveScores error_mixture_scores(const ErrorDraws& errors, const std::vector<double>& means, const std::vector<double>& y, double range, int num_cores, bool joint) {
   const int samples = static_cast<int>(errors.num_clusters.size()), n = static_cast<int>(y.size());
   errors.check(samples);
   if (!errors.any() || means.size() != y.size() * samples || !positive_finite(range)) {
@@ -688,6 +688,39 @@ PredictiveScores error_mixture_scores(const ErrorDraws& errors, const std::vecto
       out.ln_density[i] = portable_log(density);  // the t distributions keep it far from 0
     };
   });
+  if (joint) {
+    const std::vector<int> used = spaced_draws(samples, JOINT_DRAWS);
+    const int R = static_cast<int>(used.size());
+    std::vector<int> first(samples + 1, 0);
+    for (int s = 0; s < samples; s++) {
+      first[s + 1] = first[s] + errors.num_clusters[s];
+    }
+    out.covariance = joint_covariance(n, R, num_cores, [&]() -> CutFunction {
+      return [&, R](int i, std::vector<double>& cdf) {
+        double mean = 0, squares = 0;
+        for (const int s : used) {
+          mean += means[static_cast<std::size_t>(s) * n + i] / R;
+        }
+        for (const int s : used) {
+          const double d = means[static_cast<std::size_t>(s) * n + i] - mean;
+          squares += d * d / R;
+        }
+        const double sd = std::sqrt(all.variance + squares);
+        cdf.clear();
+        for (const double q : cut_quantiles()) {
+          for (const int s : used) {
+            const double e = mean + sd * q - means[static_cast<std::size_t>(s) * n + i];
+            double sum = all.new_weight[s] * t_cdf((e - all.new_mean[s]) / all.new_scale, all.nu, ln_factor);
+            for (int k = first[s]; k < first[s + 1]; k++) {
+              sum += all.weight[k] * normal_cdf_unclamped((e - all.mean[k]) * all.precision[k]);
+            }
+            cdf.push_back(sum * samples);  // the weights of a sample add up to 1 / samples
+          }
+        }
+        return static_cast<int>(cdf.size() / static_cast<std::size_t>(R));
+      };
+    });
+  }
   return out;
 }
 

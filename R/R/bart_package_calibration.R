@@ -54,15 +54,15 @@ held_out_of_wrapper = function(object, folds, seed, num_replicates = 0L, verbose
 }
 
 ##private: the predictive distributions of a regression model at prepared rows, at the responses y (as modelled) or in (y, upper]: the distribution function
-##below and at y, and the log density, on the scale of the response that the user gave
-regression_scores = function(bart_machine, prepared, y, upper = numeric(0)){
+##below and at y, and the log density, on the scale of the response that the user gave; joint: also the covariance of the statistics of the tests of check_calibration()
+regression_scores = function(bart_machine, prepared, y, upper = numeric(0), joint = FALSE){
 	cores = as.integer(bart_machine_num_cores())
 	if (is.null(bart_machine$additions)){
-		scores = bart_normal_scores_cpp(posterior_draws(bart_machine, prepared), matrix(bart_machine$fit$kept_sigsqs, nrow = 1), as.numeric(y), as.numeric(upper), cores)
+		scores = bart_normal_scores_cpp(posterior_draws(bart_machine, prepared), matrix(bart_machine$fit$kept_sigsqs, nrow = 1), as.numeric(y), as.numeric(upper), cores, joint)
 	} else {
 		post = additions_posterior(bart_machine, prepared)
-		scores = if (has_nonparametric_errors(bart_machine)) bart_error_scores_cpp(bart_machine$fit$forest, bart_machine$fit$augmented, post$draws, as.numeric(y), cores) else
-			bart_normal_scores_cpp(post$draws, post$noise_variance, as.numeric(y), as.numeric(upper), cores)
+		scores = if (has_nonparametric_errors(bart_machine)) bart_error_scores_cpp(bart_machine$fit$forest, bart_machine$fit$augmented, post$draws, as.numeric(y), cores, joint) else
+			bart_normal_scores_cpp(post$draws, post$noise_variance, as.numeric(y), as.numeric(upper), cores, joint)
 	}
 	if (models_log_response(bart_machine)){ #y is log(y), whose density times 1 / y is that of y
 		scores$ln_density = scores$ln_density - y
@@ -80,6 +80,17 @@ level_probabilities = function(bart_machine, prepared){
 		first = posterior_mean(bart_machine, prepared)
 		cbind(first, 1 - first)
 	}
+}
+
+##private: their posterior draws: a function of the number of a level that gives a matrix with a row per row and a column per draw
+level_probability_draws = function(bart_machine, prepared){
+	if (bart_machine$pred_type == "classification"){
+		first = posterior_draws(bart_machine, prepared)
+		return(function(l) if (l == 1) first else 1 - first)
+	}
+	draws = if (bart_machine$pred_type == "ordinal") additions_posterior(bart_machine, prepared, class_draws = TRUE)$class_draws else
+		bart_multiclass_probabilities_cpp(bart_machine$fit, prepared, multiclass_engine_args(bart_machine)$num_mc, as.integer(bart_machine_num_cores()), TRUE)$draws
+	function(l) matrix(draws[, , l], nrow(prepared))
 }
 
 ##private: out-of-fold probabilities of the levels
@@ -103,14 +114,14 @@ held_out_probabilities = function(bart_machine, folds, seed, verbose){
 }
 
 ##private: regression_scores() for a count or hurdle model at rows of data
-wrapper_scores = function(object, new_data, y, exposure = NULL){
+wrapper_scores = function(object, new_data, y, exposure = NULL, joint = FALSE){
 	cores = as.integer(bart_machine_num_cores())
 	if (inherits(object, "bartMachineCount")){
 		means = predict(object, new_data, exposure = exposure, keep_draws = TRUE)$mean_draws
-		return(bart_count_scores_cpp(means, as.numeric(object$dispersion), as.numeric(y), cores))
+		return(bart_count_scores_cpp(means, as.numeric(object$dispersion), as.numeric(y), cores, joint))
 	}
 	bart_hurdle_scores_cpp(object$zero_model, object$positive_model, object$log_transform, object$features, wrapper_new_columns(object, new_data), nrow(new_data),
-		as.numeric(y), cores)
+		as.numeric(y), cores, joint)
 }
 
 ##private: the model as the checks of the predictions take it: its kind ("regression", "classes", "count" or "hurdle"). Stops for all others
@@ -176,8 +187,9 @@ check_new_responses = function(object, kind, new_data, new_y, new_exposure = NUL
 
 ##private: the predictions at new_data, or out-of-fold ones of the training data: the scores of regression_scores() and the predicted means (kinds "regression", "count"
 ##and "hurdle"; as modelled) or the probabilities of the levels (kind "classes"), with the responses y (as modelled), the folds (NULL for new data) and, for a model of
-##bartMachine(), the prepared rows
-predictions_to_check = function(object, kind, new_data, new_y, new_exposure, new_y_upper, k_folds, folds_vec, seed, verbose, what){
+##bartMachine(), the prepared rows. joint: for new data, which one model predicts, also what the tests of check_calibration() need to allow for it: in the scores the covariance
+##of their statistics, and for kind "classes" the draws of level_probability_draws()
+predictions_to_check = function(object, kind, new_data, new_y, new_exposure, new_y_upper, k_folds, folds_vec, seed, verbose, what, joint = FALSE){
 	if (is.null(new_data) != is.null(new_y)){
 		stop("Give new_data and new_y together.", call. = FALSE)
 	}
@@ -186,15 +198,16 @@ predictions_to_check = function(object, kind, new_data, new_y, new_exposure, new
 		check_new_responses(object, kind, new_data, new_y, new_exposure, new_y_upper)
 		if (wrapper){
 			mean = if (kind == "count") predict(object, new_data, exposure = new_exposure)$summary$y_hat else predict(object, new_data)$summary$y_hat
-			return(list(scores = wrapper_scores(object, new_data, new_y, new_exposure), mean = mean, y = new_y))
+			return(list(scores = wrapper_scores(object, new_data, new_y, new_exposure, joint), mean = mean, y = new_y))
 		}
 		stop_if_incomplete(object, new_data)
 		prepared = prepare_prediction_data(object, new_data)
 		if (kind == "classes"){
-			return(list(probabilities = with_levels(level_probabilities(object, prepared), object), y = new_y, design = prepared))
+			return(list(probabilities = with_levels(level_probabilities(object, prepared), object), y = new_y, design = prepared,
+				draws = if (joint) level_probability_draws(object, prepared)))
 		}
 		modelled = if (models_log_response(object)) bart_log_response_cpp(as.numeric(new_y)) else as.numeric(new_y)
-		return(list(scores = regression_scores(object, prepared, modelled, if (is.null(new_y_upper)) numeric(0) else new_y_upper),
+		return(list(scores = regression_scores(object, prepared, modelled, if (is.null(new_y_upper)) numeric(0) else new_y_upper, joint),
 			mean = as.numeric(posterior_mean(on_modelled_scale(object), prepared)), y = modelled, design = prepared))
 	}
 	need_training_rows(object, what)
@@ -338,14 +351,14 @@ check_calibration = function(bart_machine, new_data = NULL, new_y = NULL, new_ex
 	assert_flag(plot)
 	assert_flag(verbose)
 	seed = seed_or_from_r(seed)
-	checked = predictions_to_check(bart_machine, kind, new_data, new_y, new_exposure, new_y_upper, k_folds, folds_vec, seed, verbose, "check_calibration()")
+	checked = predictions_to_check(bart_machine, kind, new_data, new_y, new_exposure, new_y_upper, k_folds, folds_vec, seed, verbose, "check_calibration()", joint = TRUE)
 	n = length(checked$y)
 	as_row = function(test, s) data.frame(test = test, statistic = s[["statistic"]], df = if (is.nan(s[["df"]])) NA_real_ else s[["df"]], p_value = s[["p_value"]], n = n, stringsAsFactors = FALSE)
 	if (kind == "classes"){
 		y_levels = bart_machine$y_levels
 		shown = if (bart_machine$pred_type == "classification") y_levels[1] else y_levels #the other level of a binary model says the same
 		by_level = lapply(shown, function(level) bart_probability_calibration_cpp(clamp_probability(checked$probabilities[, level]), as.numeric(as.character(checked$y) == level),
-			as.integer(num_bins), conf_level))
+			as.integer(num_bins), conf_level, if (is.null(checked$draws)) matrix(0, 0, 0) else checked$draws(match(level, y_levels))))
 		out = do.call(rbind, lapply(seq_along(shown), function(l){
 			cbind(level = shown[l], rbind(as_row("location", by_level[[l]]$location), as_row("spread", by_level[[l]]$spread)), stringsAsFactors = FALSE)
 		}))
@@ -355,7 +368,8 @@ check_calibration = function(bart_machine, new_data = NULL, new_y = NULL, new_ex
 		attr(out, "p_hat") = checked$probabilities
 		attr(out, "plot") = probability_calibration_plot(bins, shown, conf_level)
 	} else {
-		pit = bart_integral_transforms_cpp(checked$scores$below, checked$scores$at_most, seed, as.integer(num_bins), (1 : 99) / 100, conf_level)
+		pit = bart_integral_transforms_cpp(checked$scores$below, checked$scores$at_most, seed, as.integer(num_bins), (1 : 99) / 100, conf_level,
+			if (is.null(checked$folds)) checked$scores$covariance else numeric(0)) #new data: what the model has wrong is shared by all records
 		by_prediction = bart_coverage_by_prediction_cpp(pit$pit, as.numeric(checked$mean), kind == "regression" && models_log_response(bart_machine), as.integer(num_groups),
 			coverage_level, conf_level)
 		out = rbind(do.call(rbind, lapply(c("location", "spread", "skewness", "omnibus"), function(test) as_row(test, pit[[test]]))), as_row("coverage", by_prediction$test))
@@ -411,6 +425,7 @@ pit_plot = function(histogram, coverage, by_prediction, coverage_level, conf_lev
 		ggplot2::geom_segment(data = groups, ggplot2::aes(x = from, xend = to, y = coverage, yend = coverage), color = "blue") +
 		ggplot2::geom_point(data = groups, ggplot2::aes(y = coverage), color = "blue") +
 		ggplot2::geom_abline(data = reference, ggplot2::aes(slope = slope, intercept = value), linetype = "dashed") +
+		ggplot2::geom_blank(data = transform(groups, value = coverage_level), ggplot2::aes(y = value)) + #keeps the dashed line in view
 		ggplot2::facet_wrap(~ panel, scales = "free") +
 		ggplot2::labs(title = paste0("Assessment of the Predictive Distribution\nHeld-out responses, with ", format(100 * conf_level), "% bands"),
 			x = "PIT (left), Level of the Interval (middle), Prediction (right)", y = NULL)

@@ -1799,12 +1799,12 @@ internal::CheckSubject WrapperModel::check_subject() const {
   if (kind == KIND_COUNT) {
     s.negative_binomial = !d.numbers("dispersion").empty();
     const auto means = [model = *this](const Table& data, const double* exposure, int num_threads) { return model.count(data, exposure, 0.95, true, num_threads); };
-    s.at_new = [shared, means](const Table& data, const std::vector<double>& y, const std::vector<double>&, const double* exposure, int num_threads) {
+    s.at_new = [shared, means](const Table& data, const std::vector<double>& y, const std::vector<double>&, const double* exposure, int num_threads, bool joint) {
       const Results r = means(data, exposure, num_threads);
       const NamedArray* draws = &find(r, "mean_draws");
       CheckSubject::AtNew out;
       out.mean = find(r, "mean").values;
-      out.scores = count_scores(draws->values, shared->numbers("dispersion"), y, draws->dim[1], num_threads);
+      out.scores = count_scores(draws->values, shared->numbers("dispersion"), y, draws->dim[1], num_threads, joint);
       return out;
     };
     s.replicates = [shared, means](const Table& training, int num_draws, std::int32_t seed, int num_threads) {
@@ -1818,13 +1818,13 @@ internal::CheckSubject WrapperModel::check_subject() const {
       return held_out_counts(t->columns, t->n, shared->fitted->y.data(), shared->fitted->count, o, num_threads, folds_done(progress, o.num_folds));
     };
   } else if (kind == KIND_HURDLE) {
-    s.at_new = [shared, model = *this](const Table& data, const std::vector<double>& y, const std::vector<double>&, const double*, int num_threads) {
+    s.at_new = [shared, model = *this](const Table& data, const std::vector<double>& y, const std::vector<double>&, const double*, int num_threads, bool joint) {
       const auto t = shared->table(data);
       const std::int32_t seed = 0;  // of the predictive draws, which are not used
       CheckSubject::AtNew out;
       out.mean = find(model.hurdle(data, 0.95, &seed, false, num_threads), "mean").values;
       out.scores = hurdle_scores_at(view_of(shared->stored.forest("zero")), view_of(shared->stored.forest("positive")),
-                                    count_of(shared->stored.numbers, "log_transform") == 1, shared->features, t->columns, t->n, y, num_threads);
+                                    count_of(shared->stored.numbers, "log_transform") == 1, shared->features, t->columns, t->n, y, num_threads, joint);
       return out;
     };
     s.replicates = [model = *this](const Table& training, int num_draws, std::int32_t seed, int num_threads) {
@@ -1900,10 +1900,13 @@ internal::CheckSubject Multiclass::check_subject() const {
     }
   }
   s.design = [shared](const Table& data) { return CheckSubject::Design{shared->encode(data), shared->info.features}; };
-  s.at_new = [model = *this](const Table& data, const std::vector<double>&, const std::vector<double>&, const double*, int num_threads) {
+  s.at_new = [model = *this](const Table& data, const std::vector<double>&, const std::vector<double>&, const double*, int num_threads, bool joint) {
     CheckSubject::AtNew out;
     out.probabilities.resize(static_cast<std::size_t>(data.num_rows) * model.num_classes());
-    model.probabilities(data, num_threads, out.probabilities.data());
+    if (joint) {
+      out.draws.resize(out.probabilities.size() * static_cast<std::size_t>(model.num_samples()));
+    }
+    model.probabilities(data, num_threads, out.probabilities.data(), joint ? out.draws.data() : nullptr);
     return out;
   };
   s.held_out_probabilities = [shared](const Table& training, const HeldOutOptions& o, int num_threads, const ShareDone& progress) {

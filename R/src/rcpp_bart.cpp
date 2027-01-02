@@ -2786,7 +2786,8 @@ Rcpp::NumericVector test_to_r(const bart::CheckTest& t) {
 }
 
 Rcpp::List scores_to_r(const bart::PredictiveScores& s) {
-  return Rcpp::List::create(Rcpp::Named("below") = s.below, Rcpp::Named("at_most") = s.at_most, Rcpp::Named("ln_density") = s.ln_density);
+  return Rcpp::List::create(Rcpp::Named("below") = s.below, Rcpp::Named("at_most") = s.at_most, Rcpp::Named("ln_density") = s.ln_density,
+                            Rcpp::Named("covariance") = s.covariance);
 }
 
 Rcpp::List held_out_to_r(const bart::HeldOut& h, int n, int num_times) {
@@ -2807,43 +2808,45 @@ bart::HeldOutOptions held_out_options(const std::vector<int>& fold, int num_fold
 
 }  // namespace
 
-// The calibration of the probabilities of outcomes (0 or 1): groups, calibration error and tests
+// The calibration of the probabilities of outcomes (0 or 1): groups, calibration error and tests. draws: for new data, the posterior draws of the probabilities; else no columns
 // [[Rcpp::export]]
-Rcpp::List bart_probability_calibration_cpp(Rcpp::NumericVector prob, Rcpp::NumericVector outcome, int num_bins, double conf) {
-  if (prob.size() != outcome.size()) {
+Rcpp::List bart_probability_calibration_cpp(Rcpp::NumericVector prob, Rcpp::NumericVector outcome, int num_bins, double conf, Rcpp::NumericMatrix draws) {
+  if (prob.size() != outcome.size() || (draws.ncol() > 0 && draws.nrow() != prob.size())) {
     Rcpp::stop("there must be one probability per outcome");
   }
-  const bart::ProbabilityCalibration c = bart::probability_calibration(prob.begin(), outcome.begin(), static_cast<int>(prob.size()), num_bins, conf);
+  const bart::ProbabilityCalibration c = bart::probability_calibration(prob.begin(), outcome.begin(), static_cast<int>(prob.size()), num_bins, conf,
+                                                                       draws.ncol() > 0 ? draws.begin() : nullptr, draws.ncol());
   return Rcpp::List::create(Rcpp::Named("bins") = Rcpp::DataFrame::create(Rcpp::Named("predicted") = c.predicted, Rcpp::Named("observed") = c.observed,
                                                                            Rcpp::Named("lower") = c.lower, Rcpp::Named("upper") = c.upper, Rcpp::Named("n") = c.count),
                             Rcpp::Named("error") = c.error, Rcpp::Named("location") = test_to_r(c.location), Rcpp::Named("spread") = test_to_r(c.spread));
 }
 
-// The predictive distributions at the responses: mixtures of normals (variances: n x G, or 1 x G for one per draw; upper: of censored responses, or none)
+// The predictive distributions at the responses: mixtures of normals (variances: n x G, or 1 x G for one per draw; upper: of censored responses, or none). joint: also
+// the covariance of the statistics of their tests, for new data
 // [[Rcpp::export]]
-Rcpp::List bart_normal_scores_cpp(Rcpp::NumericMatrix means, Rcpp::NumericMatrix variances, std::vector<double> y, std::vector<double> upper, int num_cores) {
-  return scores_to_r(bart::normal_scores(to_vector(means), to_vector(variances), y, upper, means.ncol(), num_cores));
+Rcpp::List bart_normal_scores_cpp(Rcpp::NumericMatrix means, Rcpp::NumericMatrix variances, std::vector<double> y, std::vector<double> upper, int num_cores, bool joint) {
+  return scores_to_r(bart::normal_scores(to_vector(means), to_vector(variances), y, upper, means.ncol(), num_cores, joint));
 }
 
 // with nonparametric errors
 // [[Rcpp::export]]
-Rcpp::List bart_error_scores_cpp(Rcpp::List forest, Rcpp::List augmented, Rcpp::NumericMatrix means, std::vector<double> y, int num_cores) {
+Rcpp::List bart_error_scores_cpp(Rcpp::List forest, Rcpp::List augmented, Rcpp::NumericMatrix means, std::vector<double> y, int num_cores, bool joint) {
   const bart::AugmentedFit fit = augmented_fit(forest, augmented);
-  return scores_to_r(bart::error_mixture_scores(fit.errors, to_vector(means), y, fit.scale.y_max - fit.scale.y_min, num_cores));
+  return scores_to_r(bart::error_mixture_scores(fit.errors, to_vector(means), y, fit.scale.y_max - fit.scale.y_min, num_cores, joint));
 }
 
 // of counts (dispersion: one per draw, or none for Poisson)
 // [[Rcpp::export]]
-Rcpp::List bart_count_scores_cpp(Rcpp::NumericMatrix means, std::vector<double> dispersion, std::vector<double> y, int num_cores) {
-  return scores_to_r(bart::count_scores(to_vector(means), dispersion, y, means.ncol(), num_cores));
+Rcpp::List bart_count_scores_cpp(Rcpp::NumericMatrix means, std::vector<double> dispersion, std::vector<double> y, int num_cores, bool joint) {
+  return scores_to_r(bart::count_scores(to_vector(means), dispersion, y, means.ncol(), num_cores, joint));
 }
 
 // and of the two-part model
 // [[Rcpp::export]]
 Rcpp::List bart_hurdle_scores_cpp(Rcpp::List zero_model, Rcpp::List positive_model, bool log_transform, Rcpp::CharacterVector features, Rcpp::List columns,
-                                  int n, std::vector<double> y, int num_cores) {
+                                  int n, std::vector<double> y, int num_cores, bool joint) {
   const RModel zero(zero_model), positive(positive_model);
-  return scores_to_r(bart::hurdle_scores_at(zero.view, positive.view, log_transform, utf8(features), data_columns(columns, n), n, y, num_cores));
+  return scores_to_r(bart::hurdle_scores_at(zero.view, positive.view, log_transform, utf8(features), data_columns(columns, n), n, y, num_cores, joint));
 }
 
 // Out-of-fold predictions of a regression or binary classification model. augment: as for bart_build_augmented_cpp, or an empty list; soft_bandwidth: NA for hard splits;
@@ -2915,11 +2918,13 @@ Rcpp::List bart_held_out_survival_cpp(Rcpp::List columns, int n, Rcpp::NumericVe
                                                held_out_options(fold, num_folds, 0, seed, times), num_cores, dots(verbose)), n, static_cast<int>(times.size()));
 }
 
-// The integral transforms from the distribution functions below and at the responses, the tests of their uniformity, their histogram and the coverage at the levels
+// The integral transforms from the distribution functions below and at the responses, the tests of their uniformity (covariance: of their statistics, for new data;
+// else empty), their histogram and the coverage at the levels
 // [[Rcpp::export]]
-Rcpp::List bart_integral_transforms_cpp(std::vector<double> below, std::vector<double> at_most, int seed, int num_bins, std::vector<double> levels, double conf) {
+Rcpp::List bart_integral_transforms_cpp(std::vector<double> below, std::vector<double> at_most, int seed, int num_bins, std::vector<double> levels, double conf,
+                                        std::vector<double> covariance) {
   const std::vector<double> u = bart::integral_transforms(below, at_most, seed);
-  const bart::UniformityTests t = bart::uniformity_tests(u);
+  const bart::UniformityTests t = bart::uniformity_tests(u, covariance);
   const bart::CoverageCurve c = bart::coverage_curve(u, levels, conf);
   const bart::Histogram h = bart::uniform_histogram(u, num_bins, conf);
   return Rcpp::List::create(

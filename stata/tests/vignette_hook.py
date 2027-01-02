@@ -130,7 +130,7 @@ def after_line(block, encoded):
         name = line.split()[2]
         STATE.setdefault("stored", {})[name] = [snapshot("e", ["rhat", "ess_bulk", "ess_tail"]), None]
     words = line.replace(",", " , ").split()
-    if words and words[0] == "bart_machine":
+    if words and words[0] == "bart_machine" and "nowait" not in words:  # with nowait there is no model yet, which bart_machine_wait posts
         # a fit or its replay: the output ends with R's summary, for a regression or a classification of two classes
         num_classes = returned("e", "num_classes")
         if not (isinstance(num_classes, float) and num_classes >= 3):

@@ -202,11 +202,11 @@ std::vector<double> new_responses(const CheckSubject& s, const CheckOptions& o, 
 // R's predictions_to_check()
 struct Predictions {
   PredictiveScores scores;
-  std::vector<double> mean, probabilities, y;
+  std::vector<double> mean, probabilities, draws, y;  // draws: joint, as CheckSubject::AtNew has them
   CheckFolds folds;  // without folds: new data
 };
 Predictions predictions_of(const CheckSubject& s, const Table* training, const CheckOptions& o, std::int32_t seed, int num_threads, const ShareDone& progress,
-                           const std::string& what) {
+                           const std::string& what, bool joint = false) {
   demand((o.new_data == nullptr) == o.new_y.empty(), "Give new_data and new_y together.");
   Predictions out;
   if (o.new_data != nullptr) {
@@ -218,10 +218,11 @@ Predictions predictions_of(const CheckSubject& s, const Table* training, const C
       exposure.assign(out.y.size(), exposure[0]);
     }
     demand(exposure.empty() || exposure.size() == out.y.size(), "new_exposure must have one number, or one for each row of new_data");
-    CheckSubject::AtNew at = s.at_new(*o.new_data, out.y, upper, exposure.empty() ? nullptr : exposure.data(), num_threads);
+    CheckSubject::AtNew at = s.at_new(*o.new_data, out.y, upper, exposure.empty() ? nullptr : exposure.data(), num_threads, joint);
     out.scores = std::move(at.scores);
     out.mean = std::move(at.mean);
     out.probabilities = std::move(at.probabilities);
+    out.draws = std::move(at.draws);
     return out;
   }
   const Table& table = need_training(s, training, what);
@@ -278,12 +279,13 @@ Results check_calibration(const AnyModel& model, const Table* training, const Ch
   demand(o.coverage_level > 0 && o.coverage_level < 1, "coverage_level must be between 0 and 1");
   const double conf = level_of(o);
   const std::int32_t seed = seed_of(o);
-  const Predictions checked = predictions_of(s, training, o, seed, num_threads, progress, what);
+  const Predictions checked = predictions_of(s, training, o, seed, num_threads, progress, what, true);
   const std::size_t n = checked.y.size();
   Results out;
   TestRows tests;
   if (s.kind == CheckKind::classes) {
     const std::size_t num_shown = s.pred_type == "classification" ? 1 : s.levels.size();  // the other level of a binary model says the same
+    const std::size_t G = checked.draws.size() / (n * num_shown);               // posterior draws of every level
     std::vector<std::string> bin_level;
     std::vector<double> predicted, observed, lower, upper, count, error;
     for (std::size_t l = 0; l < num_shown; l++) {
@@ -292,7 +294,8 @@ Results check_calibration(const AnyModel& model, const Table* training, const Ch
         prob.push_back(std::min(std::max(checked.probabilities[l * n + i], 0.0), 1.0));  // rounding may have put it just outside
         outcome.push_back(checked.y[i] == static_cast<double>(l) ? 1 : 0);
       }
-      const ProbabilityCalibration c = probability_calibration(prob.data(), outcome.data(), static_cast<int>(n), o.num_bins, conf);
+      const ProbabilityCalibration c = probability_calibration(prob.data(), outcome.data(), static_cast<int>(n), o.num_bins, conf,
+                                                               checked.draws.empty() ? nullptr : checked.draws.data() + l * n * G, static_cast<int>(G));
       tests.level.insert(tests.level.end(), 2, s.levels[l]);
       tests.add("location", c.location, n);
       tests.add("spread", c.spread, n);
@@ -317,7 +320,7 @@ Results check_calibration(const AnyModel& model, const Table* training, const Ch
     put_texts(out, "levels", s.levels);
   } else {
     const std::vector<double> u = integral_transforms(checked.scores.below, checked.scores.at_most, seed);
-    const UniformityTests t = uniformity_tests(u);
+    const UniformityTests t = uniformity_tests(u, checked.scores.covariance);  // new data: what the model has wrong is shared by all records
     tests.add("location", t.location, n);
     tests.add("spread", t.spread, n);
     tests.add("skewness", t.skewness, n);

@@ -5886,7 +5886,7 @@ static internal::CheckSubject subject_of_trees(const BartModel& model, bool log_
     const auto& d = ModelAssembly::data(model);
     return CheckSubject::Design{d.encode(data), d.features_};
   };
-  s.at_new = [model, classification, log_response](const Table& data, const std::vector<double>& y, const std::vector<double>& upper, const double*, int num_threads) {
+  s.at_new = [model, classification, log_response](const Table& data, const std::vector<double>& y, const std::vector<double>& upper, const double*, int num_threads, bool joint) {
     const std::size_t n = static_cast<std::size_t>(data.num_rows);
     CheckSubject::AtNew out;
     out.mean.resize(n);
@@ -5896,11 +5896,15 @@ static internal::CheckSubject subject_of_trees(const BartModel& model, bool log_
       for (const double p : out.mean) {
         out.probabilities.push_back(1 - p);
       }
+      if (joint) {
+        out.draws.resize(n * static_cast<std::size_t>(model.num_samples()));
+        model.posterior(data, num_threads, out.draws.data());
+      }
       return out;
     }
     std::vector<double> draws(n * static_cast<std::size_t>(model.num_samples()));
     model.posterior(data, num_threads, draws.data());
-    out.scores = normal_scores(draws, model.sigsqs(), y, upper, model.num_samples(), num_threads);
+    out.scores = normal_scores(draws, model.sigsqs(), y, upper, model.num_samples(), num_threads, joint);
     for (std::size_t i = 0; log_response && i < n; i++) {
       out.scores.ln_density[i] -= y[i];  // log(y), whose density times 1 / y is that of y
     }
@@ -5978,12 +5982,13 @@ internal::CheckSubject ExtendedModel::check_subject() const {
     return out;
   };
   const auto range = [shared] { return shared->fit.scale.y_max - shared->fit.scale.y_min; };
-  s.at_new = [shared, range, classification](const Table& data, const std::vector<double>& y, const std::vector<double>& upper, const double*, int num_threads) {
+  s.at_new = [shared, range, classification](const Table& data, const std::vector<double>& y, const std::vector<double>& upper, const double*, int num_threads, bool joint) {
     const Data& m = *shared;
-    AugmentedPosterior p = extended_posterior(m, data, false, num_threads);
+    AugmentedPosterior p = extended_posterior(m, data, joint && m.ordinal, num_threads);
     CheckSubject::AtNew out;
     if (m.ordinal) {
       out.probabilities = std::move(p.class_probs);
+      out.draws = std::move(p.class_draws);
       return out;
     }
     out.mean = reduce_matrix(p.draws.data(), p.n, p.num_samples, true, true, false);
@@ -5992,10 +5997,13 @@ internal::CheckSubject ExtendedModel::check_subject() const {
       for (const double first : out.mean) {
         out.probabilities.push_back(1 - first);
       }
+      if (joint) {
+        out.draws = std::move(p.draws);
+      }
       return out;
     }
-    out.scores = m.fit.errors.any() ? error_mixture_scores(m.fit.errors, p.draws, y, range(), num_threads)
-                                    : normal_scores(p.draws, p.noise_variance, y, upper, p.num_samples, num_threads);
+    out.scores = m.fit.errors.any() ? error_mixture_scores(m.fit.errors, p.draws, y, range(), num_threads, joint)
+                                    : normal_scores(p.draws, p.noise_variance, y, upper, p.num_samples, num_threads, joint);
     for (std::size_t i = 0; m.fit.log_response && i < y.size(); i++) {
       out.scores.ln_density[i] -= y[i];
     }

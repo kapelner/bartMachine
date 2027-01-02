@@ -5,6 +5,8 @@
 
 #include "bart_data.h"
 
+#include <functional>
+
 namespace bart {
 
 class Rng;
@@ -31,9 +33,11 @@ struct ProbabilityCalibration {
   // Both are standard normal if the outcomes are independent with these probabilities. location: sum (y - p) / sqrt(sum p (1 - p)), positive if the outcome
   // is more frequent than predicted. spread: Spiegelhalter's (1986) z, sum (y - p)(1 - 2 p) / sqrt(sum (1 - 2 p)^2 p (1 - p)), positive if the
   // probabilities are too close to 0 and 1, negative if they are too close to 1/2
+  // For new data, which one model predicts: with the n x G posterior draws of the probabilities the variances in both denominators are those of outcomes that are
+  // independent given the draw, so that they have the covariances between the records that the posterior gives them (see joint_covariance())
   CheckTest location, spread;
 };
-ProbabilityCalibration probability_calibration(const double* prob, const double* outcome, int n, int num_bins, double conf);
+ProbabilityCalibration probability_calibration(const double* prob, const double* outcome, int n, int num_bins, double conf, const double* draws = nullptr, int G = 0);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The calibration of predictive distributions F_i of responses y_i
@@ -42,20 +46,35 @@ ProbabilityCalibration probability_calibration(const double* prob, const double*
 // in (y, upper]: the distribution function at both ends, and the log of the probability between them.
 struct PredictiveScores {
   std::vector<double> below, at_most, ln_density;
+  std::vector<double> covariance;  // if asked for (joint): joint_covariance()
   explicit PredictiveScores(int n = 0) : below(n), at_most(n), ln_density(n) {}
 };
+
+// The covariance (3 x 3) of the three statistics of uniformity_tests(), each a sum over the n records over sqrt(n), if the records are new data that one model
+// predicts. What the model has wrong (the mean, the noise) is then shared by the records, and the posterior says how much that is: given draw g the records are
+// independent, and the term of record i has the mean m_ig, whose mean over the draws is 0. So the covariance is that of independent uniform values, the identity, plus
+// that of sum_i m_ig over the draws less the sum of those of each m_ig, over n: the covariances between different records.
+// cuts(): a function for one thread. For record i it writes the distribution functions of R draws at ascending points, all draws of the first point first, and returns
+// the number of points, which divide the line into cells within which a response counts as an average one; 0: the term does not depend on the draw (a censored record)
+using CutFunction = std::function<int(int i, std::vector<double>& cdf)>;
+std::vector<double> joint_covariance(int n, int R, int num_threads, const std::function<CutFunction()>& cuts);
+// Standard normal quantiles that divide the line into cells of equal probability, where the points of a continuous response are
+const std::vector<double>& cut_quantiles();
+// At most this many draws are used (evenly spaced)
+constexpr int JOINT_DRAWS = 500;
+
 // Equal mixtures over the draws of N(means[i, g], variances[i, g]); variances: n x G, or G (one per draw). upper: empty, or per record the end of the interval
 // of a censored response (y itself: observed; INF: right-censored)
 PredictiveScores normal_scores(const std::vector<double>& means, const std::vector<double>& variances, const std::vector<double>& y,
-                               const std::vector<double>& upper, int G, int num_threads);
+                               const std::vector<double>& upper, int G, int num_threads, bool joint = false);
 // ln_density of normal_scores() alone, to the bit, for one variance per draw (G) and without censoring. weights: empty, or of every draw (they sum to 1)
 std::vector<double> normal_ln_density(const std::vector<double>& means, const std::vector<double>& variances, const std::vector<double>& y,
                                       const std::vector<double>& weights, int num_threads);
 // Of Poisson, or with dispersion (kappa of every draw) negative binomial counts with these means
-PredictiveScores count_scores(const std::vector<double>& means, const std::vector<double>& dispersion, const std::vector<double>& y, int G, int num_threads);
+PredictiveScores count_scores(const std::vector<double>& means, const std::vector<double>& dispersion, const std::vector<double>& y, int G, int num_threads, bool joint = false);
 // Of the two-part model (see hurdle_draws in bart_wrappers.h). The density of y > 0 has the probability of a positive response as a factor
 PredictiveScores hurdle_scores(const std::vector<double>& positive, const std::vector<double>& location, const std::vector<double>& sigsqs, bool log_scale,
-                               const std::vector<double>& y, int num_threads);
+                               const std::vector<double>& y, int num_threads, bool joint = false);
 
 // The probability integral transforms: uniform between both values of the distribution function (Smith 1985), which makes them uniform on (0, 1) under
 // the right model for discrete and for censored responses too. One random number per record, used or not,
@@ -69,7 +88,8 @@ std::vector<double> integral_transforms(const std::vector<double>& below, const 
 struct UniformityTests {
   CheckTest location, spread, skewness, omnibus;
 };
-UniformityTests uniformity_tests(const std::vector<double>& u);
+// covariance: empty for independent records, such as held-out ones of the training data; joint_covariance() for new data
+UniformityTests uniformity_tests(const std::vector<double>& u, const std::vector<double>& covariance = {});
 
 // The density of u in num_bins equal parts of (0, 1), and the central interval of level conf that each has for uniform values (from the binomial distribution)
 struct Histogram {

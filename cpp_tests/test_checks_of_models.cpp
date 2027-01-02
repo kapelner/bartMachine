@@ -565,3 +565,129 @@ TEST_CASE("the times at which survival is compared, and the steps of discrete-ti
   CHECK(d.survival == std::vector<double>{1, 0.8, 0.8, 0.4});
   CHECK_THAT(d.cumulative_hazard[0], WithinRel(0.7, 1e-14));
 }
+
+namespace {
+
+// The covariance of the three statistics over new data simulated from the posterior itself: a draw g, then a response of every record given g. Against joint_covariance()
+template <class Simulate, class Score>
+void check_joint_covariance(int n, int G, Simulate simulate, Score score) {
+  bart::Rng rng(11);
+  const int reps = 6000;
+  double sums[9] = {}, means[3] = {};
+  int rejected = 0, rejected_if_independent = 0;
+  const std::vector<double> covariance = score(simulate(0, rng), true).covariance;
+  REQUIRE(covariance.size() == 9);
+  for (int r = 0; r < reps; r++) {
+    const bart::PredictiveScores s = score(simulate(static_cast<int>(rng.uniform() * G), rng), false);
+    CHECK(s.covariance.empty());
+    const std::vector<double> u = bart::integral_transforms(s.below, s.at_most, r);
+    const bart::UniformityTests t = bart::uniformity_tests(u);
+    const double z[3] = {t.location.statistic, t.spread.statistic, t.skewness.statistic};
+    for (int k = 0; k < 3; k++) {
+      means[k] += z[k] / reps;
+      for (int l = 0; l < 3; l++) {
+        sums[3 * k + l] += z[k] * z[l] / reps;
+      }
+    }
+    const bart::UniformityTests joint = bart::uniformity_tests(u, covariance);
+    CHECK_THAT(joint.spread.statistic, WithinRel(t.spread.statistic / std::sqrt(covariance[4]), 1e-10));
+    rejected += joint.omnibus.p_value < 0.05;
+    rejected_if_independent += t.omnibus.p_value < 0.05;
+  }
+  for (int k = 0; k < 3; k++) {
+    CHECK_THAT(means[k], WithinAbs(0, 0.1));
+    for (int l = 0; l < 3; l++) {
+      CHECK_THAT(sums[3 * k + l], WithinAbs(covariance[3 * k + l], 0.07 * std::sqrt(covariance[4 * k] * covariance[4 * l])));
+    }
+  }
+  CHECK(covariance[0] > 1.3);  // the shared errors of these posteriors matter
+  CHECK(rejected < 0.075 * reps);
+  CHECK(rejected_if_independent > 0.08 * reps);
+}
+
+}  // namespace
+
+TEST_CASE("the joint covariance of the statistics is that of new data from the posterior") {
+  const int n = 30, G = 200;
+  const std::size_t size = static_cast<std::size_t>(n) * G;
+  bart::Rng rng(5);
+  // every draw has a shift and a noise that all records share, and a part of each record
+  std::vector<double> means(size), variances(G), counts(size), dispersion(G), positive(size);
+  for (int g = 0; g < G; g++) {
+    const double shift = 0.15 * rng.gaussian();
+    variances[g] = std::exp(0.3 * rng.gaussian());
+    dispersion[g] = 3 * std::exp(0.3 * rng.gaussian());
+    for (int i = 0; i < n; i++) {
+      const std::size_t k = static_cast<std::size_t>(g) * n + i;
+      const double f = i / 10.0 + shift + 0.2 * rng.gaussian();
+      means[k] = f;
+      counts[k] = std::exp(f / 2 + shift);
+      positive[k] = bart::normal_cdf_unclamped(f - 1 + 2 * shift);
+    }
+  }
+  const auto at = [n](int g, int i) { return static_cast<std::size_t>(g) * n + i; };
+  SECTION("normal") {
+    check_joint_covariance(n, G, [&](int g, bart::Rng& r) {
+      std::vector<double> y(n);
+      for (int i = 0; i < n; i++) {
+        y[i] = r.normal(means[at(g, i)], variances[g]);
+      }
+      return y;
+    }, [&](const std::vector<double>& y, bool joint) { return bart::normal_scores(means, variances, y, {}, G, 1, joint); });
+    const std::vector<double> y(n, 1);
+    CHECK(bart::normal_scores(means, variances, y, {}, G, 1, true).covariance == bart::normal_scores(means, variances, y, {}, G, 3, true).covariance);
+    // all censored: nothing depends on the draw
+    const std::vector<double> censored = bart::normal_scores(means, variances, y, std::vector<double>(n, INF), G, 1, true).covariance;
+    CHECK(censored == std::vector<double>{1, 0, 0, 0, 1, 0, 0, 0, 1});
+  }
+  SECTION("counts") {
+    for (const bool negative_binomial : {false, true}) {
+      const std::vector<double> kappa = negative_binomial ? dispersion : std::vector<double>();
+      check_joint_covariance(n, G, [&](int g, bart::Rng& r) {
+        std::vector<double> y(n);
+        for (int i = 0; i < n; i++) {
+          y[i] = r.poisson(negative_binomial ? counts[at(g, i)] * r.std_gamma(dispersion[g]) / dispersion[g] : counts[at(g, i)]);
+        }
+        return y;
+      }, [&](const std::vector<double>& y, bool joint) { return bart::count_scores(counts, kappa, y, G, 1, joint); });
+    }
+  }
+  SECTION("hurdle") {
+    for (const bool log_scale : {true, false}) {
+      check_joint_covariance(n, G, [&](int g, bart::Rng& r) {
+        std::vector<double> y(n);
+        for (int i = 0; i < n; i++) {
+          const double v = r.normal(means[at(g, i)], variances[g]);
+          y[i] = r.uniform() < positive[at(g, i)] ? (log_scale ? std::exp(v) : v) : 0;
+        }
+        return y;
+      }, [&](const std::vector<double>& y, bool joint) { return bart::hurdle_scores(positive, means, variances, log_scale, y, 1, joint); });
+    }
+  }
+  SECTION("outcomes of 0 and 1") {
+    bart::Rng r(12);
+    std::vector<double> p(n, 0);
+    for (int g = 0; g < G; g++) {
+      for (int i = 0; i < n; i++) {
+        p[i] += positive[at(g, i)] / G;
+      }
+    }
+    double location = 0, spread = 0, independent = 0;
+    const int reps = 6000;
+    for (int rep = 0; rep < reps; rep++) {
+      const int g = static_cast<int>(r.uniform() * G);
+      std::vector<double> y(n);
+      for (int i = 0; i < n; i++) {
+        y[i] = r.uniform() < positive[at(g, i)] ? 1 : 0;
+      }
+      const bart::ProbabilityCalibration c = bart::probability_calibration(p.data(), y.data(), n, 5, 0.95, positive.data(), G);
+      location += c.location.statistic * c.location.statistic / reps;
+      spread += c.spread.statistic * c.spread.statistic / reps;
+      const double z = bart::probability_calibration(p.data(), y.data(), n, 5, 0.95).location.statistic;
+      independent += z * z / reps;
+    }
+    CHECK_THAT(location, WithinAbs(1, 0.07));
+    CHECK_THAT(spread, WithinAbs(1, 0.07));
+    CHECK(independent > 1.3);
+  }
+}
