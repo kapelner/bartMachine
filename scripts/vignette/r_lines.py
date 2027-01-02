@@ -34,6 +34,7 @@ REFERENCES = {
     "do": r"(^\* ==> )(\d{3,5})()\b",                               # Stata's do-file
     "smcl": r"(\{\* block )(\d{3,5})(\})",
     "host": r'(\b(?:block|name) (?:==|!=) ")(\d{3,5})(")',            # Stata's vignette_run.py and vignette_hook.py
+    "keys": r'((?:\{|, |^ +)")(\d{3,5})(": \()',                      # a table by block within a line of vignette_run.py
     "hosts": r'(\bblock (?:not )?in \()("\d{3,5}"(?:, "\d{3,5}")*)(\))',
 }
 # which forms a file uses
@@ -49,7 +50,7 @@ FILES = {
     "python/docs/vignette.src.md": SOURCES, "python/docs/vignette.ipynb": ("call", "summary", "notebook"), "python/docs/check_vignette.py": ("spec",),
     "matlab/doc/vignette.src.md": SOURCES, "matlab/doc/Vignette.m": SOURCES, "matlab/doc/check_vignette.py": ("spec",),
     "stata/tests/vignette.src.md": SOURCES, "stata/bartmachine_vignette.do": ("do",), "stata/tests/vignette_help.smcl": ("smcl",),
-    "stata/tests/vignette_run.py": ("spec", "host", "hosts", "call"),
+    "stata/tests/vignette_run.py": ("spec", "host", "hosts", "keys", "call"),
     "stata/tests/vignette_hook.py": ("host",),
 }
 

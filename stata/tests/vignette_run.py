@@ -1331,19 +1331,19 @@ def record_all(interp, block, numbers, data=None):
     elif block == "1681":
         check(block, same=float(interp.r["N"] == 0))
     elif block in ("2954", "3384", "4319"):  # R's quantiles of the draws
-        name, variable = {"2919": ("beta", "beta_x1"), "3349": ("kappa", "dispersion"), "4284": ("ate", "ate")}[block]
+        name, variable = {"2954": ("beta", "beta_x1"), "3384": ("kappa", "dispersion"), "4319": ("ate", "ate")}[block]
         check(block, **{name: np.quantile(data[variable], [0.025, 0.5, 0.975])})
     elif block == "2971":
         check(block, correlation=interp.r["rho"])
     elif block == "2994":
         check(block, table=[data["aft"], data["naive"]])
     elif block in ("3026", "3036", "3079", "3271", "3321", "3368", "4095"):  # the variables that the block lists, observation by observation
-        name, variables = {"2991": ("survival", ["c_s1", "c_s2", "c_s3", "c_s4"]),
-                           "3001": ("median", ["c_median_estimate", "c_median_lower", "c_median_upper"]),
-                           "3044": ("pi", ["pi_lower", "pi_upper"]), "3236": ("table", ["q05", "true_q05", "q95", "true_q95"]),
-                           "3286": ("table", ["grid", "truth", "density", "ci_lower_bd", "ci_upper_bd"]),
-                           "3333": ("table", ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"]),
-                           "4060": ("probabilities", ["poor", "fair", "good", "excellent"])}[block]
+        name, variables = {"3026": ("survival", ["c_s1", "c_s2", "c_s3", "c_s4"]),
+                           "3036": ("median", ["c_median_estimate", "c_median_lower", "c_median_upper"]),
+                           "3079": ("pi", ["pi_lower", "pi_upper"]), "3271": ("table", ["q05", "true_q05", "q95", "true_q95"]),
+                           "3321": ("table", ["grid", "truth", "density", "ci_lower_bd", "ci_upper_bd"]),
+                           "3368": ("table", ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"]),
+                           "4095": ("probabilities", ["poor", "fair", "good", "excellent"])}[block]
         check(block, **{name: np.column_stack([data[v] for v in variables])})
     elif block == "3066":
         check(block, sd=data["sd_hat"])
@@ -1606,7 +1606,7 @@ SPEC = {
     "4056": {"p_value": ("all", [0, None])},
     "4095": {"probabilities": ("rows", r"^\[\d+,\]")},
     "4110": {"cutpoints": ("all", [-3, None])},
-    # Models built on the fits (4456: predict has no standard deviation of the expected number of events)
+    # Models built on the fits (4491: predict has no standard deviation of the expected number of events)
     "4155": {"estimates": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)"), "treated": ("re", r"\((\d+) treated\)"),
              "flagged": ("re", r"flags (\d+) units")},
     "4188": {"tidy": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)")},

@@ -239,12 +239,12 @@ let row_folds = Folds::FoldsVec((0..1000).map(|i| i % 5).collect());
 println!("{:6}{:6}{:6}{:6}", "", burn_in[0], burn_in[1], burn_in[2]);
 for name in ["smooth", "jumps"] {
     let y_burn = burn.numbers(name);
-    print!("{name:6}");
+    let mut row = format!("{name:6}");
     for b in burn_in {
         let y_hat = options.clone().num_burn_in(b).num_chains(4).seed(1).k_fold_cv(&x_burn, &y_burn, &Grid::new(), &row_folds)?;
-        print!("{:6.3}", bartmachine::regression_errors(&y_burn, y_hat.column(0))?.rmse);
+        row += &format!("{:6.3}", bartmachine::regression_errors(&y_burn, y_hat.column(0))?.rmse);
     }
-    println!();
+    println!("{row}");
 }
 ```
 

@@ -1465,7 +1465,7 @@ Successive draws of a chain are strongly autocorrelated. With
 \code{thin = k}, a chain runs $k$ Gibbs iterations after burn-in for
 every draw it keeps, so the same number of draws covers a longer stretch
 of the chain. The sampling after burn-in takes about $k$ times as long,
-but the memory for the trees and the prediction time do not change. For the model above:
+but the memory for the trees and the prediction time do not change. For \code{bart\_machine\_fr} again:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
