@@ -13,7 +13,8 @@ candidates, and a change is kept by the keep rule of FINISHED.md only, timed on 
 import argparse, collections, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-CASES = ["200 5 50 8000", "1000 10 50 4000", "1000 10 200 1000", "20000 10 50 200", "200000 10 50 20", "500 300 50 4000", "1000 10 50 3000 class", "1000 10 50 4000 ties"]
+CASES = ["200 5 50 8000", "1000 10 50 4000", "1000 10 200 1000", "20000 10 50 200", "200000 10 50 20", "500 300 50 4000", "1000 10 50 3000 class", "1000 10 50 4000 ties",
+         "200 5 50 8000 default", "500 300 50 4000 default", "1000 10 50 3000 class default"]
 SHARE = 0.90
 
 
@@ -161,7 +162,7 @@ def main():
                 details += [f"- `{place}`, {size} instructions: " + ", ".join(f"{k}" + (f" x{v}" if v > 1 else "") for k, v in what.most_common()) for place, size, what in found]
     gone = sorted(set(before) - set(hashes))
     out = ["# The machine code of the engine's hot functions\n", "Written by `scripts/compiled_code_audit.py` (see its description); do not edit. What to do about the candidates, and what was tried, is in `DECISIONS.md` next to this file.\n",
-           f"Compiler: {run(['g++', '--version']).splitlines()[0]}. Fits: `bench <records> <predictors> <trees> <iterations> [class] [ties]` for {', '.join(CASES)}.\n",
+           f"Compiler: {run(['g++', '--version']).splitlines()[0]}. Fits: `bench <records> <predictors> <trees> <iterations> [class] [ties] [default]` for {', '.join(CASES)}.\n",
            f"\n## Hot functions\n\nTogether they are {SHARE:.0%} of the samples of every fit. New or changed since the last report: " + (", ".join(r[0] for r in rows if r[2] in ("new", "changed")) or "none") + (f". No longer hot: {', '.join(gone)}" if gone else "") + ".\n",
            "| Function | Largest share | In | Code | Instructions |", "|---|---|---|---|---|"]
     for name, cases, state, size in rows:
