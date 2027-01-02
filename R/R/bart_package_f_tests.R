@@ -145,7 +145,9 @@ importance_test_of = function(bart_machine, covariates, num_permutations, plot, 
 		cat(title)
 	}
 	observed_error_estimate = if (is_ordinal) observed_loss_ordinal(bart_machine) else
-		ifelse(bart_machine$pred_type == "regression", bart_machine$PseudoRsq, bart_machine$misclassification_error)
+		if (bart_machine$pred_type == "regression") bart_machine$PseudoRsq else
+		#not misclassification_error, which is rounded to 3 digits: with more than 1,000 rows, errors that differ would be ties
+		sum(as.character(bart_machine$y_hat_train) != as.character(bart_machine$y)) / bart_machine$n #same bits: a count, divided once
 
 	#the rows of all the covariates are permuted together, which keeps the relations between them (Kapelner and Bleich 2016); without
 	#covariates the response is permuted
@@ -154,21 +156,13 @@ importance_test_of = function(bart_machine, covariates, num_permutations, plot, 
 	settings = bart_machine$engine_settings
 	#with stop_alpha the engine stops once so many permuted models are at least as good as the model that the p-value is above stop_alpha whatever
 	#the others do (bart_permutation_stop_after() of the C interface)
-	limit = observed_error_estimate
-	if (bart_machine$pred_type == "classification"){ #compared after rounding, see below: the largest error that rounds to at most that of the model
-		errors = (0 : bart_machine$n) / bart_machine$n
-		limit = max(errors[round(errors, 3) <= observed_error_estimate])
-	}
 	columns = if (is_ordinal) ordinal_test_columns(bart_machine, covariates) else
 		as.integer(unlist(lapply(covariates, columns_of_covariate, bart_machine = bart_machine)))
-	permutation_samples_of_error = if (is_ordinal) permuted_losses_ordinal(bart_machine, columns, num_permutations, stop_alpha, limit, verbose) else
+	permutation_samples_of_error = if (is_ordinal) permuted_losses_ordinal(bart_machine, columns, num_permutations, stop_alpha, observed_error_estimate, verbose) else
 		bart_permuted_fit_cpp(training_predictors(bart_machine), engine_response(bart_machine),
 			settings, prior_variance_settings(bart_machine), columns - 1L,
 			as.integer(num_permutations), bart_machine$prob_rule_class, as.integer(bart_machine_num_cores()), verbose,
-			if (is.null(stop_alpha)) NA_real_ else as.numeric(stop_alpha), limit, sign_flip_design)
-	if (bart_machine$pred_type == "classification"){
-		permutation_samples_of_error = round(permutation_samples_of_error, 3) #as the error of the model is
-	}
+			if (is.null(stop_alpha)) NA_real_ else as.numeric(stop_alpha), observed_error_estimate, sign_flip_design)
 	if (verbose){
 		cat("\n")
 	}

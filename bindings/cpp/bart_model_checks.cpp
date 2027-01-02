@@ -828,7 +828,7 @@ Results check_extrapolation(const AnyModel& model, const Table* training, const 
   refuse_incomplete(s, *o.new_data);
   const CheckSubject::Design old_rows = s.design(table), new_rows = s.design(*o.new_data);
   std::vector<double> weights = s.feature_shares;
-  if (std::all_of(weights.begin(), weights.end(), [](double w) { return w == 0; })) {  // a model without any split
+  if (std::all_of(weights.begin(), weights.end(), [](double w) { return !(w > 0); })) {  // a model without any split: NaN, shares of none
     std::fill(weights.begin(), weights.end(), 1.0);
   }
   const int n = o.new_data->num_rows;

@@ -154,9 +154,18 @@ test_that("the p-value of a permutation test counts the model itself, so it is n
   expect_equal(p_value(m, fit + (1:9) / 100), 1)                       # all are better
   # classification: lower errors are better
   m <- refit_model(list(X = d$X, y = factor(ifelse(d$y > median(d$y), "yes", "no"))), seed = 1)
-  error <- m$misclassification_error
+  error <- mean(as.character(m$y_hat_train) != as.character(m$y))
   expect_equal(p_value(m, error + (1:9) / 100), 1 / 10)
   expect_equal(p_value(m, c(error, error - 0.01, error + (1:7) / 100)), 3 / 10)
+  # errors that differ by one row of many are no ties: until 2.3.0 they were rounded to 3 digits
+  n <- 2400
+  X <- data.frame(x1 = seq_len(n) / n, x2 = rep(1:4, n / 4))
+  m <- bartMachine(X, factor(rep(c("a", "b", "b"), n / 3)), num_trees = 2, num_burn_in = 2, num_samples = 4, num_chains = 1, seed = 1, verbose = FALSE)
+  wrong <- sum(m$y_hat_train != m$y)
+  expect_equal(p_value(m, (wrong + c(-1, 0, 1, 2)) / n), 3 / 5)
+  testthat::local_mocked_bindings(bart_permuted_fit_cpp = function(...) (wrong + 1) / n)
+  test <- cov_importance_test(m, covariates = "x1", num_permutations = 1, plot = FALSE, verbose = FALSE)
+  expect_identical(c(test$observed_error_estimate, test$permutation_samples_of_error), c(wrong, wrong + 1) / n)
 })
 
 test_that("models can be built in forked processes after one was built on several cores", {
