@@ -32,3 +32,15 @@ Looked at, nothing to gain:
 * Calls of kernels through pointers for small nodes: not tried. Trees have 2 to 3 leaves and cuts are drawn uniformly, so at 1,000 records only about 2% of the leaves should have fewer than 8 (an estimate).
 
 Not again unless something changed (measured for EDI or before): other memory allocators, BOLT, link-time optimization by default, and `-ffast-math`, which breaks the rule that results are the same everywhere.
+
+## 2027-01-02 (2.4.0): loops by themselves on GitHub's machines
+
+From `cpp_tests/bench_candidates.cpp` (run 53352476660 of `compiled-code-audit.yml`; same bits everywhere). Ratios are candidate to present loop, medians for 200 to 200,000 records. No
+whole fits were timed yet, so nothing is kept or changed in the engine. AVX-512 was not timed: no machine with it had answered when this was written.
+
+| What | Ratio | Then |
+|---|---|---|
+| `Chain::fill_daughter_records` with AVX2, 8 records moved to the front by a table of permutations (an answer to "AVX2 has no compress instruction" above) | 0.55 to 0.58 on an EPYC 7763 | to be tried in whole fits; the function is up to 9% of a fit |
+| `Chain::partition` below the root, the same for 4 responses | 1.05 to 1.13 on an EPYC 7763 | no |
+| `sum_at` with AVX2's gather | 1.42 to 1.84 on an EPYC 7763 | no |
+| `next_residuals` with NEON's table lookup | 2.1 to 2.6 on a Neoverse N2, 0.96 to 1.16 on a Mac | no |
