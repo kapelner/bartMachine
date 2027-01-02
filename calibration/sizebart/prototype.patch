@@ -1,0 +1,629 @@
+diff --git a/R/src/bart_chain.cpp b/R/src/bart_chain.cpp
+index 2184d1c7..89333b7d 100644
+--- a/R/src/bart_chain.cpp
++++ b/R/src/bart_chain.cpp
+@@ -189,9 +189,10 @@ Chain::Chain(std::shared_ptr<const Predictors> x, std::shared_ptr<const Response
+     exps_.resize(n_);
+     ln_gammas_.assign(static_cast<std::size_t>(n_) + 1, NaN);
+   }
++  start_size();
+ }
+ 
+-Chain::~Chain() = default;
++Chain::~Chain() { write_size_trace(); }
+ 
+ void Chain::accumulate_in_sample() {
+   in_sample_ = true;
+@@ -243,15 +244,19 @@ bool Chain::advance() {
+       sample_latent_responses();
+     }
+   }
+-  const int until = static_cast<int>(std::min<std::int64_t>(s_.num_trees, next_tree_ + 1 + RECORDS_PER_STEP / n_));
+-  for (int m = next_tree_; m < until; m++) {
+-    sample_tree(m);
+-    Tree& tree = trees_[m];
+-    sample_leaf_values(tree, tree.root);
+-  }
+-  next_tree_ = until % s_.num_trees;
+-  if (next_tree_ > 0) {
+-    return true;
++  if (size_) {
++    size_sweep();
++  } else {
++    const int until = static_cast<int>(std::min<std::int64_t>(s_.num_trees, next_tree_ + 1 + RECORDS_PER_STEP / n_));
++    for (int m = next_tree_; m < until; m++) {
++      sample_tree(m);
++      Tree& tree = trees_[m];
++      sample_leaf_values(tree, tree.root);
++    }
++    next_tree_ = until % s_.num_trees;
++    if (next_tree_ > 0) {
++      return true;
++    }
+   }
+   keep_if_wanted();
+   if (extension_) {
+diff --git a/R/src/bart_chain.h b/R/src/bart_chain.h
+index 75e99595..6dbaf979 100644
+--- a/R/src/bart_chain.h
++++ b/R/src/bart_chain.h
+@@ -203,6 +203,37 @@ class Chain {
+     bool empty() const { return last < first; }
+   };
+ 
++  // PROTOTYPE (bart_size.cpp): the number of trees is sampled
++  struct Cross {
++    int num[2];
++    std::vector<double> n, s;  // by leaf of the first tree and leaf of the second
++  };
++  void start_size();
++  void write_size_trace() const;
++  void size_sweep();
++  void stump_move(int t);
++  void partner_move();
++  void graft_move();
++  double ln_size_prior_ratio(int m) const;
++  double ln_size_rescale(int m, int without, int without_too) const;
++  double ln_rule(Node* node);
++  void note_tree(int t);
++  void set_active(int m);
++  void swap_trees(int t, int u);
++  void empty_tree(int t);
++  void renumber(int t);
++  void set_leaves(int t, const double* value);
++  void add_fit(int t, double sign);
++  void cross_leaves(int t, int u, bool u_in_residuals, Cross& c);
++  double ln_psi_two(const Cross& c, double t2);
++  void draw_two(int k, double t2, std::vector<double>& value);
++  bool size_ = false;
++  int active_ = 0, size_from_ = 0, size_stump_ = 0, size_partner_ = 0, size_graft_ = 0;
++  double size_a_ = 1, size_b_ = 5, size_v_ = 0;
++  std::vector<double> tree_num_, tree_sq_, cross_factor_, cross_mean_;
++  std::vector<int> size_trace_;
++  int size_tried_[6] = {0, 0, 0, 0, 0, 0}, size_done_[6] = {0, 0, 0, 0, 0, 0};
++
+   void setup();
+   void grow_from_prior(Node* root);
+   bool is_kept(int iteration) const;
+diff --git a/R/src/bart_size.cpp b/R/src/bart_size.cpp
+new file mode 100644
+index 00000000..4b229fee
+--- /dev/null
++++ b/R/src/bart_size.cpp
+@@ -0,0 +1,536 @@
++// PROTOTYPE, not for release: the number of trees M is sampled (after arXiv 2612.32372, "SizeBART", written from the paper). Switched on by the environment
++// variable SIZEBART = "a,b,first M,stump moves per tree,partner moves,graft moves,hold M during half of the burn-in (0/1)"; num_trees is then the largest M.
++// M - with M >= 1 - has the beta-binomial prior with a and b, and each leaf value the variance V / M. The trees 0, ..., active_ - 1 are in the sum; the
++// others are trees without splits of value 0, so that everything that goes over all the trees works as before. Regression with a constant variance only.
++#include "bart_core.h"
++#include "bart_chain.h"
++#include "bart_math.h"
++
++#include <algorithm>
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
++#include <stdexcept>
++
++namespace bart {
++
++namespace {
++double ln_psi(double n, double s, double t2, double s2) { return -0.5 * std::log(1 + n * t2 / s2) + t2 * s * s / (2 * s2 * (s2 + n * t2)); }
++}  // namespace
++
++void Chain::start_size() {
++  const char* e = std::getenv("SIZEBART");
++  if (e == nullptr) {
++    return;
++  }
++  int first = 0, hold = 0;
++  if (std::sscanf(e, "%lf,%lf,%d,%d,%d,%d,%d", &size_a_, &size_b_, &first, &size_stump_, &size_partner_, &size_graft_, &hold) != 7 || first < 1 || first > s_.num_trees) {
++    throw std::invalid_argument("SIZEBART is malformed");
++  }
++  if (s_.classification || s_.sample_k || custom_ || s_.num_warm_start > 0 || s_.dispersed_starts || mu_mu_ != 0) {
++    throw std::invalid_argument("SIZEBART is for plain regression");
++  }
++  size_ = true;
++  active_ = first;
++  size_from_ = hold ? s_.num_burn_in / 2 : 0;
++  size_v_ = sigsq_mu_ * s_.num_trees;
++  sigsq_mu_ = size_v_ / active_;
++  tree_num_.assign(s_.num_trees, 1);
++  tree_sq_.assign(s_.num_trees, 0);
++  size_trace_.reserve(num_iterations_ + 1);
++}
++
++void Chain::write_size_trace() const {
++  const char* path = std::getenv("SIZEBART_TRACE");
++  if (!size_ || path == nullptr) {
++    return;
++  }
++  std::string line;
++  for (int i = 0; i < 6; i++) {
++    line += std::to_string(size_tried_[i]) + "," + std::to_string(size_done_[i]) + ",";
++  }
++  for (const int m : size_trace_) {
++    line += std::to_string(m) + ",";
++  }
++  line.back() = '\n';
++  if (std::FILE* f = std::fopen(path, "a")) {
++    std::fwrite(line.data(), 1, line.size(), f);
++    std::fclose(f);
++  }
++}
++
++double Chain::ln_size_prior_ratio(int m) const {  // of m + 1 trees to m
++  const double most = s_.num_trees;
++  return std::log((most - m) * (size_a_ + m) / ((m + 1) * (size_b_ + most - m - 1)));
++}
++
++// The prior density of the leaf values of all active trees but two with m + 1 trees, over that with m
++double Chain::ln_size_rescale(int m, int without, int without_too) const {
++  double num = 0, sq = 0;
++  for (int t = 0; t < active_; t++) {
++    if (t != without && t != without_too) {
++      num += tree_num_[t];
++      sq += tree_sq_[t];
++    }
++  }
++  return 0.5 * num * std::log((m + 1.0) / m) - sq / (2 * size_v_);
++}
++
++void Chain::note_tree(int t) {
++  node_list_.clear();
++  leaves(trees_[t].root, node_list_);
++  tree_num_[t] = static_cast<double>(node_list_.size());
++  tree_sq_[t] = 0;
++  for (const Node* leaf : node_list_) {
++    tree_sq_[t] += leaf->leaf_value * leaf->leaf_value;
++  }
++}
++
++void Chain::set_active(int m) {
++  active_ = m;
++  sigsq_mu_ = size_v_ / m;
++}
++
++void Chain::swap_trees(int t, int u) {
++  if (t != u) {
++    std::swap(trees_[t], trees_[u]);
++    std::swap(tree_num_[t], tree_num_[u]);
++    std::swap(tree_sq_[t], tree_sq_[u]);
++  }
++}
++
++// Makes it a tree without splits of value 0
++void Chain::empty_tree(int t) {
++  Tree& tree = trees_[t];
++  release_daughters(tree.root);
++  tree.root->leaf_value = 0;
++  tree.root->has_sum = false;
++  tree.root->slot = 0;
++  std::fill(tree.leaf_of.begin(), tree.leaf_of.end(), static_cast<std::uint16_t>(0));
++  tree.value.assign(LeafFit::MIN_VALUES, 0.0);
++  tree.free_slots = {3, 2, 1};
++  tree_num_[t] = 1;
++  tree_sq_[t] = 0;
++}
++
++void Chain::renumber(int t) {  // after its structure was made from that of an empty tree
++  Tree& tree = trees_[t];
++  tree.free_slots = {3, 2, 1, 0};
++  number_leaves(tree, tree.root);
++}
++
++void Chain::set_leaves(int t, const double* value) {
++  Tree& tree = trees_[t];
++  node_list_.clear();
++  leaves(tree.root, node_list_);
++  for (std::size_t k = 0; k < node_list_.size(); k++) {
++    node_list_[k]->leaf_value = tree.value[node_list_[k]->slot] = value[k];
++  }
++  note_tree(t);
++}
++
++// Tree t is the one in turn: the residuals leave it out and its leaves were just drawn. Adds a tree without splits, or removes one, with the leaf values of
++// t integrated out. The new tree gets a slot u != t; the tree that was there goes to the end
++void Chain::stump_move(int t) {
++  const bool birth = rng_.uniform() < 0.5;
++  const int m = birth ? active_ : active_ - 1;  // the smaller number of trees
++  if (birth ? m == s_.num_trees : m < 1 || t >= m) {
++    return;
++  }
++  int u = static_cast<int>(std::floor(rng_.uniform() * m));
++  u += u >= t ? 1 : 0;
++  if (!birth && !trees_[u].root->is_leaf) {
++    return;
++  }
++  const int which = birth ? 0 : 1;
++  size_tried_[which]++;
++  const double old = birth ? 0 : trees_[u].root->leaf_value;
++  node_list_.clear();
++  leaves(trees_[t].root, node_list_);
++  const std::size_t num = node_list_.size();
++  const double t2 = size_v_ / m, t2_more = size_v_ / (m + 1);
++  std::vector<double> n(num), s(num), mean(num), var(num);
++  double ln_one = 0, ln_two = 0, w = 0, sum_mean = 0;
++  for (std::size_t k = 0; k < num; k++) {
++    n[k] = node_list_[k]->n;
++    s[k] = response_sum(node_list_[k]) + n[k] * old;
++    ln_one += ln_psi(n[k], s[k], t2, sigsq_);
++    ln_two += ln_psi(n[k], s[k], t2_more, sigsq_);
++    var[k] = 1 / (n[k] / sigsq_ + 1 / t2_more);
++    mean[k] = var[k] * s[k] / sigsq_;
++    w += sigsq_ / (sigsq_ + n[k] * t2_more);
++    sum_mean += mean[k];
++  }
++  const double g = 1 / (t2_more * (num + 1 - w));
++  ln_two += -0.5 * std::log(num + 1 - w) + 0.5 * g * sum_mean * sum_mean;
++  const double ln_stump = is_growable(trees_[t].root) ? std::log(1 - s_.alpha) : 0;  // every root has all the records
++  const double ln_r = ln_size_prior_ratio(m) + ln_size_rescale(m, t, birth ? -1 : u) + ln_stump + ln_two - ln_one;
++  if (!(std::log(rng_.uniform()) < (birth ? ln_r : -ln_r))) {
++    return;
++  }
++  size_done_[which]++;
++  std::vector<double> value(num);
++  double shift;
++  if (birth) {
++    const double z0 = rng_.gaussian();
++    double total = 0;
++    for (std::size_t k = 0; k < num; k++) {
++      value[k] = mean[k] + g * var[k] * sum_mean + std::sqrt(var[k]) * rng_.gaussian() + std::sqrt(g) * var[k] * z0;
++      total += value[k];
++    }
++    const double stump = total / (num + 1) + std::sqrt(t2_more / (num + 1)) * rng_.gaussian();
++    for (double& v : value) {
++      v -= stump;
++    }
++    set_active(m + 1);
++    set_leaves(m, &stump);
++    swap_trees(u, m);
++    shift = -stump;
++  } else {
++    swap_trees(u, m);
++    empty_tree(m);
++    set_active(m);
++    for (std::size_t k = 0; k < num; k++) {
++      const double v = 1 / (n[k] / sigsq_ + 1 / t2);
++      value[k] = rng_.normal(v * s[k] / sigsq_, v);
++    }
++    shift = old;
++  }
++  set_leaves(t, value.data());
++  for (double& r : residuals_) {
++    r += shift;
++  }
++}
++
++// The records of trees t and u by their leaves, and the sums of the residuals without t (and without u if it is in them)
++void Chain::cross_leaves(int t, int u, bool u_in_residuals, Cross& c) {
++  const Tree* tree[2] = {&trees_[t], &trees_[u]};
++  std::vector<int> at[2];
++  for (int side = 0; side < 2; side++) {
++    node_list_.clear();
++    leaves(tree[side]->root, node_list_);
++    at[side].assign(tree[side]->value.size(), 0);
++    for (std::size_t k = 0; k < node_list_.size(); k++) {
++      at[side][node_list_[k]->slot] = static_cast<int>(k);
++    }
++    c.num[side] = static_cast<int>(node_list_.size());
++  }
++  c.n.assign(static_cast<std::size_t>(c.num[0]) * c.num[1], 0);
++  c.s.assign(c.n.size(), 0);
++  for (int i = 0; i < n_; i++) {
++    const int a = tree[0]->leaf_of[i], b = tree[1]->leaf_of[i];
++    const std::size_t cell = static_cast<std::size_t>(at[0][a]) * c.num[1] + at[1][b];
++    c.n[cell]++;
++    c.s[cell] += residuals_[i] + tree[0]->value[a] + (u_in_residuals ? tree[1]->value[b] : 0);
++  }
++}
++
++// The log of the ratio of the marginal likelihood with both trees to that without, and the factor and mean to draw their leaf values
++double Chain::ln_psi_two(const Cross& c, double t2) {
++  const int a = c.num[0], k = a + c.num[1];
++  std::vector<double>& l = cross_factor_;
++  l.assign(static_cast<std::size_t>(k) * k, 0);
++  std::vector<double> s(k, 0);
++  const double f = t2 / sigsq_;
++  for (int i = 0; i < k; i++) {
++    l[i * k + i] = 1;
++  }
++  for (int i = 0; i < a; i++) {
++    for (int j = 0; j < c.num[1]; j++) {
++      const std::size_t cell = static_cast<std::size_t>(i) * c.num[1] + j;
++      const int b = a + j;
++      l[i * k + i] += f * c.n[cell];
++      l[b * k + b] += f * c.n[cell];
++      l[b * k + i] = f * c.n[cell];
++      s[i] += c.s[cell];
++      s[b] += c.s[cell];
++    }
++  }
++  double ln_det = 0;
++  for (int i = 0; i < k; i++) {  // Cholesky: the lower triangle
++    for (int j = 0; j <= i; j++) {
++      double x = l[i * k + j];
++      for (int q = 0; q < j; q++) {
++        x -= l[i * k + q] * l[j * k + q];
++      }
++      l[i * k + j] = i == j ? std::sqrt(x) : x / l[j * k + j];
++    }
++    ln_det += std::log(l[i * k + i]);
++  }
++  cross_mean_ = s;
++  for (int i = 0; i < k; i++) {
++    for (int q = 0; q < i; q++) {
++      cross_mean_[i] -= l[i * k + q] * cross_mean_[q];
++    }
++    cross_mean_[i] /= l[i * k + i];
++  }
++  double quad = 0;
++  for (int i = 0; i < k; i++) {
++    quad += cross_mean_[i] * cross_mean_[i];
++    cross_mean_[i] *= f;  // solved with the upper factor in draw_two
++  }
++  return -ln_det + 0.5 * f / sigsq_ * quad;
++}
++
++void Chain::draw_two(int k, double t2, std::vector<double>& value) {
++  value.resize(k);
++  for (int i = 0; i < k; i++) {
++    value[i] = cross_mean_[i] + std::sqrt(t2) * rng_.gaussian();
++  }
++  for (int i = k - 1; i >= 0; i--) {
++    for (int q = i + 1; q < k; q++) {
++      value[i] -= cross_factor_[q * k + i] * value[q];
++    }
++    value[i] /= cross_factor_[i * k + i];
++  }
++}
++
++void Chain::add_fit(int t, double sign) {
++  const Tree& tree = trees_[t];
++  for (int i = 0; i < n_; i++) {
++    residuals_[i] += sign * tree.value[tree.leaf_of[i]];
++  }
++}
++
++// Adds a tree, or removes one, and redraws the leaf values of another one with it
++void Chain::partner_move() {
++  const bool birth = rng_.uniform() < 0.5;
++  const int m = birth ? active_ : active_ - 1;
++  if (birth ? m == s_.num_trees : m < 1) {
++    return;
++  }
++  const double t2 = size_v_ / m, t2_more = size_v_ / (m + 1);
++  int t, u;
++  if (birth) {
++    t = static_cast<int>(std::floor(rng_.uniform() * m));
++    u = m;
++    if (rng_.uniform() < 0.5) {
++      grow_from_prior(trees_[u].root);
++      renumber(u);
++    }
++  } else {
++    u = static_cast<int>(std::floor(rng_.uniform() * (m + 1)));
++    t = static_cast<int>(std::floor(rng_.uniform() * m));
++    t += t >= u ? 1 : 0;
++  }
++  const int which = birth ? 2 : 3;
++  size_tried_[which]++;
++  double ln_q = std::log(2.0);  // the prior of the new tree over its proposal
++  if (trees_[u].root->is_leaf) {
++    const double p = is_growable(trees_[u].root) ? 1 - s_.alpha : 1;
++    ln_q = std::log(p / (0.5 + 0.5 * p));
++  }
++  Cross c;
++  cross_leaves(t, u, !birth, c);
++  double ln_one = 0;
++  std::vector<double> n(c.num[0], 0), s(c.num[0], 0);
++  for (int i = 0; i < c.num[0]; i++) {
++    for (int j = 0; j < c.num[1]; j++) {
++      n[i] += c.n[i * c.num[1] + j];
++      s[i] += c.s[i * c.num[1] + j];
++    }
++    ln_one += ln_psi(n[i], s[i], t2, sigsq_);
++  }
++  const double ln_r = ln_size_prior_ratio(m) + ln_size_rescale(m, t, birth ? -1 : u) + ln_q + ln_psi_two(c, t2_more) - ln_one;
++  if (!(std::log(rng_.uniform()) < (birth ? ln_r : -ln_r))) {
++    if (birth) {
++      empty_tree(u);
++    }
++    return;
++  }
++  size_done_[which]++;
++  std::vector<double> value;
++  add_fit(t, 1);
++  if (birth) {
++    draw_two(c.num[0] + c.num[1], t2_more, value);
++    set_active(m + 1);
++    set_leaves(t, value.data());
++    set_leaves(u, value.data() + c.num[0]);
++    add_fit(t, -1);
++    add_fit(u, -1);
++    swap_trees(static_cast<int>(std::floor(rng_.uniform() * (m + 1))), m);
++  } else {
++    add_fit(u, 1);
++    for (int i = 0; i < c.num[0]; i++) {
++      const double v = 1 / (n[i] / sigsq_ + 1 / t2);
++      value.push_back(rng_.normal(v * s[i] / sigsq_, v));
++    }
++    set_leaves(t, value.data());
++    add_fit(t, -1);
++    swap_trees(u, m);
++    empty_tree(m);
++    set_active(m);
++  }
++}
++
++double Chain::ln_rule(Node* node) { return -std::log(effective_num_predictors(node)) - std::log(static_cast<double>(num_split_values(node))); }
++
++// Takes a split above two leaves out of a tree and makes a tree of one split with the same rule of it, or the reverse: a tree of one split goes into a leaf
++// of another tree
++void Chain::graft_move() {
++  const bool birth = rng_.uniform() < 0.5;
++  const int m = birth ? active_ : active_ - 1;
++  if (birth ? m == s_.num_trees : m < 1) {
++    return;
++  }
++  const double t2 = size_v_ / m, t2_more = size_v_ / (m + 1);
++  const auto split = [this](Node* node, const Node* rule) {
++    node->split_attribute = rule->split_attribute;
++    node->split_value = rule->split_value;
++    node->split_rank = rule->split_rank;
++    node->missing_right = rule->missing_right;
++    node->is_leaf = false;
++    node->left = new_node(node);
++    node->right = new_node(node);
++    partition(node);
++    fill_daughter_records(node);
++    node->left->has_sum = node->right->has_sum = node->has_sum = false;
++  };
++  int t, u;
++  Node* node;
++  Cross c;       // birth: of the tree with the split and the new one; death: of the tree without the split and the one to remove
++  int at, num;   // the leaf of the smaller tree, and its number of leaves
++  double num_two;  // the nodes above two leaves of the larger tree
++  const int which = birth ? 4 : 5;
++  if (birth) {
++    t = static_cast<int>(std::floor(rng_.uniform() * m));
++    u = m;
++    std::vector<Node*> found;
++    nodes_above_two_leaves(trees_[t].root, found);
++    if (found.empty()) {
++      return;
++    }
++    num_two = static_cast<double>(found.size());
++    node = found[static_cast<std::size_t>(std::floor(rng_.uniform() * num_two))];
++    split(trees_[u].root, node);
++    renumber(u);
++    cross_leaves(t, u, false, c);
++    node_list_.clear();
++    leaves(trees_[t].root, node_list_);
++    at = static_cast<int>(std::find(node_list_.begin(), node_list_.end(), node->left) - node_list_.begin());  // its right daughter follows
++    num = c.num[0] - 1;
++  } else {
++    u = static_cast<int>(std::floor(rng_.uniform() * (m + 1)));
++    t = static_cast<int>(std::floor(rng_.uniform() * m));
++    t += t >= u ? 1 : 0;
++    const Node* rule = trees_[u].root;
++    if (rule->is_leaf || !rule->left->is_leaf || !rule->right->is_leaf) {
++      return;
++    }
++    node_list_.clear();
++    leaves(trees_[t].root, node_list_);
++    num = static_cast<int>(node_list_.size());
++    at = static_cast<int>(std::floor(rng_.uniform() * num));
++    node = node_list_[at];
++    node->split_attribute = rule->split_attribute;
++    node->split_value = rule->split_value;
++    const bool possible = is_growable(node) && is_possible_rule(node);
++    node->split_attribute = -1;
++    node->split_value = NaN;
++    if (!possible) {
++      return;
++    }
++    cross_leaves(t, u, true, c);
++    split(node, rule);
++    num_two = num_nodes_above_two_leaves(trees_[t].root);
++  }
++  size_tried_[which]++;
++  // the larger tree alone: in both directions its cells are those of its leaves, as the rule of the other tree divides none of the two at the split
++  double ln_one = 0;
++  Cross small;
++  small.num[0] = num;
++  small.num[1] = 2;
++  small.n.assign(2 * num, 0);
++  small.s.assign(2 * num, 0);
++  for (int i = 0; i < c.num[0]; i++) {
++    const int to = birth && i > at ? i - 1 : i;
++    for (int j = 0; j < 2; j++) {
++      small.n[2 * to + j] += c.n[2 * i + j];
++      small.s[2 * to + j] += c.s[2 * i + j];
++    }
++  }
++  std::vector<double> n, s;  // of the larger tree, by leaf
++  for (int i = 0; i < num; i++) {
++    if (i == at) {
++      n.insert(n.end(), {small.n[2 * i], small.n[2 * i + 1]});
++      s.insert(s.end(), {small.s[2 * i], small.s[2 * i + 1]});
++    } else {
++      n.push_back(small.n[2 * i] + small.n[2 * i + 1]);
++      s.push_back(small.s[2 * i] + small.s[2 * i + 1]);
++    }
++  }
++  for (std::size_t k = 0; k < n.size(); k++) {
++    ln_one += ln_psi(n[k], s[k], t2, sigsq_);
++  }
++  Node* root = trees_[u].root;
++  const double ln_split = ln_structure_ratio_grow(node, num_growable_daughters(node)) + ln_rule(node);
++  const double ln_new = std::log(1 - s_.alpha) + ln_structure_ratio_grow(root, num_growable_daughters(root)) + ln_rule(root);
++  const double ln_r = ln_size_prior_ratio(m) + ln_size_rescale(m, t, birth ? -1 : u) + ln_new - ln_split + ln_psi_two(small, t2_more) - ln_one +
++                      std::log(num_two) - std::log(static_cast<double>(num));
++  if (!(std::log(rng_.uniform()) < (birth ? ln_r : -ln_r))) {
++    if (birth) {
++      empty_tree(u);
++    } else {
++      release_daughters(node);
++    }
++    return;
++  }
++  size_done_[which]++;
++  add_fit(t, 1);
++  if (!birth) {
++    add_fit(u, 1);
++  }
++  step_ = birth ? Step::prune : Step::grow;
++  proposal_ = node;
++  accept(trees_[t]);
++  std::vector<double> value;
++  if (birth) {
++    draw_two(num + 2, t2_more, value);
++    set_active(m + 1);
++    set_leaves(t, value.data());
++    set_leaves(u, value.data() + num);
++    add_fit(t, -1);
++    add_fit(u, -1);
++    swap_trees(static_cast<int>(std::floor(rng_.uniform() * (m + 1))), m);
++  } else {
++    for (std::size_t k = 0; k < n.size(); k++) {
++      const double v = 1 / (n[k] / sigsq_ + 1 / t2);
++      value.push_back(rng_.normal(v * s[k] / sigsq_, v));
++    }
++    set_leaves(t, value.data());
++    add_fit(t, -1);
++    swap_trees(u, m);
++    empty_tree(m);
++    set_active(m);
++  }
++}
++
++void Chain::size_sweep() {
++  const bool moves = iteration_ > size_from_;
++  for (int t = 0; t < active_; t++) {
++    sample_tree(t);
++    sample_leaf_values(trees_[t], trees_[t].root);
++    note_tree(t);
++    for (int h = 0; moves && h < size_stump_; h++) {
++      if (h > 0) {
++        set_sums(trees_[t].root, false);
++      }
++      stump_move(t);
++    }
++  }
++  complete_residuals();
++  for (int h = 0; moves && h < size_partner_; h++) {
++    partner_move();
++  }
++  for (int h = 0; moves && h < size_graft_; h++) {
++    graft_move();
++  }
++  double num = 0;
++  for (int t = 0; t < active_; t++) {
++    num += tree_num_[t];
++  }
++  num_leaves_[iteration_] = static_cast<int>(num);
++  size_trace_.push_back(active_);
++}
++
++}  // namespace bart
