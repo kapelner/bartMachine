@@ -1,0 +1,11 @@
+48 units, 192 fits, 0 non-finite values
+ctr23_361236  error to 200 trees:  t50   -6.4% (9.2)  from34   +8.9% (5.0)  from200   +9.7% (4.5) | from34 M 31 then 31, SD between chains 2 | from200 M 97 then 90, SD between chains 4
+ctr23_361247  error to 200 trees:  t50  +40.8% (2.9)  from34   +9.9% (4.5)  from200   -0.4% (2.1) | from34 M 112 then 192, SD between chains 18 | from200 M 199 then 199, SD between chains 0
+ctr23_361252  error to 200 trees:  t50   -3.1% (5.6)  from34   +5.9% (7.2)  from200   -1.5% (3.2) | from34 M 47 then 52, SD between chains 7 | from200 M 128 then 129, SD between chains 9
+ctr23_361253  error to 200 trees:  t50   +3.0% (1.5)  from34   -0.9% (0.9)  from200   -0.1% (0.6) | from34 M 186 then 186, SD between chains 2 | from200 M 187 then 187, SD between chains 1
+ctr23_361264  error to 200 trees:  t50   +7.3% (7.7)  from34   +6.8% (3.7)  from200   +1.7% (3.8) | from34 M 48 then 53, SD between chains 5 | from200 M 138 then 133, SD between chains 8
+ctr23_361268  error to 200 trees:  t50  +26.8% (7.5)  from34   -7.4% (7.1)  from200   -1.2% (6.4) | from34 M 179 then 198, SD between chains 4 | from200 M 199 then 199, SD between chains 0
+ctr23_361617  error to 200 trees:  t50  +12.5% (2.4)  from34  +10.1% (3.6)  from200   -1.4% (5.4) | from34 M 103 then 125, SD between chains 13 | from200 M 162 then 160, SD between chains 5
+friedman1000  error to 200 trees:  t50   +6.5% (2.7)  from34   +0.9% (1.2)  from200   +0.6% (0.7) | from34 M 138 then 136, SD between chains 4 | from200 M 139 then 137, SD between chains 4
+mean over data sets of the log error ratio to 200 trees, %: t50 +10.9 (5.6), from34 +4.3 (2.2), from200 +0.9 (1.3) 
+CPU to 200 trees: t50 0.27, from34 0.61, from200 0.92 
