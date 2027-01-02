@@ -602,6 +602,35 @@ TEST_CASE("the entry points after the fit: posterior, intervals, linear part, cu
       }
     }
   }
+  SECTION("mixture intervals have the bits of the plain bisection that defines them") {
+    bart::Rng rng(8);
+    const int G = 203;  // not a multiple of the vectors' length
+    for (const double spread : {0.1, 1.0, 20.0}) {
+      std::vector<double> means, variances;
+      double lo = bart::INF, hi = -bart::INF;
+      for (int g = 0; g < G; g++) {
+        means.push_back(3 + spread * rng.gaussian());
+        const double sd = 0.05 + std::fabs(rng.gaussian());
+        variances.push_back(sd * sd);
+        lo = std::min(lo, means[g] - 10 * std::sqrt(variances[g]));
+        hi = std::max(hi, means[g] + 10 * std::sqrt(variances[g]));
+      }
+      const std::vector<double> pi = bart::mixture_intervals(means, variances, 1, G, 0.95, 1);
+      for (int e = 0; e < 2; e++) {
+        const double p = e == 0 ? (1 - 0.95) / 2 : (1 + 0.95) / 2;
+        double a = lo, b = hi;
+        for (int iter = 0; iter < 80 && b - a > 1e-12 * (1 + std::fabs(a)); iter++) {
+          const double mid = 0.5 * (a + b);
+          double sum = 0;
+          for (int g = 0; g < G; g++) {
+            sum += bart::normal_cdf_unclamped((mid - means[g]) / std::sqrt(variances[g]));
+          }
+          (sum / G < p ? a : b) = mid;
+        }
+        CHECK(pi[e] == 0.5 * (a + b));
+      }
+    }
+  }
   SECTION("ordinal with the cloglog link") {
     bart::Augmentation a;
     a.num_levels = 4;

@@ -1055,9 +1055,13 @@ std::vector<double> mixture_intervals(const std::vector<double>& means, const st
         widest = std::ldexp(widest, -power);
       }
       const auto cdf = [&](double y) {
-        double sum = 0;
         for (int s = 0; s < num_samples; s++) {
-          sum += normal_cdf_unclamped((y - row[s]) / sds[s]);
+          z[s] = (y - row[s]) / sds[s];
+        }
+        kernels().normal_cdfs_unclamped(z.data(), cdfs.data(), num_samples);
+        double sum = 0;  // one by one: the last digits of the ends depend on the order
+        for (int s = 0; s < num_samples; s++) {
+          sum += cdfs[s];
         }
         return sum / num_samples;
       };
