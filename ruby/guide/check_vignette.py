@@ -26,7 +26,7 @@ NUMBERS = HERE.parent / "tmp" / "vignette_numbers.json"
 # What R prints, by the line of the block of R's vignette and the name the vignette gives the number:
 #   ("re", pattern)    the numbers that the pattern's groups match in R's output, in order (findall)
 #   ("all", [a, b])    all numbers of R's output, without the [1] and [1,] that mark rows, from a to b (None: to the end)
-#   ("words", pattern) the words in quotes that the pattern's group matches (R prints character vectors so)
+#   ("words", pattern) the words in quotes that the pattern's group matches, or all (None; R prints character vectors so)
 #   ("text", values)   numbers in the text of R's vignette, for numbers that R's code does not print ("text_tens": rounded to tens)
 SPEC = {
     "921": {"table": ("rows_drop_first", r"^\d+\s")},
@@ -62,6 +62,10 @@ SPEC = {
             "f_x_max_rhat": ("re", r"R-hat: median [\d.]+, max ([\d.]+)")},
     "1436": {"sigsq": ("re", r"\n1\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)"),
              "num_leaves": ("re", r"\n2\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)")},
+    # Building in the background
+    "1553": {"rhat": ("re", r"(\S+e[-+]\d+)\s+\S+e[-+]\d+"), "sampling_error": ("re", r"\S+e[-+]\d+\s+(\S+e[-+]\d+)")},
+    "1622": {"natural": ("re", r"natural end\s+(\d+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)")},
+    "1646": {"same": ("logical", None)},
     "1690": {"ci": ("all", [0, None])},
     "1698": {"pi": ("all", [0, None])},
     "1736": {"coverage": ("all", [0, None])},
@@ -83,13 +87,33 @@ SPEC = {
     "2524": {"names": ("words", None)},
     "2534": {"names": ("words", None)},
     "2540": {"names": ("words", None)},
+    "2587": {"best_method": ("words", r"\$best_method\n(.*?)\n\n"), "names": ("words", r"\$important_vars_cv\n(.*?)\n\n")},
     "2680": {"rmse": ("all", [-1, None])},
     "2689": {"rmse": ("all", [0, None])},
     "2707": {"rmse": ("all", [-1, None])},
+    "2714": {"weights": ("rows", r"^\d\."), "names": ("names_row", None)},
     "2829": {"rmse": ("all", [-1, None])},
     "2840": {"rmse": ("all", [0, None])},
     "2866": {"rmse": ("all", [-1, None])},
     "2882": {"rmse": ("all", [0, None])},
+    # Extensions of the model
+    "2919": {"beta": ("all", [-3, None])},
+    "2936": {"correlation": ("all", [0, None])},
+    "2959": {"table": ("re", r"(?:aft|naive)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)")},
+    "2991": {"survival": ("rows", r"^\[\d+,\]")},
+    "3001": {"median": ("rows_drop_first", r"^\d+\s")},
+    "3031": {"sd": ("all", [0, None])},
+    "3044": {"pi": ("rows", r"^\[\d+,\]")},
+    "3106": {"errors": ("all", [0, None])},
+    "3121": {"coverage": ("re", r"(?:plain|heteroskedastic)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)")},
+    "3144": {"table": ("rows_drop_first", r"^\d+\s")},
+    "3158": {"table": ("rows_drop_first", r"^\d+\s")},
+    "3236": {"table": ("rows_drop_first", r"^\d+\s")},
+    "3260": {"beyond": ("all", [0, None])},
+    "3286": {"table": ("rows_drop_first", r"^\d+\s")},
+    "3304": {"misses": ("re", r"(?:any_shape|normal)\s+([\d.]+)\s+([\d.]+)")},
+    "3333": {"table": ("rows_drop_first", r"^\d+\s")},
+    "3349": {"kappa": ("all", [-3, None])},
     "3376": {"rmse": ("all", [-1, None])},
     "3414": {"y_hat": ("all", [0, None])},
     "3491": {"size": ("all", [0, 1]), "same": ("logical", None)},
@@ -105,6 +129,15 @@ SPEC = {
     "3799": {"pval": ("re", r"p_val =\s+([\d.e-]+)")},
     "3847": {"ci": ("all", [0, None])},
     "3866": {"table": ("rows_drop_first", r"^\d+\s")},
+    # More than two classes, ordinal responses
+    "3915": {"probabilities": ("rows", r"^\[\d+,\]")},
+    "3929": {"errors": ("all", [0, None])},
+    "3964": {"errors": ("all", [0, None])},
+    "3995": {"cv_stats": ("rows", r"^\[\d+,\]")},
+    "4008": {"pd": ("rows", r"^\[\d+,\]")},
+    "4021": {"p_value": ("all", [0, None])},
+    "4060": {"probabilities": ("rows", r"^\[\d+,\]")},
+    "4075": {"cutpoints": ("all", [-3, None])},
     # Models built on the fits
     "4120": {"estimates": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)"), "treated": ("re", r"\((\d+) treated\)"),
              "flagged": ("re", r"flags (\d+) units")},
@@ -112,6 +145,10 @@ SPEC = {
     "4199": {"balance": ("re", r"x\d\s+([-\d.]+)\s+([-\d.]+)")},
     "4208": {"sensitivity": ("all", [1, None])},
     "4216": {"benchmarks": ("re", r"x\d\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)")},
+    "4252": {"estimates": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)"), "treated": ("re", r"\((\d+) treated\)"),
+             "flagged": ("re", r"flags (\d+) units")},
+    "4284": {"ate": ("all", [-3, None])},
+    "4299": {"effects": ("all", [0, None])},
     "4325": {"times": ("re_block", r"^([^\n]*)\n"), "survival": ("rows", r"^\[\d+,\]")},
     "4340": {"median": ("rows_drop_first", r"^\d+\s")},
     "4348": {"rmst": ("rows_drop_first", r"^\d+\s")},
@@ -164,7 +201,8 @@ def r_values(spec, text):
     if how == "rows_drop_first":  # the same without the first number of each line (a data frame's row name)
         return [v for line in text.split("\n") if re.match(arg, line) for v in numbers_of(line)[1:]]
     if how == "words":
-        return re.findall(r'"([^"]*)"', text)
+        words = re.findall(r'"([^"]*)"', re.search(arg, text + "\n\n", flags=re.S).group(1) if arg else text)
+        return [re.sub(r"^important_vars_(\w+)_names$", r"\1", word) for word in words]  # a rule of selection, as the packages name it
     if how == "names_row":
         lines = [line for line in text.strip().split("\n") if re.search("[A-Za-z]", line)]
         return lines[-1].split() if lines else []
