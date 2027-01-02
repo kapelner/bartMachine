@@ -119,6 +119,16 @@ final class ExtendedTests: XCTestCase {
         }
     }
 
+    func testTheNoiseOfAHeteroskedasticModel() throws {
+        let model = try fit("heteroskedastic", RunOptions(threads: 2)), loaded = try ExtendedModel(serialized: try model.serialized())
+        let values = try model.summaryValues().values, glance = try model.glance()  // the numbers are checked against R's with the summaries
+        XCTAssertTrue(try XCTUnwrap(values["sigsq_mean"]?.values.first).isNaN)
+        XCTAssertNil(glance.sigma)
+        XCTAssertEqual([glance.noiseSdMin, glance.noiseSdMedian, glance.noiseSdMax], ["noise_sd_min", "noise_sd_median", "noise_sd_max"].map { values[$0]?.values.first })
+        XCTAssertLessThan(try XCTUnwrap(glance.noiseSdMin), try XCTUnwrap(glance.noiseSdMax))
+        XCTAssertNil(try loaded.glance().noiseSdMax)
+    }
+
     func testTheExtendedModelsAreRs() throws {
         let kinds: [(String, ModelKind)] = [
             ("mixed", .randomIntercepts), ("mixed_class", .randomIntercepts), ("censored", .censored), ("interval", .linearPart), ("ordinal", .ordinal),
@@ -198,7 +208,12 @@ final class ExtendedTests: XCTestCase {
             let more = try extra(), every = try all()
             XCTAssertTrue(try StudiesTests.printed { _ = try fitted.predict(more, verbose: true) }.error.contains("    extra"))
             XCTAssertEqual(try StudiesTests.printed { _ = try fitted.predict(more) }.error, "")
-            XCTAssertEqual(try StudiesTests.printed { _ = try fitted.predict(every, verbose: true) }.error, "")
+            let warned = try StudiesTests.printed { _ = try fitted.predict(every, verbose: true) }.error
+            if name == "of_log_mixed" {
+                XCTAssertTrue(warned.contains("The predictions of 2 of the 80 rows are posterior means that a few extreme draws rule"), warned)
+            } else {
+                XCTAssertEqual(warned, "")
+            }
         }
     }
 

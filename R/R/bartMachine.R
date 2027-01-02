@@ -212,6 +212,7 @@
 #'   assumptions, tests, variable importance, partial dependence and the errors of \code{\link{bartMachineCV}}. It helps when effects and noise are
 #'   multiplicative and hurts when the mean is additive on the scale of \code{y}, so compare it with \code{"none"} out of sample. It cannot
 #'   be combined with censoring.
+#'   With \code{heteroskedastic = TRUE} as well, predict with \code{summarize_posterior_via = "median"} (see \code{\link{predict.bartMachine}}): a few extreme draws can make the posterior mean far too large.
 #' @param quantile For regression: a probability strictly between 0 and 1 to model that quantile of the response given the predictors instead of its mean, e.g.
 #'   0.5 for the median (quantile BART; see the section ``Quantile regression'' below). Not to be confused with \code{q}, which sets the prior of the
 #'   error variance. Default \code{NULL}: the mean.

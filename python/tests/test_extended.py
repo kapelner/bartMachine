@@ -93,7 +93,9 @@ def test_the_models_are_rs(name, fitted, tmp_path):
         assert model.log_response == name.startswith("of_log")
         predictions = model.predict(new, keep_draws=True, num_threads=2)
         check("", predictions)
-        assert set(predictions) - set(want) <= {"class_draws"}
+        assert set(predictions) - set(want) <= {"class_draws", "y_hat", "unreliable_means"}
+        if "y_hat" in predictions:
+            assert predictions["y_hat"].tolist() == predictions["mean"].tolist()
         if model.heteroskedastic:
             assert same(model.bart_machine_get_sd_posterior(new, num_threads=2), want["sd_draws"])
         else:
@@ -207,9 +209,12 @@ def warnings_of(f):
     return [(str(w.message), w.filename) for w in caught]
 
 
-def test_warnings_about_new_data(fitted):
+def test_warnings_about_new_data(name, fitted):
     more = {**first(X, 3), "extra": [1, 2, 3]}
-    assert warnings_of(lambda: fitted.predict(more)) == [] and warnings_of(lambda: fitted.predict(X, verbose=True)) == []
+    assert warnings_of(lambda: fitted.predict(more)) == []
+    said = [text for text, _ in warnings_of(lambda: fitted.predict(X, verbose=True))]
+    assert [text.partition(", so")[0] for text in said] == (
+        ["The predictions of 2 of the 80 rows are posterior means that a few extreme draws rule"] if name == "of_log_mixed" else [])
     (text, where), = warnings_of(lambda: fitted.predict(more, verbose=True))
     assert "    extra" in text.split("\n") and where == __file__
 
@@ -357,6 +362,11 @@ def test_the_prior_of_the_variance_forest():
     fit = MODELS["heteroskedastic"]
     assert fit(variance_prior_sd=1.5, **OPTIONS).to_bytes() == fit(**OPTIONS).to_bytes()
     assert MODELS["heteroskedastic_prior"](**OPTIONS).summary_values()["variance_prior_sd"] == 0.5 and "variance_prior_sd" not in fit(**OPTIONS).summary_values()
+    model, noise = fit(**OPTIONS), ("noise_sd_min", "noise_sd_median", "noise_sd_max")
+    values, glance, sds = model.summary_values(), model.glance(), model.predict(X)["sd_mean"]
+    assert math.isnan(values["sigsq_mean"]) and math.isnan(glance["sigma"])
+    assert [values[name] for name in noise] == [glance[name] for name in noise] == [sds.min(), np.median(sds), sds.max()]
+    assert all(math.isnan(bartmachine.bart_machine_load(FOLDER / "heteroskedastic.bart").glance()[name]) for name in noise)
     for wrong in (0, 0.001, 11, math.nan):
         with pytest.raises(ValueError, match="between 0.01 and 10"):
             fit(variance_prior_sd=wrong, **OPTIONS)

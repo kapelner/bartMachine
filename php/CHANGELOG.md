@@ -8,6 +8,10 @@ version.
 
 The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor.
 
+- `$summarizePosteriorVia` (`'mean'`, `'median'` or `'mode'`), R's `summarize_posterior_via`: whether the prediction of a regression is the mean (the default), the median or the mode of the
+  posterior draws of a row, for `predict`, `bartPredictForTestData` and `Bart::kFoldCv`, whose errors are then those of these predictions. Use the median for a
+  model of log(y) with heteroskedastic noise, of which a few extreme draws can make the mean far too large: `unreliable_means` of the results counts the rows where they
+  do, and with `verbose: true` R's warning says so. The held-out errors of `summary` and `summaryValues` have both too.
 - `Bart::bartMachineBcf` takes missing values of the covariates, as R's `bart_machine_bcf()`: with `new BcfOptions(impute: true)` (the default) each covariate that has some is predicted from the other covariates, never from the
   treatment or the response, by a model of its own, also in new data.
 - A covariate of numbers may have the name of a column that the model adds (`time`, `num_previous`, `time_since`, `treatment`, `propensity_score`, or `propensity` of `Bart::bartMachineBcf`): it is called
@@ -23,6 +27,8 @@ The first release, with the engine of bartMachine 2.4 and its model file. Versio
 - R's checks of fitted models, as methods of every class of models (the trait `ModelChecks`): `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive` (its `statistics` may be
   functions), `checkSurvivalPredictions`, `checkCausalAssumptions`, `checkSystematicErrorRegions` and `checkExtrapolation`. A `ModelCheck` has R's tables as lists of rows, R's text (`echo $check`,
   `text($digits)`) and R's plots (`figure` or `figures`, and `plot()`).
+- The check of the calibration also shows whether the 90% prediction intervals (`coverageLevel`) hold for small and for large predictions: `coverageByPrediction`, their coverage in
+  4 groups (`numGroups`) by the size of the held-out prediction, below the tests in the text and in the plot, and a test, `coverage`, of whether it differs between them.
 - `sparseCovariatesOnly: true` for `bartMachineCausal`, as in R: the sparse prior for the covariates, but not for the treatment and the propensity score, whose small effects it would shrink. For observational studies
   with a numeric response and many covariates of which few matter; off by default.
 - Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear

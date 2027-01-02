@@ -162,6 +162,13 @@ function oneOf(value, known, name) {
   return known.indexOf(value);
 }
 
+// How the posterior draws of a row become its prediction (R's summarize_posterior_via)
+function summaryOf(options) {
+  const value = options.summarizePosteriorVia ?? "mean";
+  oneOf(value, ["mean", "median", "mode"], "summarizePosteriorVia");
+  return value;
+}
+
 function lossOf(value, known) {
   oneOf(value, known, "lossFunction");
   return LOSS_CODES.indexOf(value);
@@ -440,6 +447,11 @@ export function createApi(core, io) {
     return table;
   }
 
+  // With verbose, R's warning about posterior means of a model of log(y) that a few extreme draws rule. r: the results, which then have unreliable_means
+  function warnOfUnreliableMeans(r, rows, options) {
+    if (options.verbose && "unreliable_means" in r) warn(guardedCore(() => core.unreliable_means_warning(Math.max(...r.unreliable_means), rows)));
+  }
+
   // R's bart_machine_convergence_diagnostics() of a model ({@link BartMachine.bartMachineConvergenceDiagnostics}); its text is R's print()
   // The results of the convergence diagnostics that are indexes: from 1 in the core (as R's), from 0 here
   const CONVERGENCE_INDEXES = ["row", "rows", "chains_f"];
@@ -583,7 +595,8 @@ export function createApi(core, io) {
     if ("quantile" in s) {
       return { ...out, sigma: NaN, rmse: NaN, "r.squared": NaN, quantile: s.quantile, check_loss: s.check_loss ?? NaN, "pseudo.r1": s.PseudoR1 ?? NaN };
     }
-    return pred_type === "regression" ? { ...out, sigma: Math.sqrt(s.sigsq_mean ?? NaN), rmse: s.rmse ?? NaN, "r.squared": s.PseudoRsq ?? NaN }
+    const noise = "noise_sd_min" in s ? { noise_sd_min: s.noise_sd_min, noise_sd_median: s.noise_sd_median, noise_sd_max: s.noise_sd_max } : {};
+    return pred_type === "regression" ? { ...out, sigma: Math.sqrt(s.sigsq_mean ?? NaN), rmse: s.rmse ?? NaN, "r.squared": s.PseudoRsq ?? NaN, ...noise }
       : { ...out, misclassification_error: s.misclassification_error ?? NaN };
   }
 
@@ -625,7 +638,7 @@ export function createApi(core, io) {
         const point = name.indexOf(".");
         if (point < 0) {
           // what only the text and the figures need
-          if (["check", "conf_level", "shown_levels", "features", "treatment", "sd_y", "propensity_source", "estimand"].includes(name)) continue;
+          if (["check", "conf_level", "coverage_level", "shown_levels", "features", "treatment", "sd_y", "propensity_source", "estimand"].includes(name)) continue;
           if (name === "title" || name === "threshold") this[name] = values[0];
           else if (name === "calibration_error" || name === "weights" && has.has("features")) {
             const names = has.get(name === "weights" ? "features" : "shown_levels").values;
@@ -687,6 +700,7 @@ export function createApi(core, io) {
     numDraws: ["num_draws", (v) => wholeValue("numDraws", v)],
     times: ["times", (v) => floats(typeof v === "number" ? [v] : v, "times")],
     numGroups: ["num_groups", (v) => wholeValue("numGroups", v)],
+    coverageLevel: ["coverage_level", Number],
     logScale: ["log_scale", Boolean],
     estimand: ["estimand", (v) => oneOf(v, ["ATE", "ATT", "ATC"], "estimand")],
     maxDepth: ["max_depth", (v) => wholeValue("maxDepth", v)],
@@ -755,7 +769,7 @@ export function createApi(core, io) {
     }
     // R's check_calibration(); x is the training data, as in the other checks, or null where only newData are predicted
     async checkCalibration(x, options = {}) {
-      return this.#check("check_calibration", x, options, [...DATA_OPTIONS, "newYUpper", ...FOLD_OPTIONS, "numBins", "confLevel", "plot"]);
+      return this.#check("check_calibration", x, options, [...DATA_OPTIONS, "newYUpper", ...FOLD_OPTIONS, "numBins", "numGroups", "coverageLevel", "confLevel", "plot"]);
     }
     async logPredictiveDensity(x, options = {}) {
       return this.#check("log_predictive_density", x, options, [...DATA_OPTIONS, "newYUpper", ...FOLD_OPTIONS]);
@@ -861,7 +875,7 @@ export function createApi(core, io) {
       return [run(options, () => coreModel[method](table, rows, threads(options), ...more)), rows];
     }
     async predict(x, options = {}) {
-      return this.#predictions("predict", x, options)[0];
+      return this.#predictions("predict", x, options, summaryOf(options))[0];
     }
     async predictClass(x, options = {}) {
       if (!this.classification) throw invalid("the model is a regression");
@@ -1724,7 +1738,9 @@ export function createApi(core, io) {
         return Float64Array.from(y, (v) => this.classes.map(String).indexOf(String(v)));
       };
       const codes = (y) => (this.ordinal ? levels(y) : this.classification ? classCodes(y, this.classes) : floats(y, "newY"));
-      return heldOut(this.#alive(), test, (x) => this.#table(x, {}), codes);
+      const errors = heldOut(this.#alive(), test, (x) => this.#table(x, {}), codes);
+      if (errors !== null) warnOfUnreliableMeans(results(errors), test.newY.length, test);
+      return errors;
     }
     // The numbers of summary(), and R's tidy() and glance(), as BartMachine's
     summaryValues(test = {}) {
@@ -1750,12 +1766,15 @@ export function createApi(core, io) {
     async predict(x, options = {}) {
       const coreModel = this.#alive();
       const table = this.#table(x, options);
-      return results(await run(options, () => coreModel.predict(...table, threads(options), options.confLevel ?? 0.95, options.keepDraws ?? false)));
+      const via = summaryOf(options);
+      const r = results(await run(options, () => coreModel.predict(...table, threads(options), options.confLevel ?? 0.95, options.keepDraws ?? false, via)));
+      warnOfUnreliableMeans(r, r.mean.length, options);
+      return r;
     }
     // R's bart_predict_for_test_data() of a quantile model: the predicted quantiles for data whose response is known, and their errors
     async bartPredictForTestData(newData, newY, options = {}) {
       if (this.quantile === null) throw invalid("bartPredictForTestData is for quantile models here: summaryValues({ newData, newY }) has the errors of the others");
-      const y = floats(newY, "newY"), yHat = (await this.predict(newData, { ...options, keepDraws: false })).mean;
+      const y = floats(newY, "newY"), yHat = (await this.predict(newData, { ...options, keepDraws: false })).y_hat;
       const [check_loss, PseudoR1, share_below] = guardedCore(() => core.quantile_errors(y, yHat, this.quantile));
       return { yHat, check_loss, PseudoR1, share_below, e: y.map((v, i) => v - yHat[i]) };
     }
@@ -2193,10 +2212,12 @@ export function createApi(core, io) {
   }
 
   async function kFoldCv(x, y, grid = {}, options = {}) {
-    const own = ["kFolds", "foldsVec", "lossFunction", "probRuleClass", "heteroskedastic", "numVarianceTrees", "variancePriorSd"];
+    const own = ["kFolds", "foldsVec", "lossFunction", "probRuleClass", "heteroskedastic", "numVarianceTrees", "variancePriorSd", "summarizePosteriorVia"];
+    const via = summaryOf(options);
     const ordinal = isOrdinal(options), forest = varianceForest(options);
     const ofNoise = forest.heteroskedastic || forest.variance_prior_sd !== undefined; // the engine refuses the prior without heteroskedastic models
     if (ordinal && ofNoise) throw invalid("heteroskedastic needs a numeric response");
+    if (ordinal && via !== "mean") throw invalid("summarizePosteriorVia is for regression: the predictions of this model are the posterior means of class probabilities");
     let names, points;
     if (Array.isArray(grid)) {
       // a list of points, e.g. to pair nu and q as R's nu_q_cvs
@@ -2232,14 +2253,16 @@ export function createApi(core, io) {
         confusionMatrices: points.map((_, i) => new Matrix(r.confusion_matrix.data.slice(cells * i, cells * (i + 1)), K + 1, K + 1)),
         confusionLabels: [...p.levels],
         pointwiseLogDensity: null,
+        unreliableMeans: null,
       };
     }
     const p = problem(x, y, options, [...ORDINAL_OPTIONS, ...own]);
     if (ofNoise && p.classes !== null) throw invalid("heteroskedastic needs a numeric response");
     const given = [columns, points.length, foldsOf(options.foldsVec, kFolds), kFolds, lossOf(options.lossFunction ?? "brier", LOSSES)];
     const [folds, r] = withoutFolds(await run(options, (report) => (ofNoise
-      ? core.regression_k_fold_cv(...p.args, report, forest, ...given)
-      : core.k_fold_cv(...p.args, report, ...given, Number(options.probRuleClass ?? 0.5)))));
+      ? core.regression_k_fold_cv(...p.args, report, forest, ...given, via)
+      : core.k_fold_cv(...p.args, report, ...given, Number(options.probRuleClass ?? 0.5), via))));
+    warnOfUnreliableMeans(r, folds.length, options);
     const kinds = "check_loss" in r ? ["check_loss", "PseudoR1", "share_below"] : p.classes === null ? ["L1_err", "L2_err", "rmse", "PseudoRsq"] : ["misclassification_error", "brier_score", "log_loss"];
     if ("log_density" in r) kinds.push("log_density");
     return {
@@ -2252,6 +2275,7 @@ export function createApi(core, io) {
       confusionMatrices: p.classes === null ? null : points.map((_, i) => new Matrix(r.confusion_matrix.data.slice(9 * i, 9 * (i + 1)), 3, 3)),
       confusionLabels: p.classes === null ? null : [p.classes[1], p.classes[0]],
       pointwiseLogDensity: r.pointwise_log_density ?? null,
+      unreliableMeans: r.unreliable_means ?? null,
     };
   }
 

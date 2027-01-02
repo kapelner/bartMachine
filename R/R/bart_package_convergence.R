@@ -32,7 +32,7 @@
 #'
 #' The quantities:
 #' \describe{
-#'   \item{\code{sigsq}}{The draws of \eqn{\sigma^2} (regression only). They are a constant for a model with \code{heteroskedastic = TRUE} (see \code{\link{get_sigsqs}}), so its values are \code{NA}: look at \eqn{f(x)}.}
+#'   \item{\code{sigsq}}{The draws of \eqn{\sigma^2} (regression only). They are a constant for a model with \code{heteroskedastic = TRUE} (see \code{\link{get_sigsqs}}), so its values are \code{NA}, and the printed line says why: look at \eqn{f(x)}.}
 #'   \item{\code{k}}{The draws of \code{k}, if the model was built with \code{sample_k = TRUE}.}
 #'   \item{\code{num_leaves}}{The total number of leaves over the \code{num_trees} trees at each Gibbs sweep, a
 #'     summary of the size of the sum of trees.}
@@ -144,6 +144,7 @@
 #'   \item{rhat_threshold, dispersed_starts, pred_type, f_scale}{The threshold, whether the chains started from
 #'     trees drawn from the prior, ``regression'' or ``classification'' and the scale of \eqn{f(x_i)}.}
 #'   \item{censored}{Whether the response is censored: such a model has no held-out error to compare settings by.}
+#'   \item{heteroskedastic}{Whether the model is heteroskedastic, so that \eqn{\sigma^2} is a constant.}
 #'   \item{k_fold_cv}{Whether \code{\link{k_fold_cv}} supports such a model. It does not with \code{linear_covariates},
 #'     \code{random_intercepts}, \code{nonparametric_errors = TRUE} or a censored response, unless the response is ordinal.}
 #' It is printed by its \code{print} method.
@@ -300,6 +301,7 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 		thin = bart_machine_get_thin(bart_machine),
 		pred_type = bart_machine$pred_type,
 		censored = has_censored_response(bart_machine),
+		heteroskedastic = isTRUE(bart_machine$additions$heteroskedastic),
 		k_fold_cv = supports_k_fold_cv(bart_machine),
 		f_scale = if (multiclass) "class probabilities" else if (bart_machine$pred_type == "classification") "latent (probit)" else if (models_log_response(bart_machine)) "log response" else "response"
 	), class = "bartMachine_convergence")
@@ -344,7 +346,8 @@ print.bartMachine_convergence = function(x, max_rows_shown = 10, ...){
 		cat(sprintf("  %-12s R-hat %7s  ESS bulk %7s  ESS tail %7s%s%s\n", name, fmt_num(r$rhat, 3), fmt_num(r$ess_bulk, 0), fmt_num(r$ess_tail, 0),
 			if (has_geweke) sprintf("  Geweke max|z| %5s", fmt_num(r$geweke_z_max, 2)) else "",
 			paste0(ifelse(isTRUE(r$flag), sprintf("  <-- R-hat > %s", thr), ""),
-				ifelse(has_geweke && isTRUE(r$geweke_flag), sprintf("  <-- Geweke |z| > %s", gthr), ""))))
+				ifelse(has_geweke && isTRUE(r$geweke_flag), sprintf("  <-- Geweke |z| > %s", gthr), ""),
+				if (name == "sigsq" && isTRUE(x$heteroskedastic)) "  (a constant here: the noise of this model is s(x))" else "")))
 	}
 	for (q in c("sigsq", "k", "num_leaves", grep("^num_leaves\\[", d$quantity, value = TRUE), "tau_sq")){ #a multiclass model: the leaves of each forest
 		if (q %in% d$quantity){

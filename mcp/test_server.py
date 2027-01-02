@@ -6,7 +6,7 @@
   python3 mcp/test_server.py COMMAND [ARGUMENT...]       the server that COMMAND starts: bartmachine-mcp, node mcp/javascript/bin/bartmachine-mcp.js
 
 What only the R server has is tested there, and elsewhere that the server says so. mcp/test_servers.sh tests all three servers."""
-import base64, json, math, os, random, shutil, struct, subprocess, sys, tempfile, zlib
+import base64, json, math, os, random, re, shutil, struct, subprocess, sys, tempfile, zlib
 
 # as an MCP client starts it: the server installed with the package (bartMachine >= 2.4.0); MCP_TEST_SCRIPT=<file> tests a script instead
 command = sys.argv[1:] or (["Rscript", os.environ["MCP_TEST_SCRIPT"]] if os.environ.get("MCP_TEST_SCRIPT") else ["Rscript", "-e", "bartMachine::mcp_serve()"])
@@ -185,7 +185,7 @@ PLOTS = {
     "partial_dependence": (dict(predictor="x1"), (800, 600)),
     "linearity_test": (dict(data=regression, response="y", predictors=["x1", "x2"], num_permutations=5), (800, 600)),
     "check_assumption_homoskedasticity": (dict(tests=["breusch_pagan"]), (800, 600)),
-    "check_calibration": (dict(k_folds=3), (800, 600)),
+    "check_calibration": (dict(k_folds=3), (800, 690)),
     "check_posterior_predictive": (dict(statistics=["variance", "min", "max"]), (800, 690)),
     "check_systematic_error_regions": (dict(k_folds=3), (800, 600)),
     "check_extrapolation": (dict(data=regression[:5]), (800, 600)),
@@ -364,6 +364,10 @@ check(err, "censored_column and upper_column together are an error")
 err, vf = tool("fit_model", data=regression, response="y", heteroskedastic=True, **SMALL)
 err2, p = tool("predict", model_id=vf["model_id"], data=regression[:5], intervals="prediction")
 check(not err and not err2 and all(q["pi_lower"] < q["prediction"] < q["pi_upper"] for q in p["predictions"]), "heteroskedastic noise")
+err, about = tool("summarize_model", model_id=vf["model_id"])
+noise = ("noise_sd_min", "noise_sd_median", "noise_sd_max")
+check(not err and "sigma_estimate" not in vf and 0 < vf[noise[0]] < vf[noise[1]] < vf[noise[2]] and all(abs(about["summary"][name] - vf[name]) < 1e-6 * vf[name] for name in noise)
+      and about["summary"].get("sigsq_mean") is None and "noise sd s(x) over " in about["printed_summary"], "the summary of a model with heteroskedastic noise gives its noise, not its constant sigma^2")
 err, narrow = tool("fit_model", data=regression, response="y", heteroskedastic=True, variance_prior_sd=0.3, **SMALL)
 err2, msg = tool("fit_model", data=regression, response="y", variance_prior_sd=0.3, **SMALL)
 err3, msg3 = tool("cross_validate", data=regression, response="y", k_folds=2, num_trees=10, variance_prior_sd=0.3)
@@ -456,6 +460,15 @@ err2, cv0 = tool("cross_validate", data=skewed, response="pay", k_folds=3, num_t
 err3, cv1 = tool("cross_validate", data=skewed, response="pay", k_folds=3, num_trees=10)
 check(not err and not err2 and not err3 and cv0 == cv1 and 0.3 < cv["rmse"] / cv0["rmse"] < 3 and cv["rmse"] != cv0["rmse"] and cv["scale"].startswith("y") and "scale" not in cv0,
       "cross_validate of a model of log(y): the errors are on the scale of y")
+wild = dict(response="pay", response_transform="log", heteroskedastic=True, variance_prior_sd=10, num_trees=10)  # the prior lets the variance of the noise be anything
+err, wm = tool("fit_model", data=skewed, seed=1, **wild)
+err2, p = tool("predict", model_id=wm["model_id"], data=skewed)
+err3, q = tool("predict", model_id=wm["model_id"], data=skewed, summarize_posterior_via="median")
+err4, cv2 = tool("cross_validate", data=skewed, k_folds=3, **wild)
+err5, cv3 = tool("cross_validate", data=skewed, k_folds=3, summarize_posterior_via="median", **wild)
+said = re.compile(r"the predictions of [1-9]\d* rows are posterior means that a few extreme draws rule, so they can be far too large: use summarize_posterior_via median")
+check(not any((err, err2, err3, err4, err5)) and all(len(r["warnings"]) == 1 and said.fullmatch(r["warnings"][0]) for r in (p, cv2)) and not any("warnings" in r for r in (q, cv3, cv, cv0)),
+      "predict and cross_validate of a model of log(y) say once at how many rows a few draws rule the mean, and only then")
 err, tl = tool("fit_model", data=skewed, response="pay", response_transform="log", tune=True, k_folds=2, **{k: v for k, v in SMALL.items() if k != "num_trees"})
 err2, th = tool("fit_model", data=logged, response="pay", tune=True, k_folds=2, **{k: v for k, v in SMALL.items() if k != "num_trees"})
 check(not err and not err2 and tl["response_transform"] == "log" and close(tl, th), "tune of a model of log(y) chooses as that of the logarithms")
@@ -767,7 +780,8 @@ def says(what, words, name, **arguments):
     check(err and words in msg, f"{what} is an error that says so" + ("" if err and words in msg else f", not {msg}"))
 held_out = dict(data=regression, response="y")
 probabilities = lambda table: all(0 <= t["p_value"] <= 1 for t in table)
-c = checked("check_calibration of a regression", lambda c: [t["test"] for t in c["tests"]] == ["location", "spread", "skewness", "omnibus"] and probabilities(c["tests"])
+c = checked("check_calibration of a regression", lambda c: [t["test"] for t in c["tests"]] == ["location", "spread", "skewness", "omnibus", "coverage"] and probabilities(c["tests"])
+            and [list(v) for v in c["coverage_by_prediction"]] == [["from", "to", "n", "coverage", "lower", "upper"]] * 4
             and [v["level"] for v in c["coverage"]] == [0.5, 0.8, 0.9, 0.95] and len(c["pit_histogram"]) == 10, "check_calibration", model_id=fit["model_id"], k_folds=3)
 new = checked("check_calibration with data", lambda n: n["tests"] != c["tests"], "check_calibration", model_id=fit["model_id"], **held_out)
 checked("a loaded model is checked with data", lambda n: n == new, "check_calibration", model_id=loaded["model_id"], **held_out)

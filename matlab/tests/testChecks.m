@@ -237,7 +237,9 @@ s = summaryValues(model, given{:});
 names = fieldnames(s);
 mine = strncmp(names, 'held_out', 8);
 sameList(kind, name, rmfield(s, names(~mine)));
-assert(isequal(names(~mine), fieldnames(summaryValues(model))));
+more = {};
+if strcmp(name, 'errors_of_log'), more = {'unreliable_means'}; end
+assert(isequal(names(~mine), [fieldnames(summaryValues(model)); more]));
 text = summary(model, given{:});
 assert(~isempty(strfind(text, sprintf('held-out statistics (n = %d', numel(y)))) && isempty(strfind(text, 'held-out error:')));
 assert(~isempty(strfind(summary(model), 'held-out error:')));

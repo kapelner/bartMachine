@@ -5,6 +5,10 @@
 The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor: every 2.4.x holds the
 engine of 2.4, gives the same results for a given seed and reads and writes R 2.4's model file; the patch number is this package's own.
 
+- `'SummarizePosteriorVia'` (`'mean'`, `'median'` or `'mode'`), R's `summarize_posterior_via`: whether the prediction of a regression is the mean (the default), the median or the mode of the
+  posterior draws of a row, for `predict`, `bartPredictForTestData` and `kFoldCv`, whose errors are then those of these predictions. Use the median for a
+  model of log(y) with heteroskedastic noise, of which a few extreme draws can make the mean far too large: `unreliable_means` of the results counts the rows where they
+  do, and the warning `bartmachine:unreliableMeans` says so, always, as in R. The held-out errors of `summary` and `summaryValues` have both too.
 - Models built in the background, as in R: `'Wait', false` of all the functions that build a model (`bartMachine` and its relatives, `bartMachineCV`, and those for causal effects, survival,
   competing risks, recurrent events, hurdle models and counts) returns a `bartmachine.BartMachineBuild` at once. Its `bartMachineProgress` tells how far it is, with the convergence of the chains
   and the sampling error of the mean prediction so far, `bartMachineStop` ends it early with the draws that there are, and `bartMachineWait` gives the model.
@@ -44,6 +48,8 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
 - The checks of a fitted model, R's functions of 2.4.0 with R's numbers and texts, as methods of every model: `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive` (also with
   function handles of your own as statistics), `checkSurvivalPredictions`, `checkCausalAssumptions`, `checkSystematicErrorRegions` and `checkExtrapolation`. They return a `bartmachine.ModelCheck` with R's
   tables, whose `disp` and `text(check, 'Digits', n)` are what R prints, and draw R's figures (`'Plot', false`: none; `plot(check)` later).
+- The check of the calibration also shows whether the 90% prediction intervals (`'CoverageLevel'`) hold for small and for large predictions: `CoverageByPrediction`, their coverage in
+  4 groups (`'NumGroups'`) by the size of the held-out prediction, below the tests in the text and in the plot, and a test, `coverage`, of whether it differs between them.
 - In Octave with gnuplot, titles and labels of several lines are drawn whole, and the names of variables keep their underscores.
 - The assumptions about the noise: `checkAssumptionHomoskedasticity(model, X)`, `checkAssumptionIndependence(model, 'Order', ..., 'Groups', ..., 'Coordinates', ...)` and
   `checkAssumptionErrorNormality(model)` of a fitted regression (R's `check_assumption_*()`). The checks of the variance and of normality

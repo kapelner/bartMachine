@@ -10,7 +10,7 @@ public struct ConfusionMatrix: Sendable, Equatable {
     public let values: Matrix
 }
 
-/// The result of ``Bart/kFoldCv(_:_:options:extendedOptions:grid:kFolds:foldsVec:lossFunction:probRuleClass:run:)``: the out-of-fold predictions and the errors of R's `k_fold_cv()` at
+/// The result of ``Bart/kFoldCv(_:_:options:extendedOptions:grid:kFolds:foldsVec:lossFunction:probRuleClass:summarizePosteriorVia:run:)``: the out-of-fold predictions and the errors of R's `k_fold_cv()` at
 /// every point of the grid, computed by the engine. The errors of regression are `nil` for classification, and those of classification for
 /// regression.
 public struct CrossValidation: Sendable {
@@ -79,6 +79,24 @@ public struct CrossValidation: Sendable {
         best = point.isNaN ? -1 : Int(point)
         self.points = points
     }
+}
+
+/// How the posterior draws of a row become the one number that is predicted (R's `summarize_posterior_via`), for regression. Of a model of the logarithm of the response the draws are those of
+/// E(y | x), on the scale of the response. For most models the three are close; for a model of the logarithm whose noise depends on the predictors use the median, as a few extreme draws can
+/// make the mean far too large.
+public enum SummarizePosteriorVia: Int32, Sendable {
+    /// Their mean (the default).
+    case mean = 0
+    /// Their median: the middle draw, or the mean of the two in the middle.
+    case median = 1
+    /// Their mode: the peak of a kernel density of the draws, which takes some milliseconds per row.
+    case mode = 2
+}
+
+/// Prints R's warning about means of a model of the logarithm of the response that a few extreme draws rule, if it is asked for and the results have any.
+func warnOfUnreliableMeans(_ results: Results, rows: Int, _ verbose: Bool) throws {
+    guard verbose, let most = results["unreliable_means"]?.values.max() else { return }
+    try printWarning(verbose) { bart_unreliable_means_warning(Int32(most), Int32(clamping: rows), $0, $1) }
 }
 
 /// The settings of ``Bart/bartMachineClassesCV(_:_:options:extendedOptions:cvOptions:run:)``, R's arguments of `bartMachineCV()` besides those of the model. The defaults are the
@@ -323,10 +341,12 @@ extension Bart {
     ///   - lossFunction: the error that ``CrossValidation/oosError`` has and ``CrossValidation/best`` minimizes; the default is for regression the RMSE. With
     ///     ``CvOptions/Loss/logDensity`` the models of the folds have other seeds, as in R
     ///   - probRuleClass: the probability above which the positive class is predicted
-    ///   - run: the number of threads, the progress function and the flag that stops the call
+    ///   - summarizePosteriorVia: what the predictions of a regression are of the posterior draws; the errors are those of these predictions. Classification takes only the mean
+    ///   - run: the number of threads, the progress function, the flag that stops the call, and whether R's warning about means of models of the logarithm of the response that a few
+    ///     extreme draws rule is printed to the standard error
     public static func kFoldCv(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), extendedOptions: ExtendedOptions? = nil, grid: Grid,
                                      kFolds: Int = 5, foldsVec: [Int]? = nil, lossFunction: CvOptions.Loss = .brier, probRuleClass: Double = 0.5,
-                                     run: RunOptions = RunOptions()) throws -> CrossValidation {
+                                     summarizePosteriorVia: SummarizePosteriorVia = .mean, run: RunOptions = RunOptions()) throws -> CrossValidation {
         let regression = response.classLabels == nil && response.allClasses == nil
         if !regression { try refuseHeteroskedastic(extendedOptions) }
         let points = grid.points(from: options)
@@ -345,11 +365,8 @@ extension Bart {
                                 try trees.withUnsafeBufferPointer { trees in
                                     var g = bart_grid(num_points: Int32(points.count), k: k.baseAddress, q: q.baseAddress, nu: nu.baseAddress,
                                                       alpha: alpha.baseAddress, num_trees: trees.baseAddress)
-                                    if let e {
-                                        try check(bart_regression_k_fold_cv(table, y, o, e, &g, fold, numFolds, lossFunction.rawValue, threads, progress, user, &out))
-                                    } else {
-                                        try check(bart_k_fold_cv(table, y, o, &g, fold, numFolds, lossFunction.rawValue, probRuleClass, threads, progress, user, &out))
-                                    }
+                                    try check(bart_k_fold_cv_via(table, y, o, e, &g, fold, numFolds, lossFunction.rawValue, probRuleClass, summarizePosteriorVia.rawValue,
+                                                                 threads, progress, user, &out))
                                 }
                             }
                         }
@@ -362,7 +379,9 @@ extension Bart {
         } else {
             try predictFolds(nil)
         }
-        return try CrossValidation(Results(taking: out!), classLabels: response.classLabels, points: points)
+        let results = Results(taking: out!)
+        try warnOfUnreliableMeans(results, rows: data.rowCount, run.verbose)
+        return try CrossValidation(results, classLabels: response.classLabels, points: points)
     }
 
     /// R's `bartMachineCV()`: tries settings by cross-validation and builds the model of all rows with the best one, of the type that the response asks for: a ``BartModel`` for numbers or two

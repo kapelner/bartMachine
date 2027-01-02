@@ -63,6 +63,228 @@ void forest_credible_intervals(const ForestView& forest, const ResponseScale& sc
   }
 }
 
+PosteriorSummary posterior_summary_of(const std::string& name) {
+  if (name == "mean") {
+    return PosteriorSummary::mean;
+  }
+  if (name == "median") {
+    return PosteriorSummary::median;
+  }
+  if (name == "mode") {
+    return PosteriorSummary::mode;
+  }
+  throw std::invalid_argument("summarize_posterior_via must be \"mean\", \"median\" or \"mode\"; it is \"" + name + "\"");
+}
+
+namespace {
+
+bool any_nan(const std::vector<double>& values) {
+  return std::any_of(values.begin(), values.end(), [](double v) { return std::isnan(v); });
+}
+
+// The middle of a <= b without an overflow: a + (b - a) / 2, as quantile_type7 has it
+double middle(double a, double b) {
+  if (a == b) {  // also for two infinite ones
+    return a;
+  }
+  const double between = b - a;
+  return between < INF ? a + 0.5 * between : a / 2 + b / 2;
+}
+
+// quantile_type7 of n sorted finite numbers
+double sorted_quantile(const double* sorted, int n, double p) {
+  const double h = (n - 1) * p;
+  const int k = std::min(static_cast<int>(std::floor(h)), n - 1);
+  return k + 1 < n ? sorted[k] + (h - k) * (sorted[k + 1] - sorted[k]) : sorted[k];
+}
+
+double sorted_median(const double* sorted, int n) { return middle(sorted[(n - 1) / 2], sorted[n / 2]); }
+
+// The standard deviation of n numbers, which may be too large to be squared
+double standard_deviation(const double* x, int n, double center) {
+  double largest = 0;
+  for (int i = 0; i < n; i++) {
+    largest = std::max(largest, std::fabs(x[i] - center));
+  }
+  if (!(largest > 0 && largest < INF) || n < 2) {
+    return largest < INF ? 0 : INF;
+  }
+  double sum = 0, squares = 0;
+  for (int i = 0; i < n; i++) {
+    sum += (x[i] - center) / largest;
+  }
+  const double mean = sum / n;
+  for (int i = 0; i < n; i++) {
+    const double d = (x[i] - center) / largest - mean;
+    squares += d * d;
+  }
+  return largest * std::sqrt(squares / (n - 1));
+}
+
+// The median by a selection in all draws, which it reorders
+double median_by_selection(double* x, int n) {
+  if (n == 0 || std::any_of(x, x + n, [](double v) { return std::isnan(v); })) {
+    return NaN;
+  }
+  double* const upper = x + n / 2;
+  std::nth_element(x, upper, x + n);
+  return n % 2 == 1 ? *upper : middle(*std::max_element(x, upper), *upper);
+}
+
+constexpr int LARGEST_SAMPLE = 128;
+constexpr int ROWS_TOGETHER = 8;  // whose draws are gathered at once: the 8 numbers of a cache line
+
+constexpr int MODE_POINTS = 512;
+constexpr double MODE_REACH = 10;  // in bandwidths: how far the kernel reaches. What is left out is below exp(-50) of its peak
+
+}  // namespace
+
+// A sample of the draws says between which two values their median almost certainly is (Floyd and Rivest 1975 select by samples too, but in place). One pass without branches
+// keeps the few draws between them, and a selection in these finds the median. If it is not there after all, or there are few draws, the selection is in all of them.
+double median_of_draws(std::vector<double>& draws, std::vector<double>& kept) {
+  const int n = static_cast<int>(draws.size());
+  const int sample_size = n < 4000 ? 64 : LARGEST_SAMPLE, reach = n < 4000 ? 11 : 16;  // the order statistics of the sample that many from its middle: about 2.8 sds
+  if (n < 4 * sample_size) {
+    return median_by_selection(draws.data(), n);
+  }
+  double sample[LARGEST_SAMPLE];
+  for (int i = 0; i < sample_size; i++) {
+    sample[i] = draws[static_cast<std::size_t>(i) * n / sample_size + n / (2 * sample_size)];
+    if (std::isnan(sample[i])) {
+      return NaN;
+    }
+  }
+  std::sort(sample, sample + sample_size);
+  kept.resize(n);
+  int below = 0;
+  const int num_kept = kernels().keep_between(draws.data(), n, sample[sample_size / 2 - reach], sample[sample_size / 2 + reach], kept.data(), &below);
+  if (num_kept < 0) {
+    return NaN;
+  }
+  const int lower = (n - 1) / 2 - below, upper = n / 2 - below;  // the ranks of the two in the middle among those kept
+  if (lower < 0 || upper >= num_kept) {
+    return median_by_selection(draws.data(), n);
+  }
+  double* const x = kept.data();
+  std::nth_element(x, x + upper, x + num_kept);
+  const double median = lower == upper ? x[upper] : middle(*std::max_element(x, x + upper), x[upper]);
+  return median != 0 ? median : median_by_selection(draws.data(), n);  // of zeros of both signs it is the selection that says which one comes out
+}
+
+double mode_of_draws(std::vector<double>& draws) {
+  if (draws.empty() || any_nan(draws)) {
+    return NaN;
+  }
+  std::sort(draws.begin(), draws.end());  // so the sums below do not depend on the order of the draws either
+  const double median = sorted_median(draws.data(), static_cast<int>(draws.size()));
+  if (!std::isfinite(median)) {
+    return median;
+  }
+  const auto first = std::upper_bound(draws.begin(), draws.end(), -INF), last = std::lower_bound(draws.begin(), draws.end(), INF);
+  const double* x = draws.data() + (first - draws.begin());
+  const int n = static_cast<int>(last - first);
+  const double sd = standard_deviation(x, n, median), iqr = (sorted_quantile(x, n, 0.75) - sorted_quantile(x, n, 0.25)) / 1.34;
+  const double spread = sd > 0 && iqr > 0 ? std::min(sd, iqr) : std::max(sd, iqr);
+  const double bandwidth = 0.9 * spread * portable_exp(-0.2 * portable_log(n));
+  if (!(bandwidth > 0 && bandwidth < INF)) {
+    return median;
+  }
+  const double from = sorted_quantile(x, n, 0.01), to = sorted_quantile(x, n, 0.99), step = (to - from) / (MODE_POINTS - 1);
+  const bool even = step <= bandwidth / 2;
+  std::vector<double> kernel(n);
+  double best = median, highest = -1;
+  int low = 0, high = 0;  // the draws within reach of a point: they only move up with it
+  for (int k = 0; k < MODE_POINTS; k++) {
+    const double at = even ? from + k * step : x[static_cast<int>((n - 1) * (0.01 + 0.98 * k / (MODE_POINTS - 1)) + 0.5)];
+    while (low < n && (at - x[low]) / bandwidth > MODE_REACH) {
+      low++;
+    }
+    high = std::max(high, low);
+    while (high < n && (x[high] - at) / bandwidth <= MODE_REACH) {
+      high++;
+    }
+    for (int i = low; i < high; i++) {
+      const double z = (x[i] - at) / bandwidth;
+      kernel[i - low] = -0.5 * z * z;
+    }
+    kernels().exps(kernel.data(), kernel.data(), high - low);
+    const double density = kernels().sum(kernel.data(), high - low);
+    if (density > highest) {
+      highest = density;
+      best = at;
+    }
+  }
+  return best;
+}
+
+void summarize_draws(const DrawsOfRows& draws, int n, int num_draws, PosteriorSummary summary, int num_threads, double* out) {
+  if (summary == PosteriorSummary::mean) {
+    throw std::invalid_argument("summarize_draws() is for the median and the mode");
+  }
+  const bool mode = summary == PosteriorSummary::mode;
+  const int at_once = mode ? 8 : ROWS_PER_BLOCK;  // a mode takes up to a few milliseconds, and an interrupt waits for the end of a block
+  parallel_blocks((n + at_once - 1) / at_once, num_threads, [&]() {
+    return [&, block = std::vector<double>(), kept = std::vector<double>(), rows = std::vector<std::vector<double>>(ROWS_TOGETHER, std::vector<double>(num_draws))](int b) mutable {
+      const int first = b * at_once, count = std::min(n - first, at_once);
+      block.resize(static_cast<std::size_t>(count) * num_draws);
+      draws(first, count, block.data());
+      for (int i = 0; i < count; i += ROWS_TOGETHER) {
+        const int together = std::min(count - i, ROWS_TOGETHER);
+        for (int g = 0; g < num_draws; g++) {
+          const double* draw = block.data() + static_cast<std::size_t>(g) * count + i;
+          for (int k = 0; k < together; k++) {
+            rows[k][g] = draw[k];
+          }
+        }
+        for (int k = 0; k < together; k++) {
+          out[first + i + k] = mode ? mode_of_draws(rows[k]) : median_of_draws(rows[k], kept);
+        }
+      }
+    };
+  });
+}
+
+int count_unreliable_means(const double* draws, int n, int num_draws, int num_threads) {
+  std::vector<int> counts(num_blocks(n), 0);
+  parallel_blocks(num_blocks(n), num_threads, [&]() {
+    return [&](int b) {
+      const int first = b * ROWS_PER_BLOCK, count = std::min(n - first, ROWS_PER_BLOCK);
+      double largest[ROWS_PER_BLOCK] = {}, sum[ROWS_PER_BLOCK] = {}, squares[ROWS_PER_BLOCK] = {};
+      for (int g = 0; g < num_draws; g++) {
+        const double* d = draws + static_cast<std::size_t>(g) * n + first;
+        for (int i = 0; i < count; i++) {
+          largest[i] = d[i] > largest[i] ? d[i] : largest[i];
+        }
+      }
+      double scale[ROWS_PER_BLOCK];
+      for (int i = 0; i < count; i++) {
+        scale[i] = largest[i] > 0 && largest[i] < INF ? largest[i] : 1;
+      }
+      for (int g = 0; g < num_draws; g++) {
+        const double* d = draws + static_cast<std::size_t>(g) * n + first;
+        for (int i = 0; i < count; i++) {
+          const double u = d[i] / scale[i];
+          sum[i] += u;
+          squares[i] += u * u;
+        }
+      }
+      for (int i = 0; i < count; i++) {
+        counts[b] += largest[i] == INF || sum[i] * sum[i] < LEAST_EFFECTIVE_SHARE * num_draws * squares[i] ? 1 : 0;
+      }
+    };
+  });
+  return std::accumulate(counts.begin(), counts.end(), 0);
+}
+
+std::string unreliable_means_warning(int num_unreliable, int num_rows) {
+  if (num_unreliable <= 0) {
+    return "";
+  }
+  return "The predictions of " + std::to_string(num_unreliable) + " of the " + std::to_string(num_rows) +
+         " rows are posterior means that a few extreme draws rule, so they can be far too large. summarize_posterior_via = \"median\" gives the posterior medians, which such draws "
+         "do not move.";
+}
+
 double mixture_quantile(const double* means, const double* precisions, int n, double p, double* z, double* cdfs) {
   if (!(p > 0 && p < 1)) {
     return p <= 0 ? -INF : INF;

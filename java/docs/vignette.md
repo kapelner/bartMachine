@@ -545,7 +545,7 @@ System.out.print(bartMachine.summary());
 bartMachine v2.4.0 for regression
 
 training data size: n = 160 and p = 41 
-built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.014 
 avg sigsq estimate after burn-in: 0.00756 
@@ -747,6 +747,8 @@ is the default for two classes only.
 **More to cross-validate (since version 2.4.0).** `sampleKCvs` adds a drawn $k$ to the fixed values, and `sparseCvs` compares models with and without
 the sparse prior. Neither is in the default grid: in a study on 31 simulated and real problems (`calibration/cv_grid_study` in the repository), adding
 them, or $k = 7$, lowered the held-out error by at most 0.6% on average, within two standard errors of nothing, for 1.3 to 3.5 times the work.
+`predict` and `Bart.kFoldCv` can give the median or the mode of the posterior draws instead of their mean (`SummarizePosteriorVia`; *Transforming the
+response*).
 
 **The loss.** By default a regression is judged by the out-of-fold RMSE, which sees only the predicted mean. With the log density as `lossFunction`
 (since version 2.4.0) it is judged by the whole predictive distribution, by the mean log predictive density of the held-out responses. On 29 simulated
@@ -1507,19 +1509,28 @@ System.out.print(bartMachineCv.checkCalibration(x, checking, run));
 2   spread -0.6759022 NA 0.4991028 160
 3 skewness -0.9290196 NA 0.3528789 160
 4  omnibus  1.7353259  3 0.6291088 160
+5 coverage  3.6571429  3 0.3009458 160
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+ from    to  n coverage lower upper
+ 8.62  8.88 40    0.925 0.801 0.974
+ 8.88  9.12 40    0.925 0.801 0.974
+ 9.14  9.64 40    0.825 0.681 0.913
+ 9.65 10.27 40    0.825 0.681 0.913
 ```
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
-of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 53.1%, 81.2% and 91.9% of the
-prices.
+of the three squares. `coverage` tests whether the 90% intervals hold equally for small and for large predictions; the table below the tests has their
+coverage in four groups by the size of the prediction. None of the tests finds anything here: the 50%, 80% and 95% intervals of the held-out rows
+contain 53.1%, 81.2% and 91.9% of the prices.
 
 The check does not depend on the kind of noise, so it also serves for models with censored responses, unequal noise or nonparametric errors, where a
 test of normal residuals does not apply, and for counts. Models of a quantile have no predictive distribution and are refused. We use counts to show a
 model that fails. `Bart.bartMachineCount` fits Poisson and negative binomial models with the log-linear BART of Murray (2021). The data below, 400
 counts drawn by R with `set.seed(1)` (in `data/counts.csv`), vary more than a Poisson distribution allows:
 
-<!-- R: 1895 -->
+<!-- R: 1903 -->
 ```java
 Frame countData = Frame.read(data.resolve("counts.csv"));
 DataTable xCount = countData.without("y").table();
@@ -1539,6 +1550,14 @@ negativeBinomial.checkCalibration(xCount, checking, run).figure().savePng(figure
 2   spread  18.590045 NA 3.868561e-77 400
 3 skewness  -2.962469 NA 3.051826e-03 400
 4  omnibus 375.236431  3 5.113164e-81 400
+5 coverage  12.860390  3 4.948457e-03 400
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+ from    to   n coverage lower upper
+ 1.29  2.83 100     0.62 0.522 0.709
+ 2.84  4.13 100     0.69 0.594 0.772
+ 4.14  5.87 100     0.52 0.423 0.615
+ 5.90 26.21 100     0.46 0.366 0.557
 ```
 
 The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
@@ -1548,19 +1567,21 @@ the 95% intervals contain only 67% of the counts. For the negative binomial mode
 model](vignette-figures/calibration_negative_binomial.png)
 
 In each figure, the histogram of the PITs should be flat, within the band, and the share of the responses in the central interval of each level should
-follow the dashed line. The Poisson model's intervals are too narrow at every level.
+follow the dashed line. The last panel has the share of the responses in the 90% interval for each group of predictions, which should be near 90% in
+all of them. The Poisson model's intervals are too narrow at every level.
 
 Calibration is an average over the rows. Intervals that are too wide for some rows and too narrow for others can be right on the whole, as those of a
-model with one $\sigma^2$ are when the noise changes with a predictor; the tests of *Constant variance* look for that. In a small simulation in R (60
-data sets of 300 rows per model; `calibration/model_diagnostics/` in the repository) the tests rejected right models in 0 to 7% of the data sets at
-the 5% level and found overdispersed counts always.
+model with one $\sigma^2$ are when the noise changes with a predictor. `coverage` finds this where the noise changes with the size of the prediction;
+the tests of *Constant variance* look for it in the predictors too. In a small simulation in R (60 data sets of 300 rows per model;
+`calibration/model_diagnostics/` in the repository) the tests rejected right models in 0 to 7% of the data sets at the 5% level and found
+overdispersed counts always.
 
 ### Simulated against observed responses
 
 A posterior predictive check (Gelman, Meng and Stern 1996) simulates new responses for the rows of the data from every posterior draw, and compares a
 statistic of them with that of the data. It says in which respect a model fails. For the Poisson model, `checkPosteriorPredictive` gives:
 
-<!-- R: 1953 -->
+<!-- R: 1969 -->
 ```java
 System.out.print(poisson.checkPosteriorPredictive(xCount, checking, run));
 ```
@@ -1580,7 +1601,7 @@ out-of-fold ones, which need `kFolds` fits, found the same faults about equally 
 To choose between models that differ in their noise, `logPredictiveDensity` adds up the logarithms of the densities that the models of the other folds
 give to each held-out response; higher is better. The Poisson model comes first, the negative binomial model second:
 
-<!-- R: 1973 -->
+<!-- R: 1989 -->
 ```java
 List<CheckTable> densities = Stream.of(poisson, negativeBinomial).map(m -> m.logPredictiveDensity(xCount, checking, run).table()).toList();
 List<String> logDensity = Tests.column(densities.stream().mapToDouble(t -> t.numbers("log_density")[0]));
@@ -1611,7 +1632,7 @@ same tree is fitted to the errors with random signs. For the automobile data no 
 is given only one of three predictors. The response, in `data/error_regions.csv` (500 rows drawn by R with `set.seed(1)`), is $2 x_1$ plus 3 where
 $x_2 > 0.8$ and $x_3 > 0.7$, plus standard normal noise:
 
-<!-- R: 1995 -->
+<!-- R: 2011 -->
 ```java
 Frame regionData = Frame.read(data.resolve("error_regions.csv"));
 DataTable xRegion = regionData.without("x2", "x3", "y").table(); // x1 alone
@@ -1647,7 +1668,7 @@ training row relative to the average distance between training rows, in which ea
 index is higher than those of the training rows among themselves (outliers aside), and names the predictors that are outside of their range. Three new
 cars are the first three of the training data, but with 100, 200 and 600 horsepower and a width of 66, 66 and 90 inches:
 
-<!-- R: 2026 -->
+<!-- R: 2042 -->
 ```java
 Frame newCars = xFrame.rows(0, 3);
 System.arraycopy(new String[] {"100", "200", "600"}, 0, newCars.texts("horsepower"), 0, 3);
@@ -1688,7 +1709,7 @@ The predictors whose inclusion proportions are zero have a single value after th
 predictor, the trees that use it in at least one splitting rule, a predictor that a tree splits on many times (to fit a nonlinear effect, say) counts
 once:
 
-<!-- R: 2088 -->
+<!-- R: 2104 -->
 ```java
 VariableImportance byTrees = Bart.investigateVarImportance(x, Response.numeric(y), cvOptions, 5, CountType.TREES, run);
 double[] meanByTrees = byTrees.mean();
@@ -1722,7 +1743,7 @@ permuted instead. The models of the null samples have the settings of the model,
 `Bart.covImportanceTest` takes the names of the columns to permute, none for the test of all covariates; a factor is permuted as one column, with all
 its indicators, and the models of the null samples are built in parallel:
 
-<!-- R: 2198 -->
+<!-- R: 2214 -->
 ```java
 List<List<String>> covariateSets = List.of(List.of("width"), List.of("body_style"), List.of("width", "curb_weight", "city_mpg", "length",
         "horsepower", "body_style", "engine_size", "highway_mpg", "peak_rpm", "wheel_base"), List.of());
@@ -1770,7 +1791,7 @@ The package can also check an assumption of the *linear* model: that the respons
 `linearity_test`, fits a linear model, builds a model of its residuals and runs the test of all covariates of *Does a variable matter?* on that model:
 if the residuals can be predicted from the predictors, the relationship is not linear.
 
-<!-- R: 2274 -->
+<!-- R: 2290 -->
 ```java
 PermutationTest linearity = Bart.linearityTest(x, y, BartOptions.builder().numChains(4).seed(1).build(), 100, Double.NaN, run);
 System.out.println("p_val = " + Report.signif(linearity.pValue(), 7));
@@ -1893,7 +1914,7 @@ BartModel bartMachineMissing = Bart.bartMachine(xAll, Response.numeric(yAll),
         BartOptions.builder().seed(1).useMissingData(true).missingIndicators(true).build(), run);
 ```
 
-<!-- R: 2454 -->
+<!-- R: 2470 -->
 ```java
 System.out.print(bartMachineMissing.summary());
 ```
@@ -1942,7 +1963,7 @@ and the last five indicate missing values of the five predictors that have them.
 Missing values in new data are handled the same way, and they widen the credible intervals. For the rest of this section we use a model without the
 indicators, and suppose that `curb_weight` and `symboling` of the 20th automobile were unknown:
 
-<!-- R: 2521 -->
+<!-- R: 2537 -->
 ```java
 BartModel bartMachineMissing2 = Bart.bartMachine(xAll, Response.numeric(yAll), BartOptions.builder().numChains(4).seed(1).useMissingData(true).build(),
         run);
@@ -1956,7 +1977,7 @@ ci_lower ci_upper
 8.62 8.9
 ```
 
-<!-- R: 2529 -->
+<!-- R: 2545 -->
 ```java
 Intervals after = bartMachineMissing2.calcCredibleIntervals(xStar.withMissing("curb_weight", "symboling").table(), 0.95);
 System.out.println("ci_lower ci_upper\n" + Report.round(after.lower()[0], 2) + " " + Report.round(after.upper()[0], 2));
@@ -1979,7 +2000,7 @@ predictors. The local rule is the least strict and the global max rule the stric
 prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
 predictors, which raises the cutoffs until hardly anything is selected. The models on permuted responses have one chain, as in R:
 
-<!-- R: 2559 2569 2575 -->
+<!-- R: 2575 2585 2591 -->
 ```java
 VariableSelection vs = Bart.varSelectionByPermute(xAll, Response.numeric(yAll), BartOptions.builder().numChains(1).seed(1).useMissingData(true).build(),
         new SelectionOptions(10, 100, 20, 0.05), run);
@@ -2019,7 +2040,7 @@ chooses the rule by cross-validation on the out-of-sample RMSE (for classificati
 selects predictors without the rows of the fold, and a model of 50 trees of those predictors predicts these rows. The best rule then selects from all
 rows:
 
-<!-- R: 2622 -->
+<!-- R: 2638 -->
 ```java
 VariableSelectionCv vsCv = Bart.varSelectionByPermuteCv(xAll, Response.numeric(yAll), BartOptions.builder().numChains(4).seed(1).useMissingData(true).build(),
         SelectionCvOptions.defaults(), run);
@@ -2049,7 +2070,7 @@ $$y = 10 \sin(\pi x_1 x_2) + 20 (x_3 - 0.5)^2 + 10 x_4 + 5 x_5 + \varepsilon, \q
 with 5 predictors that matter and 95 that do not, and $\sigma = 1$: 500 observations for training and 500 for testing (drawn by R with
 `set.seed(11)`). We give the five true covariates ten times the weight of the others and compare the RMSE on the test data:
 
-<!-- R: 2715 -->
+<!-- R: 2731 -->
 ```java
 Frame informedTrain = Frame.read(data.resolve("friedman_informed_train.csv")), informedTest = Frame.read(data.resolve("friedman_informed_test.csv"));
 DataTable xInf = informedTrain.without("y").table(), xInfTest = informedTest.without("y").table();
@@ -2065,7 +2086,7 @@ System.out.println(Report.signif(Report.errors(yInfTest, bartMachineDefault.pred
 1.570589
 ```
 
-<!-- R: 2724 -->
+<!-- R: 2740 -->
 ```java
 System.out.println(Report.signif(Report.errors(yInfTest, bartMachineInformed.predict(xInfTest))[2], 7));
 ```
@@ -2079,7 +2100,7 @@ informed prior improves the predictions substantially. Which predictors matter i
 the sparse Dirichlet prior of Linero (2018), drawn in every Gibbs iteration from the second half of the burn-in on; weights given as above are then
 their prior means:
 
-<!-- R: 2742 -->
+<!-- R: 2758 -->
 ```java
 BartModel bartMachineSparse = Bart.bartMachine(xInf, Response.numeric(yInf), BartOptions.builder().numChains(4).seed(1).sparse(true).build(), run);
 System.out.println(Report.signif(Report.errors(yInfTest, bartMachineSparse.predict(xInfTest))[2], 7));
@@ -2092,7 +2113,7 @@ System.out.println(Report.signif(Report.errors(yInfTest, bartMachineSparse.predi
 The posterior means of the weights, which `splitProbabilities` gives (R's `bart_machine_sparse$fit$split_probs`), single out the five predictors that
 matter:
 
-<!-- R: 2749 -->
+<!-- R: 2765 -->
 ```java
 double[] splitWeights = bartMachineSparse.splitProbabilities();
 List<Integer> byWeight = IntStream.range(0, splitWeights.length).boxed().sorted((a, b) -> Double.compare(splitWeights[b], splitWeights[a])).limit(7).toList();
@@ -2145,7 +2166,7 @@ splits on predictors of the groups, a node may only split on a predictor that sh
 unconstrained. A group of one predictor makes its effect additive. In the Friedman function only $x_1$ and $x_2$ interact, so we allow that
 interaction alone, and compare with the default model on 1,000 test observations:
 
-<!-- R: 2864 -->
+<!-- R: 2880 -->
 ```java
 Frame interTest = Frame.read(data.resolve("friedman_interactions_test.csv"));
 DataTable xItTest = interTest.without("y").table();
@@ -2159,7 +2180,7 @@ System.out.println(Report.signif(Report.errors(yItTest, bartMachineIt.predict(xI
 1.218388
 ```
 
-<!-- R: 2875 -->
+<!-- R: 2891 -->
 ```java
 System.out.println(Report.signif(Report.errors(yItTest, bartMachineConstrained.predict(xItTest))[2], 7));
 ```
@@ -2180,7 +2201,7 @@ By default the value of a splitting rule is drawn from the distinct values of th
 that many evenly spaced cuts over the range of the predictor, which can help when predictors are heavy-tailed. Three log-normal predictors, two with a
 linear effect (drawn by R with `set.seed(2)`):
 
-<!-- R: 2901 -->
+<!-- R: 2917 -->
 ```java
 Frame heavyTrain = Frame.read(data.resolve("heavy_tailed_train.csv")), heavyTest = Frame.read(data.resolve("heavy_tailed_test.csv"));
 DataTable xHeavy = heavyTrain.without("y").table(), xHeavyTest = heavyTest.without("y").table();
@@ -2194,7 +2215,7 @@ System.out.println(Report.signif(Report.errors(yHeavyTest, bartMachineHeavy.pred
 42.26121
 ```
 
-<!-- R: 2917 -->
+<!-- R: 2933 -->
 ```java
 System.out.println(Report.signif(Report.errors(yHeavyTest, bartMachineGrid.predict(xHeavyTest))[2], 7));
 ```
@@ -2263,7 +2284,7 @@ class Rounded {
 IntFunction<BartOptions> oneChain = seed -> BartOptions.builder().numChains(1).seed(seed).build();
 ```
 
-<!-- R: 2954 -->
+<!-- R: 2970 -->
 ```java
 Frame clinics = Frame.read(data.resolve("random_intercepts.csv"));
 ExtendedOptions linearAndIntercepts = ExtendedOptions.builder().linearCovariates("x1").randomIntercepts("g").build();
@@ -2276,7 +2297,7 @@ System.out.println(Rounded.vector(6, Quantiles.of(linearPart.get("beta"), new do
 2.82231 2.975146 3.119302
 ```
 
-<!-- R: 2971 -->
+<!-- R: 2987 -->
 ```java
 double[] trueIntercepts = Frame.read(data.resolve("random_intercepts_groups.csv")).numbers("intercept");
 System.out.println(Rounded.vector(3, Rounded.correlation(trueIntercepts, linearPart.matrix("random_intercepts").columnMeans())));
@@ -2296,7 +2317,7 @@ For an accelerated failure time model, give the logarithms of the survival or ce
 truncated to the interval in which it is known to lie, before the trees are updated, as classification draws its latent variables. Predictions are of
 the uncensored response. Ignoring the censoring biases the fit downward (35% of the 400 rows here are censored; the true values are 1.2, 2.0 and 2.8):
 
-<!-- R: 2994 -->
+<!-- R: 3010 -->
 ```java
 Frame timesData = Frame.read(data.resolve("censored.csv"));
 DataTable xTimes = timesData.without("y", "censored").table();
@@ -2323,7 +2344,7 @@ normal with the draw's mean $f(\mathbf{x})$ and standard deviation $\sigma$, so 
 $1 - \Phi((\log t - f(\mathbf{x}))/\sigma)$, the median survival time of a draw is $\exp(f(\mathbf{x}))$, and the restricted mean survival time is the
 area under $S$ (computed by the trapezoid rule on the given times). The probabilities of surviving 5, 10, 20 and 40 units of time, a row per new row:
 
-<!-- R: 3026 -->
+<!-- R: 3042 -->
 ```java
 Results aftCurves = aft.bartMachineAftSurvival(threeRows, new double[] {5, 10, 20, 40}, true, Double.NaN, 0.95, false, run);
 Matrix survivalAt = aftCurves.matrix("survival_mean");   // a row per time, a column per new row
@@ -2340,7 +2361,7 @@ for (int i = 0; i < 3; i++) {
 
 and the median survival times with their intervals:
 
-<!-- R: 3036 -->
+<!-- R: 3052 -->
 ```java
 Rounded.print(6, List.of("estimate", "lower", "upper"), List.of(), aftCurves.get("median_estimate"), aftCurves.get("median_lower"), aftCurves.get("median_upper"));
 ```
@@ -2365,7 +2386,7 @@ variance forest is updated in the same iteration from the squared residuals, on 
 vary a priori. Prediction intervals use the $s^2(\mathbf{x})$ of each row, and `bartMachineGetSdPosterior` gives the posterior of $s(\mathbf{x})$. The
 mean of its draws at three new rows:
 
-<!-- R: 3066 -->
+<!-- R: 3082 -->
 ```java
 Frame noisy = Frame.read(data.resolve("heteroskedastic.csv"));
 ExtendedOptions growingNoise = ExtendedOptions.builder().heteroskedastic(true).build();
@@ -2380,7 +2401,7 @@ System.out.println(Rounded.vector(2, noisyModel.bartMachineGetSdPosterior(noisyR
 
 and the prediction intervals there:
 
-<!-- R: 3079 -->
+<!-- R: 3095 -->
 ```java
 Results ofNoisy = noisyModel.predict(noisyRows, 0.95, false, run);
 Rounded.print(2, List.of("pi_lower", "pi_upper"), List.of(), ofNoisy.get("prediction_lower"), ofNoisy.get("prediction_upper"));
@@ -2393,8 +2414,8 @@ Rounded.print(2, List.of("pi_lower", "pi_upper"), List.of(), ofNoisy.get("predic
        0.16       4.13
 ```
 
-The true standard deviations are 0.2, 0.6 and 1.0. The line on the average $\sigma^2$ in the printed summary is not an estimate for such a model but a
-constant, the squared range of the response; the noise of every row is what `bartMachineGetSdPosterior` gives.
+The true standard deviations are 0.2, 0.6 and 1.0. The printed summary of such a model gives the smallest, the largest and the median of these
+estimates over the training rows in place of an average $\sigma^2$; the noise of any row is what `bartMachineGetSdPosterior` gives.
 
 When the noise grows with a predictor, a model with one $\sigma^2$ is wrong in two ways. Its prediction intervals have one width everywhere, too wide
 where the noise is small and too narrow where it is large; and the noisiest rows pull its estimate of the mean as hard as the quietest ones. Here the
@@ -2421,7 +2442,7 @@ The spread of the residuals grows with the fitted values, the sign that `heteros
 estimates the mean better, since it weights each row by $1/s^2(\mathbf{x})$ (the error is that of the posterior mean against the true mean, which a
 simulation knows):
 
-<!-- R: 3141 -->
+<!-- R: 3157 -->
 ```java
 double[] x1Test = growingTest.numbers("x1"), x2Test = growingTest.numbers("x2"), yGrowingTest = growingTest.numbers("y");
 double[] trueMean = IntStream.range(0, x1Test.length).mapToDouble(i -> 5 * x1Test[i] + 3 * x2Test[i]).toArray();
@@ -2438,7 +2459,7 @@ and its 95% prediction intervals hold near 95% of new responses wherever they ar
 the noise is low and 0.711 where it is high (the three groups of new rows have the lowest, the middle and the highest third of the standard
 deviations):
 
-<!-- R: 3156 -->
+<!-- R: 3172 -->
 ```java
 double[] noise = Arrays.stream(x1Test).map(v -> 0.05 + 2.5 * v * v).toArray();
 double[] cuts = Quantiles.of(noise, new double[] {1 / 3.0, 2 / 3.0});
@@ -2461,7 +2482,7 @@ heteroskedastic: low, middle, high 0.946 0.973 0.906
 **The tests on these data.** The three tests of `checkAssumptionHomoskedasticity` are described, with their error rates, in *Constant variance*. On
 the data of the example, all three reject constant variance, the BART test with the smallest $p$-value that 50 permutations allow:
 
-<!-- R: 3179 -->
+<!-- R: 3195 -->
 ```java
 Tests.print(plain.checkAssumptionHomoskedasticity(xGrowing, HomoskedasticityOptions.defaults().withSeed(6), run));
 ```
@@ -2475,7 +2496,7 @@ Tests.print(plain.checkAssumptionHomoskedasticity(xGrowing, HomoskedasticityOpti
 
 and with the same predictors and constant noise none does:
 
-<!-- R: 3193 -->
+<!-- R: 3209 -->
 ```java
 BartModel plainFlat = Bart.bartMachine(xGrowing, Response.numeric(growing.numbers("y_flat")), oneChain.apply(6), run);
 Tests.print(plainFlat.checkAssumptionHomoskedasticity(xGrowing, HomoskedasticityOptions.defaults().withSeed(6), run));
@@ -2503,6 +2524,10 @@ Results ofLogFit = logFit.predict(xGrowingTest, 0.95, false, run);   // mean, an
 
 `predict` gives the conditional mean of $y$, which is $\exp(f(\mathbf{x}) + \sigma^2 / 2)$, averaged over the posterior draws; the exponential of a
 prediction of $\log y$ would only estimate the conditional median. `Bart.kFoldCv` takes the same option, and its errors are on the scale of $y$ too.
+With `heteroskedastic(true)` as well, use `SummarizePosteriorVia.MEDIAN` in both functions (since version 2.4.0; `SummarizePosteriorVia.MODE` is the
+third choice): the posterior mean of $\exp(f(\mathbf{x}) + s^2(\mathbf{x}) / 2)$ does not exist then, as the posterior of $s^2(\mathbf{x})$ has a
+heavy tail, and a few extreme draws can make their average far too large. `unreliable_means`, in the results, says at how many rows they do, and with
+`RunOptions.withVerbose` a warning says so.
 
 The table compares the three models on two simulations in which the spread of $y$ grows with its mean. Where the effects are multiplicative, the model
 of $\log y$ had the smallest error in all 20 data sets. Where the mean is additive on the scale of $y$, it had a larger error than the heteroskedastic
@@ -2540,7 +2565,7 @@ Laplace distribution whose $p$ quantile is 0, which makes the fit minimize the c
 $y = 4x_1 + (0.5 + x_1)E$ with $E$ exponential (500 rows drawn by R with `set.seed(11)`). The 0.05 and the 0.95 quantile at three new rows, each
 beside the true one:
 
-<!-- R: 3271 -->
+<!-- R: 3287 -->
 ```java
 Frame skewed = Frame.read(data.resolve("skewed_train.csv")), fresh = Frame.read(data.resolve("skewed_test.csv"));
 DataTable xSkew = skewed.without("y_skew", "y_exp").table(), xFresh = fresh.without("y_skew", "y_exp").table();
@@ -2562,7 +2587,7 @@ Rounded.print(2, List.of("q05", "true_q05", "q95", "true_q95"), List.of(), q05.p
 The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the lower
 and above the upper one:
 
-<!-- R: 3295 -->
+<!-- R: 3311 -->
 ```java
 double[] ySkewFresh = fresh.numbers("y_skew");
 double[] lowEnd = q05.predict(xFresh, 0.95, false, run).get("mean"), highEnd = q95.predict(xFresh, 0.95, false, run).get("mean");
@@ -2589,7 +2614,7 @@ mixture of normals (George et al. 2019). The noise may then be skewed, heavy-tai
 density, for errors whose mean is 0. In this example the errors are exponential; the table has the true density at five errors, its estimate and a 95%
 credible interval:
 
-<!-- R: 3321 -->
+<!-- R: 3337 -->
 ```java
 Response yExp = Response.numeric(skewed.numbers("y_exp"));
 ExtendedModel anyShape = Bart.bartMachineExtended(xSkew, yExp, oneChain.apply(12).toBuilder().nonparametricErrors(true).build(), ExtendedOptions.defaults(), run);
@@ -2612,7 +2637,7 @@ Rounded.print(3, List.of("error", "truth", "estimate", "ci_lower", "ci_upper"), 
 We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
 intervals:
 
-<!-- R: 3339 -->
+<!-- R: 3355 -->
 ```java
 BartModel normalErrors = Bart.bartMachine(xSkew, yExp, oneChain.apply(12), run);
 Results ofShape = anyShape.predict(xFresh, 0.95, false, run);
@@ -2641,7 +2666,7 @@ and are too short above. Prediction intervals are the quantiles of the mixture. 
 counts were made over different times or populations, give these as `exposure`. Here 500 counts of visits over 1 to 5 hours have the rate
 $\exp(1 + x_1)$ per hour and $\kappa = 2$; the predictions are for 1, 1 and 4 hours:
 
-<!-- R: 3368 -->
+<!-- R: 3384 -->
 ```java
 Frame visits = Frame.read(data.resolve("visits.csv"));
 WrapperOptions perHour = WrapperOptions.builder().family(WrapperOptions.CountFamily.NEGATIVE_BINOMIAL).exposure(visits.numbers("hours")).build();
@@ -2659,7 +2684,7 @@ Rounded.print(2, List.of("truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "
       26.74      37.74      24.28      54.91          4        109          0
 ```
 
-<!-- R: 3384 -->
+<!-- R: 3400 -->
 ```java
 System.out.println(Rounded.vector(2, Quantiles.of(visitModel.summaryValues().get("dispersion"), new double[] {0.025, 0.5, 0.975})));
 ```
@@ -2680,7 +2705,7 @@ several models averages over such modes. R's `bartMachineArr` builds 9 more mode
 model's seed, and `predict_bartMachineArr` averages the predictions of the 10. `Bart.replicates` builds R's 9 models with the options of the model,
 and `Bart.predictBartMachineArr` averages the predictions as R does:
 
-<!-- R: 3411 -->
+<!-- R: 3427 -->
 ```java
 List<BartModel> bartMachineArr = new ArrayList<>(List.of(bartMachineIt));
 bartMachineArr.addAll(Bart.replicates(xIt, Response.numeric(yIt), itOptions, 9, run));
@@ -2707,7 +2732,7 @@ classes of a classification model (give them with `withClassLabels` after loadin
 As in R's example, the model of the interaction data above (R's `bartMachine(X, y, seed = 1)`) is saved, loaded again and asked for the first four
 rows:
 
-<!-- R: 3449 -->
+<!-- R: 3465 -->
 ```java
 Path saved = Files.createTempFile("bart_demo", ".bart");
 bartMachineIt.bartMachineSave(saved);
@@ -2725,7 +2750,7 @@ Files.delete(saved);
 The file is the engine's model file, which R's `bart_machine_save` writes too, with the same bytes for the same model. Its size in megabytes, and
 whether the loaded model predicts the same:
 
-<!-- R: 3526 -->
+<!-- R: 3542 -->
 ```java
 Path demo = Files.createTempFile("bart_demo", ".bart");
 bartMachineIt.bartMachineSave(demo);
@@ -2771,7 +2796,7 @@ on CRAN: `remotes::install_github("kapelner/bartMachine", ref = "v1.4.5", subdir
 The `seed` makes a model reproducible. Each chain has its own stream of the xoshiro256++ random number generator (Blackman and Vigna 2021), started
 from the seed, so that with `numChains` a seeded model is the same for any number of threads, and on every platform:
 
-<!-- R: 3610 -->
+<!-- R: 3626 -->
 ```java
 BartModel bm4 = Bart.bartMachine(xIt, Response.numeric(yIt), itOptions, RunOptions.threads(4));
 BartModel bm1 = Bart.bartMachine(xIt, Response.numeric(yIt), itOptions, RunOptions.threads(1));
@@ -2837,7 +2862,7 @@ R's `bartMachineCV` chooses the hyperparameters by the out-of-fold Brier score (
 so such a model keeps 1,500 posterior samples by default instead of 1,000, about as many effective draws as 1,000 with a fixed $k$. As $k$ is sampled,
 R tries only $k = 2$, the start of every chain; the models of the folds have four chains here:
 
-<!-- R: 3662 -->
+<!-- R: 3678 -->
 ```java
 Response diabetesResponse = Response.classes(diabetes, "No");
 Grid classificationGrid = Grid.builder().k(2).numTrees(50, 200).build();
@@ -2864,7 +2889,7 @@ System.out.printf("  bartMachine CV win: k: %s m: %d%n", Report.round(pimaOption
 R's summary of a classification model gives the largest split $\hat{R}$ of $f(x)$ at 50 training rows and the confusion matrix of the training data,
 with the error rates of the rows and of the columns. `Report.confusion` makes the same table of other predictions (the out-of-fold ones below):
 
-<!-- R: 3673 -->
+<!-- R: 3689 -->
 ```java
 System.out.print(bartMachinePima.summary());
 ```
@@ -2892,7 +2917,7 @@ held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 The out-of-fold Brier score of each grid point, from the lowest:
 
-<!-- R: 3702 -->
+<!-- R: 3718 -->
 ```java
 System.out.println("  k num_trees oos_error");
 IntStream.range(0, brier.length).boxed().sorted(Comparator.comparingDouble(g -> brier[g])).forEach(g -> System.out.printf("%s %d %s%n",
@@ -2913,7 +2938,7 @@ predicts more "Yes". As R's vignette, we do so with a model of the default setti
 threshold does not change the model, only its labels. The threshold (R's `prob_rule_class`) is the argument `probRuleClass` of `predictClass` (and of
 the summary), not a setting of the model:
 
-<!-- R: 3742 -->
+<!-- R: 3758 -->
 ```java
 BartModel bartMachinePimaDefault = Bart.bartMachine(xPima, diabetesResponse, BartOptions.builder().seed(1).build(), run);
 System.out.print(bartMachinePimaDefault.summary(null, 0.7));
@@ -2943,7 +2968,7 @@ held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 This lowers the error for "Yes" to 11%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
 problem. Out-of-sample statistics, from 10-fold cross-validation:
 
-<!-- R: 3774 -->
+<!-- R: 3790 -->
 ```java
 CrossValidation pimaTenFold = Bart.kFoldCv(xPima, diabetesResponse, BartOptions.builder().numChains(4).seed(1).build(),
         Grid.builder().k(2).build(), 10, run);
@@ -2958,7 +2983,7 @@ actual Yes       49.000        60.000        0.450
 use errors        0.199         0.302        0.226
 ```
 
-<!-- R: 3784 -->
+<!-- R: 3800 -->
 ```java
 ClassificationErrors oosErrors = Bart.classificationErrors(isNo, oosProbabilities, 0.5);
 System.out.println("brier_score " + Report.signif(oosErrors.brier(), 7) + "\nlog_loss " + Report.signif(oosErrors.logLoss(), 7));
@@ -2971,7 +2996,7 @@ log_loss 0.4595751
 
 Probabilities of "No" and class labels:
 
-<!-- R: 3805 -->
+<!-- R: 3821 -->
 ```java
 DataTable firstTwo = pima.without("type").rows(0, 2).table();
 System.out.println(Arrays.stream(bartMachinePima.predict(firstTwo)).mapToObj(v -> Report.round(v, 3)).collect(Collectors.joining(" ")));
@@ -2981,7 +3006,7 @@ System.out.println(Arrays.stream(bartMachinePima.predict(firstTwo)).mapToObj(v -
 0.363 0.902
 ```
 
-<!-- R: 3811 -->
+<!-- R: 3827 -->
 ```java
 System.out.println(String.join(" ", bartMachinePima.predictClass(firstTwo, 0.5)));
 ```
@@ -2993,7 +3018,7 @@ Yes No
 In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the
 share of samples, again counting the model itself, with a *lower or equal* error. For `age`:
 
-<!-- R: 3834 -->
+<!-- R: 3850 -->
 ```java
 PermutationTest ageTest = Bart.covImportanceTest(xPima, diabetesResponse, pimaOptions, List.of("age"), 100, run);
 System.out.println("p = " + Report.signif(ageTest.pValue(), 7));
@@ -3019,7 +3044,7 @@ bartMachinePima.pdPlot(xPima, "glu", gluAt).figure().savePng(figures.resolve("pd
 
 Credible intervals are on the probability scale; prediction intervals do not exist for classification, as the probit model has no noise:
 
-<!-- R: 3882 -->
+<!-- R: 3898 -->
 ```java
 Intervals pimaIntervals = bartMachinePima.calcCredibleIntervals(firstTwo, 0.95);
 System.out.println("ci_lower ci_upper");
@@ -3039,7 +3064,7 @@ ci_lower ci_upper
 Whether the probabilities mean what they say is checked by `checkCalibration` (see *Calibration* above). For classification it compares the predicted
 probability of the target level with its observed share:
 
-<!-- R: 3901 -->
+<!-- R: 3917 -->
 ```java
 ModelCheck pimaCalibration = bartMachinePima.checkCalibration(xPima, checking, run);
 System.out.print(pimaCalibration);
@@ -3082,7 +3107,7 @@ class.
 The example is the `iris` data (Fisher 1936), split by R into 100 training and 50 test rows. The probabilities of the classes setosa, versicolor and
 virginica at three test rows:
 
-<!-- R: 3950 -->
+<!-- R: 3966 -->
 ```java
 Frame irisTrain = Frame.read(data.resolve("iris_train.csv")), irisTest = Frame.read(data.resolve("iris_test.csv"));
 DataTable xIris = irisTrain.without("Species").table(), xIrisTest = irisTest.without("Species").table();
@@ -3102,7 +3127,7 @@ Rounded.print(3, mcSequential.classLabels(), List.of(), ofThree.column(0), ofThr
 
 and the share of misclassified test rows, the multiclass Brier score and the log loss:
 
-<!-- R: 3964 -->
+<!-- R: 3980 -->
 ```java
 Consumer<MulticlassModel> printTestErrors = model -> {
     Results e = model.bartPredictForTestData(xIrisTest, irisTest.texts("Species"), run).errors();
@@ -3129,7 +3154,7 @@ A fourth method, `logit`, is multinomial logistic regression with log-linear tre
 $P(Y = k \mid \mathbf{x}) = f_k(\mathbf{x}) / \sum_l f_l(\mathbf{x})$, with a sum of trees for the logarithm of each $f_k$. It treats all classes
 alike and needs no integration. On the same split:
 
-<!-- R: 3999 -->
+<!-- R: 4015 -->
 ```java
 MulticlassOptions logLinear = MulticlassOptions.builder().multiclassMethod(MulticlassOptions.Method.LOGIT).build();
 printTestErrors.accept(Bart.bartMachineMulticlass(xIris, species, oneChain.apply(1), logLinear, run));
@@ -3152,7 +3177,7 @@ size of the number of leaves of every forest and of every class probability at t
 
 The grid, with $k$, the number of trees, the Brier score and the log loss, the best setting first:
 
-<!-- R: 4030 -->
+<!-- R: 4046 -->
 ```java
 CvOptions irisGrid = CvOptions.builder().numTreesCvs(20, 50).kCvs(1, 2).kFolds(3).build();
 Results irisStats = Bart.bartMachineMulticlassCV(xIris, species, oneChain.apply(1), MulticlassOptions.defaults(), irisGrid, run).cvStats();
@@ -3170,7 +3195,7 @@ Rounded.print(3, List.of("k", "num_trees", "brier", "log_loss"), List.of(), iris
 
 The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
 
-<!-- R: 4043 -->
+<!-- R: 4059 -->
 ```java
 MulticlassModel mcDefault = Bart.bartMachineMulticlass(xIris, species, oneChain.apply(1), MulticlassOptions.defaults(), run);
 double[] petalLengths = Quantiles.of(irisTrain.numbers("Petal.Length"), new double[] {0.1, 0.5, 0.9});
@@ -3187,7 +3212,7 @@ Rounded.print(3, mcDefault.classLabels(), List.of(), mcDefault.classLabels().str
 
 And the $p$-value of the test of the petal width:
 
-<!-- R: 4056 -->
+<!-- R: 4072 -->
 ```java
 PermutationTest width = MulticlassModel.covImportanceTest(xIris, species, oneChain.apply(1), MulticlassOptions.defaults(), List.of("Petal.Width"), 20, run);
 System.out.println(Report.round(width.pValue(), 8));
@@ -3215,7 +3240,7 @@ probabilities differs more, and increasingly with $n$.
 `Bart.bartMachineOrdinal` fits these models. Here a grade from poor to excellent rises with `x1` (500 rows drawn by R with `set.seed(3)`). The
 probabilities of the four levels at a low and a high `x1`:
 
-<!-- R: 4095 -->
+<!-- R: 4111 -->
 ```java
 Frame grades = Frame.read(data.resolve("ordinal.csv"));
 List<String> gradeLevels = List.of("poor", "fair", "good", "excellent");
@@ -3233,7 +3258,7 @@ Rounded.print(3, gradeLevels, List.of(), levelProbs.column(0), levelProbs.column
 
 The posterior means of the cutpoints, which `getCutpoints` gives:
 
-<!-- R: 4110 -->
+<!-- R: 4126 -->
 ```java
 System.out.println(Rounded.vector(2, ordinal.getCutpoints().columnMeans()));
 ```
@@ -3268,7 +3293,7 @@ A binary treatment $z$ whose effect grows with $x_2$, and a confounder $x_1$ tha
 and one for the propensity score; the effects are differences of the outcome's posterior draws with the treatment set to 1 and to 0. Rows whose
 propensity score is far from those of the other group are flagged (the rule "sd"):
 
-<!-- R: 4155 -->
+<!-- R: 4171 -->
 ```java
 Frame causalData = Frame.read(data.resolve("causal.csv"));
 BartOptions wrapperFits = BartOptions.builder().numChains(4).seed(1).build();
@@ -3302,7 +3327,7 @@ overlap rule "sd" flags 14 units
 The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here the
 same table:
 
-<!-- R: 4188 -->
+<!-- R: 4204 -->
 ```java
 System.out.println("term  estimate  std.error  conf.low conf.high   n");
 for (int i = 0; i < 3; i++) {
@@ -3357,7 +3382,7 @@ covariates that the adjustment balances, and no unmeasured confounder. `checkCau
 no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of the average effect
 (ATE), and the observed covariates as benchmarks:
 
-<!-- R: 4234 -->
+<!-- R: 4250 -->
 ```java
 ModelCheck assumptions = causal.checkCausalAssumptions(causalData.without("z", "y").table(), checking, run);
 CheckTable balance = assumptions.balance();
@@ -3375,7 +3400,7 @@ covariate   difference weighted_difference
        x2  0.007213029        -0.002564045
 ```
 
-<!-- R: 4243 -->
+<!-- R: 4259 -->
 ```java
 CheckTable sensitivity = assumptions.sensitivity(); // its first row is the ATE
 for (String column : List.of("estimate", "lower", "strength_estimate", "strength_interval")) {
@@ -3390,7 +3415,7 @@ strength_estimate 0.8171452
 strength_interval 0.754996
 ```
 
-<!-- R: 4251 -->
+<!-- R: 4267 -->
 ```java
 CheckTable benchmarks = assumptions.benchmarks();
 List<List<String>> strengths = Stream.of("difference", "effect", "bias").map(c -> Tests.column(Arrays.stream(benchmarks.numbers(c)))).toList();
@@ -3431,7 +3456,7 @@ effects offers it too, as `method = "bcf"`; here it is this function that gives 
 On the data of *Causal effects*, $f(\mathbf{x}, 0) = \mu(\mathbf{x})$ and $f(\mathbf{x}, 1) = \mu(\mathbf{x}) + b(\mathbf{x})$, whose second forest
 shrinks the effect toward homogeneity. The averages and the overlap flags are as there:
 
-<!-- R: 4287 -->
+<!-- R: 4303 -->
 ```java
 Frame causalAgain = Frame.read(data.resolve("causal.csv"));
 BcfModel bcf = Bart.bartMachineBcf(causalAgain.without("z", "y").table(), causalAgain.numbers("z"), causalAgain.numbers("y"),
@@ -3458,7 +3483,7 @@ n = 500 (263 treated), overlap rule "sd" flags 33 units
 The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the
 average effect:
 
-<!-- R: 4319 -->
+<!-- R: 4335 -->
 ```java
 Frame bcfData = Frame.read(data.resolve("bcf.csv"));
 BcfModel forest = Bart.bartMachineBcf(bcfData.without("propensity", "z", "y").table(), bcfData.numbers("z"), bcfData.numbers("y"),
@@ -3472,7 +3497,7 @@ System.out.println(Rounded.vector(2, Quantiles.of(forest.summaryValues().get("at
 
 `bcfEffects` gives the effects at new rows:
 
-<!-- R: 4334 -->
+<!-- R: 4350 -->
 ```java
 DataTable bcfRows = DataTable.builder().numbers("x1", new double[] {0.5, 0.5}).numbers("x2", new double[] {0.1, 0.9}).build();
 System.out.println(Rounded.vector(2, forest.bcfEffects(bcfRows, new double[] {0.5, 0.5}, 0.95, run).get("cate_mean")));
@@ -3519,7 +3544,7 @@ lung = new Frame(List.of("time", "status", "age", "sex", "ph.ecog"), Stream.of("
         .map(lung::texts).toList()).completeRows();                                     // R's na.omit() of these columns
 ```
 
-<!-- R: 4360 -->
+<!-- R: 4376 -->
 ```java
 DataTable lungX = lung.without("time", "status").table();
 int[] died = Arrays.stream(lung.numbers("status")).mapToInt(s -> s == 2 ? 1 : 0).toArray();
@@ -3547,7 +3572,7 @@ for (int i = 0; i < 2; i++) {
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
 grid:
 
-<!-- R: 4375 -->
+<!-- R: 4391 -->
 ```java
 System.out.println("estimate lower upper");
 for (int i = 0; i < 2; i++) {
@@ -3564,7 +3589,7 @@ estimate lower upper
 
 The restricted mean survival time up to 365 days, the expected days alive in the first year:
 
-<!-- R: 4383 -->
+<!-- R: 4399 -->
 ```java
 System.out.println("estimate   sd lower upper");
 for (int i = 0; i < 2; i++) {
@@ -3582,7 +3607,7 @@ estimate   sd lower upper
 The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the grid
 and over the whole grid (the last row):
 
-<!-- R: 4402 -->
+<!-- R: 4418 -->
 ```java
 Frame women = lung.withMissing("sex"), men = lung.withMissing("sex");
 Arrays.fill(women.texts("sex"), "2");
@@ -3603,7 +3628,7 @@ Women die at about two thirds of the rate of men.
 
 **Checking the predictions.** `checkSurvivalPredictions` predicts every patient out of fold and compares with what happened:
 
-<!-- R: 4415 -->
+<!-- R: 4431 -->
 ```java
 System.out.print(surv.checkSurvivalPredictions(lungX, checking, run));
 ```
@@ -3647,7 +3672,7 @@ With causes 1, ..., C of the event (and 0 for censoring), a forest per cause $c$
 subjects at risk who had none of the events of causes $1, \ldots, c - 1$ there (as R's `bart_machine_competing_risks`); the cumulative incidence of
 each cause follows. 400 subjects with two causes whose hazards grow with $x_1$ and $x_2$ (drawn by R with `set.seed(2)`):
 
-<!-- R: 4454 -->
+<!-- R: 4470 -->
 ```java
 Frame risksData = Frame.read(data.resolve("competing_risks.csv"));
 WrapperModel risks = Bart.bartMachineCompetingRisks(risksData.without("time", "cause").table(), risksData.numbers("time"),
@@ -3694,7 +3719,7 @@ can depend on the history. Its running sum over the records of a subject is the 
 in `data/recurrent_events.csv`). The model is a probit model of the intensity on the person-days, with the time, the number of earlier events and the
 time since the last as covariates; the expected numbers of events per subject follow:
 
-<!-- R: 4491 -->
+<!-- R: 4507 -->
 ```java
 Frame subjects = Frame.read(data.resolve("recurrent.csv")), events = Frame.read(data.resolve("recurrent_events.csv"));
 double[] endTime = subjects.numbers("end_time");
@@ -3737,7 +3762,7 @@ $1 - p(\mathbf{x})$ and log-normal otherwise.
 
 500 rows whose response is 0 with a probability that falls with $x_1$ (drawn by R with `set.seed(4)`):
 
-<!-- R: 4525 -->
+<!-- R: 4541 -->
 ```java
 Frame hurdleData = Frame.read(data.resolve("hurdle.csv"));
 WrapperModel hurdle = Bart.bartMachineHurdle(hurdleData.without("y").table(), hurdleData.numbers("y"), wrapperFits, WrapperOptions.defaults(), run);
@@ -3776,7 +3801,7 @@ The options of the forests apply to every forest of a model: missing values in t
 name the columns that the model adds (here `propensity_score` and `treatment`, numbered after the covariates). 500 rows with a constant effect of 1.5,
 of which a quarter miss $x_2$ (drawn by R with `set.seed(5)`); with the treatment in a group of its own, the effect cannot depend on the covariates:
 
-<!-- R: 4568 -->
+<!-- R: 4584 -->
 ```java
 Frame optionsData = Frame.read(data.resolve("wrapper_options.csv"));
 WrapperModel constrained = Bart.bartMachineCausal(optionsData.without("z", "y").table(), optionsData.numbers("z"), optionsData.numbers("y"),
@@ -3804,7 +3829,7 @@ for (int i = 0; i < 3; i++) {
 
 The individual effects are all the same:
 
-<!-- R: 4586 -->
+<!-- R: 4602 -->
 ```java
 double[] cate = constrained.fitResults().get("cate_mean");
 System.out.println(Report.signif(Arrays.stream(cate).min().orElseThrow(), 7) + " " + Report.signif(Arrays.stream(cate).max().orElseThrow(), 7));
@@ -4472,7 +4497,7 @@ For instance, the model of *Model persistence across sessions and languages*, wh
 data from a file `x_new.csv`. R's `write.csv` writes 15 significant digits, and so does this code. Every language predicts the same four numbers from
 that file. Here the rows are written and read back, and the saved model predicts them:
 
-<!-- R: 5342 -->
+<!-- R: 5358 -->
 ```java
 Path shared = Files.createTempFile("bart_demo", ".bart"), xNew = Files.createTempFile("x_new", ".csv");
 bartMachineIt.bartMachineSave(shared);

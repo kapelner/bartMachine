@@ -85,8 +85,8 @@ fn the_models_are_rs() {
         for (m, state) in [(&model, "fit"), (&loaded, "loaded")] {
             assert_eq!((m.kind(), m.quantile()), (Kind::Quantile, Some(quantile)));
             let p = m.predict(&rows, 0.95, true).unwrap();
-            assert_eq!(p.iter().count(), 4);
-            p.iter().for_each(|a| same(&want, &a.name, &a.values));
+            assert_eq!(p.iter().count(), 5);
+            p.iter().for_each(|a| same(&want, if a.name == "y_hat" { "mean" } else { &a.name }, &a.values));
             if name == "mixed" {
                 m.get_linear_part().unwrap().iter().for_each(|a| same(&want, &a.name, &a.values));
             }

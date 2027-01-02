@@ -194,9 +194,9 @@ error which kinds of model they are for.
 | `checkSurvivalPredictions(x)` | discrimination, Brier score and calibration of a survival model |
 | `checkCausalAssumptions(x)` | overlap, balance and sensitivity of a causal model |
 
-A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
-ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
-predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+The tests but `coverage` are averages over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass them. `coverage` and the table `coverageByPrediction` look at groups of records by the size of the prediction. If the 90% intervals do
+not hold in each, fit a heteroskedastic model, whose intervals follow the noise.
 
 `x` is the training data, which a model does not keep; it can be null where `newData` are given with their response. The result has R's tables as arrays of records, R's text by `String()` (and
 `console.log`), and R's plot as `figure`, or `figures` of the last two.

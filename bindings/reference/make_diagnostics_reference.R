@@ -6,7 +6,8 @@
 # X: the predictors x1, x2, g of wrappers/data.csv; the columns named are of that file. The new data of a check ("new"): X and the response in reverse order.
 #
 # calibration.txt: check_calibration(num_bins = 5) of the models below: <model>.statistic, .df, .p_value of the tests in their order (by level for classes), .folds, and
-#   regressions, counts, hurdle: .pit, .density, .density_lower, .density_upper, .coverage, .coverage_lower, .coverage_upper (at the levels 0.1, 0.25, 0.5, 0.75, 0.9, 0.95 and 0.99)
+#   regressions, counts, hurdle: .pit, .density, .density_lower, .density_upper, .coverage, .coverage_lower, .coverage_upper (at the levels 0.1, 0.25, 0.5, 0.75, 0.9, 0.95 and 0.99),
+#       .group_from, .group_to, .group_n, .group_coverage, .group_lower, .group_upper (coverage_by_prediction)
 #   classes: .bin_level (the number of the level from 0), .predicted, .observed, .lower, .upper, .bin_n, .calibration_error, .p_hat (rows x levels)
 #   <model>_new.<the same>: with new_data = X, new_y = rev(y) (for the model regression, censored with new_y_upper = rev(upper), and class)
 # density.txt: log_predictive_density() of the same: <model>.log_density, .se, .mean, .pointwise
@@ -46,6 +47,7 @@
 #   incomplete       y, use_missing_data = TRUE and missing_indicators = TRUE, x1 missing in the rows 3, 13, ..., 73 and g in 5, 25, 45, 65; also _new (at the same X)
 #   settings         y with k_folds = Inf (leave-one-out), num_chains = 2, s_sq_y = "var" and num_trees = 5: density only
 #   given_folds      regression with folds_vec = rep(c(7, 2, 9, 2), 20)
+#   given_groups     regression with num_groups = 3, coverage_level = 0.8: calibration only
 #   sequential, probit, logit  multiclass with that multiclass_method (the second with 50 as its member probit_num_mc)
 # more_predictive.txt: check_posterior_predictive() with the default statistics (num_draws = 1000, so all 100 draws): log_parts.<the columns> and poisson_default.<the columns> (of poisson); functions: poisson with
 #   statistics = list(above = function(y) mean(y > 2), "max", function(y) sum(y^2), max = "min", "max"), num_draws = 40, conf_level = 0.8
@@ -101,7 +103,8 @@ calibration_lines = function(name, t) {
 		some = attr(t, "coverage")[c(10, 25, 50, 75, 90, 95, 99), ]
 		return(c(out, line(paste0(name, ".pit"), attr(t, "pit")), line(paste0(name, ".density"), h$density), line(paste0(name, ".density_lower"), h$lower[1]),
 			line(paste0(name, ".density_upper"), h$upper[1]),
-			columns_of(name, some, c("coverage", "lower", "upper"), c("coverage", "coverage_lower", "coverage_upper"))))
+			columns_of(name, some, c("coverage", "lower", "upper"), c("coverage", "coverage_lower", "coverage_upper")),
+			local({ g = attr(t, "coverage_by_prediction"); columns_of(name, g, names(g), paste0("group_", names(g))) })))
 	}
 	b = attr(t, "bins")
 	c(out, line(paste0(name, ".bin_level"), match(b$level, colnames(attr(t, "p_hat"))) - 1), columns_of(name, b, c("predicted", "observed", "lower", "upper", "n"),
@@ -198,6 +201,8 @@ for (name in c("class_parts", "ordinal_parts", "log_parts", "incomplete", "seque
 	density = c(density, density_lines(name, log_predictive_density(models[[name]], k_folds = 3, seed = 3)))
 }
 calibration = c(calibration, calibration_lines("given_folds", check(check_calibration, models$regression, folds_vec = all_folds, num_bins = 5)))
+given_groups = check(check_calibration, models$regression, k_folds = 3, num_bins = 5, num_groups = 3, coverage_level = 0.8)
+calibration = c(calibration, calibration_lines("given_groups", given_groups))
 density = c(density, density_lines("settings", log_predictive_density(models$settings, k_folds = Inf, seed = 3)))
 write_lines(calibration, "more_calibration.txt")
 write_lines(density, "more_density.txt")

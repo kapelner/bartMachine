@@ -70,13 +70,18 @@ module BartMachine
     # @param num_variance_trees [Integer, nil] the trees of the forest of that standard deviation (50)
     # @param variance_prior_sd [Float, nil] the prior of that forest, as in {bart_machine_extended} (1.5)
     # @param prob_rule_class [Float] a class is predicted where its probability is above this
+    # @param summarize_posterior_via [String, Symbol] for regression: whether the prediction of a row is the "mean", the "median" or the "mode" of its posterior draws, as for
+    #   {Model#predict}. The errors are those of these predictions
+    # @param verbose [Boolean] warn (`warn`), as R does, if a few extreme draws rule some of the means of models of log(y)
     # @return [CrossValidation]
     def k_fold_cv(x, y, grid = {}, k_folds: 5, folds_vec: nil, loss_function: nil, prob_rule_class: 0.5, heteroskedastic: false, num_variance_trees: nil,
-                  variance_prior_sd: nil, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
+                  variance_prior_sd: nil, summarize_posterior_via: "mean", classification: nil, positive_class: nil, num_threads: nil, progress: nil, verbose: false, **options)
+      via = summary_code(summarize_posterior_via)
       ordinal = ordinal_problem(x, y, options, classification, positive_class)
       points, columns = grid_points(grid)
       of_noise = heteroskedastic || !variance_prior_sd.nil? # the engine refuses the prior without heteroskedastic models
       raise ArgumentError, "heteroskedastic needs a numeric response" if of_noise && ordinal
+      raise ArgumentError, "summarize_posterior_via is for regression: the predictions of this model are the posterior means of class probabilities" if ordinal && via != 0
       return ordinal_k_fold_cv(ordinal, points, columns, k_folds, folds_vec, loss_function, num_threads, progress) if ordinal
 
       arguments, classes = problem(x, y, classification, positive_class, without_ordinal(options))
@@ -86,11 +91,12 @@ module BartMachine
 
         table, response, _, given = arguments
         entries = Core.regression_k_fold_cv(table, response, given, variance_forest(heteroskedastic, num_variance_trees, variance_prior_sd), *points_and_folds, threads(num_threads),
-                                            progress)
+                                            progress, via)
       else
-        entries = Core.k_fold_cv(*arguments, *points_and_folds, Float(prob_rule_class), threads(num_threads), progress)
+        entries = Core.k_fold_cv(*arguments, *points_and_folds, Float(prob_rule_class), threads(num_threads), progress, via)
       end
       results = WrapperModel.results(entries)
+      warn_unreliable_means(results, results["folds"].size) if verbose
       errors = results.slice("L1_err", "L2_err", "rmse", "PseudoRsq", "log_density", "check_loss", "PseudoR1", "share_below", "confusion_matrix",
                              "misclassification_error", "brier_score", "log_loss")
       if classes

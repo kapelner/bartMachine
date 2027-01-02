@@ -577,6 +577,34 @@ Rcpp::NumericVector bart_draws_mean_cpp(Rcpp::NumericMatrix draws) {
   return mean;
 }
 
+// The median or the mode of every row (summarize_posterior_via), from a matrix of posterior draws or, if draws is NULL, from the trees at the rows of x
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_summarize_draws_cpp(Rcpp::RObject draws, Rcpp::RObject forest, Rcpp::RObject x, std::string summarize_posterior_via, int num_cores) {
+  const bart::PosteriorSummary summary = bart::posterior_summary_of(summarize_posterior_via);
+  if (draws.isNULL()) {
+    const Rcpp::List trees(forest);
+    const Rcpp::NumericMatrix at(x);
+    const RForest f(trees);
+    check_columns(f, at);
+    Rcpp::NumericVector out(at.nrow());
+    bart::summarize_draws(bart::draws_of_forest(f.view(), response_scale(trees), at.begin(), at.nrow()), at.nrow(), f.view().num_samples, summary, num_cores, out.begin());
+    return out;
+  }
+  const Rcpp::NumericMatrix d(draws);
+  Rcpp::NumericVector out(d.nrow());
+  bart::summarize_draws(bart::draws_in_matrix(d.begin(), d.nrow(), d.ncol()), d.nrow(), d.ncol(), summary, num_cores, out.begin());
+  return out;
+}
+
+// How many rows of a matrix of draws of E(y | x) > 0 have a mean that a few draws rule, and what the user is told of them
+// [[Rcpp::export]]
+int bart_unreliable_means_cpp(Rcpp::NumericMatrix draws, int num_cores) {
+  return bart::count_unreliable_means(draws.begin(), draws.nrow(), draws.ncol(), num_cores);
+}
+
+// [[Rcpp::export]]
+std::string bart_unreliable_means_warning_cpp(int num_unreliable, int num_rows) { return bart::unreliable_means_warning(num_unreliable, num_rows); }
+
 // The intervals from a matrix of posterior draws or, if draws is NULL, from the trees at the rows of x without holding the draws
 // [[Rcpp::export]]
 Rcpp::NumericMatrix bart_credible_intervals_cpp(Rcpp::RObject draws, Rcpp::List forest, Rcpp::NumericMatrix x, double coverage,
@@ -943,16 +971,17 @@ Rcpp::NumericMatrix out_of_fold_to_r(const std::vector<double>& y_hat, const std
 
 // grid: a matrix with the columns k, nu, the quantile of the prior of sigma^2, alpha and the number of trees. variance_trees: 0, or of heteroskedastic models,
 // variance_prior_sd: then the prior of their variance forest.
-// density: the result has the log predictive densities too, as its attribute ln_density; log_response: y is the logarithm of the response, whose density they are of
+// density: the result has the log predictive densities too, as its attribute ln_density; log_response: y is the logarithm of the response, whose density they are of.
+// summarize_posterior_via: what the predictions are of the draws
 // [[Rcpp::export]]
 Rcpp::NumericMatrix bart_cross_validate_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior,
                                             std::vector<int> fold, int num_folds, Rcpp::NumericMatrix grid, bool share_models,
                                             int num_cores, bool verbose, int variance_trees = 0, bool log_response = false, bool density = false,
-                                            double variance_prior_sd = 1.5) {
+                                            double variance_prior_sd = 1.5, std::string summarize_posterior_via = "mean") {
   std::vector<double> ln_density;
   const std::vector<double> y_hat = bart::cross_validate(model_spec(settings), training_data(x, y, prior, num_cores), fold, num_folds, grid_points(grid), num_cores,
                                                          dots(verbose), share_models ? bart::LEAST_SHARE : 2, {variance_trees, log_response, variance_prior_sd},
-                                                         density ? &ln_density : nullptr);
+                                                         density ? &ln_density : nullptr, bart::posterior_summary_of(summarize_posterior_via));
   return out_of_fold_to_r(y_hat, density ? &ln_density : nullptr, x.nrow(), grid.nrow());
 }
 
@@ -1817,11 +1846,18 @@ bart::AugmentedFit augmented_fit(const Rcpp::List& forest, const Rcpp::List& a) 
   return f;
 }
 
+Rcpp::NumericVector noise_range_to_r(const bart::NoiseRange& r) {
+  return Rcpp::NumericVector::create(Rcpp::Named("num_rows") = r.num_rows, Rcpp::Named("min") = r.min, Rcpp::Named("median") = r.median, Rcpp::Named("max") = r.max);
+}
+
 Rcpp::List augmented_to_r(const bart::ModelSpec& spec, int p, const bart::Augmentation& a, const bart::AugmentedModel& m) {
   bart::ModelSpec used = spec;
   used.settings.classification = m.fit.scale.classification;
   Rcpp::List out = to_r(used, p, m.result);
   out["augmented"] = augmented_fit_to_r(m.fit);
+  if (m.noise_sd.num_rows > 0) {  // only of a heteroskedastic model with in_sample
+    out["noise_sd"] = noise_range_to_r(m.noise_sd);
+  }
   if (a.errors.keep_labels) {
     out["error_labels"] = m.fit.errors.labels;
   }
@@ -1863,6 +1899,10 @@ Rcpp::List bart_build_augmented_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y
       in_sample ? x.begin() : nullptr, num_cores, between_slices);
   return augmented_to_r(spec, x.ncol(), *a, m);
 }
+
+// Of the posterior means of s(x) of a heteroskedastic model at some rows: num_rows, min, median and max (bart::noise_range), for summary()
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_noise_range_cpp(Rcpp::NumericVector sd_mean) { return noise_range_to_r(bart::noise_range(to_vector(sd_mean))); }
 
 // How well y_hat predicts the quantile of y: the mean check loss, Koenker and Machado's pseudo-R^1 and the share of the y at most y_hat
 // [[Rcpp::export]]
@@ -2888,6 +2928,15 @@ Rcpp::List bart_integral_transforms_cpp(std::vector<double> below, std::vector<d
       Rcpp::Named("density_lower") = h.lower, Rcpp::Named("density_upper") = h.upper,
       Rcpp::Named("coverage") = Rcpp::DataFrame::create(Rcpp::Named("level") = levels, Rcpp::Named("coverage") = c.coverage, Rcpp::Named("lower") = c.lower,
                                                         Rcpp::Named("upper") = c.upper));
+}
+
+// The coverage of the central intervals of one level by the size of the prediction (log_scale: predictions of log(y))
+// [[Rcpp::export]]
+Rcpp::List bart_coverage_by_prediction_cpp(std::vector<double> pit, std::vector<double> predicted, bool log_scale, int num_groups, double level, double conf) {
+  const bart::CoverageByPrediction c = bart::coverage_by_prediction(pit, predicted, log_scale, num_groups, level, conf);
+  return Rcpp::List::create(Rcpp::Named("groups") = Rcpp::DataFrame::create(Rcpp::Named("from") = c.from, Rcpp::Named("to") = c.to, Rcpp::Named("n") = c.count,
+                                                                             Rcpp::Named("coverage") = c.coverage, Rcpp::Named("lower") = c.lower, Rcpp::Named("upper") = c.upper),
+                            Rcpp::Named("test") = test_to_r(c.test));
 }
 
 // The sum of log densities, its standard error and their mean

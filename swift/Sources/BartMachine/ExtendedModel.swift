@@ -181,7 +181,8 @@ public final class ExtendedModel: @unchecked Sendable {
     }
 
     /// Predictions at rows of data: `mean` (the response, the probability of the positive class, or the latent mean of an ordinal model), `lower` and `upper`
-    /// (its credible interval); regression: `prediction_lower`, `prediction_upper` (the interval of a new response) and `sd_mean` (the standard deviation of
+    /// (its credible interval); regression: `y_hat` (the prediction, which is the mean unless `summarizePosteriorVia` says otherwise) and, of a model of the logarithm of the response with the
+    /// mean, `unreliable_means` (one number: of how many rows a few extreme draws rule the mean), `prediction_lower`, `prediction_upper` (the interval of a new response) and `sd_mean` (the standard deviation of
     /// the noise), but not of a ``quantile``: for an interval that contains a new response with probability 0.9, build two models, of the quantiles 0.05 and 0.95, and take
     /// the predictions of both; ordinal: `class_probs` (rows x labels) and `class` (the place of the most probable label in ``labels``, from 0). With `keepDraws` also
     /// `draws` (rows x draws), `sd_draws`, `class_draws` (rows x (draws * labels), label after label). A group that the training data did not have has the
@@ -190,28 +191,35 @@ public final class ExtendedModel: @unchecked Sendable {
     ///   - data: new data with every column of the training data
     ///   - confLevel: the probability of the intervals
     ///   - keepDraws: whether to return the draws too
+    ///   - summarizePosteriorVia: what `y_hat` of a regression is of the posterior draws: for a model of the logarithm of the response whose noise depends on the predictors take the median,
+    ///     as a few extreme draws can make the mean far too large. Classification and ordinal models take only the mean
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
-    ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
-    public func predict(_ data: DataTable, confLevel: Double = 0.95, keepDraws: Bool = false, threads: Int? = nil, stop: StopFlag? = nil,
-                        verbose: Bool = false) throws -> Results {
+    ///   - verbose: whether to print to the standard error R's warnings: about columns and levels that the training data did not have and, of a model of the logarithm of the response, about
+    ///     means that a few extreme draws rule
+    public func predict(_ data: DataTable, confLevel: Double = 0.95, keepDraws: Bool = false, summarizePosteriorVia: SummarizePosteriorVia = .mean, threads: Int? = nil,
+                        stop: StopFlag? = nil, verbose: Bool = false) throws -> Results {
         let n = try RunOptions(threads: threads).threadCount()
-        return try take(data, stop, verbose) { bart_extended_predict(model, $0, confLevel, keepDraws ? 1 : 0, n, &$1) }
+        let results = try take(data, stop, verbose) { bart_extended_predict_via(model, $0, confLevel, keepDraws ? 1 : 0, summarizePosteriorVia.rawValue, n, &$1) }
+        try warnOfUnreliableMeans(results, rows: data.rowCount, verbose)
+        return results
     }
 
     /// R's `bart_predict_for_test_data()` of a model of a ``quantile``: the predicted quantiles of rows whose response is known, and their errors. Those of the other models are in
-    /// ``summaryValues(test:threads:)``.
+    /// ``summaryValues(test:threads:verbose:)``.
     /// - Parameters:
     ///   - newData: new data
     ///   - newY: the responses, one per row
+    ///   - summarizePosteriorVia: what the predictions are of the posterior draws of the quantile; the errors are those of these predictions
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
-    public func bartPredictForTestData(_ newData: DataTable, _ newY: [Double], threads: Int? = nil, verbose: Bool = false) throws -> QuantileTestPredictions {
+    public func bartPredictForTestData(_ newData: DataTable, _ newY: [Double], summarizePosteriorVia: SummarizePosteriorVia = .mean, threads: Int? = nil,
+                                       verbose: Bool = false) throws -> QuantileTestPredictions {
         guard let quantile else {
             throw BartError.invalidArgument("bartPredictForTestData is for quantile models here: summaryValues(test:) has the errors of the others")
         }
         guard newY.count == newData.rowCount else { throw BartError.invalidArgument("there are \(newY.count) responses and \(newData.rowCount) rows") }
-        let yHat = try predict(newData, threads: threads, verbose: verbose).vector("mean")
+        let yHat = try predict(newData, summarizePosteriorVia: summarizePosteriorVia, threads: threads, verbose: verbose).vector("y_hat")
         var out = [Double](repeating: 0, count: 3)
         try check(bart_quantile_errors(newY + [0], yHat + [0], Int32(newY.count), quantile, &out))
         return QuantileTestPredictions(yHat: yHat, e: zip(newY, yHat).map { $0 - $1 }, errors: QuantileErrors(checkLoss: out[0], pseudoR1: out[1], shareBelow: out[2]))
@@ -219,8 +227,8 @@ public final class ExtendedModel: @unchecked Sendable {
 
     /// R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise at every row, a row per row and a column per draw;
     /// R's `sd_hat` is the mean of a row's draws. Only for a heteroskedastic model.
-    /// This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the
-    /// responses, so it can be far above their variance.
+    /// This is the noise of such a model, whose sigsq is a constant. The summary prints the smallest,
+    /// largest and median posterior mean of it over the training rows.
     /// - Parameters:
     ///   - newData: new data
     ///   - threads: the most threads the engine uses; `nil`: one per processor
@@ -246,7 +254,8 @@ public final class ExtendedModel: @unchecked Sendable {
     /// R's `bart_machine_convergence_diagnostics()` and its `print()`, as of a ``BartModel``, with f(x) of the whole model: the linear part and the random
     /// intercepts are in it, unlike in that of ``trees()``. It is the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y), for
     /// which the value `log_response` is 1. Without the training data f(x) is not checked.
-    /// The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of f(x).
+    /// The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number), as
+    /// the printed line says; look at that of f(x).
     /// - Parameters:
     ///   - training: the data the model was fitted to with all their columns, to check f(x) at training rows; `nil` not to
     ///   - numRows: the number of evenly spaced training rows checked (R's `num_rows`)
@@ -329,9 +338,10 @@ public final class ExtendedModel: @unchecked Sendable {
     /// - Parameters:
     ///   - test: rows that the model was not fitted to and their responses, for the held-out errors, as ``BartModel/summary(classLabels:probRuleClass:test:threads:)``
     ///   - threads: the most threads of the predictions of these rows; `nil`: one per processor
-    public func summary(test: HeldOutData? = nil, threads: Int? = nil) throws -> String {
+    ///   - verbose: whether to print to the standard error R's warning if a few extreme draws rule some of the means of a model of the logarithm of the response, and so the RMSE
+    public func summary(test: HeldOutData? = nil, threads: Int? = nil, verbose: Bool = false) throws -> String {
         let text = try textOf { bart_extended_summary(model, $0, $1) }
-        return try test.map { try heldOut($0, text, threads).text } ?? text
+        return try test.map { try heldOut($0, text, threads, verbose).text } ?? text
     }
 }
 
@@ -344,7 +354,7 @@ extension ExtendedModel: CustomStringConvertible {
     }
 }
 
-/// The result of ``ExtendedModel/bartPredictForTestData(_:_:threads:verbose:)``: the predictions of a quantile for rows with a known response, and R's errors of them.
+/// The result of ``ExtendedModel/bartPredictForTestData(_:_:summarizePosteriorVia:threads:verbose:)``: the predictions of a quantile for rows with a known response, and R's errors of them.
 public struct QuantileTestPredictions: Sendable {
     /// The predicted quantiles (R's `y_hat`).
     public let yHat: [Double]

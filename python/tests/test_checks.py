@@ -185,7 +185,8 @@ def held_out(want, name, model, X, y):
     given = {"new_data": X, "new_y": y[::-1]}
     got = {key: value for key, value in model.summary_values(num_threads=2, **given).items() if key.startswith("held_out")}
     same_values(want, name, got)
-    assert {key: value for key, value in model.summary_values(num_threads=2, **given).items() if key not in got}.keys() == model.summary_values().keys()
+    assert {key: value for key, value in model.summary_values(num_threads=2, **given).items() if key not in got}.keys() == {
+        *model.summary_values(), *(["unreliable_means"] if name == "errors_of_log" else [])}
     text = model.summary(**given)
     assert "held-out error:" not in text and f"held-out statistics (n = {len(y)}" in text and "held-out error:" in model.summary()
     return text

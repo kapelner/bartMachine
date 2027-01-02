@@ -15,6 +15,10 @@ engine is compiled a file per source (`vendor_engine.py`), as two of its sources
 
 Added since the first draft:
 
+- `SummarizePosteriorVia` (`ViaMean`, `ViaMedian` or `ViaMode`), R's `summarize_posterior_via`: whether the prediction of a regression is the mean (the default), the median or the mode of the
+  posterior draws of a row, for `PredictVia`, `BartPredictForTestDataVia` and `KFoldCvVia`, whose errors are then those of these predictions. Use the median for a
+  model of log(y) with heteroskedastic noise, of which a few extreme draws can make the mean far too large: `unreliable_means` of the results counts the rows where they
+  do, and with `Options.Verbose` R's warning says so. The held-out errors of `Summary` and `SummaryValues` have both too.
 - `BartMachineBcf` imputes missing values of the covariates, also of new rows, from the other covariates (`BCFOptions.Impute`, on in `DefaultBCFOptions`), as in R.
 - A covariate of numbers with the name of a column that the model adds (`time`, `treatment`, `propensity`, ...) is called `x_<name>` in the trees, with a warning on the standard error, as in R:
   `FitWarning` of the model returns the text. In `InteractionConstraints` such a name is the covariate; the added column is given by its number.
@@ -30,6 +34,8 @@ Added since the first draft:
   `CheckCausalAssumptions`, `CheckSystematicErrorRegions` and `CheckExtrapolation`, methods of the kinds of model that each is for, with a struct of options each
   (`DefaultCalibrationOptions`, ...). The results have R's tables, print as R prints them (`Text(digits)` for other digits) and have R's figures, which
   `PlotCheckCalibration` and its relatives draw again.
+- The check of the calibration also shows whether the 90% prediction intervals (`CoverageLevel`) hold for small and for large predictions: `CoverageByPrediction`, their coverage in
+  4 groups (`NumGroups`) by the size of the held-out prediction, below the tests in the text and in the plot, and a test, `coverage`, of whether it differs between them.
 - `WrapperOptions.SparseCovariatesOnly` for `BartMachineCausal`, as in R: the sparse prior for the covariates, but not for the treatment and the propensity score, whose small effects it would shrink. For observational studies
   with a numeric response and many covariates of which few matter; off by default.
 - Quantile BART, as in R: the option `Quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear

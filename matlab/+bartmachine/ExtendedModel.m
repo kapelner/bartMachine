@@ -96,6 +96,11 @@ classdef ExtendedModel < bartmachine.CheckedModel
         function r = predict(obj, X, varargin)
             %PREDICT What the model predicts at the rows of X, a struct:
             %     mean, lower, upper   the response, the probability of Classes(2) or the latent mean of an ordinal model, and its credible interval
+            %     y_hat                regression: the prediction, which is the mean, or by 'SummarizePosteriorVia' the 'median' or the 'mode' (the peak of a kernel density)
+            %                          of the posterior draws of the row, as R's summarize_posterior_via. For a model of log(y) whose noise depends on the predictors
+            %                          ('ResponseTransform', 'log' and 'Heteroskedastic', true) use 'median': a few extreme draws can make the mean far too large
+            %     unreliable_means     of a model of log(y) with 'mean': the number of rows whose mean a few extreme draws rule. If there are any, a warning
+            %                          says so, always, as in R; warning('off', 'bartmachine:unreliableMeans') switches it off
             %     prediction_lower, prediction_upper, sd_mean   regression: the interval of a new response, and the posterior mean of the standard deviation
             %                          of the noise; a model of a quantile has none of these: for an interval that contains a new response with probability
             %                          0.9, fit two models, with 'Quantile' 0.05 and 0.95, and take the predictions of both
@@ -103,9 +108,11 @@ classdef ExtendedModel < bartmachine.CheckedModel
             %     draws, sd_draws, class_draws   with 'KeepDraws', true: rows x draws, and for an ordinal model rows x draws x levels
             %   'ConfLevel' is 0.95 by default. 'NumThreads'; 'Verbose', true warns of columns and levels that the training data did not have. A group that
             %   the training data did not have has the intercept 0, and the variance of the intercepts as further noise.
-            call = bartmachine.internal.ownOptions(varargin, struct('ConfLevel', 0.95, 'KeepDraws', false, 'NumThreads', [], 'Verbose', false));
+            call = bartmachine.internal.ownOptions(varargin, struct('ConfLevel', 0.95, 'KeepDraws', false, 'NumThreads', [], ...
+                                                                    'SummarizePosteriorVia', 'mean', 'Verbose', false));
             data = bartmachine.internal.newData(obj.Id, X, [], call.Verbose);
-            r = bartmachine.internal.bartmex('xpredict', obj.Id, data, double(call.ConfLevel), logical(call.KeepDraws), call.NumThreads);
+            r = bartmachine.internal.bartmex('xpredict', obj.Id, data, double(call.ConfLevel), logical(call.KeepDraws), call.NumThreads, char(call.SummarizePosteriorVia));
+            bartmachine.internal.warnOfUnreliableMeans(r, numel(r.mean));
             if isfield(r, 'class_draws'), r.class_draws = reshape(r.class_draws, size(r.class_probs, 1), obj.NumSamples, []); end
             r = classesFromOne(r);
         end
@@ -123,13 +130,13 @@ classdef ExtendedModel < bartmachine.CheckedModel
             %BARTPREDICTFORTESTDATA Of a quantile model: the predictions at the rows of X, whose responses y are known, and their errors (R: bart_predict_for_test_data).
             %   r = BARTPREDICTFORTESTDATA(model, X, y) has r.YHat, the predicted quantiles, r.e = y - r.YHat, r.check_loss, the mean check loss, r.PseudoR1, 1 minus its
             %   ratio to that of the sample quantile of y, and r.share_below, the share of the responses at most their predictions. The errors of the other models
-            %   are those of summaryValues with 'NewData' and 'NewY'. 'NumThreads', 'Verbose' as in predict.
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Verbose', false));
+            %   are those of summaryValues with 'NewData' and 'NewY'. 'NumThreads', 'Verbose' and 'SummarizePosteriorVia' (of the draws of the quantile) as in predict.
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'SummarizePosteriorVia', 'mean', 'Verbose', false));
             if isempty(obj.Quantile)
                 bartmachine.internal.fail('bartPredictForTestData is for quantile models here: summaryValues(model, ''NewData'', X, ''NewY'', y) has the errors of the others');
             end
-            p = obj.predict(X, 'NumThreads', call.NumThreads, 'Verbose', call.Verbose);
-            r = struct('YHat', p.mean);
+            p = obj.predict(X, 'NumThreads', call.NumThreads, 'SummarizePosteriorVia', call.SummarizePosteriorVia, 'Verbose', call.Verbose);
+            r = struct('YHat', p.y_hat);
             r.e = double(y(:)) - r.YHat;
             v = bartmachine.internal.bartmex('quantile_errors', double(y(:)), r.YHat, obj.Quantile);
             r.check_loss = v(1);
@@ -142,11 +149,12 @@ classdef ExtendedModel < bartmachine.CheckedModel
             %   rows x NumSamples, of a model with 'Heteroskedastic', true. R's sd_hat is their mean over the draws, the sd_mean of predict.
             %   'NumThreads', 'Verbose' as in predict.
             %
-            %   This is the noise of such a model. The sigsq of its summary is not: it is
-            %   a constant, the squared range of the responses, so it can be far above
-            %   their variance.
+            %   This is the noise of such a model, whose sigsq is a constant. The summary prints the smallest,
+            %   largest and median posterior mean of it over the training rows.
             if ~obj.Heteroskedastic, bartmachine.internal.fail('This model was not built with ''Heteroskedastic'', true.'); end
-            r = obj.predict(X, 'KeepDraws', true, varargin{:});
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Verbose', false));
+            data = bartmachine.internal.newData(obj.Id, X, [], call.Verbose);
+            r = bartmachine.internal.bartmex('xpredict', obj.Id, data, 0.95, true, call.NumThreads, 'mean');
             draws = r.sd_draws;
         end
 
@@ -156,8 +164,8 @@ classdef ExtendedModel < bartmachine.CheckedModel
             %   bartmachine.BartModel/bartMachineConvergenceDiagnostics. f(x) is that of the whole model, with the linear part and the random intercepts, unlike that of
             %   treeModel: the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y), where Results.log_response is 1.
             %
-            %   The sigsq of a heteroskedastic model is a constant, so it has no R-hat
-            %   (not a number); look at that of f(x).
+            %   The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number), as
+            %   the printed line says; look at that of f(x).
             [columns, count, rows, call] = bartmachine.internal.diagnosticsCall(varargin, []);
             results = bartmachine.internal.bartmex('xconvergence_diagnostics', obj.Id, columns, count, rows, double(call.RhatThreshold), ...
                                                    double(call.GewekeFrac1), double(call.GewekeFrac2), double(call.GewekeZThreshold), call.NumThreads);
@@ -253,7 +261,8 @@ classdef ExtendedModel < bartmachine.CheckedModel
             %SUMMARY R's summary() (and print()) of the model, line for line: a char array. disp(model), and typing the model's name, show it.
             %   With 'NewData' and 'NewY' also the held-out errors, as summary of a bartmachine.BartModel: on the scale of y for a model of log(y); of an ordinal model
             %   the share misclassified and the multiclass Brier score. They are an error for a censored model and for a quantile model,
-            %   whose errors bartPredictForTestData gives.
+            %   whose errors bartPredictForTestData gives. For a model of log(y) the warning bartmachine:unreliableMeans says if a few extreme draws rule some of the
+            %   means, and so the RMSE.
             call = bartmachine.internal.ownOptions(varargin, struct('NewData', [], 'NewY', [], 'NumThreads', []));
             errors = bartmachine.internal.heldOut(obj, call, 'xheld_out', obj.Id, []);
             text = bartmachine.internal.withHeldOut(bartmachine.internal.utf8text(bartmachine.internal.bartmex('xsummary', obj.Id)), errors);
@@ -261,7 +270,7 @@ classdef ExtendedModel < bartmachine.CheckedModel
 
         function s = summaryValues(obj, varargin)
             %SUMMARYVALUES The numbers of summary as a struct with R's names, as summaryValues of a bartmachine.BartModel. An ordinal model has no rhat, and
-            %   its misclassification_error is not rounded.
+            %   its misclassification_error is not rounded. With 'NewData' a model of log(y) also has unreliable_means, as predict, with its warning.
             call = bartmachine.internal.ownOptions(varargin, struct('NewData', [], 'NewY', [], 'NumThreads', []));
             errors = bartmachine.internal.heldOut(obj, call, 'xheld_out', obj.Id, []);
             of = {'pred_type', 'regression', 'rhat_of', 'f(x)'};

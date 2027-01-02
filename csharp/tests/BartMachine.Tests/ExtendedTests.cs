@@ -208,7 +208,16 @@ public class ExtendedTests
         Assert.Empty(loaded.FitResults());
         Assert.Contains("    extra", StudiesTests.Printed(() => fitted.Predict(Extra(), verbose: true)).Error);
         Assert.Equal(("", ""), StudiesTests.Printed(() => fitted.Predict(Extra())));
-        Assert.Equal(("", ""), StudiesTests.Printed(() => fitted.Predict(All(), verbose: true)));
+        var (said, warned) = StudiesTests.Printed(() => fitted.Predict(All(), verbose: true));
+        Assert.Equal("", said);
+        if (name == "of_log_mixed")
+        {
+            Assert.Contains("The predictions of 2 of the 80 rows are posterior means that a few extreme draws rule", warned); // of two rows
+        }
+        else
+        {
+            Assert.Equal("", warned);
+        }
     }
 
     [Fact]
@@ -264,6 +273,14 @@ public class ExtendedTests
             Assert.Equal(File.ReadAllBytes(Path.Combine(Folder, "heteroskedastic.bart")), same.ToBytes());
             Assert.False(same.SummaryValues().Values.ContainsKey("variance_prior_sd"));
             Assert.Equal([0.5], other.SummaryValues().Values.Vector("variance_prior_sd"));
+            NamedArrays values = same.SummaryValues().Values; // the numbers are checked against R's with the summaries
+            Glance glance = same.Glance();
+            Assert.True(double.IsNaN(values.Scalar("sigsq_mean")) && glance.Sigma is null);
+            double[] sds = same.Predict(All()).Vector("sd_mean");
+            Assert.Equal((sds.Min(), sds.Max()), (values.Scalar("noise_sd_min"), values.Scalar("noise_sd_max")));
+            Assert.Equal((values.Scalar("noise_sd_min"), values.Scalar("noise_sd_median"), values.Scalar("noise_sd_max")), (glance.NoiseSdMin, glance.NoiseSdMedian, glance.NoiseSdMax));
+            using ExtendedModel loaded = ExtendedModel.FromBytes(same.ToBytes());
+            Assert.Null(loaded.Glance().NoiseSdMax);
         }
         foreach (double wrong in new[] { 0, 0.001, 11, double.NaN })
         {

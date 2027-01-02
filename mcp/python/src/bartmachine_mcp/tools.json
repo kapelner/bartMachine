@@ -85,7 +85,7 @@
    },
    "heteroskedastic": {
     "type": "boolean",
-    "description": "Regression: the noise variance varies with the predictors (a second forest), so the prediction intervals are wider where the noise is larger. To see whether it helps, compare log_density of cross_validate with and without it."
+    "description": "Regression: the noise variance varies with the predictors (a second forest), so the prediction intervals are wider where the noise is larger. To see whether it helps, compare log_density of cross_validate with and without it. The summary then has the smallest, median and largest standard deviation of the noise over the training rows (noise_sd_min, noise_sd_median, noise_sd_max) in place of sigma_estimate."
    },
    "variance_prior_sd": {
     "type": "number",
@@ -747,6 +747,15 @@
     ],
     "description": "Regression only. Default none."
    },
+   "summarize_posterior_via": {
+    "type": "string",
+    "enum": [
+     "mean",
+     "median",
+     "mode"
+    ],
+    "description": "Regression: what the prediction is of the posterior draws: their mean (default), median or mode. For a model of log(y) with heteroskedastic noise take the median: a few extreme draws can make the mean far too large."
+   },
    "type": {
     "type": "string",
     "enum": [
@@ -1091,7 +1100,7 @@
 },
 {
  "name": "check_calibration",
- "description": "Check whether a model's predictions mean what they say, on rows it did not see (check_calibration). Classification, multiclass and ordinal: whether an event predicted with probability 0.3 happens 30% of the time. Regression, count and hurdle models: whether the prediction intervals of every level contain the share of the responses that they state. Small p_values in tests: not calibrated. Not for quantile, survival and causal models. The first check to make before probabilities or intervals are reported.",
+ "description": "Check whether a model's predictions mean what they say, on rows it did not see (check_calibration). Classification, multiclass and ordinal: whether an event predicted with probability 0.3 happens 30% of the time. Regression, count and hurdle models: whether the prediction intervals of every level contain the share of the responses that they state, and those of 90% also for small and for large predictions. Small p_values in tests: not calibrated. Not for quantile, survival and causal models. The first check to make before probabilities or intervals are reported.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -1542,6 +1551,15 @@
    "log_density": {
     "type": "boolean",
     "description": "Regression: also the mean log predictive density of the left-out responses (log_density; larger is better), which judges the whole predictive distribution, the noise included. The models of the folds then have other seeds."
+   },
+   "summarize_posterior_via": {
+    "type": "string",
+    "enum": [
+     "mean",
+     "median",
+     "mode"
+    ],
+    "description": "Regression: whether a left-out row is predicted by the mean (default), the median or the mode of its posterior draws; the errors are those of these predictions. For response_transform log with heteroskedastic take the median."
    },
    "ordered_levels": {
     "type": "array",

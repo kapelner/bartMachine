@@ -39,7 +39,7 @@ after {helpb bart_machine_causal} and {helpb bart_machine_bcf}, the average effe
 {pstd}
 With {depvar}, the observations of {cmd:if} and {cmd:in} are test data, which the model was not fitted to (this is not checked): the command shows and stores the held-out errors, as R's
 {cmd:summary(model, new_data = , new_y = )}. For a regression they are the root mean squared error and the share of {depvar} within its 95% prediction interval, both on the scale of {depvar} also with
-{cmd:response_transform(log)}; for classes and levels the share misclassified and the Brier score. Observations with a missing {depvar}, or a missing predictor that the model does not take, are left out. A
+{cmd:response_transform(log)}, where a warning says if a few extreme draws rule some of the predicted means, and so the error; for classes and levels the share misclassified and the Brier score. Observations with a missing {depvar}, or a missing predictor that the model does not take, are left out. A
 model with a censored response has none.
 
 
@@ -75,7 +75,10 @@ model with a censored response has none.
 {synopt:{cmd:r(rhat)}}the largest split R-hat of f(x) at 50 observations of the fit (missing for a model from a file){p_end}
 {synopt:{cmd:r(sampling_error)}}the sampling error of the mean prediction there, as a share of the variance of the response (missing with one chain, a censored response or a model from a file){p_end}
 {synopt:{cmd:r(sig_sq_est)}}the estimate of sigma^2 for the prior{p_end}
-{synopt:{cmd:r(sigsq_mean)}}posterior mean of sigma^2; with {cmd:heteroskedastic} not the noise but a constant, the squared range of the response ({cmd:predict} with {cmd:sd} gives the noise of every record){p_end}
+{synopt:{cmd:r(sigsq_mean)}}posterior mean of sigma^2; missing with {cmd:heteroskedastic}, where it is a constant{p_end}
+{synopt:{cmd:r(noise_sd_min)}}with {cmd:heteroskedastic}: the smallest posterior mean of the standard deviation of the noise over the training records ({cmd:predict} with {cmd:sd} gives that of every record); missing for a model from a file{p_end}
+{synopt:{cmd:r(noise_sd_median)}}the median of them{p_end}
+{synopt:{cmd:r(noise_sd_max)}}the largest of them{p_end}
 {synopt:{cmd:r(num_clusters_mean)}}with {cmd:nonparametric_errors}: the average number of clusters of the errors; {cmd:r(sigsq_mean)} is then the mean of their variance{p_end}
 {synopt:{cmd:r(variance_prior_sd)}}after {cmd:heteroskedastic} with another {cmd:variance_prior_sd()} than the default: that value{p_end}
 {synopt:{cmd:r(sigma)}}its square root{p_end}

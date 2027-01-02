@@ -1971,15 +1971,18 @@ Figure probability_calibration(const std::vector<std::string>& point_level, cons
 }
 
 Figure predictive_calibration(const std::vector<double>& density, double density_lower, double density_upper, const std::vector<double>& level,
-                              const std::vector<double>& coverage, const std::vector<double>& lower, const std::vector<double>& upper, double conf_level) {
+                              const std::vector<double>& coverage, const std::vector<double>& lower, const std::vector<double>& upper, const std::vector<double>& from,
+                              const std::vector<double>& to, const std::vector<double>& group_coverage, const std::vector<double>& group_lower,
+                              const std::vector<double>& group_upper, double coverage_level, double conf_level) {
   require(!density.empty(), "the histogram has no bars");
   same_sizes({level.size(), coverage.size(), lower.size(), upper.size()});
+  same_sizes({from.size(), to.size(), group_coverage.size(), group_lower.size(), group_upper.size()});
   const double B = static_cast<double>(density.size());
   std::vector<double> middle;
   for (std::size_t b = 0; b < density.size(); b++) {
     middle.push_back((static_cast<double>(b) + 0.5) / B);
   }
-  Panel left, right;
+  Panel left, right, groups;
   left.title = "Assessment of the Predictive Distribution\nHeld-out responses, with " + percent(conf_level) + "% bands";
   left.x_label = "PIT";
   left.y_label = "Density of the PIT";
@@ -1987,8 +1990,16 @@ Figure predictive_calibration(const std::vector<double>& density, double density
   right.x_label = "Level of the Interval";
   right.y_label = "Share of the responses in the\ncentral interval of each level";
   right.layers = {ribbon(level, lower, upper, BLUE, 0.15), line(level, coverage, BLUE), abline(0, 1, true)};
+  std::vector<double> center;
+  for (std::size_t g = 0; g < from.size(); g++) {
+    center.push_back((from[g] + to[g]) / 2);
+  }
+  groups.x_label = "Prediction";
+  groups.y_label = "Share of the responses in the\n" + percent(coverage_level) + "% prediction interval";
+  groups.layers = {segments(center, group_lower, center, group_upper, BLUE), segments(from, group_coverage, to, group_coverage, BLUE), points(center, group_coverage, BLUE),
+                   abline(coverage_level, 0, true)};
   Figure out;
-  out.panels = {std::move(left), std::move(right)};
+  out.panels = {std::move(left), std::move(right), std::move(groups)};
   return out;
 }
 

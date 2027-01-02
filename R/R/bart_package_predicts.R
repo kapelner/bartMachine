@@ -17,7 +17,9 @@
 #' @param keep_in_memory Whether what this call prepared stays in memory after it: \code{new_data}, its form for the engine (8 bytes per row and predictor), its posterior
 #'   draws if they were computed, and the model's trees ready for the next prediction. The next call on the same data is then faster; see the details. The default is \code{TRUE} up to 10,000 rows and
 #'   \code{FALSE} above, where the data would take much memory. The results are the same either way.
-#' @param ... Parameters that are ignored. \code{prob_rule_class}, \code{verbose} and \code{keep_in_memory} come after \code{...}, so they must be
+#' @param summarize_posterior_via For regression: how the posterior draws of a row's prediction become the one number that is returned: \code{"mean"} (the default), \code{"median"} or
+#'   \code{"mode"}. See the section ``Mean, median or mode''.
+#' @param ... Parameters that are ignored. \code{prob_rule_class}, \code{verbose}, \code{keep_in_memory} and \code{summarize_posterior_via} come after \code{...}, so they must be
 #'   given by their full names (since 1.4.5; other packages' arguments such as \code{prob = TRUE} no longer partially match them).
 #'
 #' @details
@@ -30,8 +32,26 @@
 #' large data and have the memory, \code{predict} with \code{keep_in_memory = TRUE} before the others keeps it until the next prediction on other data.
 #' \code{keep_in_memory = FALSE} also gives back what earlier predictions of the session left in memory.
 #'
+#' @section Mean, median or mode:
+#' The prediction at a row is a summary of its posterior draws of \eqn{E(y | x)} on the scale of \code{y} (with \code{quantile}, of the draws of the quantile; with
+#' \code{response_transform = "log"}, of the draws of \eqn{\exp(f(x) + \sigma^2 / 2)}{exp(f(x) + sigma^2 / 2)}). \code{summarize_posterior_via} chooses it:
+#' \describe{
+#'   \item{\code{"mean"}}{The posterior mean, which has the smallest expected squared error if it exists.}
+#'   \item{\code{"median"}}{The middle draw, or the mean of the two in the middle. A few extreme draws do not move it.}
+#'   \item{\code{"mode"}}{The peak of a Gaussian kernel density of the draws: the highest of 512 points, evenly spaced between the 1st and the 99th percentile, with Silverman's bandwidth
+#'     \eqn{0.9 \min(sd, IQR / 1.34) S^{-1/5}}{0.9 min(sd, IQR / 1.34) S^(-1/5)} for \eqn{S} draws. (If that grid is coarser than half a bandwidth, as a few draws are extremely far away, draws
+#'     at evenly spaced ranks take its place.) It is slower, a fraction of a millisecond to some milliseconds per row, and noisier than the other two.}
+#' }
+#' For most models the three are close. They differ for models of \code{log(y)} with a noise that varies with the predictors (\code{response_transform = "log"} and
+#' \code{heteroskedastic = TRUE}): there the posterior mean of \eqn{\exp(f(x) + \sigma^2(x) / 2)}{exp(f(x) + sigma^2(x) / 2)} does not exist, because the posterior of \eqn{\sigma^2(x)}{sigma^2(x)} has a heavy tail, and the average of
+#' the draws can be larger than every response by many orders of magnitude. For any model of \code{log(y)}, \code{"mean"} therefore gives a warning with the number of rows where a few draws rule the average: those where the effective number of
+#' draws, \eqn{(\sum D)^2 / \sum D^2}{(sum of D)^2 / (sum of D^2)}, is below 10\% of them, or a draw is infinite. Use the median then. Infinite draws: the median is infinite if half of the draws are, and the mode
+#' leaves them out as long as the median is finite.
+#'
+#' Models for classification, with several classes and with an ordinal response, whose predictions are the posterior means of probabilities, take only \code{"mean"}.
+#'
 #' @return
-#' If regression, a numeric vector of \code{y_hat}, the best guess as to the response (with \code{quantile} of \code{\link{bartMachine}}, the posterior mean of that quantile). If classification and \code{type = ``prob''},
+#' If regression, a numeric vector of \code{y_hat}, the best guess as to the response: the posterior mean, or what \code{summarize_posterior_via} says (with \code{quantile} of \code{\link{bartMachine}}, of that quantile). If classification and \code{type = ``prob''},
 #' a numeric vector of \code{p_hat}, the best guess as to the probability of the response class being  the ''positive'' class. If classification and
 #' \code{type = ''class''}, a character vector of the best guess of the response's class labels.
 #' For a multiclass model (a factor response with more than two levels, see \code{\link{bartMachine_multiclass}}), \code{type = ``prob''} gives an
@@ -77,7 +97,8 @@
 #' @export
 #prob_rule_class and verbose come after ... so that they are matched only by their full names: other packages pass
 #arguments of their own through predict(), e.g. vivid's prob = TRUE, which would partially match prob_rule_class
-predict.bartMachine = function(object, new_data, type = "prob", ..., prob_rule_class = NULL, verbose = getOption("bartMachine.verbose", TRUE), keep_in_memory = nrow(new_data) <= 10000){
+predict.bartMachine = function(object, new_data, type = "prob", ..., prob_rule_class = NULL, verbose = getOption("bartMachine.verbose", TRUE), keep_in_memory = nrow(new_data) <= 10000,
+		summarize_posterior_via = "mean"){
   # Validate arguments
   assert_class(object, "bartMachine")
   assert_data_frame(new_data)
@@ -85,10 +106,14 @@ predict.bartMachine = function(object, new_data, type = "prob", ..., prob_rule_c
   assert_number(prob_rule_class, lower = 0, upper = 1, null.ok = TRUE)
   assert_flag(verbose)
   assert_flag(keep_in_memory)
+  assert_choice(summarize_posterior_via, POSTERIOR_SUMMARIES)
 	asked = !missing(keep_in_memory)
 	on.exit(if (!asked) forget_large_prediction_data() else if (keep_in_memory) .bartMachine_pred_cache$asked_for = TRUE else clear_prediction_cache())
 
 	check_model(object, multiclass_ok = TRUE, soft_ok = TRUE)
+	if (!identical(object$pred_type, "regression")){
+		check_summary_of_probabilities(summarize_posterior_via)
+	}
 	if (identical(object$pred_type, "multiclass")){
 		return(predict_multiclass(object, new_data, type))
 	}
@@ -100,7 +125,9 @@ predict.bartMachine = function(object, new_data, type = "prob", ..., prob_rule_c
 	if (object$pred_type == "ordinal"){ #a matrix of class probabilities, or the most probable classes
 		predict_ordinal(object, new_data, type)
 	} else if (object$pred_type == "regression"){	
-		bart_machine_get_posterior_mean(object, new_data, verbose = verbose)$y_hat
+		predicted = summarize_posterior(object, prepare_prediction_data(object, new_data), summarize_posterior_via)
+		warn_of_unreliable_means(predicted$num_unreliable, length(predicted$y_hat))
+		predicted$y_hat
 	} else { ##classification
 	    if (type == "prob"){
 			if (isTRUE(verbose)){
@@ -272,6 +299,48 @@ posterior_mean = function(bart_machine, new_data){
 	}
 }
 
+##what the posterior draws of a regression can be summarized by (summarize_posterior_via)
+POSTERIOR_SUMMARIES = c("mean", "median", "mode")
+
+##private: the predictions of a classification, multiclass or ordinal model are means of probabilities
+check_summary_of_probabilities = function(summarize_posterior_via){
+	if (summarize_posterior_via != "mean"){
+		stop("summarize_posterior_via = \"", summarize_posterior_via, "\" is for regression: the predictions of this model are the posterior means of class probabilities.", call. = FALSE)
+	}
+}
+
+##private: the predictions of a regression at prepared rows, y_hat, and num_unreliable, how many of them are means that a few draws rule (looked for in models of log(y) only, whose
+##draws of E(y | x) have a heavy tail; 0 for others)
+summarize_posterior = function(bart_machine, processed_data, summarize_posterior_via){
+	num_cores = as.integer(bart_machine_num_cores())
+	num_unreliable = 0L
+	by_mean = summarize_posterior_via == "mean"
+	y_hat = if (models_log_response(bart_machine)){
+		summarize_response_mean(bart_machine, processed_data, function(draws, rows){
+			if (by_mean){
+				num_unreliable <<- num_unreliable + bart_unreliable_means_cpp(draws, num_cores)
+				bart_draws_mean_cpp(draws)
+			} else {
+				bart_summarize_draws_cpp(draws, NULL, NULL, summarize_posterior_via, num_cores)
+			}
+		}, c)
+	} else if (by_mean){
+		posterior_mean(bart_machine, processed_data)
+	} else {
+		#NULL if there are too many draws to keep: then the engine evaluates the trees for a few rows at a time, which it cannot for soft splits
+		draws = posterior_draws(bart_machine, processed_data, only_if_cacheable = !is_soft(bart_machine))
+		bart_summarize_draws_cpp(draws, bart_machine$fit$forest, processed_data, summarize_posterior_via, num_cores)
+	}
+	list(y_hat = y_hat, num_unreliable = num_unreliable)
+}
+
+##private: one warning per call of the user's
+warn_of_unreliable_means = function(num_unreliable, num_rows){
+	if (num_unreliable > 0){
+		warning(bart_unreliable_means_warning_cpp(num_unreliable, num_rows), call. = FALSE)
+	}
+}
+
 ##utility function for predicting when test outcomes are known
 #' Predict for Test Data with Known Outcomes
 #'
@@ -282,12 +351,14 @@ posterior_mean = function(bart_machine, new_data){
 #' @param new_y Actual outcomes for test data.
 #' @param prob_rule_class Threshold for classification.
 #' @param verbose If TRUE, prints prediction-related messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).
+#' @param summarize_posterior_via For regression: \code{"mean"} (the default), \code{"median"} or \code{"mode"} of the posterior draws as the prediction, as in \code{\link{predict.bartMachine}}. The
+#'   errors are those of these predictions.
 #' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
 #' For regression models, a list with the following components is returned:
 #' 
-#'   \item{y_hat}{Predictions (as posterior means) for the test observations.}
+#'   \item{y_hat}{Predictions (as posterior means, or what \code{summarize_posterior_via} says) for the test observations.}
 #'   \item{L1_err}{L1 error for predictions.}
 #'   \item{L2_err}{L2 error for predictions.}
 #'   \item{rmse}{RMSE for predictions.}
@@ -332,10 +403,11 @@ posterior_mean = function(bart_machine, new_data){
 #' print(oos_perf$rmse)
 #' }
 #' @export
-bart_predict_for_test_data = function(bart_machine, new_data, new_y, prob_rule_class = NULL, verbose = getOption("bartMachine.verbose", TRUE), ...){
+bart_predict_for_test_data = function(bart_machine, new_data, new_y, prob_rule_class = NULL, verbose = getOption("bartMachine.verbose", TRUE), ..., summarize_posterior_via = "mean"){
   accept_old_names(list(...))
   assert_class(bart_machine, "bartMachine")
   assert_data_frame(new_data)
+  assert_choice(summarize_posterior_via, POSTERIOR_SUMMARIES)
   assert_atomic_vector(new_y)
   assert_number(prob_rule_class, lower = 0, upper = 1, null.ok = TRUE)
   assert_flag(verbose)
@@ -344,12 +416,15 @@ bart_predict_for_test_data = function(bart_machine, new_data, new_y, prob_rule_c
 		stop("new_y must not have missing or infinite values.", call. = FALSE)
 	}
 	check_model(bart_machine, multiclass_ok = TRUE, soft_ok = TRUE)
+	if (!identical(bart_machine$pred_type, "regression")){
+		check_summary_of_probabilities(summarize_posterior_via)
+	}
 	if (identical(bart_machine$pred_type, "multiclass")){
 		return(predict_for_test_data_multiclass(bart_machine, new_data, new_y))
 	}
 	
 	if (bart_machine$pred_type == "regression"){ #regression list
-	  ytest_hat = predict(bart_machine, new_data, verbose = verbose)
+	  ytest_hat = predict(bart_machine, new_data, verbose = verbose, summarize_posterior_via = summarize_posterior_via)
 		if (!is.null(model_quantile(bart_machine))){
 			errors = bart_quantile_errors_cpp(as.numeric(new_y), ytest_hat, model_quantile(bart_machine))
 			return(c(list(y_hat = ytest_hat), errors, list(e = new_y - ytest_hat)))

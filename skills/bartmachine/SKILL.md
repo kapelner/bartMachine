@@ -69,10 +69,12 @@ The names and calls are R's; where another language differs, the rule says so.
 12. **Noise that varies** (2.3.0): fit `heteroskedastic = TRUE` whenever prediction intervals matter: its intervals follow the noise, and it costs little where the noise is
     constant. With constant noise assumed, intervals can be right on average and too wide for small, too narrow for large predictions. `check_assumption_homoskedasticity(fit)` tests a plain
     model three ways (Breusch-Pagan: variance linear in the predictors; White: variance that follows the mean; a BART permutation test: any dependence, also on a predictor not in
-    the mean); `check_assumption_error_normality(fit)` checks normal noise. Of a heteroskedastic model, `bart_machine_get_sd_posterior()` gives the noise per row; the "avg sigsq" of
-    its summary is a constant, the squared range of `y`, and no sign of a bad fit. `investigate_var_importance()`, `var_selection_by_permute()`, `cov_importance_test()` and
+    the mean); `check_assumption_error_normality(fit)` checks normal noise. Of a heteroskedastic model, `bart_machine_get_sd_posterior()` gives the noise per row, and `summary()` its
+    range and median over the training rows (`noise_sd_min`, `noise_sd_median`, `noise_sd_max` of its list; before 2.4.0 it printed an "avg sigsq" that is a constant). `investigate_var_importance()`, `var_selection_by_permute()`, `cov_importance_test()` and
     `pd_plot()` refuse it: use a plain model of the same data for them. For a positive, right-skewed `y` also try `response_transform = "log"`, which models `log(y)` and predicts on the scale of `y`: it wins
     when effects are multiplicative and loses when they are additive, which the tests cannot tell, so compare by `k_fold_cv(...)$rmse` (on the scale of `y` for both).
+    With both options at once pass `summarize_posterior_via = "median"` (2.4.0) to `predict()`, `bart_predict_for_test_data()` and `k_fold_cv()`: the posterior mean of that model does not
+    exist, and a few extreme draws can make the average of the draws absurdly large. A warning of `predict()` about extreme draws means the same.
     If the noise is alike everywhere but not normal (skewed, several modes, heavy tails), `nonparametric_errors = TRUE` estimates its distribution, for prediction intervals of
     that shape; `get_error_density(fit)` shows it.
 13. **Independent rows** (2.3.0): BART assumes independent noise. If rows have an order (time), groups (repeated measures, students of
@@ -84,7 +86,7 @@ The names and calls are R's; where another language differs, the rule says so.
     interval that contains a new `y` with probability 0.9, fit `quantile = 0.05` and `quantile = 0.95`, and check the
     coverage on held-out rows: with few rows (some hundreds) it can be well below.
 15. **Check the model before you report its numbers** (2.4.0), by rows it did not see (out-of-fold by default, or `new_data`): `check_calibration(fit)` before probabilities or
-    prediction intervals (an average over the rows: also compute the coverage by quarters of the predictions, on held-out rows), `check_systematic_error_regions(fit)` for where it predicts too low or too high, `check_extrapolation(fit, new_data)` before predicting rows that may be
+    prediction intervals (its test `coverage` and the table below the tests say whether the 90% intervals hold for small and for large predictions too; the other tests are averages over the rows), `check_systematic_error_regions(fit)` for where it predicts too low or too high, `check_extrapolation(fit, new_data)` before predicting rows that may be
     unlike the training data, `check_posterior_predictive(fit)` for whether the kind of model suits the response (the zeros and the spread of counts), `log_predictive_density()` to
     choose between models of the same response, `check_survival_predictions()` for survival models and `check_causal_assumptions()` before an effect is reported. Each refits the
     model 5 times, but the extrapolation and posterior predictive checks. Report what a check finds, also when it is against the model: with many rows a small p-value can be a deviation too small

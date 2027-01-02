@@ -209,6 +209,7 @@ $check(min($h['prob_zero']) >= 0 && max($h['prob_zero']) <= 1);
 ## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
 `pdPlot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `interactionInvestigator` don't take these options either: use models without them there.
+The printed summary of a model of varying noise gives the range and the median of the noise's standard deviation over the training rows.
 Whether the noise varies: compare both models by `heteroskedasticCvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
 Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
 
@@ -260,8 +261,8 @@ $check($c['mean'][0] <= $c['pi_upper'][0]);
 
 Before probabilities, intervals or effects are reported. R's checks of fitted models, of any kind of model; they predict out of fold, or new data (`newData:`, `newY:`, with `null` for the training data):
 
-A passed `checkCalibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
-coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic: true`, recipe 12).
+The tests of `checkCalibration` but `coverage` are averages over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. The test
+`coverage` and the table below the tests show the share of `y` in the 90% intervals by quarter of the prediction. If it is uneven, compare with a model of noise that varies (`heteroskedastic: true`, recipe 12).
 
 ```php
 $calibration = $chains->checkCalibration($train, kFolds: 3, seed: 1, numThreads: 2);    // small p-values speak against the predictive distributions
@@ -272,12 +273,6 @@ foreach ($chains->checkPosteriorPredictive($train, ['variance', 'largest' => $la
 }
 $regions = $chains->checkSystematicErrorRegions($train, kFolds: 3, seed: 1, numThreads: 2);
 echo $regions;                                                                          // where the predictions are too low or too high
-$lowestFirst = array_map(static fn (float $v, float $error): float => $v - $error, $yTrain, $regions->errors);   // the predictions of the folds (the same seed: the same folds)
-asort($lowestFirst);
-foreach (array_chunk(array_keys($lowestFirst), 38) as $quarter) {                        // the share of y inside its 90% interval, by quarter of the prediction, from the lowest
-    printf('%.2f ', count(array_filter($quarter, static fn (int $i): bool => abs($calibration->pit[$i] - 0.5) <= 0.45)) / count($quarter));
-}
-echo "\n";
 $unlike = array_filter($chains->checkExtrapolation($train, $test)->table, fn (array $row): bool => $row['flagged'] === true);    // new rows unlike the training data
 echo count($unlike), ' ', $chains->logPredictiveDensity(null, $test, $yTest)->table[0]['mean'], "\n";
 echo $survival->checkSurvivalPredictions($x, kFolds: 3, seed: 1, numThreads: 2);            // concordance, Brier score, observed and expected events by group of risk
@@ -335,7 +330,8 @@ $check(min($ofPrice['mean']) > 0 && min($ofPrice['prediction_lower']) > 0);
 foreach ([$ofLog, $options] as $o) {                                             // both errors are on the scale of price
     echo $o->responseTransform->name, ': ', Bart::kFoldCv($x, $price, $o, [], kFolds: 3, numThreads: 2)->rmse[0], "\n";
 }
-// avoid it together with heteroskedastic: true: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+$priceMedian = $logModel->predict($test, numThreads: 2, summarizePosteriorVia: 'median')['y_hat'];
+// with heteroskedastic: true as well always take the median of the draws, also in kFoldCv and bartPredictForTestData: a few extreme draws can make the mean far too large
 ```
 
 ## 19. Interactions, constraints on them, and whether a linear model is enough

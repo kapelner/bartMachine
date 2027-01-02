@@ -65,7 +65,8 @@ module BartMachine
     # R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically 1.3 to
     # 1.8 in regressions on real data and 1.15 in binary classification. No value separates good fits from bad ones.
     # Worry if the predictions, or their error out of sample, change from seed to seed; then use more chains or draws.
-    # The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of f(x).
+    # The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number), as
+    # the printed line says; look at that of f(x).
     # @param x the training data, needed to check f(x), or the probabilities of the classes, at its rows (a model does not
     #   keep them); without them that is not checked
     # @param num_rows [Integer, nil] so many evenly spaced rows of x to check (R's default 50, and 0 without x)
@@ -240,8 +241,12 @@ module BartMachine
     attr_reader :core
 
     # @param verbose [Boolean] warn as R does (`warn`) of features of x that the training data did not have, which are ignored
+    # @param summarize_posterior_via [String, Symbol] of a regression: "mean", "median" or "mode", the peak of a kernel density, of the posterior draws of a row, as in R
     # @return [Array<Float>] the posterior mean at each row: of the response or, for classification, of the probability of the last of {#classes}
-    def predict(x, num_threads: nil, verbose: false) = @core.predict(*table(x, verbose), BartMachine.threads(num_threads)).unpack("d*")
+    def predict(x, summarize_posterior_via: "mean", num_threads: nil, verbose: false)
+      via = BartMachine.summary_code(summarize_posterior_via)
+      @core.predict(*table(x, verbose), BartMachine.threads(num_threads), via).unpack("d*")
+    end
 
     # @return [Array] the label of each row: the last of {#classes} where its probability is above prob_rule_class
     def predict_class(x, prob_rule_class: 0.5, num_threads: nil, verbose: false)
@@ -291,12 +296,13 @@ module BartMachine
     # R's `bart_predict_for_test_data()`: the predictions at the rows of new_data, and their errors for the responses new_y.
     # @param new_y [Array] numbers for a regression, else labels among {#classes}
     # @param prob_rule_class [Float] as for {#predict_class}
+    # @param summarize_posterior_via [String, Symbol] as for {#predict}; the errors are those of these predictions
     # @return [Hash{String => Object}] regression: "y_hat", "e" (the errors new_y - y_hat) and what {BartMachine.regression_errors} gives; classification:
     #   "y_hat" (the predicted labels), "p_hat" (the probabilities of the last of {#classes}) and what {BartMachine.classification_errors} gives, with that class first
-    def bart_predict_for_test_data(new_data, new_y, prob_rule_class: 0.5, num_threads: nil, verbose: false)
+    def bart_predict_for_test_data(new_data, new_y, prob_rule_class: 0.5, summarize_posterior_via: "mean", num_threads: nil, verbose: false)
       new_y = new_y.to_a
       unless classification?
-        y_hat = predict(new_data, num_threads: num_threads, verbose: verbose)
+        y_hat = predict(new_data, summarize_posterior_via: summarize_posterior_via, num_threads: num_threads, verbose: verbose)
         errors = BartMachine.regression_errors(new_y, y_hat)
         return { "y_hat" => y_hat, "e" => new_y.zip(y_hat).map { |v, fitted| v - fitted }, **errors }
       end
@@ -305,7 +311,7 @@ module BartMachine
       unknown = new_y.uniq - classes
       raise ArgumentError, "new_y has levels the model was not trained on: #{unknown.join(", ")}" unless unknown.empty?
 
-      p_hat = predict(new_data, num_threads: num_threads, verbose: verbose)
+      p_hat = predict(new_data, summarize_posterior_via: summarize_posterior_via, num_threads: num_threads, verbose: verbose)
       errors = BartMachine.classification_errors(new_y.map { |v| v == classes[1] }, p_hat, prob_rule_class: prob_rule_class)
       { "y_hat" => p_hat.map { |p| classes[p > prob_rule_class ? 1 : 0] }, "p_hat" => p_hat, **errors }
     end
@@ -362,7 +368,9 @@ module BartMachine
     # The numbers of {#summary}, unrounded, by R's names (the list that R's summary() returns): "version", "pred_type", "rhat_of" (what "rhat" is of: "f(x)",
     # the largest over 50 training rows; "rhat" is NaN for a loaded model), "n", "p" (the features), "num_trees", "num_burn_in", "num_samples", "num_chains", "num_cores", "thin", "time_to_build" (seconds),
     # "use_missing_data", "rhat", "sampling_error" (that of the mean prediction, as a share of the variance of the response;
-    # NaN with one chain, a censored response or a loaded model) and, if it was sampled, "k" (mean and 95% interval); regression: "sig_sq_est", "sigsq_mean", "L1_err", "L2_err", "rmse",
+    # NaN with one chain, a censored response or a loaded model) and, if it was sampled, "k" (mean and 95% interval); regression: "sig_sq_est", "sigsq_mean"
+    # (of a heteroskedastic model NaN, and then "noise_sd_min", "noise_sd_median", "noise_sd_max":
+    # the smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows), "L1_err", "L2_err", "rmse",
     # "PseudoRsq", "normality_p_val", "zero_mean_p_val"; classification: "confusion_matrix" (a row per actual class, the class whose probability is
     # predicted first, the shares of errors in the margins) and "misclassification_error". What a loaded model does not know is NaN or not there, as in R.
     # With new_data and new_y also "held_out_n" and "held_out_rmse", "held_out_coverage" or "held_out_misclassification_error", "held_out_brier_score".

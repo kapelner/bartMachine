@@ -194,6 +194,7 @@ assert(all(h.prob_zero >= 0 & h.prob_zero <= 1))
 R's `linear_covariates`, `random_intercepts`, `censored` / `y_upper` and `heteroskedastic` of `bartMachine()`, which can be combined, and its ordered factors:
 
 `pdPlot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `interactionInvestigator` don't take these options either: use models without them there.
+The printed summary of a model of varying noise gives the range and the median of the noise's standard deviation over the training rows.
 Whether the noise varies: compare both models by `HeteroskedasticCvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
 Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
 
@@ -243,8 +244,8 @@ assert(all(c.pi_lower <= c.mean & c.mean <= c.pi_upper))
 
 R's checks of 2.4.0. `X` is the training data, which a model does not keep; with `'NewData'` and `'NewY'` it is not needed.
 
-A passed `checkCalibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
-coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`'Heteroskedastic', true`, recipe 12).
+The tests of `checkCalibration` but `coverage` are averages over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. The test
+`coverage` and the table below the tests show the share of `y` in the 90% intervals by quarter of the prediction. If it is uneven, compare with a model of noise that varies (`'Heteroskedastic', true`, recipe 12).
 
 ```matlab
 model = bartmachine.bartMachine(Xtr, y(train), 'Seed', 1, 'NumTrees', 50);
@@ -256,10 +257,6 @@ simulated = checkPosteriorPredictive(model, Xtr, 'Statistics', struct('top', 'ma
 assert(isequal(simulated.Table.statistic, {'top'; 'range'}))
 regions = checkSystematicErrorRegions(model, Xtr, 'Seed', 1, 'Plot', false);
 disp(regions)                                                                % where the model errs in one direction
-[~, lowestFirst] = sort(y(train) - regions.Errors(:));                       % by the predictions of the folds, which are those of the calibration (the same seed)
-inside = abs(calibration.Pit(lowestFirst) - 0.5) <= 0.45;                    % the share of y inside its 90% interval, by quarter of the prediction, from the lowest:
-ends = round((0:4) * numel(inside) / 4);
-for q = 1:4, fprintf('%.2f ', mean(inside(ends(q) + 1:ends(q + 1)))); end, fprintf('\n');
 new = checkExtrapolation(model, Xtr, Xte, 'Plot', false);                    % new rows unlike the training data
 assert(numel(new.Table.flagged) == numel(test))
 disp(checkCausalAssumptions(causal, X, 'Seed', 1, 'Plot', false))            % overlap, balance, sensitivity
@@ -314,7 +311,8 @@ for transform = {'log', 'none'}                                               % 
     cv = bartmachine.kFoldCv(X, price, [], 'KFolds', 3, 'ResponseTransform', transform{1}, 'Seed', 1, 'NumTrees', 50);
     fprintf('%s: %.2f\n', transform{1}, cv.rmse);
 end
-% avoid it together with 'Heteroskedastic', true: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+r = predict(ofLog, Xte, 'SummarizePosteriorVia', 'median');   % in r.y_hat
+% with 'Heteroskedastic', true as well always take the median of the draws, also in kFoldCv and bartPredictForTestData: a few extreme draws can make the mean far too large
 ```
 
 ## 19. Interactions, constraints on them, and whether a linear model is enough

@@ -122,6 +122,11 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     Not behind `verbose`, always: `bart_wrapper_fit_warning()` and `bart_bcf_fit_warning()` after every fit of a causal, survival, competing risks or recurrent events model or a causal forest (in the
     background: when the model is there), not after loading. A covariate with the name of a column that the model adds is renamed in the trees by the engine; a binding does not check names itself,
     and matches new data by the name that the user gave. In interaction constraints that name is the covariate; the added column is then given by its number.
+
+    Nor, in Python, Julia, MATLAB and Stata, whose users work interactively as R's do: `bart_unreliable_means_warning()` after `predict`, `k_fold_cv`, a summary with new data
+    and the plot of y against its fit (if it takes the model) of a model of log(y) with the mean (item 14; `bart_predict_for_test_data` does not take these models there), by the language's own warning, once per call. It is an exception because such a mean can be wrong by many orders of magnitude. The other languages
+    give the text with `verbose`, and always the count, `unreliable_means`, in what `predict` and the list of a summary with new data return. In-sample statistics, the checks with new data and
+    `rmse_by_num_trees` are on the scale of log(y): no warning.
 12. Cross-validation as in R, by `bart_k_fold_cv()` and `bart_fit_cv()`, not by `bart_cross_validate()`:
     - `k_fold_cv` gives for every point of the grid the out-of-fold predictions and R's errors under R's names in the
       language's casing (L1, L2, rmse, pseudo R^2; or the confusion matrix with the language's labels, the misclassification error, Brier score and log
@@ -152,6 +157,11 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     The common option `response_transform` ("none" or "log") makes a model of log(y) of this kind too, alone or with the other parts but censoring. Its predictions, their draws and intervals are on
     the scale of y and all else on that of log(y); an accessor says so (`bart_extended_is_log_response()`). `k_fold_cv` takes the option, and `bart_machine_cv` gives such a model
     (`bart_fit_extended_cv()`), by a function of its own (`bart_machine_extended_cv`) where the type of the model must be known when the program is compiled. Whatever else takes the options refuses it.
+    **What the prediction is of the posterior draws**: `summarize_posterior_via` of `predict`, `bart_predict_for_test_data` and `k_fold_cv`, in every language: `mean` (the default), `median` or `mode`, for a regression of any kind
+    (of a quantile, of the draws of the quantile; of a model of log(y), of those of E(y | x) on the scale of y). Classification, multiclass and ordinal models refuse the other two. The engine computes them: `bart_predict_via()`, `bart_extended_predict_via()`,
+    whose `y_hat` is the prediction while `mean` stays the mean, and `bart_k_fold_cv_via()`, whose errors are those of the predictions; a binding only passes the name on. Java, Go and Rust have overloads or functions that end in `via` for it. For a model of log(y)
+    with the mean the results have `unreliable_means`, the number of rows whose mean a few extreme draws rule (R counts the same and always warns), also those of `bart_extended_held_out_errors()`; the text of `bart_unreliable_means_warning()` is a
+    warning, once per call: always in Python, Julia, MATLAB and Stata, with `verbose` in the other languages, whose `k_fold_cv` takes `verbose` for this alone (item 11). A test of a binding compares with `reference/posterior_summary/`.
     The common option `quantile` (a probability strictly between 0 and 1; NaN in C: none) makes a regression of that quantile of y, alone or with a linear part and random intercepts; the other
     parts, `response_transform = "log"` and `num_warm_start` are refused, with R's words. The default of `k` is then 5 instead of 2, and a `k` that the user gives always wins, also a `k` of 2:
     the engine cannot tell, so a binding must keep apart "not given" and "2" (`k` NaN in `bart_options`, which is its default; `bart::default_k()` in C++). The predictions, their draws and
@@ -219,7 +229,7 @@ argument itself but what it needs for the conversion, and computes nothing.
 
 | R | C | arguments besides the model, with R's defaults |
 |---|---|---|
-| `check_calibration` | `bart_check_calibration` | `new_data`, `new_y`, `new_exposure`, `new_y_upper`, `k_folds` 5, `folds_vec`, `num_bins` 10, `conf_level` 0.95, `seed`, `plot` true, `verbose` false |
+| `check_calibration` | `bart_check_calibration` | `new_data`, `new_y`, `new_exposure`, `new_y_upper`, `k_folds` 5, `folds_vec`, `num_bins` 10, `num_groups` 4, `coverage_level` 0.9, `conf_level` 0.95, `seed`, `plot` true, `verbose` false |
 | `log_predictive_density` | `bart_log_predictive_density` | `new_data`, `new_y`, `new_exposure`, `new_y_upper`, `k_folds` 5, `folds_vec`, `seed`, `verbose` false |
 | `check_posterior_predictive` | `bart_check_posterior_predictive`, `bart_finish_posterior_predictive` | `statistics`, `predictions` "in_sample" (or "out_of_fold"), `k_folds` 5, `folds_vec`, `num_draws` 1000, `conf_level` 0.95, `seed`, `plot` true, `verbose` false |
 | `check_survival_predictions` | `bart_check_survival_predictions` | `new_data`, `new_time`, `new_event`, `times`, `num_groups` 3, `log_scale` true, `k_folds` 5, `folds_vec`, `conf_level` 0.95, `seed`, `plot` true, `verbose` false |
@@ -237,6 +247,7 @@ Fill the struct with `bart_check_options_default()` and set only what the user g
 - `new_y`: numbers; of a classification 1 for the class whose probability is predicted, else 0; of an ordinal or multiclass model the level's number from 0. Codes come from the labels, as for the held-out errors
   of `summary`; a label that the model does not have is the language's error, `new_y has levels the model was not trained on: <labels>.`
 - `propensity` = "model" is `model_propensity` 1; scores go into `propensity`. `estimand` is 0, 1, 2 and `predictions` = "out_of_fold" is `out_of_fold` 1; another text is the language's error.
+- `num_groups` is 3 for `check_survival_predictions` and 4 for `check_calibration`; -1 in C, not given, is the one of the function.
 - `k_folds` may be infinite (leave-one-out). `folds_vec` is of any numbers, one per training row, and `seed` not given leaves `has_seed` 0.
 - `verbose` prints progress: a language gives its progress function, if it has one, or accepts and ignores it.
 - `search_in` is any table with a row per record; its columns need not be the model's.
@@ -248,7 +259,7 @@ language calls a data frame (or a record of arrays), and keep the rest as vector
 | Function | Tables | Besides |
 |---|---|---|
 | `check_calibration`, classes | `table`: `level`, `test`, `statistic`, `df`, `p_value`, `n`; `bins`: `level`, `predicted`, `observed`, `lower`, `upper`, `n` | `calibration_error` (one per `shown_levels`), `p_hat` (records x `levels`) |
-| `check_calibration`, others | `table`: as above without `level`; `histogram`: `from`, `to`, `density`, `lower`, `upper`; `coverage`: `level`, `coverage`, `lower`, `upper` (99 rows) | `pit` (records) |
+| `check_calibration`, others | `table`: as above without `level`; `histogram`: `from`, `to`, `density`, `lower`, `upper`; `coverage`: `level`, `coverage`, `lower`, `upper` (99 rows); `coverage_by_prediction`: `from`, `to`, `n`, `coverage`, `lower`, `upper` (`num_groups` rows, fewer where predictions are equal) | `pit` (records), `coverage_level` |
 | `log_predictive_density` | `table`: `log_density`, `se`, `mean`, `n` (one row) | `pointwise` (records) |
 | `check_posterior_predictive` | `table`: `statistic`, `observed`, `mean`, `lower`, `upper`, `p_value`, `num_draws` | `replicated` (sets x statistics) |
 | `check_survival_predictions` | `summary`: `measure`, `estimate`, `lower`, `upper`; `risk_groups`: `group`, `n`, `observed`, `expected`, `statistic`, `p_value`; `brier`: `time`, `brier`, `brier_km`, `scaled_brier`; `curves`: `group`, `time`, `predicted`, `observed`, `lower`, `upper`, `at_risk` | `survival` (subjects x times), `title` |

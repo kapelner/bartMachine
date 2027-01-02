@@ -76,8 +76,10 @@ class ExtendedModel {
   //   lower, upper (n)          the central credible interval of it
   //   regression, but of a quantile: prediction_lower, prediction_upper (n), the interval of a new response; sd_mean (n), the posterior mean of the noise's standard deviation
   //   ordinal: class_probs (n x K), and class (n), the most probable level from 0 (the first of ties)
+  //   regression: y_hat (n), the prediction: the mean or, by via, the median or the mode of the draws of what the mean is of (classification and ordinal: an error). Of a model
+  //   of log(y) with the mean also unreliable_means (1), the number of rows whose mean a few extreme draws rule: see unreliable_means_warning()
   // and with keep_draws: draws (n x num_samples), sd_draws (regression, the same shape), class_draws (ordinal, n x (num_samples K), level after level)
-  Results predict(const Table& data, double conf_level, bool keep_draws, int num_threads) const;
+  Results predict(const Table& data, double conf_level, bool keep_draws, int num_threads, SummarizePosteriorVia via = SummarizePosteriorVia::mean) const;
   // Regression, but of a quantile, without censoring or nonparametric errors: the log predictive densities of the responses y at the rows of data, on the scale of y
   std::vector<double> log_density(const Table& data, const double* y, int num_threads) const;
   // R's bart_machine_convergence_diagnostics() of the model: BartModel::convergence_diagnostics() with f(x) of the whole model, the linear part and the
@@ -107,7 +109,8 @@ class ExtendedModel {
   std::string summary(const std::string& version) const;
   Results summary_values() const;  // the numbers of the list that R's summary() returns, as BartModel::summary_values(); ordinal: misclassification_error
   // As BartModel::held_out_errors(), with the prob_rule of the model, on the scale of y for a model of log(y); ordinal: y holds the levels from 0, and the
-  // Brier score is the multiclass one. An error for a censored response and for a quantile model, whose errors are quantile_error_values().
+  // Brier score is the multiclass one. Of a model of log(y) also unreliable_means (1), as predict() gives it. An error for a censored response and for a quantile model, whose errors
+  // are quantile_error_values().
   Results held_out_errors(const Table& data, const double* y, int num_threads) const;
   std::string new_data_warning(const Table& data) const;
   // In the program that built the model (else empty): in_sample_mean (n) and, ordinal, class_probs (n x K), class (n), misclassification_error;
@@ -149,7 +152,7 @@ RegressionCvModel fit_regression_cv(const Table& data, const double* y, const Ex
                                     const ShareDone& progress = nullptr);
 // k_fold_cv() of a regression that may have a variance forest (options.heteroskedastic), on which nu and q have no effect
 Results regression_k_fold_cv(const Table& data, const double* y, const ExtendedFitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
-                             CvLoss loss, int num_threads, const ShareDone& progress = nullptr);
+                             CvLoss loss, int num_threads, const ShareDone& progress = nullptr, SummarizePosteriorVia via = SummarizePosteriorVia::mean);
 
 // ---- What R's functions do with many ordinal models of the same data. data, level, options: as for ExtendedModel::fit_ordinal() (options may have a linear part and
 // random intercepts). The loss is the ranked probability score unless said otherwise: the sum over the cutpoints of the Brier scores of P(y <= level k).

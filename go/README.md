@@ -159,9 +159,9 @@ use, err := model.Tidy(bartmachine.CountSplits)                                 
 R's `check_calibration()`, `log_predictive_density()`, `check_posterior_predictive()`, `check_survival_predictions()`, `check_causal_assumptions()`,
 `check_systematic_error_regions()` and `check_extrapolation()`, methods of the kinds of model that each is for. Printed, a result is what R prints; `Figure` (or `Figures`) is R's plot.
 
-A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
-ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
-predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+The tests but `coverage` are averages over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass them. `coverage` and the table `CoverageByPrediction` look at groups of records by the size of the prediction. If the 90% intervals do
+not hold in each, fit a heteroskedastic model, whose intervals follow the noise.
 
 ```go
 calibration, err := model.CheckCalibration(ctx, x, nil)                        // by cross-validation; or NewData and NewY in the options

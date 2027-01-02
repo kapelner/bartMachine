@@ -47,11 +47,15 @@ BART_OPTIONS = ("num_trees", "num_burn_in", "num_samples", "num_chains", "seed",
 LOG_SCALE = "log(y): these numbers are about the model of log(y), so they do not compare with those of a model of y; predict and cross_validate are on the scale of y"
 NO_PREDICTION_INTERVALS = ("intervals: a quantile model has no prediction intervals; for an interval that contains a new y with probability 0.9, fit two models, "
                            "with quantile 0.05 and 0.95, and take their predictions")
+UNRELIABLE_MEANS = ("the predictions of {} rows are posterior means that a few extreme draws rule, so they can be far too large: use "
+                    "summarize_posterior_via median")
 ORDINAL_DEPENDENCE = "average_prediction is the average probability of the level; in latent it is the average latent mean, whose larger values mean higher levels"
 CALIBRATED_CLASSES = ("bins has groups of rows with similar probabilities: observed is the share with the level, with its interval; calibration_error is the mean distance of "
                       "observed from predicted. location: is the level as frequent as predicted; spread: positive for probabilities too close to 0 and 1, negative for too cautious ones")
 CALIBRATED_INTERVALS = ("coverage: the share of the responses in the central prediction interval of each level, with its interval. location: positive for responses above their "
-                        "predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: all together")
+                        "predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: these and skewness together. coverage_by_prediction and the test "
+                        "coverage: the share in the 90% intervals, in groups by the size of the prediction; a small p_value: they do not hold for small or for large predictions, "
+                        "and heteroskedastic may help")
 DENSITIES = ("log_density is a sum over the rows; compare it only between models of the same rows and response, with the same seed and k_folds. A difference within about 2 of its "
              "difference_se of 0 decides nothing")
 SHOWN_LEVELS = (0.5, 0.8, 0.9, 0.95)  # of the coverage of the prediction intervals in an answer
@@ -128,6 +132,15 @@ class Drawn:
 def with_plot(a: Arguments, answer: Any, figure: Callable[[], bm.Figure | Stacked], width: int = 800, height: int = 600) -> Any:
     """The answer, and the figure if the call asks for it: not by default, since an image costs the client far more than the numbers"""
     return Drawn(answer, figure().png(width, height)) if a.get("plot") else answer
+
+
+def counting_unreliable_means(make: Callable[[], Any]) -> tuple[Any, list[str]]:
+    """What a function of the package returns, and its warning about unreliable means, if it gave it, in the words of this server"""
+    with python_warnings.catch_warnings(record=True) as caught:
+        python_warnings.simplefilter("always")
+        result = make()
+    found = [re.match(r"The predictions of (\d+) of the \d+ rows are posterior means", str(w.message)) for w in caught]
+    return result, [UNRELIABLE_MEANS.format(m[1]) for m in found if m]
 
 
 def undrawn(make: Callable[[], Any]) -> Any:
@@ -412,7 +425,10 @@ class Session:
                     s = with_scale(f, {**s, "response_transform": "log"})
                 if f.quantile is None:
                     s["training_rmse"], s["training_pseudo_r2"] = f.fit_errors.get("rmse"), f.fit_errors.get("PseudoRsq")
-                    s["sigma_estimate"] = math.sqrt(float(np.mean(f.trees.get_sigsqs())))
+                    if f.extended and m.heteroskedastic:  # its sigma is a constant; a loaded model does not know the noise of its training rows
+                        s |= {name: value for name, value in m.summary_values().items() if name.startswith("noise_sd_") and not math.isnan(value)}
+                    else:
+                        s["sigma_estimate"] = math.sqrt(float(np.mean(f.trees.get_sigsqs())))
                 else:  # no sigma: that of the model is not the noise's
                     s |= {"quantile": f.quantile, "k": m.summary_values().get("prior_k"), "training_check_loss": f.fit_errors.get("check_loss"),
                           "training_pseudo_r1": f.fit_errors.get("PseudoR1"), "training_share_below": f.fit_errors.get("share_below")}
@@ -776,11 +792,11 @@ class Session:
         table = self._frame(a)
         X, warnings = new_predictors(m.columns, table)
         extra: dict[str, Any] = {"warnings": warnings} if warnings else {}
-        kinds_of = {"intervals": ("regression",), "type": ("classification", "multiclass", "ordinal"), "propensity_column": ("causal", "bcf"),
+        kinds_of = {"intervals": ("regression",), "summarize_posterior_via": ("regression",), "type": ("classification", "multiclass", "ordinal"), "propensity_column": ("causal", "bcf"),
                     "rmst_horizon": ("survival", "competing_risks", *(("regression",) if "times" in a else ())),
                      "end_time": ("recurrent",), "event_times": ("recurrent",), "event_times_column": ("recurrent",), "exposure_column": ("count",)}
         for name, kinds in kinds_of.items():
-            if name in a and f.kind not in kinds and a[name] != "none":
+            if name in a and f.kind not in kinds and a[name] not in ("none", "mean"):
                 raise ToolError(f"{name} is for {' or '.join(kinds)} models; this one is {f.kind}")
         if "times" in a:
             if not (f.extended and m.censored):
@@ -792,10 +808,13 @@ class Session:
         if "log_scale" in a:
             raise ToolError("log_scale is for the survival curves of a censored regression: give times too")
         rows: Rows
+        via = a.get("summarize_posterior_via", "mean")
         if f.extended and f.kind != "ordinal":
-            r = m.predict(X, conf_level=conf_level_of(a), **self.threads)
+            r, unreliable = counting_unreliable_means(lambda: m.predict(X, conf_level=conf_level_of(a), summarize_posterior_via=via, **self.threads))
+            if unreliable:
+                extra["warnings"] = [*extra.get("warnings", []), *unreliable]
         if f.kind == "regression":
-            columns = {"prediction": r["mean"] if f.extended else m.predict(X, **self.threads)}
+            columns = {"prediction": r["y_hat"] if f.extended else m.predict(X, summarize_posterior_via=via, **self.threads)}
             intervals = a.get("intervals", "none")
             if intervals == "prediction" and f.quantile is not None:
                 raise ToolError(NO_PREDICTION_INTERVALS)
@@ -807,8 +826,8 @@ class Session:
                 ends = find(X, conf_level=conf_level_of(a), **self.threads)
                 columns |= {f"{prefix}_lower": ends[:, 0], f"{prefix}_upper": ends[:, 1]}
             rows = table_rows(**columns)
-            note = ("posterior mean of E(y | x), on the scale of y (the model is one of log(y))" if f.log
-                    else "posterior mean of f(x)" if f.quantile is None else f"posterior mean of the {text(f.quantile)} quantile of y given x")
+            note = (f"posterior {via} of E(y | x), on the scale of y (the model is one of log(y))" if f.log
+                    else f"posterior {via} of f(x)" if f.quantile is None else f"posterior {via} of the {text(f.quantile)} quantile of y given x")
         elif f.kind == "classification":
             p = r["mean"] if f.extended else m.predict(X, **self.threads)
             if a.get("type", "prob") == "prob":
@@ -1124,8 +1143,9 @@ class Session:
             answer = {"tests": tests, "bins": table_rows(**check.bins), "calibration_error": dict(zip(shown, check.calibration_error.tolist())), "note": CALIBRATED_CLASSES}
         else:
             coverage = [row for row in table_rows(**check.coverage) if row["level"] in SHOWN_LEVELS]
-            answer = {"tests": tests, "coverage": coverage, "pit_histogram": table_rows(**check.histogram), "note": CALIBRATED_INTERVALS}
-        return with_plots(a, {**answer, **extra}, check, max(600, 230 * (len(shown) if "bins" in check.results else 2)))
+            answer = {"tests": tests, "coverage": coverage, "coverage_by_prediction": table_rows(**check.coverage_by_prediction),
+                      "pit_histogram": table_rows(**check.histogram), "note": CALIBRATED_INTERVALS}
+        return with_plots(a, {**answer, **extra}, check, max(600, 230 * (len(shown) if "bins" in check.results else 3)))
 
     @staticmethod
     def _same_responses(one: Fitted, other: Fitted) -> None:
@@ -1284,7 +1304,10 @@ class Session:
         self._check_folds(folds, len(column))
         settings = {"num_trees": 50, **bart_settings(a)}
         noise = [name for name in ("heteroskedastic", "log_density") if a.get(name)]
+        via = a.get("summarize_posterior_via", "mean")
         if "ordered_levels" in a:
+            if via != "mean":
+                raise ToolError("summarize_posterior_via is for regression models; this one is ordinal")
             if noise:
                 raise ToolError(f"{', '.join(noise)}: only for a regression")
             wants_quantile(a, False)
@@ -1302,9 +1325,12 @@ class Session:
         given = {"response_transform": "log"} if wants_log(a, column, not labelled) else {}
         if noise and labelled:
             raise ToolError(f"{', '.join(noise)}: only for a regression")
+        if via != "mean" and labelled:
+            raise ToolError("summarize_posterior_via is for regression models; this one is classification")
         if quantile and noise:
             raise ToolError(f"quantile does not take {', '.join(noise)}: a quantile model is not one of the distribution of the response")
-        more: dict[str, Any] = {**self._noise(a), **({"loss_function": "log_density"} if "log_density" in noise else {})}
+        more: dict[str, Any] = {**self._noise(a), **({"loss_function": "log_density"} if "log_density" in noise else {}),
+                                **({"summarize_posterior_via": via} if via != "mean" else {})}
         if labelled:
             y, classes = self._classification(column)
             if len(classes) > 2:
@@ -1312,12 +1338,12 @@ class Session:
             f = Fitted(None, "classification", self._labels(classes), X=X, y=self._array([text(v) for v in y]), settings=settings)
         else:
             f = Fitted(None, "regression", X=X, y=self._array(column), settings=settings)
-        cv = bm.k_fold_cv(f.X, f.y, k_folds=folds, **self._response(f), **settings, **given, **quantile, **more, **self.threads)
+        cv, unreliable = counting_unreliable_means(lambda: bm.k_fold_cv(f.X, f.y, k_folds=folds, **self._response(f), **settings, **given, **quantile, **more, **self.threads))
         if quantile:
             return {"task": f.kind, **{name: float(cv.errors[name][0]) for name in QUANTILE_ERRORS}, **quantile}
         said = {**given, "scale": "y: the errors of predictions of y, which compare with those of a model of y"} if given else {}
         density = {"log_density": float(cv.errors["log_density"][0])} if "log_density" in noise else {}
-        return {"task": f.kind, **self._errors(f, f.y, cv.predictions[:, 0]), **density, **said}
+        return {"task": f.kind, **self._errors(f, f.y, cv.predictions[:, 0]), **density, **said, **({"warnings": unreliable} if unreliable else {})}
 
     def linearity_test(self, a: Arguments) -> Any:
         table = self._frame(a)

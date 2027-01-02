@@ -474,15 +474,23 @@ public sealed unsafe class ExtendedModel : ISavedModel
     /// <param name="keepDraws">Whether to return the draws too.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
-    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warnings: about columns and levels that the training data did not have and, of a model of log(y), about means that a
+    /// few extreme draws rule.</param>
+    /// <param name="summarizePosteriorVia">What "y_hat" is of the posterior draws of a regression: for a model of log(y) whose noise depends on the predictors take the median, as a few
+    /// extreme draws can make the mean far too large. Classification and ordinal models take only the mean.</param>
     /// <returns>"mean" (the response, the probability of the positive class, or the latent mean of an ordinal model), "lower" and "upper" (its credible interval);
-    /// regression: "prediction_lower", "prediction_upper" (the interval of a new response) and "sd_mean" (the standard deviation of the noise), but not of a <see cref="Quantile"/>; ordinal:
+    /// regression: "y_hat" (the prediction, which is the mean unless summarizePosteriorVia says otherwise) and, of a model of log(y) with the mean, "unreliable_means" (one number: of how many rows
+    /// a few extreme draws rule the mean), "prediction_lower", "prediction_upper" (the interval of a new response) and "sd_mean" (the standard deviation of the noise), but not of a <see cref="Quantile"/>; ordinal:
     /// "class_probs" (rows x labels) and "class" (the place of the most probable label in <see cref="Labels"/>, from 0). With keepDraws also "draws" (rows x draws),
     /// "sd_draws", "class_draws" (rows x (draws * labels), label after label).</returns>
     public NamedArrays Predict(BartData data, double confLevel = 0.95, bool keepDraws = false, int numThreads = 0, CancellationToken cancellationToken = default,
-        bool verbose = false) =>
-        Take(data, verbose, cancellationToken,
-            (table, result) => Native.bart_extended_predict(model, table, confLevel, keepDraws ? 1 : 0, Bart.Threads(numThreads), result));
+        bool verbose = false, SummarizePosteriorVia summarizePosteriorVia = SummarizePosteriorVia.Mean)
+    {
+        NamedArrays results = Take(data, verbose, cancellationToken,
+            (table, result) => Native.bart_extended_predict_via(model, table, confLevel, keepDraws ? 1 : 0, (int)summarizePosteriorVia, Bart.Threads(numThreads), result));
+        Bart.WarnOfUnreliableMeans(results, data.Rows, verbose);
+        return results;
+    }
 
     /// <summary>R's bart_predict_for_test_data() of a model of a <see cref="Quantile"/>: the predictions for data whose response is known, and their errors. Those of the other models
     /// are in <see cref="SummaryValues"/> with test data.</summary>
@@ -491,9 +499,10 @@ public sealed unsafe class ExtendedModel : ISavedModel
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <param name="verbose">As for <see cref="Predict"/>.</param>
+    /// <param name="summarizePosteriorVia">What the predictions are of the posterior draws of the quantile; the errors are those of these predictions.</param>
     /// <returns>The predicted quantiles and their errors.</returns>
     public QuantileTestPredictions BartPredictForTestData(BartData newData, IReadOnlyList<double> newY, int numThreads = 0, CancellationToken cancellationToken = default,
-        bool verbose = false)
+        bool verbose = false, SummarizePosteriorVia summarizePosteriorVia = SummarizePosteriorVia.Mean)
     {
         if (Quantile is not double quantile)
         {
@@ -503,14 +512,14 @@ public sealed unsafe class ExtendedModel : ISavedModel
         {
             throw new ArgumentException($"there are {newY.Count} responses and {newData.Rows} rows");
         }
-        double[] yHat = Predict(newData, 0.95, false, numThreads, cancellationToken, verbose).Vector("mean");
+        double[] yHat = Predict(newData, 0.95, false, numThreads, cancellationToken, verbose, summarizePosteriorVia).Vector("y_hat");
         return new QuantileTestPredictions(yHat, newY.Zip(yHat, (y, p) => y - p).ToArray(), Bart.QuantileErrors(newY, yHat, quantile));
     }
 
     /// <summary>R's bart_machine_get_sd_posterior() of a heteroskedastic model: every posterior draw of the standard deviation of the noise at every row. R returns
     /// their mean over the draws as sd_hat too: <see cref="Bart.RowMeans"/>.
-    /// This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the responses,
-    /// so it can be far above their variance.</summary>
+    /// This is the noise of such a model, whose sigsq is a constant. The summary prints the smallest,
+    /// largest and median posterior mean of it over the training rows.</summary>
     /// <param name="data">New data.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
@@ -543,7 +552,8 @@ public sealed unsafe class ExtendedModel : ISavedModel
     /// <summary>R's <c>bart_machine_convergence_diagnostics()</c> and its <c>print()</c>, as of a <see cref="BartModel"/>, with f(x) of the whole model: the linear
     /// part and the random intercepts are in it, unlike in that of <see cref="Trees"/>. It is the latent mean of an ordinal model, and on the scale of log(y) for
     /// a model of log(y), for which the result "log_response" is 1.
-    /// The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of f(x).</summary>
+    /// The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number), as
+    /// the printed line says; look at that of f(x).</summary>
     /// <param name="training">The data the model was fitted to with all their columns (a model does not keep them), to check f(x) at training rows; null not to.</param>
     /// <param name="options">The rows, thresholds and Geweke fractions; null for R's defaults.</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
@@ -674,29 +684,36 @@ public sealed unsafe class ExtendedModel : ISavedModel
     /// <summary>The text R's summary() and print() show for the model, line for line. <see cref="ToString"/> stays one line.</summary>
     /// <param name="test">Rows that the model was not fitted to and their responses, for the held-out errors, as R's summary(new_data = , new_y = ); null: none.</param>
     /// <param name="numThreads">The most threads of the predictions of these rows; 0 for one per processor.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning if a few extreme draws rule some of the means of a model of log(y), and so the RMSE.</param>
     /// <returns>The text, ending in a newline.</returns>
-    public string Summary(HeldOutData? test = null, int numThreads = 0)
+    public string Summary(HeldOutData? test = null, int numThreads = 0, bool verbose = false)
     {
         string text = Native.TextOf((buffer, size) => Native.bart_extended_summary(model, buffer, size));
-        return test == null ? text : HeldOut(test, text, numThreads).Text;
+        return test == null ? text : HeldOut(test, text, numThreads, verbose).Text;
     }
 
     /// <summary>The classes in the order of their codes; null for a regression.</summary>
     internal IReadOnlyList<string>? CodedClasses => Kind == ModelKind.Ordinal ? Labels : IsClassification ? [Labels[1], Labels[0]] : null;
 
-    private (NamedArrays Errors, string Text) HeldOut(HeldOutData test, string text, int numThreads) =>
-        test.Of(text, CodedClasses,
+    private (NamedArrays Errors, string Text) HeldOut(HeldOutData test, string text, int numThreads, bool verbose)
+    {
+        (NamedArrays Errors, string Text) held = test.Of(text, CodedClasses,
             (table, y, _, results) => Native.bart_extended_held_out_errors(model, table, y, Bart.Threads(numThreads), results));
+        Bart.WarnOfUnreliableMeans(held.Errors, test.Rows, verbose);
+        return held;
+    }
 
-    /// <summary>The list that R's summary() returns, unrounded. An ordinal model has "misclassification_error", but no "rhat".</summary>
+    /// <summary>The list that R's summary() returns, unrounded. An ordinal model has "misclassification_error", but no "rhat". With test data a model of log(y) also has
+    /// "unreliable_means", as <see cref="Predict"/>.</summary>
     /// <param name="test">Rows that the model was not fitted to and their responses, for the held-out errors, as R's summary(new_data = , new_y = ); null: none.</param>
     /// <param name="numThreads">The most threads of the predictions of these rows; 0 for one per processor.</param>
+    /// <param name="verbose">As for <see cref="Summary"/>.</param>
     /// <returns>The numbers behind <see cref="Summary"/>.</returns>
-    public SummaryValues SummaryValues(HeldOutData? test = null, int numThreads = 0)
+    public SummaryValues SummaryValues(HeldOutData? test = null, int numThreads = 0, bool verbose = false)
     {
         SummaryValues s = BartMachine.SummaryValues.Of(Kind == ModelKind.Ordinal ? "ordinal" : IsClassification ? "classification" : "regression",
             Take(result => Native.bart_extended_summary_values(model, result)));
-        return test == null ? s : s with { Values = s.Values.With(HeldOut(test, Summary(), numThreads).Errors) };
+        return test == null ? s : s with { Values = s.Values.With(HeldOut(test, Summary(), numThreads, verbose).Errors) };
     }
 
     /// <summary>R's generics::glance(): the size, fit and convergence of the model in one row. (Tidy() is that of the <see cref="Trees"/>.)</summary>

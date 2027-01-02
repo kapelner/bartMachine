@@ -640,7 +640,9 @@ percent of the time. For regression it made little difference, so it is the defa
 
 **More to cross-validate (since version 2.4.0).** `sampleKCvs` adds a drawn k to the fixed values, and `sparseCvs` compares models with and without
 the sparse prior. Neither is in the default grid: in a study on 31 simulated and real problems (`calibration/cv_grid_study` in the repository), adding
-them, or k = 7, lowered the held-out error by at most 0.6% on average, within two standard errors of nothing, for 1.3 to 3.5 times the work.
+them, or k = 7, lowered the held-out error by at most 0.6% on average, within two standard errors of nothing, for 1.3 to 3.5 times the work. `predict`
+and `Bart.kFoldCv` can give the median or the mode of the posterior draws instead of their mean (`summarizePosteriorVia`; *Transforming the
+response*).
 
 **The loss.** By default a regression is judged by the out-of-fold RMSE, which sees only the predicted mean. With the log density as `lossFunction`
 (since version 2.4.0) it is judged by the whole predictive distribution, by the mean log predictive density of the held-out responses. On 29 simulated
@@ -1395,19 +1397,28 @@ print(try bartMachineCv.checkCalibration(training: x, seed: 1, run: run), termin
 2   spread -0.6759022 NA 0.4991028 160
 3 skewness -0.9290196 NA 0.3528789 160
 4  omnibus  1.7353259  3 0.6291088 160
+5 coverage  3.6571429  3 0.3009458 160
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+ from    to  n coverage lower upper
+ 8.62  8.88 40    0.925 0.801 0.974
+ 8.88  9.12 40    0.925 0.801 0.974
+ 9.14  9.64 40    0.825 0.681 0.913
+ 9.65 10.27 40    0.825 0.681 0.913
 ```
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
-of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 53.1%, 81.2% and 91.9% of the
-prices.
+of the three squares. `coverage` tests whether the 90% intervals hold equally for small and for large predictions; the table below the tests has their
+coverage in four groups by the size of the prediction. None of the tests finds anything here: the 50%, 80% and 95% intervals of the held-out rows
+contain 53.1%, 81.2% and 91.9% of the prices.
 
 The check does not depend on the kind of noise, so it also serves for models with censored responses, unequal noise or nonparametric errors, where a
 test of normal residuals does not apply, and for counts. Models of a quantile have no predictive distribution and are refused. We use counts to show a
 model that fails. `Bart.bartMachineCount` fits Poisson and negative binomial models with the log-linear BART of Murray (2021). The data below, 400
 counts drawn by R with `set.seed(1)` (in `data/counts.csv`), vary more than a Poisson distribution allows:
 
-<!-- R: 1895 -->
+<!-- R: 1903 -->
 ```swift
 let countData = try Frame.read(data.appendingPathComponent("counts.csv"))
 let xCount = try countData.without("y").table(), yCount = countData.numbers("y")
@@ -1427,6 +1438,14 @@ try Report.save(try negativeBinomial.checkCalibration(training: xCount, seed: 1,
 2   spread  18.590045 NA 3.868561e-77 400
 3 skewness  -2.962469 NA 3.051826e-03 400
 4  omnibus 375.236431  3 5.113164e-81 400
+5 coverage  12.860390  3 4.948457e-03 400
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+ from    to   n coverage lower upper
+ 1.29  2.83 100     0.62 0.522 0.709
+ 2.84  4.13 100     0.69 0.594 0.772
+ 4.14  5.87 100     0.52 0.423 0.615
+ 5.90 26.21 100     0.46 0.366 0.557
 ```
 
 The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
@@ -1435,19 +1454,21 @@ the 95% intervals contain only 67% of the counts. For the negative binomial mode
 ![Calibration of the Poisson model](calibration_poisson.png) ![Calibration of the negative binomial model](calibration_negative_binomial.png)
 
 In each figure, the histogram of the PITs should be flat, within the band, and the share of the responses in the central interval of each level should
-follow the dashed line. The Poisson model's intervals are too narrow at every level.
+follow the dashed line. The last panel has the share of the responses in the 90% interval for each group of predictions, which should be near 90% in
+all of them. The Poisson model's intervals are too narrow at every level.
 
 Calibration is an average over the rows. Intervals that are too wide for some rows and too narrow for others can be right on the whole, as those of a
-model with one σ² are when the noise changes with a predictor; the tests of *Constant variance* look for that. In a small simulation in R (60 data
-sets of 300 rows per model; `calibration/model_diagnostics/` in the repository) the tests rejected right models in 0 to 7% of the data sets at the 5%
-level and found overdispersed counts always.
+model with one σ² are when the noise changes with a predictor. `coverage` finds this where the noise changes with the size of the prediction; the
+tests of *Constant variance* look for it in the predictors too. In a small simulation in R (60 data sets of 300 rows per model;
+`calibration/model_diagnostics/` in the repository) the tests rejected right models in 0 to 7% of the data sets at the 5% level and found
+overdispersed counts always.
 
 #### Simulated against observed responses
 
 A posterior predictive check (Gelman, Meng and Stern 1996) simulates new responses for the rows of the data from every posterior draw, and compares a
 statistic of them with that of the data. It says in which respect a model fails. For the Poisson model, `checkPosteriorPredictive` gives:
 
-<!-- R: 1953 -->
+<!-- R: 1969 -->
 ```swift
 print(try poisson.checkPosteriorPredictive(training: xCount, seed: 1, run: run), terminator: "")
 ```
@@ -1483,7 +1504,7 @@ func sevenDigits(_ values: [Double]) -> [String] {
 }
 ```
 
-<!-- R: 1973 -->
+<!-- R: 1989 -->
 ```swift
 let densities = try [poisson, negativeBinomial].map { try $0.logPredictiveDensity(training: xCount, seed: 1, run: run).table! }
 let densityColumns = try ["log_density", "se", "mean"].map { name in (name: name, cells: sevenDigits(try densities.map { try $0.numbers(name)[0] })) }
@@ -1509,7 +1530,7 @@ same tree is fitted to the errors with random signs. For the automobile data no 
 given only one of three predictors. The response, in `data/error_regions.csv` (500 rows drawn by R with `set.seed(1)`), is 2 x₁ plus 3 where x₂ > 0.8
 and x₃ > 0.7, plus standard normal noise:
 
-<!-- R: 1995 -->
+<!-- R: 2011 -->
 ```swift
 let regionData = try Frame.read(data.appendingPathComponent("error_regions.csv"))
 let xRegion = try regionData.without("x2", "x3", "y").table()
@@ -1541,7 +1562,7 @@ training row relative to the average distance between training rows, in which ea
 index is higher than those of the training rows among themselves (outliers aside), and names the predictors that are outside of their range. Three new
 cars are the first three of the training data, but with 100, 200 and 600 horsepower and a width of 66, 66 and 90 inches:
 
-<!-- R: 2026 -->
+<!-- R: 2042 -->
 ```swift
 var newCars = xFrame.rows([0, 1, 2])
 newCars.values[newCars.names.firstIndex(of: "horsepower")!] = ["100", "200", "600"]
@@ -1582,7 +1603,7 @@ The predictors whose inclusion proportions are zero have a single value after th
 predictor, the trees that use it in at least one splitting rule (`type: .trees`), a predictor that a tree splits on many times (to fit a nonlinear
 effect, say) counts once:
 
-<!-- R: 2088 -->
+<!-- R: 2104 -->
 ```swift
 let byTrees = try Bart.investigateVarImportance(x, .numeric(y), options: cvOptions, numReplicates: 5, type: .trees, run: run)
 let meanByTrees = byTrees.mean
@@ -1613,7 +1634,7 @@ null samples have the settings of the model, including its number of chains.
 
 `Bart.covImportanceTest` takes the names of the columns to permute, none for the test of all covariates, and builds the models in parallel:
 
-<!-- R: 2198 -->
+<!-- R: 2214 -->
 ```swift
 let covariateSets: [(String, [String])] = [("width", ["width"]), ("body_style", ["body_style"]), ("top_10", ["width", "curb_weight", "city_mpg", "length",
     "horsepower", "body_style", "engine_size", "highway_mpg", "peak_rpm", "wheel_base"]), ("omnibus", [])]
@@ -1659,7 +1680,7 @@ The package can also check an assumption of the *linear* model: that the respons
 `linearity_test`, fits a linear model, builds a model of its residuals and runs the test of all covariates of *Does a variable matter?* on that model:
 if the residuals can be predicted from the predictors, the relationship is not linear.
 
-<!-- R: 2274 -->
+<!-- R: 2290 -->
 ```swift
 let linearity = try Bart.linearityTest(x, y, options: options, numPermutations: 100, run: run)
 print("p_val = \(Report.signif(linearity.pValue, 7))")
@@ -1773,7 +1794,7 @@ missingOptions.numChains = 0
 let bartMachineMissing = try Bart.bartMachine(xAll, .numeric(yAll), options: missingOptions, run: run)
 ```
 
-<!-- R: 2454 -->
+<!-- R: 2470 -->
 ```swift
 print(try bartMachineMissing.summary(), terminator: "")
 ```
@@ -1820,7 +1841,7 @@ and the last five indicate missing values of the five predictors that have them.
 Missing values in new data are handled the same way, and they widen the credible intervals. For the rest of this section we use a model without the
 indicators, and suppose that `curb_weight` and `symboling` of the 20th automobile were unknown:
 
-<!-- R: 2521 -->
+<!-- R: 2537 -->
 ```swift
 missingOptions.missingIndicators = false
 let bartMachineMissing2 = try Bart.bartMachine(xAll, .numeric(yAll), options: missingOptions, run: run)
@@ -1834,7 +1855,7 @@ ci_lower ci_upper
 8.62 8.9
 ```
 
-<!-- R: 2529 -->
+<!-- R: 2545 -->
 ```swift
 let after = try bartMachineMissing2.calcCredibleIntervals(try xStar.withMissing("curb_weight", "symboling").table(), confLevel: 0.95)
 print("ci_lower ci_upper\n\(Report.round(after.lower[0], 2)) \(Report.round(after.upper[0], 2))")
@@ -1857,7 +1878,7 @@ predictors. The local rule is the least strict and the global max rule the stric
 prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
 predictors, which raises the cutoffs until hardly anything is selected. The models on permuted responses have one chain, as in R:
 
-<!-- R: 2559 2569 2575 -->
+<!-- R: 2575 2585 2591 -->
 ```swift
 var selectionOptions = missingOptions
 selectionOptions.numChains = 1
@@ -1900,7 +1921,7 @@ chooses the rule by cross-validation on the out-of-sample RMSE (for classificati
 selects predictors without the rows of the fold, and a model of 50 trees of those predictors predicts these rows. The best rule then selects from all
 rows:
 
-<!-- R: 2622 -->
+<!-- R: 2638 -->
 ```swift
 selectionOptions.numChains = 4
 let vsCv = try Bart.varSelectionByPermuteCv(xAll, .numeric(yAll), options: selectionOptions, run: run)
@@ -1930,7 +1951,7 @@ proposed more often for splitting rules. We demonstrate with the Friedman (1991)
 with 5 predictors that matter and 95 that do not, and σ = 1: 500 observations for training and 500 for testing (drawn by R with `set.seed(11)`). We
 give the five true covariates ten times the weight of the others and compare the RMSE on the test data:
 
-<!-- R: 2715 -->
+<!-- R: 2731 -->
 ```swift
 let informedTrain = try Frame.read(data.appendingPathComponent("friedman_informed_train.csv"))
 let informedTest = try Frame.read(data.appendingPathComponent("friedman_informed_test.csv"))
@@ -1949,7 +1970,7 @@ print(Report.signif(Report.errors(yInfTest, try bartMachineDefault.predict(xInfT
 1.570589
 ```
 
-<!-- R: 2724 -->
+<!-- R: 2740 -->
 ```swift
 print(Report.signif(Report.errors(yInfTest, try bartMachineInformed.predict(xInfTest))[2], 7))
 ```
@@ -1963,7 +1984,7 @@ informed prior improves the predictions substantially. Which predictors matter i
 sparse Dirichlet prior of Linero (2018), drawn in every Gibbs iteration from the second half of the burn-in on; weights given as above are then their
 prior means:
 
-<!-- R: 2742 -->
+<!-- R: 2758 -->
 ```swift
 var sparse = options
 sparse.sparse = true
@@ -1978,7 +1999,7 @@ print(Report.signif(Report.errors(yInfTest, try bartMachineSparse.predict(xInfTe
 The posterior means of the weights, which `splitProbabilities` gives (R's `bart_machine_sparse$fit$split_probs`), single out the five predictors that
 matter:
 
-<!-- R: 2749 -->
+<!-- R: 2765 -->
 ```swift
 let splitWeights = try bartMachineSparse.splitProbabilities()
 let byWeight = splitWeights.indices.sorted { splitWeights[$0] > splitWeights[$1] }.prefix(7)
@@ -2032,7 +2053,7 @@ splits on predictors of the groups, a node may only split on a predictor that sh
 unconstrained. A group of one predictor makes its effect additive. In the Friedman function only x₁ and x₂ interact, so we allow that interaction
 alone, and compare with the default model on 1,000 test observations:
 
-<!-- R: 2864 -->
+<!-- R: 2880 -->
 ```swift
 let interTest = try Frame.read(data.appendingPathComponent("friedman_interactions_test.csv"))
 let xItTest = try interTest.without("y").table()
@@ -2047,7 +2068,7 @@ print(Report.signif(Report.errors(yItTest, try bartMachineIt.predict(xItTest))[2
 1.218388
 ```
 
-<!-- R: 2875 -->
+<!-- R: 2891 -->
 ```swift
 print(Report.signif(Report.errors(yItTest, try bartMachineConstrained.predict(xItTest))[2], 7))
 ```
@@ -2067,7 +2088,7 @@ By default the value of a splitting rule is drawn from the distinct values of th
 that many evenly spaced cuts over the range of the predictor, which can help when predictors are heavy-tailed. Three log-normal predictors, two with a
 linear effect (drawn by R with `set.seed(2)`):
 
-<!-- R: 2901 -->
+<!-- R: 2917 -->
 ```swift
 let heavyTrain = try Frame.read(data.appendingPathComponent("heavy_tailed_train.csv"))
 let heavyTest = try Frame.read(data.appendingPathComponent("heavy_tailed_test.csv"))
@@ -2086,7 +2107,7 @@ print(Report.signif(Report.errors(yHeavyTest, try bartMachineHeavy.predict(xHeav
 42.26121
 ```
 
-<!-- R: 2917 -->
+<!-- R: 2933 -->
 ```swift
 print(Report.signif(Report.errors(yHeavyTest, try bartMachineGrid.predict(xHeavyTest))[2], 7))
 ```
@@ -2140,7 +2161,7 @@ func correlation(_ a: [Double], _ b: [Double]) -> Double {
 func share(_ rows: [Int], _ holds: (Int) -> Bool) -> Double { Double(rows.filter(holds).count) / Double(rows.count) }
 ```
 
-<!-- R: 2954 -->
+<!-- R: 2970 -->
 ```swift
 func chainOf(_ seed: Int32) -> BartOptions {   // the options of a model of one chain
     var of = BartOptions()
@@ -2160,7 +2181,7 @@ print(rounded(6, Report.quantiles(try linearPart.vector("beta"), [0.025, 0.5, 0.
 2.82231 2.975146 3.119302
 ```
 
-<!-- R: 2971 -->
+<!-- R: 2987 -->
 ```swift
 let trueIntercepts = try Frame.read(data.appendingPathComponent("random_intercepts_groups.csv")).numbers("intercept")
 print(Report.round(correlation(trueIntercepts, try linearPart.matrix("random_intercepts").columnMeans()), 3))
@@ -2180,7 +2201,7 @@ For an accelerated failure time model, give the logarithms of the survival or ce
 truncated to the interval in which it is known to lie, before the trees are updated, as classification draws its latent variables. Predictions are of
 the uncensored response. Ignoring the censoring biases the fit downward (35% of the 400 rows here are censored; the true values are 1.2, 2.0 and 2.8):
 
-<!-- R: 2994 -->
+<!-- R: 3010 -->
 ```swift
 let timesData = try Frame.read(data.appendingPathComponent("censored.csv"))
 let xTimes = try timesData.without("y", "censored").table()
@@ -2204,7 +2225,7 @@ normal with the draw's mean f(x) and standard deviation σ, so S(t | x) is the m
 of a draw is exp(f(x)), and the restricted mean survival time is the area under S (computed by the trapezoid rule on the given times). The
 probabilities of surviving 5, 10, 20 and 40 units of time, a row per new row:
 
-<!-- R: 3026 -->
+<!-- R: 3042 -->
 ```swift
 let aftCurves = try aft.bartMachineAftSurvival(threeRows, times: [5, 10, 20, 40])
 let survivalAt = try aftCurves.matrix("survival_mean")   // a row per time, a column per new row
@@ -2221,7 +2242,7 @@ for i in 0..<3 {
 
 and the median survival times with their intervals:
 
-<!-- R: 3036 -->
+<!-- R: 3052 -->
 ```swift
 printRounded(6, ["estimate", "lower", "upper"], try ["median_estimate", "median_lower", "median_upper"].map { try aftCurves.vector($0) })
 ```
@@ -2245,7 +2266,7 @@ mean forest's leaf updates and Metropolis-Hastings ratios then weight each row b
 from the squared residuals, on the logarithmic scale. `variancePriorSd` sets how much the noise may vary a priori. Prediction intervals use the s²(x)
 of each row, and `bartMachineGetSdPosterior` gives the posterior of s(x). The mean of its draws at three new rows:
 
-<!-- R: 3066 -->
+<!-- R: 3082 -->
 ```swift
 let noisy = try Frame.read(data.appendingPathComponent("heteroskedastic.csv"))
 var growingNoise = ExtendedOptions()
@@ -2262,7 +2283,7 @@ print(rounded(2, try noisyModel.bartMachineGetSdPosterior(noisyRows).rowMeans))
 
 and the prediction intervals there:
 
-<!-- R: 3079 -->
+<!-- R: 3095 -->
 ```swift
 let ofNoisy = try noisyModel.predict(noisyRows)
 printRounded(2, ["pi_lower", "pi_upper"], [try ofNoisy.vector("prediction_lower"), try ofNoisy.vector("prediction_upper")])
@@ -2275,8 +2296,8 @@ printRounded(2, ["pi_lower", "pi_upper"], [try ofNoisy.vector("prediction_lower"
       0.16       4.13
 ```
 
-The true standard deviations are 0.2, 0.6 and 1.0. The line on the average σ² in the printed summary is not an estimate for such a model but a
-constant, the squared range of the response; the noise of every row is what `bartMachineGetSdPosterior` gives.
+The true standard deviations are 0.2, 0.6 and 1.0. The printed summary of such a model gives the smallest, the largest and the median of these
+estimates over the training rows in place of an average σ²; the noise of any row is what `bartMachineGetSdPosterior` gives.
 
 When the noise grows with a predictor, a model with one σ² is wrong in two ways. Its prediction intervals have one width everywhere, too wide where
 the noise is small and too narrow where it is large; and the noisiest rows pull its estimate of the mean as hard as the quietest ones. Here the mean
@@ -2303,7 +2324,7 @@ The spread of the residuals grows with the fitted values, the sign that `heteros
 estimates the mean better, since it weights each row by 1/s²(x) (the error is that of the posterior mean against the true mean, which a simulation
 knows):
 
-<!-- R: 3141 -->
+<!-- R: 3157 -->
 ```swift
 let trueMean = zip(growingTest.numbers("x1"), growingTest.numbers("x2")).map { 5 * $0 + 3 * $1 }
 let hetTest = try het.predict(xGrowingTest)
@@ -2319,7 +2340,7 @@ plain 0.504, heteroskedastic 0.302
 and its 95% prediction intervals hold near 95% of new responses wherever they are, while those of the model with one σ² hold all of them where the
 noise is low and 0.711 where it is high (the three groups of new rows have the lowest, the middle and the highest third of the standard deviations):
 
-<!-- R: 3156 -->
+<!-- R: 3172 -->
 ```swift
 let noise = growingTest.numbers("x1").map { 0.05 + 2.5 * $0 * $0 }, yGrowingTest = growingTest.numbers("y")
 let noiseCuts = Report.quantiles(noise, [1.0 / 3, 2.0 / 3])
@@ -2341,7 +2362,7 @@ heteroskedastic 0.946 0.973 0.906
 **The tests on these data.** The three tests of `checkAssumptionHomoskedasticity` are described, with their error rates, in *Constant variance*. On
 the data of the example, all three reject constant variance, the BART test with the smallest p-value that 50 permutations allow:
 
-<!-- R: 3179 -->
+<!-- R: 3195 -->
 ```swift
 printTests(try plain.checkAssumptionHomoskedasticity(training: xGrowing, seed: 6, run: run))
 ```
@@ -2355,7 +2376,7 @@ printTests(try plain.checkAssumptionHomoskedasticity(training: xGrowing, seed: 6
 
 and with the same predictors and constant noise none does:
 
-<!-- R: 3193 -->
+<!-- R: 3209 -->
 ```swift
 let plainFlat = try Bart.bartMachine(xGrowing, .numeric(growing.numbers("y_flat")), options: chainOf(6), run: run)
 printTests(try plainFlat.checkAssumptionHomoskedasticity(training: xGrowing, seed: 6, run: run))
@@ -2382,7 +2403,10 @@ let ofLogFit = try logFit.predict(xGrowingTest)   // mean, and the ends predicti
 ```
 
 `predict` gives the conditional mean of y, which is exp(f(x) + σ² / 2), averaged over the posterior draws; the exponential of a prediction of log y
-would only estimate the conditional median. `Bart.kFoldCv` takes the same option, and its errors are on the scale of y too.
+would only estimate the conditional median. `Bart.kFoldCv` takes the same option, and its errors are on the scale of y too. With
+`heteroskedastic = true` as well, use `summarizePosteriorVia: .median` in both functions (since version 2.4.0; `.mode` is the third choice): the
+posterior mean of exp(f(x) + s²(x) / 2) does not exist then, as the posterior of s²(x) has a heavy tail, and a few extreme draws can make their
+average far too large. `unreliable_means`, in the results, says at how many rows they do, and with `verbose: true` a warning says so.
 
 The table compares the three models on two simulations in which the spread of y grows with its mean. Where the effects are multiplicative, the model
 of log y had the smallest error in all 20 data sets. Where the mean is additive on the scale of y, it had a larger error than the heteroskedastic
@@ -2419,7 +2443,7 @@ distribution whose p quantile is 0, which makes the fit minimize the check loss 
 Kobayashi 2011), so that the trees are updated as usual. Here the noise is skewed and its spread grows with `x1`: y = 4x₁ + (0.5 + x₁)E with E
 exponential (500 rows drawn by R with `set.seed(11)`). The 0.05 and the 0.95 quantile at three new rows, each beside the true one:
 
-<!-- R: 3271 -->
+<!-- R: 3287 -->
 ```swift
 let skewed = try Frame.read(data.appendingPathComponent("skewed_train.csv")), fresh = try Frame.read(data.appendingPathComponent("skewed_test.csv"))
 let xSkew = try skewed.without("y_skew", "y_exp").table(), xFresh = try fresh.without("y_skew", "y_exp").table()
@@ -2443,7 +2467,7 @@ printRounded(2, ["q05", "true_q05", "q95", "true_q95"], [try q05.predict(threeRo
 The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the lower
 and above the upper one:
 
-<!-- R: 3295 -->
+<!-- R: 3311 -->
 ```swift
 let ySkewFresh = fresh.numbers("y_skew"), freshRows = Array(0..<fresh.rowCount)
 let lowEnd = try q05.predict(xFresh).vector("mean"), highEnd = try q95.predict(xFresh).vector("mean")
@@ -2468,7 +2492,7 @@ mixture of normals (George et al. 2019). The noise may then be skewed, heavy-tai
 density, for errors whose mean is 0. In this example the errors are exponential; the table has the true density at five errors, its estimate and a 95%
 credible interval:
 
-<!-- R: 3321 -->
+<!-- R: 3337 -->
 ```swift
 let yExp = Response.numeric(skewed.numbers("y_exp"))
 var anyErrors = chainOf(12)
@@ -2493,7 +2517,7 @@ printRounded(3, ["error", "truth", "estimate", "ci_lower", "ci_upper"], [errorsA
 We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
 intervals:
 
-<!-- R: 3339 -->
+<!-- R: 3355 -->
 ```swift
 let normalErrors = try Bart.bartMachine(xSkew, yExp, options: chainOf(12), run: run)
 let ofShape = try anyShape.predict(xFresh), yExpFresh = fresh.numbers("y_exp")
@@ -2523,7 +2547,7 @@ and are too short above. Prediction intervals are the quantiles of the mixture. 
 times or populations, give these as `exposure`. Here 500 counts of visits over 1 to 5 hours have the rate exp(1 + x₁) per hour and κ = 2; the
 predictions are for 1, 1 and 4 hours:
 
-<!-- R: 3368 -->
+<!-- R: 3384 -->
 ```swift
 let visits = try Frame.read(data.appendingPathComponent("visits.csv"))
 var perHour = WrapperOptions()
@@ -2542,7 +2566,7 @@ printRounded(2, ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper
      26.74      37.74      24.28      54.91          4        109          0
 ```
 
-<!-- R: 3384 -->
+<!-- R: 3400 -->
 ```swift
 print(rounded(2, Report.quantiles(try visitModel.summaryValues().vector("dispersion"), [0.025, 0.5, 0.975])))
 ```
@@ -2563,7 +2587,7 @@ several models averages over such modes. R's `bartMachineArr` builds 9 more mode
 model's seed, and `predict_bartMachineArr` averages the predictions of the 10. `Bart.replicates` builds R's 9 models with the options of the model,
 and `Bart.predictBartMachineArr` averages the predictions as R does:
 
-<!-- R: 3411 -->
+<!-- R: 3427 -->
 ```swift
 let bartMachineArr = [bartMachineIt] + (try Bart.replicates(xIt, .numeric(yIt), options: options, numModels: 9, run: run))
 let yHatArr = try Bart.predictBartMachineArr(bartMachineArr, xItTest, threads: run.threads)
@@ -2589,7 +2613,7 @@ classes of a classification model (give them to `BartModel(contentsOf:classLabel
 As in R's example, the model of the interaction data above (R's `bartMachine(X, y, seed = 1)`) is saved, loaded again and asked for the first four
 rows:
 
-<!-- R: 3449 -->
+<!-- R: 3465 -->
 ```swift
 let saved = FileManager.default.temporaryDirectory.appendingPathComponent("bart_demo.bart")
 try bartMachineIt.bartMachineSave(to: saved)
@@ -2606,7 +2630,7 @@ try FileManager.default.removeItem(at: saved)
 The file is the engine's model file, which R's `bart_machine_save` writes too, with the same bytes for the same model. Its size in megabytes, and
 whether the loaded model predicts the same:
 
-<!-- R: 3526 -->
+<!-- R: 3542 -->
 ```swift
 let demo = FileManager.default.temporaryDirectory.appendingPathComponent("bart_demo_size.bart")
 try bartMachineIt.bartMachineSave(to: demo)
@@ -2651,7 +2675,7 @@ on CRAN: `remotes::install_github("kapelner/bartMachine", ref = "v1.4.5", subdir
 The `seed` makes a model reproducible. Each chain has its own stream of the xoshiro256++ random number generator (Blackman and Vigna 2021), started
 from the seed, so that with `numChains` a seeded model is the same for any number of threads, and on every platform:
 
-<!-- R: 3610 -->
+<!-- R: 3626 -->
 ```swift
 let bm4 = try Bart.bartMachine(xIt, .numeric(yIt), options: options, run: RunOptions(threads: 4))
 let bm1 = try Bart.bartMachine(xIt, .numeric(yIt), options: options, run: RunOptions(threads: 1))
@@ -2725,7 +2749,7 @@ outcome), over m ∈ {50, 200}. Since bartMachine 2.3.0 a model for classificati
 model keeps 1,500 posterior samples by default instead of 1,000, about as many effective draws as 1,000 with a fixed k. As k is sampled, R tries only
 k = 2, the start of every chain; the models of the folds have four chains here:
 
-<!-- R: 3662 -->
+<!-- R: 3678 -->
 ```swift
 let diabetesResponse = try Response.classes(diabetes.map { $0! }, positive: "No")
 let pimaCv = try Bart.kFoldCv(xPima, diabetesResponse, options: options, grid: Grid(k: [2], numTrees: [50, 200]), kFolds: 5, run: run)
@@ -2748,7 +2772,7 @@ print("  bartMachine CV win: k: \(Report.round(pimaOptions.k!, 2)) m: \(pimaOpti
 R's summary of a classification model gives the largest split R̂ of f(x) at 50 training rows and the confusion matrix of the training data, with the
 error rates of the rows and of the columns. `Report.confusion` makes the same table of other predictions (the out-of-fold ones below):
 
-<!-- R: 3673 -->
+<!-- R: 3689 -->
 ```swift
 print(try bartMachinePima.summary(), terminator: "")
 ```
@@ -2758,7 +2782,7 @@ bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.9 secs on 1 core, 4 chains, 200 trees, 250 burn-in and 1500 post. samples 
+built in 0.7 secs on 1 core, 4 chains, 200 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 sampling error of the mean prediction: 0.00018 of the variance of y (4 chains)
@@ -2776,7 +2800,7 @@ held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 The out-of-fold Brier score of each grid point, from the lowest:
 
-<!-- R: 3702 -->
+<!-- R: 3718 -->
 ```swift
 print("  k num_trees oos_error")
 for g in brier.indices.sorted(by: { brier[$0] < brier[$1] }) {
@@ -2796,7 +2820,7 @@ The model predicts "No" when the probability of "No" is above 0.5. With many "Ye
 predicts more "Yes". As R's vignette, we do so with a model of the default settings (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`); the
 threshold does not change the model, only its labels. The threshold (R's `prob_rule_class`) is the argument `probRuleClass` of `predictClass` and of
 `summary`:
-<!-- R: 3742 -->
+<!-- R: 3758 -->
 ```swift
 let bartMachinePimaDefault = try Bart.bartMachine(xPima, diabetesResponse, options: perThread, run: run)
 print(try bartMachinePimaDefault.summary(probRuleClass: 0.7), terminator: "")
@@ -2807,7 +2831,7 @@ bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
-built in 0.3 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1500 post. samples 
+built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 sampling error of the mean prediction: 0.00044 of the variance of y (4 chains)
@@ -2826,7 +2850,7 @@ held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 This lowers the error for "Yes" to 11.0%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits
 the problem. Out-of-sample statistics, from 10-fold cross-validation:
 
-<!-- R: 3774 -->
+<!-- R: 3790 -->
 ```swift
 let pimaTenFold = try Bart.kFoldCv(xPima, diabetesResponse, options: options, grid: Grid(k: [2]), kFolds: 10, run: run)
 let oosProbabilities = pimaTenFold.predictions.column(0)
@@ -2840,7 +2864,7 @@ actual Yes       49.000        60.000        0.450
 use errors        0.199         0.302        0.226
 ```
 
-<!-- R: 3784 -->
+<!-- R: 3800 -->
 ```swift
 let oosErrors = try Bart.classificationErrors(isNo, oosProbabilities)
 print("brier_score \(Report.signif(oosErrors.brier, 7))\nlog_loss \(Report.signif(oosErrors.logLoss, 7))")
@@ -2853,7 +2877,7 @@ log_loss 0.4595751
 
 Probabilities of "No" and class labels:
 
-<!-- R: 3805 -->
+<!-- R: 3821 -->
 ```swift
 let firstTwo = try pima.without("type").rows([0, 1]).table()
 print(try bartMachinePima.predict(firstTwo).map { Report.round($0, 3) }.joined(separator: " "))
@@ -2863,7 +2887,7 @@ print(try bartMachinePima.predict(firstTwo).map { Report.round($0, 3) }.joined(s
 0.363 0.902
 ```
 
-<!-- R: 3811 -->
+<!-- R: 3827 -->
 ```swift
 print(try bartMachinePima.predictClass(firstTwo, probRuleClass: 0.5).joined(separator: " "))
 ```
@@ -2875,7 +2899,7 @@ Yes No
 In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-R², and the p value is the share
 of samples, again counting the model itself, with a *lower or equal* error. For `age`:
 
-<!-- R: 3834 -->
+<!-- R: 3850 -->
 ```swift
 let ageTest = try Bart.covImportanceTest(xPima, diabetesResponse, options: pimaOptions, covariates: ["age"], numPermutations: 100, run: run)
 print("p = \(Report.signif(ageTest.pValue, 7))")
@@ -2902,7 +2926,7 @@ try Report.save(try bartMachinePima.pdPlot(xPima, j: "glu", values: gluAt).figur
 
 Credible intervals are on the probability scale; prediction intervals do not exist for classification, as the probit model has no noise:
 
-<!-- R: 3882 -->
+<!-- R: 3898 -->
 ```swift
 let pimaIntervals = try bartMachinePima.calcCredibleIntervals(firstTwo, confLevel: 0.95)
 print("ci_lower ci_upper")
@@ -2922,7 +2946,7 @@ ci_lower ci_upper
 Whether the probabilities mean what they say is checked by `checkCalibration` (see *Calibration* above). For classification it compares the predicted
 probability of the target level with its observed share:
 
-<!-- R: 3901 -->
+<!-- R: 3917 -->
 ```swift
 let pimaCalibration = try bartMachinePima.checkCalibration(training: xPima, seed: 1, run: run)
 print(pimaCalibration, terminator: "")
@@ -2964,7 +2988,7 @@ credible intervals two ends per row and class.
 The example is the `iris` data (Fisher 1936), split by R into 100 training and 50 test rows. The probabilities of the classes setosa, versicolor and
 virginica at three test rows:
 
-<!-- R: 3950 -->
+<!-- R: 3966 -->
 ```swift
 let irisTrain = try Frame.read(data.appendingPathComponent("iris_train.csv")), irisTest = try Frame.read(data.appendingPathComponent("iris_test.csv"))
 let xIris = try irisTrain.without("Species").table(), xIrisTest = try irisTest.without("Species").table()
@@ -2985,7 +3009,7 @@ printRounded(3, mcSequential.classLabels, (0..<3).map { ofThree.column($0) })
 
 and the share of misclassified test rows, the multiclass Brier score and the log loss:
 
-<!-- R: 3964 -->
+<!-- R: 3980 -->
 ```swift
 func printTestErrors(_ model: MulticlassModel) throws {
     let e = try model.bartPredictForTestData(xIrisTest, irisTest.texts("Species").map { $0! }).errors
@@ -3011,7 +3035,7 @@ where time matters, and `probit` a few classes whose alternatives may be correla
 A fourth method, `logit`, is multinomial logistic regression with log-linear trees (Murray 2021): P(Y = k | x) = fₖ(x) / ∑ₗ fₗ(x), with a sum of trees
 for the logarithm of each fₖ. It treats all classes alike and needs no integration. On the same split:
 
-<!-- R: 3999 -->
+<!-- R: 4015 -->
 ```swift
 var logLinear = MulticlassOptions()
 logLinear.multiclassMethod = .logit
@@ -3035,7 +3059,7 @@ the number of leaves of every forest and of every class probability at the rows 
 
 The grid, with k, the number of trees, the Brier score and the log loss, the best setting first:
 
-<!-- R: 4030 -->
+<!-- R: 4046 -->
 ```swift
 var irisGrid = CvOptions()
 (irisGrid.numTreesCvs, irisGrid.kCvs, irisGrid.kFolds) = ([20, 50], [1, 2], 3)
@@ -3053,7 +3077,7 @@ printRounded(3, ["k", "num_trees", "brier", "log_loss"], try ["k", "num_trees", 
 
 The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
 
-<!-- R: 4043 -->
+<!-- R: 4059 -->
 ```swift
 let mcDefault = try Bart.bartMachineMulticlass(xIris, species, options: chainOf(1), run: run)
 let petalLengths = Report.quantiles(irisTrain.numbers("Petal.Length"), [0.1, 0.5, 0.9])
@@ -3070,7 +3094,7 @@ printRounded(3, mcDefault.classLabels, mcDefault.classLabels.map { averages[$0]!
 
 And the p-value of the test of the petal width:
 
-<!-- R: 4056 -->
+<!-- R: 4072 -->
 ```swift
 let widthTest = try MulticlassModel.covImportanceTest(xIris, species, options: chainOf(1), covariates: ["Petal.Width"], numPermutations: 20, run: run)
 print(Report.round(widthTest.pValue, 8))
@@ -3097,7 +3121,7 @@ probabilities differs more, and increasingly with n.
 `Bart.bartMachineOrdinal` fits these models. Here a grade from poor to excellent rises with `x1` (500 rows drawn by R with `set.seed(3)`). The
 probabilities of the four levels at a low and a high `x1`:
 
-<!-- R: 4095 -->
+<!-- R: 4111 -->
 ```swift
 let grades = try Frame.read(data.appendingPathComponent("ordinal.csv"))
 let gradeLevels = ["poor", "fair", "good", "excellent"]
@@ -3114,7 +3138,7 @@ printRounded(3, gradeLevels, (0..<4).map { levelProbs.column($0) })
 
 The posterior means of the cutpoints, which `getCutpoints` gives:
 
-<!-- R: 4110 -->
+<!-- R: 4126 -->
 ```swift
 print(rounded(2, try ordinal.getCutpoints().columnMeans()))
 ```
@@ -3146,7 +3170,7 @@ A binary treatment z whose effect grows with x₂, and a confounder x₁ that dr
 and one for the propensity score; the effects are differences of the outcome's posterior draws with the treatment set to 1 and to 0. Rows whose
 propensity score is far from those of the other group are flagged (the rule "sd"):
 
-<!-- R: 4155 -->
+<!-- R: 4171 -->
 ```swift
 let causalData = try Frame.read(data.appendingPathComponent("causal.csv"))
 var wrapperFits = BartOptions()
@@ -3183,7 +3207,7 @@ overlap rule "sd" flags 14 units
 The effect of the treatment is 1 + x₂, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here the same
 table:
 
-<!-- R: 4188 -->
+<!-- R: 4204 -->
 ```swift
 print("term  estimate  std.error  conf.low conf.high   n")
 for i in 0..<3 {
@@ -3237,7 +3261,7 @@ covariates that the adjustment balances, and no unmeasured confounder. `checkCau
 no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of the average effect
 (ATE), and the observed covariates as benchmarks:
 
-<!-- R: 4234 -->
+<!-- R: 4250 -->
 ```swift
 let assumptions = try causal.checkCausalAssumptions(training: try causalData.without("z", "y").table(), seed: 1, run: run)
 let balance = assumptions.balance!
@@ -3251,7 +3275,7 @@ covariate  difference weighted_difference
        x2 0.007213029        -0.002564045
 ```
 
-<!-- R: 4243 -->
+<!-- R: 4259 -->
 ```swift
 // the first row: the average effect of all units (ATE)
 printColumns(try ["estimate", "lower", "strength_estimate", "strength_interval"].map { ($0, sevenDigits([try assumptions.sensitivity!.numbers($0)[0]])) })
@@ -3262,7 +3286,7 @@ estimate    lower strength_estimate strength_interval
 1.277571 1.090626         0.8171452          0.754996
 ```
 
-<!-- R: 4251 -->
+<!-- R: 4267 -->
 ```swift
 let benchmarks = assumptions.benchmarks!
 printColumns([("covariate", try benchmarks.texts("covariate"))]
@@ -3299,7 +3323,7 @@ causal effects offers it too, as `method = "bcf"`; here it is this function that
 On the data of *Causal effects*, f(x, 0) = μ(x) and f(x, 1) = μ(x) + b(x), whose second forest shrinks the effect toward homogeneity. The averages and
 the overlap flags are as there:
 
-<!-- R: 4287 -->
+<!-- R: 4303 -->
 ```swift
 let causalAgain = try Frame.read(data.appendingPathComponent("causal.csv"))
 var forestOptions = BcfModel.defaultOptions   // R's: more trees and a longer burn-in
@@ -3328,7 +3352,7 @@ n = 500 (263 treated), overlap rule "sd" flags 33 units
 The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the
 average effect:
 
-<!-- R: 4319 -->
+<!-- R: 4335 -->
 ```swift
 let bcfData = try Frame.read(data.appendingPathComponent("bcf.csv"))
 var known = BcfOptions()
@@ -3345,7 +3369,7 @@ print(rounded(2, Report.quantiles(try forest.summaryValues().vector("ate_draws")
 
 `bcfEffects` gives the effects at new rows:
 
-<!-- R: 4334 -->
+<!-- R: 4350 -->
 ```swift
 let bcfRows = try DataTable(rows: [[0.5, 0.1], [0.5, 0.9]], names: ["x1", "x2"])
 print(rounded(2, try forest.bcfEffects(bcfRows, propensity: [0.5, 0.5]).vector("cate_mean")))
@@ -3396,7 +3420,7 @@ let lungColumns = ["time", "status", "age", "sex", "ph.ecog"]
 let lung = Frame(names: lungColumns, values: lungColumns.map { lungAll.texts($0) }).completeRows() // R's na.omit() of these columns
 ```
 
-<!-- R: 4360 -->
+<!-- R: 4376 -->
 ```swift
 let lungX = try lung.without("time", "status").table()
 var survivalOptions = WrapperOptions()
@@ -3425,7 +3449,7 @@ for i in 0..<2 {
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
 grid:
 
-<!-- R: 4375 -->
+<!-- R: 4391 -->
 ```swift
 print("estimate lower upper")
 for i in 0..<2 {
@@ -3442,7 +3466,7 @@ estimate lower upper
 
 The restricted mean survival time up to 365 days, the expected days alive in the first year:
 
-<!-- R: 4383 -->
+<!-- R: 4399 -->
 ```swift
 print("estimate   sd lower upper")
 for i in 0..<2 {
@@ -3460,7 +3484,7 @@ estimate   sd lower upper
 The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the grid
 and over the whole grid (the last element, printed here):
 
-<!-- R: 4402 -->
+<!-- R: 4418 -->
 ```swift
 var women = lung, men = lung
 women.values[women.names.firstIndex(of: "sex")!] = [String?](repeating: "2", count: lung.rowCount)
@@ -3481,7 +3505,7 @@ Women die at about two thirds of the rate of men.
 
 **Checking the predictions.** `checkSurvivalPredictions` predicts every patient out of fold and compares with what happened:
 
-<!-- R: 4415 -->
+<!-- R: 4431 -->
 ```swift
 print(try surv.checkSurvivalPredictions(training: lungX, seed: 1, run: run), terminator: "")
 ```
@@ -3525,7 +3549,7 @@ With causes 1, ..., C of the event (and 0 for censoring), a forest per cause c g
 subjects at risk who had none of the events of causes 1, …, c - 1 there (as R's `bart_machine_competing_risks`); the cumulative incidence of each
 cause follows. 400 subjects with two causes whose hazards grow with x₁ and x₂ (drawn by R with `set.seed(2)`):
 
-<!-- R: 4454 -->
+<!-- R: 4470 -->
 ```swift
 let risksData = try Frame.read(data.appendingPathComponent("competing_risks.csv"))
 var risksOptions = WrapperOptions()
@@ -3575,7 +3599,7 @@ can depend on the history. Its running sum over the records of a subject is the 
 in `data/recurrent_events.csv`). The model is a probit model of the intensity on the person-days, with the time, the number of earlier events and the
 time since the last as covariates; the expected numbers of events per subject follow:
 
-<!-- R: 4491 -->
+<!-- R: 4507 -->
 ```swift
 let subjects = try Frame.read(data.appendingPathComponent("recurrent.csv"))
 let recurrentEvents = try Frame.read(data.appendingPathComponent("recurrent_events.csv"))
@@ -3613,7 +3637,7 @@ zero with probability 1 - p(x) and log-normal otherwise.
 
 500 rows whose response is 0 with a probability that falls with x₁ (drawn by R with `set.seed(4)`):
 
-<!-- R: 4525 -->
+<!-- R: 4541 -->
 ```swift
 let hurdleData = try Frame.read(data.appendingPathComponent("hurdle.csv"))
 let hurdle = try Bart.bartMachineHurdle(try hurdleData.without("y").table(), y: hurdleData.numbers("y"), options: wrapperFits, run: run)
@@ -3652,7 +3676,7 @@ The options of the forests apply to every forest of a model: missing values in t
 name the columns that the model adds (here `propensity_score` and `treatment`, numbered after the covariates). 500 rows with a constant effect of 1.5,
 of which a quarter miss x₂ (drawn by R with `set.seed(5)`); with the treatment in a group of its own, the effect cannot depend on the covariates:
 
-<!-- R: 4568 -->
+<!-- R: 4584 -->
 ```swift
 let optionsData = try Frame.read(data.appendingPathComponent("wrapper_options.csv"))
 var constrainedFits = wrapperFits
@@ -3680,7 +3704,7 @@ for i in 0..<3 {
 
 The individual effects are all the same:
 
-<!-- R: 4586 -->
+<!-- R: 4602 -->
 ```swift
 let constrainedCate = try constrainedCausal.fitResults().vector("cate_mean")
 print(Report.signif(constrainedCate.min()!, 7), Report.signif(constrainedCate.max()!, 7))
@@ -4346,7 +4370,7 @@ For instance, the model of *Model persistence across sessions and languages*, wh
 data from a file `x_new.csv`. R's `write.csv` writes 15 significant digits, and so does this code. Every language predicts the same four numbers from
 that file. Here the rows are written and read back, and the saved model predicts them:
 
-<!-- R: 5342 -->
+<!-- R: 5358 -->
 ```swift
 let shared = FileManager.default.temporaryDirectory.appendingPathComponent("bart_demo_shared.bart")
 let xNew = FileManager.default.temporaryDirectory.appendingPathComponent("x_new.csv")

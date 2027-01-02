@@ -71,6 +71,8 @@ for s = 1:2
     m = models{s};
     assert(strcmp(m.Kind, 'quantile') && m.Quantile == given{2} && ~m.LogResponse);
     r = m.predict(new, 'KeepDraws', true, 'NumThreads', 2);
+    assert(isequal(r.y_hat, r.mean));
+    r = rmfield(r, 'y_hat');
     assert(isequal(sort(fieldnames(r))', {'draws', 'lower', 'mean', 'upper'}));
     for field = fieldnames(r)', same(want, field{1}, r.(field{1})); end
     if strcmp(name, 'mixed')

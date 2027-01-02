@@ -141,7 +141,7 @@ check_assumption_error_normality(model::BartExtendedModel; plot::Bool = true) = 
 
 # ---- the list of R's summary(), and the generics of broom
 
-const SUMMARY_COUNTS = (:n, :p, :num_trees, :num_burn_in, :num_samples, :num_chains, :num_cores, :thin, :held_out_n)
+const SUMMARY_COUNTS = (:n, :p, :num_trees, :num_burn_in, :num_samples, :num_chains, :num_cores, :thin, :held_out_n, :unreliable_means)
 
 # The results of the engine as single values: counts as integers, NaN (R's NA) stays
 function summary_of(r::NamedTuple, first::NamedTuple)
@@ -179,11 +179,16 @@ held_out(model::BartModel, new_data, new_y, prob_rule_class) =
     held_out(y -> is_classification(model) ? target_codes(y, class_names(model)) : Float64.(y), model, new_data, new_y) do m, table, y, threads, out
         ccall(sym(:bart_held_out_errors), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}, Cdouble, Int32, Ref{Ptr{Cvoid}}), m, table, y, prob_rule_class, threads, out)
     end
-held_out(model::BartExtendedModel, new_data, new_y) =
-    held_out(y -> kind(model) === :ordinal ? class_numbers(y, class_names(model), Float64) : is_classification(model) ? target_codes(y, class_names(model)) : Float64.(y),
+function held_out(model::BartExtendedModel, new_data, new_y)
+    errors = held_out(y -> kind(model) === :ordinal ? class_numbers(y, class_names(model), Float64) : is_classification(model) ? target_codes(y, class_names(model)) : Float64.(y),
         model, new_data, new_y) do m, table, y, threads, out
         ccall(sym(:bart_extended_held_out_errors), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}, Int32, Ref{Ptr{Cvoid}}), m, table, y, threads, out)
     end
+    errors === nothing && return nothing
+    i = ccall(sym(:bart_results_index), Int32, (Ptr{Cvoid}, Cstring), errors, "unreliable_means")
+    i < 0 || warn_unreliable_means(one_result(errors, i), length(new_y))   # the RMSE is that of these means
+    return errors
+end
 held_out(model::BartMulticlassModel, new_data, new_y) =
     held_out(y -> class_numbers(y, class_names(model), Int32), model, new_data, new_y) do m, table, y, threads, out
         ccall(sym(:bart_multiclass_held_out_errors), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Int32}, Int32, Ref{Ptr{Cvoid}}), m, table, y, threads, out)
@@ -210,7 +215,8 @@ with_held_out(list::NamedTuple, errors) = errors === nothing ? list : merge(list
 
 The numbers of [`summary`](@ref), unrounded, as a `NamedTuple`, for every kind of model. For the plain one they have the names of the list that R's `summary()` returns: `version`, `pred_type`, `rhat_of` (what
 `rhat` is of: `Symbol("f(x)")`, the largest split R-hat of f(x) at 50 training rows; `NaN` for a model read from a file), `n`, `p` (the features), `num_trees`, `num_burn_in`, `num_samples`, `num_chains`, `num_cores`, `thin`, `time_to_build`
-(seconds), `use_missing_data`, `rhat`, `sampling_error` (that of the mean prediction, as a share of the variance of the response; `NaN` with one chain, a censored response or a model read from a file) and, if it was sampled, `k` (mean and 95% interval); for a regression `sig_sq_est`, `sigsq_mean`, `L1_err`, `L2_err`, `rmse`,
+(seconds), `use_missing_data`, `rhat`, `sampling_error` (that of the mean prediction, as a share of the variance of the response; `NaN` with one chain, a censored response or a model read from a file) and, if it was sampled, `k` (mean and 95% interval); for a regression `sig_sq_est`, `sigsq_mean`
+(of a heteroskedastic model `NaN`, and then `noise_sd_min`, `noise_sd_median`, `noise_sd_max`: the smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows), `L1_err`, `L2_err`, `rmse`,
 `PseudoRsq`, `normality_p_val`, `zero_mean_p_val` (of a quantile model instead of these from `L1_err` on `quantile`, `prior_k`, `check_loss`, `PseudoR1` and `share_below`); for a classification `confusion_matrix` (3 × 3: the actual classes in rows, the target first, the shares of
 errors in the margins; `prob_rule_class` is its cut-off) and `misclassification_error`. What a model read from a file does not know is `NaN` or not there, as in R.
 
@@ -219,6 +225,7 @@ A [`BartExtendedModel`](@ref) has the same; an ordinal one has neither `rhat` no
 
 With `new_data`, rows that the model was not fitted to (this is not checked), and `new_y`, their responses, there are also `held_out_n` and, for a regression, `held_out_rmse` and
 `held_out_coverage` (of the 95% prediction intervals; both on the scale of y also for a model of log(y)), else `held_out_misclassification_error` and `held_out_brier_score`.
+A model of log(y) has `unreliable_means` too: at how many rows a few extreme draws rule the mean, and with it the RMSE. If there are any, a warning says so, always, as in R.
 """
 function summary_values(model::BartModel; prob_rule_class::Real = 0.5, new_data = nothing, new_y = nothing)
     errors = held_out(model, new_data, new_y, prob_rule_class)
@@ -278,14 +285,16 @@ end
     glance(model)
 
 R's `glance()` of a [`BartModel`](@ref) or a [`BartExtendedModel`](@ref), one row as a `NamedTuple`: `pred_type`, `nobs`, `num_predictors`, `num_trees`, `num_samples`,
-`num_chains`, `rhat` and, for a regression, `sigma`, `rmse` and `r_squared`, else `misclassification_error`; of a quantile model these three are `NaN`, and `quantile`, `check_loss` and `pseudo_r1` follow. `NaN`: not known, such as of a model read from a file.
+`num_chains`, `rhat` and, for a regression, `sigma`, `rmse` and `r_squared`, else `misclassification_error`; of a quantile model these three are `NaN`, and `quantile`, `check_loss` and `pseudo_r1` follow; of a heteroskedastic model `sigma` is `NaN`, and
+`noise_sd_min`, `noise_sd_median` and `noise_sd_max` (the smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows) follow. `NaN`: not known, such as of a model read from a file.
 """
 function glance(model::Union{BartModel, BartExtendedModel})
     s = summary_values(model)
     out = (; s.pred_type, nobs = s.n, num_predictors = s.p, s.num_trees, s.num_samples, s.num_chains, rhat = get(s, :rhat, NaN))
     s.pred_type === :regression || return merge(out, (; misclassification_error = get(s, :misclassification_error, NaN)))
     haskey(s, :quantile) && return merge(out, (; sigma = NaN, rmse = NaN, r_squared = NaN, s.quantile, check_loss = get(s, :check_loss, NaN), pseudo_r1 = get(s, :PseudoR1, NaN)))
-    return merge(out, (; sigma = sqrt(get(s, :sigsq_mean, NaN)), rmse = get(s, :rmse, NaN), r_squared = get(s, :PseudoRsq, NaN)))
+    out = merge(out, (; sigma = sqrt(get(s, :sigsq_mean, NaN)), rmse = get(s, :rmse, NaN), r_squared = get(s, :PseudoRsq, NaN)))
+    return haskey(s, :noise_sd_min) ? merge(out, (; s.noise_sd_min, s.noise_sd_median, s.noise_sd_max)) : out
 end
 
 """

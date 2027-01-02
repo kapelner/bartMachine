@@ -225,6 +225,7 @@ assert!(prediction["prob_zero"].values.iter().all(|p| (0.0..=1.0).contains(p)));
 ## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
 `pd_plot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `interaction_investigator` don't take these options either: use models without them there.
+The printed summary of a model of varying noise gives the range and the median of the noise's standard deviation over the training rows.
 Whether the noise varies: compare both models by `heteroskedastic_cvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
 Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
 
@@ -269,8 +270,8 @@ assert!(prediction["mean"].values.iter().zip(&prediction["pi_upper"].values).all
 
 ## 15. Checking a model before its numbers are reported
 
-A passed `check_calibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
-coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic(true)`, recipe 12).
+The tests of `check_calibration` but `coverage` are averages over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. The test
+`coverage` and the table below the tests show the share of `y` in the 90% intervals by quarter of the prediction. If it is uneven, compare with a model of noise that varies (`heteroskedastic(true)`, recipe 12).
 
 ```rust
 let calibration = fit.check_calibration(&train, &CalibrationOptions::new().new_data(&test).new_y(y_test))?;    // without new data: cross-validation
@@ -279,12 +280,6 @@ let density = fit.log_predictive_density(&train, &LogPredictiveDensityOptions::n
 let largest = Statistic::function("largest", |y| y.iter().copied().fold(f64::MIN, f64::max));                   // a statistic of your own
 let simulated = fit.check_posterior_predictive(&train, &PosteriorPredictiveOptions::new().statistics(["mean".into(), largest]).num_draws(200))?;
 let regions = fit.check_systematic_error_regions(&train, &SystematicErrorRegionsOptions::new().new_data(&test).new_y(y_test))?;
-let mut lowest_first: Vec<usize> = (0..50).collect();
-lowest_first.sort_by(|&i, &j| (y_test[i] - regions.errors[i]).total_cmp(&(y_test[j] - regions.errors[j])));   // by the prediction
-for quarter in lowest_first.chunks(13) {                                   // the share of y inside its 90% interval, by quarter of the prediction, from the lowest
-    print!("{:.2} ", quarter.iter().filter(|&&i| (calibration.pit[i] - 0.5).abs() <= 0.45).count() as f64 / quarter.len() as f64);
-}
-println!();
 let far = fit.check_extrapolation(&train, &test, &ExtrapolationOptions::new())?;                 // far.table.flagged: rows unlike the training data
 println!("{density}\n{simulated}\n{regions}\n{:?}", far.table.flagged);
 let new = SurvivalPredictionsOptions::new().new_data(&all).new_time(obs_time.clone()).new_event(event.clone());    // better: data not used for the fit
@@ -335,12 +330,15 @@ For prices, costs or durations, where effects and noise are percentages. `respon
 ```rust
 let price: Vec<f64> = (0..n).map(|i| (1.0 + 2.0 * x1[i] + x2[i] + 0.3 * rng.normal()).exp()).collect();
 let of_log = options.clone().response_transform(ResponseTransform::Log);
-let of_price = of_log.bart_machine_extended(&train, &price[..150], &ExtendedOptions::new())?.predict(&test, 0.95, false)?;   // mean (of price, not of its logarithm), ...
+let log_model = of_log.bart_machine_extended(&train, &price[..150], &ExtendedOptions::new())?;
+let of_price = log_model.predict(&test, 0.95, false)?;   // mean (of price, not of its logarithm), ...
 assert!(of_price["mean"].values.iter().chain(&of_price["prediction_lower"].values).all(|&v| v > 0.0));
 for (name, o) in [("log", &of_log), ("none", &options)] {               // both errors are on the scale of price
     println!("{name}: {}", o.k_fold_cv(&all, &price, &Grid::new(), &Folds::KFolds(3))?.regression_errors[0].rmse);
 }
-// avoid it together with heteroskedastic(true): the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+let median = log_model.predict_via(&test, 0.95, false, SummarizePosteriorVia::Median)?;
+assert!(median["y_hat"].values.iter().all(|&v| v > 0.0));
+// with heteroskedastic(true) as well always take the median of the draws, also in k_fold_cv_via and bart_predict_for_test_data_via: a few extreme draws can make the mean far too large
 ```
 
 ## 19. Interactions, constraints on them, and whether a linear model is enough

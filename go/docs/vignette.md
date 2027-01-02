@@ -563,7 +563,7 @@ fmt.Println(Must(bartMachine.Summary()))
 bartMachine v2.4.0 for regression
 
 training data size: n = 160 and p = 41 
-built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.014 
 avg sigsq estimate after burn-in: 0.00756 
@@ -786,6 +786,8 @@ is the default for two classes only.
 **More to cross-validate (since version 2.4.0).** `SampleKCVs` adds a drawn $k$ to the fixed values, and `SparseCVs` compares models with and without
 the sparse prior. Neither is in the default grid: in a study on 31 simulated and real problems (`calibration/cv_grid_study` in the repository), adding
 them, or $k = 7$, lowered the held-out error by at most 0.6% on average, within two standard errors of nothing, for 1.3 to 3.5 times the work.
+`Predict` and `KFoldCv` can give the median or the mode of the posterior draws instead of their mean (`PredictVia`, `KFoldCvVia`; *Transforming the
+response*).
 
 **The loss.** By default a regression is judged by the out-of-fold RMSE, which sees only the predicted mean. With the log density as `LossFunction`
 (since version 2.4.0) it is judged by the whole predictive distribution, by the mean log predictive density of the held-out responses. On 29 simulated
@@ -1619,13 +1621,22 @@ fmt.Println(Must(bartMachineCV.Model.CheckCalibration(ctx, x, checking)))
 2   spread -0.6759022 NA 0.4991028 160
 3 skewness -0.9290196 NA 0.3528789 160
 4  omnibus  1.7353259  3 0.6291088 160
+5 coverage  3.6571429  3 0.3009458 160
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+ from    to  n coverage lower upper
+ 8.62  8.88 40    0.925 0.801 0.974
+ 8.88  9.12 40    0.925 0.801 0.974
+ 9.14  9.64 40    0.825 0.681 0.913
+ 9.65 10.27 40    0.825 0.681 0.913
 ```
 <!-- R: 1874 -->
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
-of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 53.1%, 81.2% and 91.9% of the
-prices.
+of the three squares. `coverage` tests whether the 90% intervals hold equally for small and for large predictions; the table below the tests has their
+coverage in four groups by the size of the prediction. None of the tests finds anything here: the 50%, 80% and 95% intervals of the held-out rows
+contain 53.1%, 81.2% and 91.9% of the prices.
 
 The check does not depend on the kind of noise, so it also serves for models with censored responses, unequal noise or nonparametric errors, where a
 test of normal residuals does not apply, and for counts. Models of a quantile have no predictive distribution and are refused. We use counts to show a
@@ -1651,8 +1662,16 @@ SavePNG("calibration_negative_binomial.png", Must(negativeBinomial.CheckCalibrat
 2   spread  18.590045 NA 3.868561e-77 400
 3 skewness  -2.962469 NA 3.051826e-03 400
 4  omnibus 375.236431  3 5.113164e-81 400
+5 coverage  12.860390  3 4.948457e-03 400
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+ from    to   n coverage lower upper
+ 1.29  2.83 100     0.62 0.522 0.709
+ 2.84  4.13 100     0.69 0.594 0.772
+ 4.14  5.87 100     0.52 0.423 0.615
+ 5.90 26.21 100     0.46 0.366 0.557
 ```
-<!-- R: 1895 -->
+<!-- R: 1903 -->
 
 The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
 the 95% intervals contain only 67% of the counts. For the negative binomial model the omnibus test has $p = 0.90$, and the 95% intervals contain 94%.
@@ -1661,12 +1680,14 @@ the 95% intervals contain only 67% of the counts. For the negative binomial mode
 model](vignette/calibration_negative_binomial.png)
 
 In each figure, the histogram of the PITs should be flat, within the band, and the share of the responses in the central interval of each level should
-follow the dashed line. The Poisson model's intervals are too narrow at every level.
+follow the dashed line. The last panel has the share of the responses in the 90% interval for each group of predictions, which should be near 90% in
+all of them. The Poisson model's intervals are too narrow at every level.
 
 Calibration is an average over the rows. Intervals that are too wide for some rows and too narrow for others can be right on the whole, as those of a
-model with one $\sigma^2$ are when the noise changes with a predictor; the tests of *Constant variance* look for that. In a small simulation in R (60
-data sets of 300 rows per model; `calibration/model_diagnostics/` in the repository) the tests rejected right models in 0 to 7% of the data sets at
-the 5% level and found overdispersed counts always.
+model with one $\sigma^2$ are when the noise changes with a predictor. `coverage` finds this where the noise changes with the size of the prediction;
+the tests of *Constant variance* look for it in the predictors too. In a small simulation in R (60 data sets of 300 rows per model;
+`calibration/model_diagnostics/` in the repository) the tests rejected right models in 0 to 7% of the data sets at the 5% level and found
+overdispersed counts always.
 
 ### Simulated against observed responses
 
@@ -1685,7 +1706,7 @@ fmt.Println(Must(poisson.CheckPosteriorPredictive(ctx, xCount, simulating)))
 3    skewness  2.358803  2.513833  1.697597  3.802644   0.878      1000
 4         max 42.000000 34.873000 24.000000 50.000000   0.332      1000
 ```
-<!-- R: 1953 -->
+<!-- R: 1969 -->
 
 The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
 (smallest $p$-value 0.79). `Statistics` takes other choices, also a function of yours. By default the simulated responses are in sample, since
@@ -1712,7 +1733,7 @@ for i, name := range []string{"poisson", "negative_binomial"} {
           poisson   -1447.268 60.90164 -3.618170 400
 negative_binomial   -1058.751 21.03030 -2.646878 400
 ```
-<!-- R: 1973 -->
+<!-- R: 1989 -->
 
 The same seed gives both models the same folds, so the two can be compared row by row: `Pointwise` of a result has the log density of every one. The
 negative binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling
@@ -1746,7 +1767,7 @@ x2 <= 0.7776 & x3 <= 0.8824 345 -0.2106883   0.145
  x2 <= 0.7776 & x3 > 0.8824  43  0.2661251   0.970
  x2 > 0.7776 & x3 <= 0.6982  83 -0.1460732   1.000
 ```
-<!-- R: 1995 -->
+<!-- R: 2011 -->
 
 The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. `CheckCalibration` finds nothing wrong with
 this model (omnibus $p = 0.33$): its $\sigma^2$ takes in what the mean leaves out. `SearchIn` is what finds the region, as the errors do not depend on
@@ -1774,7 +1795,7 @@ fmt.Println(Must(bartMachineCV.Model.CheckExtrapolation(ctx, x, newCars.Table(),
 2    0.67449839   FALSE       2                  
 3    3.98780650    TRUE      77 width, horsepower
 ```
-<!-- R: 2026 -->
+<!-- R: 2042 -->
 
 The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however
 narrow its interval. The text counts the training rows from 1, as R does; the table of the result counts them from 0.
@@ -1820,7 +1841,7 @@ fmt.Println(strings.Join(shares, " "))
 horsepower curb_weight width city_mpg length
 0.089 0.089 0.074 0.067 0.061
 ```
-<!-- R: 2088 -->
+<!-- R: 2104 -->
 
 `GetVarCountsOverChain` gives the number of splits on each feature in each posterior draw, and `GetVarPropsOverChain` their shares.
 
@@ -1857,7 +1878,7 @@ p_val =  0.5346535
 p_val =  0.02970297
 p_val =  0.00990099
 ```
-<!-- R: 2198 -->
+<!-- R: 2214 -->
 
 `body_style` is a factor: its indicators are permuted together. Neither `width` ($p = 0.98$) nor `body_style` ($p = 0.53$) has a significant effect at
 the 5% level, and the ten most split-on variables together have an effect ($p = 0.03$), but not a strong one, although they clearly matter. Permuting
@@ -1903,7 +1924,7 @@ fmt.Println("p_val = ", R7(linearity.PValue))
 ```text
 p_val =  0.00990099
 ```
-<!-- R: 2274 -->
+<!-- R: 2290 -->
 
 None of the 100 models built on permuted residuals predicted them as well as the model built on the actual residuals, which gives the smallest $p$
 value possible with 100 permutations, $1/101 < 0.01$. So a linear model misses part of the relationship between the automobile features and the log
@@ -2023,7 +2044,7 @@ bartMachine v2.4.0 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
-built in 0.3 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.016 
 avg sigsq estimate after burn-in: 0.00879 
@@ -2042,7 +2063,7 @@ held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 
 ```
-<!-- R: 2454 -->
+<!-- R: 2470 -->
 
 The model has the 41 rows with missing values, and $p$ rose from 41 to 50. (For the least-squares estimate of $\sigma^2$ in the summary, a missing
 value is replaced by the mean of its column.) The nine new predictors are a level of `engine_location`, a level of `engine_type` and two levels of
@@ -2073,7 +2094,7 @@ fmt.Println(Ends(Must(bartMachine.CalcCredibleIntervals(ctx, xStar.Table(), 0.95
 ```text
 8.62 8.9
 ```
-<!-- R: 2521 -->
+<!-- R: 2537 -->
 
 ```go
 for j := range xStar {
@@ -2086,7 +2107,7 @@ fmt.Println(Ends(Must(bartMachine.CalcCredibleIntervals(ctx, xStar.Table(), 0.95
 ```text
 8.61 9.31
 ```
-<!-- R: 2529 -->
+<!-- R: 2545 -->
 
 To impute missing values instead, do so before fitting.
 
@@ -2120,7 +2141,7 @@ local: horsepower curb_weight city_mpg wheel_base width body_style_convertible e
 global max: horsepower curb_weight
 global SE: horsepower body_style_convertible
 ```
-<!-- R: 2559 2569 2575 -->
+<!-- R: 2575 2585 2591 -->
 
 The names are sorted by inclusion proportion, as R lists them. The figure shows the proportions and the cutoffs of the three rules:
 
@@ -2154,7 +2175,7 @@ fmt.Println("important variables:", strings.Join(vsCV.ImportantVarsCV, " "))
 best method: local
 important variables: body_style_convertible curb_weight engine_type_ohc fuel_system_mpfi horsepower length peak_rpm width
 ```
-<!-- R: 2622 -->
+<!-- R: 2638 -->
 
 On these data the best approach, as defined by the out-of-sample error, is the local rule. The models on permuted responses are built in parallel and
 use the settings of the model and its prior on $\sigma^2$; with a seed, the selection is reproducible.
@@ -2204,7 +2225,7 @@ fmt.Println(R7(RMSE(Must(bartMachineInformed.Predict(ctx, xTest)), yTest)))
 1.570589
 1.247462
 ```
-<!-- R: 2715 2724 -->
+<!-- R: 2731 2740 -->
 
 Both models turn off the sparse prior, which is on by default since bartMachine 2.3.0, so that the weights are the only prior information. A correctly
 informed prior improves the predictions substantially. Which predictors matter is often unknown; with `Sparse` the weights are parameters with the
@@ -2219,7 +2240,7 @@ fmt.Println(R7(RMSE(Must(bartMachineSparse.Predict(ctx, xTest)), yTest)))
 ```text
 1.230399
 ```
-<!-- R: 2742 -->
+<!-- R: 2758 -->
 
 The posterior means of the weights, which `SplitProbabilities` gives (R's `bart_machine_sparse$fit$split_probs`), single out the five predictors that
 matter:
@@ -2239,7 +2260,7 @@ fmt.Println(strings.Join(shares, " "))
 X1 X2 X4 X3 X5 X14 X7
 0.284 0.253 0.158 0.142 0.089 0.007 0.007
 ```
-<!-- R: 2749 -->
+<!-- R: 2765 -->
 
 By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric
 column. With `FactorOrders = 30`, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a
@@ -2293,7 +2314,7 @@ fmt.Println(R7(RMSE(Must(bartMachineConstrained.Predict(ctx, xTest)), yTest)))
 1.218388
 1.181743
 ```
-<!-- R: 2864 2875 -->
+<!-- R: 2880 2891 -->
 
 The noise predictors $x_6, \ldots, x_{10}$ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed
 prior does.
@@ -2322,7 +2343,7 @@ fmt.Println(R7(RMSE(Must(bartMachineGrid.Predict(ctx, xHeavyTest)), yHeavyTest))
 42.26121
 36.35189
 ```
-<!-- R: 2901 2917 -->
+<!-- R: 2917 2933 -->
 
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was
 4% *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
@@ -2428,7 +2449,7 @@ fmt.Println(RVector(Quantiles(linearPart.Values("beta"), 0.025, 0.5, 0.975)))
 ```text
 2.822310 2.975146 3.119302
 ```
-<!-- R: 2954 -->
+<!-- R: 2970 -->
 
 ```go
 trueIntercepts := ReadCSV(filepath.Join(data, "random_intercepts_groups.csv")).Column("intercept").Numbers
@@ -2438,7 +2459,7 @@ fmt.Println(Round(Correlation(trueIntercepts, intercepts), 3))
 ```text
 1
 ```
-<!-- R: 2971 -->
+<!-- R: 2987 -->
 
 The true slope is 3, and the second number is the correlation of the estimated with the true intercepts. The same works for classification, where the
 linear part is on the probit scale and the latent variables of the probit model carry it.
@@ -2469,7 +2490,7 @@ PrintRounded(2, []string{"low", "middle", "high"}, []string{"aft", "naive"}, atX
 aft                    1.11       2.03       2.80
 naive                  1.12       1.85       2.29
 ```
-<!-- R: 2994 -->
+<!-- R: 3010 -->
 
 `BartMachineAftSurvival` gives the survival curves of such a model with the summaries of *Survival times*. In every posterior draw the log-time is
 normal with the draw's mean $f(\mathbf{x})$ and standard deviation $\sigma$, so $S(t \mid \mathbf{x})$ is the mean over the draws of
@@ -2487,7 +2508,7 @@ PrintRounded(3, []string{"S(5)", "S(10)", "S(20)", "S(40)"}, nil, survivalAt.Row
       0.907      0.192      0.001      0.000
       1.000      0.940      0.273      0.003
 ```
-<!-- R: 3026 -->
+<!-- R: 3042 -->
 
 and the median survival times with their intervals:
 
@@ -2500,7 +2521,7 @@ PrintRounded(6, []string{"estimate", "lower", "upper"}, nil, aftCurves.Values("m
    7.581713   6.354699   9.220342
   16.441463  13.348138  20.547744
 ```
-<!-- R: 3036 -->
+<!-- R: 3052 -->
 
 The true median survival times are $\exp(1.2) = 3.3$, $\exp(2) = 7.4$ and $\exp(2.8) = 16.4$.
 
@@ -2527,7 +2548,7 @@ fmt.Println(strings.Join(RColumn(sdHat, 2, false), " "))
 ```text
 0.16 0.60 0.96
 ```
-<!-- R: 3066 -->
+<!-- R: 3082 -->
 
 and the prediction intervals there:
 
@@ -2541,10 +2562,10 @@ PrintRounded(2, []string{"pi_lower", "pi_upper"}, nil, ofNoisy.Values("predictio
        0.83       3.45
        0.16       4.13
 ```
-<!-- R: 3079 -->
+<!-- R: 3095 -->
 
-The true standard deviations are 0.2, 0.6 and 1.0. The line on the average $\sigma^2$ in the printed summary is not an estimate for such a model but a
-constant, the squared range of the response; the noise of every row is what `BartMachineGetSdPosterior` gives.
+The true standard deviations are 0.2, 0.6 and 1.0. The printed summary of such a model gives the smallest, the largest and the median of these
+estimates over the training rows in place of an average $\sigma^2$; the noise of any row is what `BartMachineGetSdPosterior` gives.
 
 When the noise grows with a predictor, a model with one $\sigma^2$ is wrong in two ways. Its prediction intervals have one width everywhere, too wide
 where the noise is small and too narrow where it is large; and the noisiest rows pull its estimate of the mean as hard as the quietest ones. Here the
@@ -2588,7 +2609,7 @@ fmt.Printf("plain %v, heteroskedastic %v\n", Round(errorOfMean(Must(plain.Predic
 ```text
 plain 0.504, heteroskedastic 0.302
 ```
-<!-- R: 3141 -->
+<!-- R: 3157 -->
 
 and its 95% prediction intervals hold near 95% of new responses wherever they are, while those of the model with one $\sigma^2$ hold all of them where
 the noise is low and 0.711 where it is high (the three groups of new rows have the lowest, the middle and the highest third of the standard
@@ -2621,7 +2642,7 @@ PrintRounded(3, []string{"low", "middle", "high"}, []string{"plain", "heterosked
 plain                 1.000      0.992      0.711
 heteroskedastic       0.946      0.973      0.906
 ```
-<!-- R: 3156 -->
+<!-- R: 3172 -->
 
 **The tests on these data.** The three tests of `CheckAssumptionHomoskedasticity` are described, with their error rates, in *Constant variance*. On
 the data of the example, all three reject constant variance, the BART test with the smallest $p$-value that 50 permutations allow:
@@ -2637,7 +2658,7 @@ PrintTests(Must(plain.CheckAssumptionHomoskedasticity(ctx, xGrowing, allThree)))
            white    74.8543705   2 5.566471e-17  500
             bart     0.5242429  NA 1.960784e-02  500
 ```
-<!-- R: 3179 -->
+<!-- R: 3195 -->
 
 and with the same predictors and constant noise none does:
 
@@ -2651,7 +2672,7 @@ PrintTests(Must(plainFlat.CheckAssumptionHomoskedasticity(ctx, xGrowing, allThre
            white     2.0114700   2    0.3657757  500
             bart     0.1661536  NA    0.5098039  500
 ```
-<!-- R: 3193 -->
+<!-- R: 3209 -->
 
 ## Transforming the response
 
@@ -2667,11 +2688,15 @@ ofLogFit := Must(logFit.Predict(ctx, xGrowingTest, 0.95, false))
 fmt.Println(ofLogFit.Names())
 ```
 ```text
-[mean lower upper prediction_lower prediction_upper sd_mean]
+[mean lower upper prediction_lower prediction_upper sd_mean y_hat unreliable_means]
 ```
 
 `Predict` gives the conditional mean of $y$, which is $\exp(f(\mathbf{x}) + \sigma^2 / 2)$, averaged over the posterior draws; the exponential of a
-prediction of $\log y$ would only estimate the conditional median. `KFoldCv` takes the same option, and its errors are on the scale of $y$ too.
+prediction of $\log y$ would only estimate the conditional median. `KFoldCv` takes the same option, and its errors are on the scale of $y$ too. With
+`Heteroskedastic: true` as well, use `PredictVia` and `KFoldCvVia` with `ViaMedian` (since version 2.4.0; `ViaMode` is the third choice): the
+posterior mean of $\exp(f(\mathbf{x}) + s^2(\mathbf{x}) / 2)$ does not exist then, as the posterior of $s^2(\mathbf{x})$ has a heavy tail, and a few
+extreme draws can make their average far too large. `unreliable_means`, in the results, says at how many rows they do, and with `Options.Verbose` a
+warning says so.
 
 The table compares the three models on two simulations in which the spread of $y$ grows with its mean. Where the effects are multiplicative, the model
 of $\log y$ had the smallest error in all 20 data sets. Where the mean is additive on the scale of $y$, it had a larger error than the heteroskedastic
@@ -2733,7 +2758,7 @@ PrintRounded(2, []string{"q05", "true_q05", "q95", "true_q95"}, nil, meanOf(q05,
        2.18       2.05       4.38       5.00
        3.92       3.67       6.77       7.79
 ```
-<!-- R: 3271 -->
+<!-- R: 3287 -->
 
 The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the lower
 and above the upper one:
@@ -2746,7 +2771,7 @@ fmt.Println("below", Round(Share(5000, func(i int) bool { return ySkewFresh[i] <
 ```text
 below 0.087 above 0.079
 ```
-<!-- R: 3295 -->
+<!-- R: 3311 -->
 
 About 8.7% of the responses are below the lower end and 7.9% above the upper one instead of 5%, so the interval contains 83% of them, not 90%. With
 500 rows, two quantiles this far out leave the trees only about 25 responses each beyond them. The estimate of a quantile with few responses beyond
@@ -2784,7 +2809,7 @@ PrintRounded(3, []string{"error", "truth", "estimate", "ci_lower", "ci_upper"}, 
        1.00      0.135      0.126      0.092      0.159
        3.00      0.018      0.019      0.011      0.027
 ```
-<!-- R: 3321 -->
+<!-- R: 3337 -->
 
 We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
 intervals:
@@ -2802,7 +2827,7 @@ PrintRounded(3, []string{"below", "above"}, []string{"any shape", "normal"}, bel
 any shape             0.008      0.020
 normal                0.000      0.046
 ```
-<!-- R: 3339 -->
+<!-- R: 3355 -->
 
 The estimate follows the skewed density, smoothed where the true one jumps from 0 to its peak at $-1$. The 95% prediction intervals of both models
 contain about 95 to 97% of new responses, but those of the model with normal errors miss on one side only: they reach down to values that never occur
@@ -2832,7 +2857,7 @@ PrintRounded(2, []string{"truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "
        4.48       4.77       3.46       6.13          0         15       0.08
       26.74      37.74      24.28      54.91          4        109       0.00
 ```
-<!-- R: 3368 -->
+<!-- R: 3384 -->
 
 ```go
 kappa := Quantiles(Must(visitModel.SummaryValues()).Values("dispersion"), 0.025, 0.5, 0.975)
@@ -2841,7 +2866,7 @@ fmt.Println(strings.Join(RColumn(kappa, 2, false), " "))
 ```text
 1.85 2.18 2.55
 ```
-<!-- R: 3384 -->
+<!-- R: 3400 -->
 
 `y_hat` is the expected count at the given exposure, with its credible interval; `pi_lower` and `pi_upper` are the ends of the prediction interval of
 a new count, and `prob_zero` is the probability of a zero. The last line has the 0.025, 0.5 and 0.975 quantiles of the draws of $\kappa$.
@@ -2863,7 +2888,7 @@ fmt.Println(R7(RMSE(yHatArr, yTest)))
 ```text
 1.187795
 ```
-<!-- R: 3411 -->
+<!-- R: 3427 -->
 
 The RMSE is lower than the 1.218 of the single model, at ten times the cost.
 
@@ -2891,7 +2916,7 @@ fmt.Println(slices.Equal(Must(Must(bartmachine.BartMachineLoad(demo)).(*bartmach
 1.29143
 true
 ```
-<!-- R: 3526 -->
+<!-- R: 3542 -->
 
 In a new program:
 
@@ -2903,7 +2928,7 @@ fmt.Println(RVector(Must(bartMachine.Predict(ctx, firstFour))))
 ```text
 11.793451 22.800002 17.371068 4.943553
 ```
-<!-- R: 3449 -->
+<!-- R: 3465 -->
 
 The functions that need the training data, such as `KFoldCv` and `CovImportanceTest`, take it as an argument, so they work with a model that was
 loaded, given the data. A loaded model predicts and gives intervals, and has its draws of $\sigma^2$ and its trees; what it does not have is the
@@ -2946,7 +2971,7 @@ fmt.Println(slices.Equal(Must(bm4.Predict(ctx, x)), Must(bm1.Predict(ctx, x))))
 ```text
 true
 ```
-<!-- R: 3610 -->
+<!-- R: 3626 -->
 
 The seed also decides every random step of the functions that use it: the folds of `KFoldCv`, the permutations of `CovImportanceTest` and
 `VarSelectionByPermute`, and the models of `InvestigateVarImportance` and `InteractionInvestigator`. Calling one of them twice gives the same result;
@@ -3040,7 +3065,7 @@ fmt.Printf("bartMachine CV win: k: %v m: %v\n", k, m)
 ```text
 bartMachine CV win: k: 2 m: 200
 ```
-<!-- R: 3662 -->
+<!-- R: 3678 -->
 
 R's summary of a classification model gives the largest split $\hat{R}$ of $f(x)$ at 50 training rows and the confusion matrix of the training data,
 with the error rates of the rows and of the columns. `ConfusionMatrix` makes the same table of other predictions (the out-of-fold ones below):
@@ -3078,7 +3103,7 @@ bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 2.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+built in 0.3 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 sampling error of the mean prediction: 0.00018 of the variance of y (4 chains)
@@ -3094,7 +3119,7 @@ held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 
 ```
-<!-- R: 3673 -->
+<!-- R: 3689 -->
 
 The out-of-fold Brier score of each grid point, from the lowest:
 
@@ -3109,7 +3134,7 @@ for _, g := range order {
 2 200 0.1577
 2 50 0.1580
 ```
-<!-- R: 3702 -->
+<!-- R: 3718 -->
 
 With $k$ drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little.
 
@@ -3127,7 +3152,7 @@ bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
-built in 0.7 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 sampling error of the mean prediction: 0.00044 of the variance of y (4 chains)
@@ -3143,7 +3168,7 @@ held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 
 ```
-<!-- R: 3742 -->
+<!-- R: 3758 -->
 
 This lowers the error for "Yes" to 11%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
 problem. Out-of-sample statistics, from 10-fold cross-validation:
@@ -3163,7 +3188,7 @@ use errors         0.199          0.302          0.226
 brier_score 0.148596
 log_loss 0.4595751
 ```
-<!-- R: 3774 3784 -->
+<!-- R: 3790 3800 -->
 
 Probabilities of "No" and class labels:
 
@@ -3178,7 +3203,7 @@ fmt.Println(strings.Join(probabilitiesOfNo, " "))
 ```text
 0.363 0.902
 ```
-<!-- R: 3805 -->
+<!-- R: 3821 -->
 
 ```go
 fmt.Println(Must(model.PredictClass(ctx, firstTwo, 0.5)))
@@ -3186,7 +3211,7 @@ fmt.Println(Must(model.PredictClass(ctx, firstTwo, 0.5)))
 ```text
 [Yes No]
 ```
-<!-- R: 3811 -->
+<!-- R: 3827 -->
 
 In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the
 share of samples, again counting the model itself, with a *lower or equal* error. For `age`:
@@ -3200,7 +3225,7 @@ SavePNG("cov_test_age.png", figure, err, 800, 600)
 ```text
 p_val =  0.07920792
 ```
-<!-- R: 3834 -->
+<!-- R: 3850 -->
 
 ![The test of age](vignette/cov_test_age.png)
 
@@ -3224,7 +3249,7 @@ fmt.Println(Ends(Must(model.CalcCredibleIntervals(ctx, firstTwo, 0.95)), 3))
 0.106 0.697
 0.698 0.990
 ```
-<!-- R: 3882 -->
+<!-- R: 3898 -->
 
 `BartMachineGetPosterior` returns the draws of the probabilities.
 
@@ -3241,7 +3266,7 @@ SavePNG("calibration_pima.png", calibration.Figure, nil, 800, 600)
 1    No location 0.1536027 NA 0.8779230 332
 2    No   spread 0.8364503 NA 0.4029016 332
 ```
-<!-- R: 3901 -->
+<!-- R: 3917 -->
 
 `location` compares the number of subjects with "No" with the sum of their probabilities, and `spread` is the test of Spiegelhalter (1986), which is
 positive if the probabilities are too close to 0 and 1. Neither rejects, and in the figure the observed shares follow the dashed line. For multiclass
@@ -3288,7 +3313,7 @@ PrintRounded(3, mcSequential.ClassLabels(), nil, ofThree.Col(0), ofThree.Col(1),
       0.026      0.907      0.066
       0.007      0.113      0.880
 ```
-<!-- R: 3950 -->
+<!-- R: 3966 -->
 
 and the share of misclassified test rows, the multiclass Brier score and the log loss:
 
@@ -3302,7 +3327,7 @@ printTestErrors(mcSequential)
 ```text
 error 0.040  brier 0.065  log_loss 0.158
 ```
-<!-- R: 3964 -->
+<!-- R: 3980 -->
 
 With `probit_independent` the same split gives misclassification 0.040, Brier score 0.068 and log loss 0.166, and with `probit` 0.040, 0.058 and
 0.131. The calibration study compares the methods in five simulations and on seven real data sets with 3 to 26 classes. In the simulations they are
@@ -3325,7 +3350,7 @@ printTestErrors(Must(bartmachine.BartMachineMulticlass(ctx, xIris, species, opti
 ```text
 error 0.040  brier 0.059  log_loss 0.135
 ```
-<!-- R: 3999 -->
+<!-- R: 4015 -->
 
 In the calibration study it had a lower log loss than the default on five of the seven real data sets, but was slightly worse in six of seven
 simulations, took longer, and with 26 classes its 95% credible intervals held the true probability only 90% of the time. So consider it when good
@@ -3353,7 +3378,7 @@ PrintRounded(3, []string{"k", "num_trees", "brier", "log_loss"}, nil, irisCV.CVS
           2         20      0.103      0.221
           2         50      0.115      0.242
 ```
-<!-- R: 4030 -->
+<!-- R: 4046 -->
 
 The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
 
@@ -3379,7 +3404,7 @@ PrintRounded(3, mcDefault.ClassLabels(), nil, averages...)
       0.259      0.495      0.245
       0.168      0.168      0.664
 ```
-<!-- R: 4043 -->
+<!-- R: 4059 -->
 
 And the $p$-value of the test of the petal width:
 
@@ -3390,7 +3415,7 @@ fmt.Println(R7(petalWidth.PValue))
 ```text
 0.04761905
 ```
-<!-- R: 4056 -->
+<!-- R: 4072 -->
 
 All 20 models with the petal width permuted fit the training data worse than the model (the smallest possible p-value with 20 permutations, 1/21).
 
@@ -3423,7 +3448,7 @@ PrintRounded(3, levels, nil, levelProbs.Col(0), levelProbs.Col(1), levelProbs.Co
        0.44      0.364      0.166      0.030
        0.01      0.082      0.290      0.618
 ```
-<!-- R: 4095 -->
+<!-- R: 4111 -->
 
 The posterior means of the cutpoints, which `GetCutpoints` gives:
 
@@ -3434,7 +3459,7 @@ fmt.Println(strings.Join(RColumn(cutpoints, 2, false), " "))
 ```text
 0.00 1.05 2.12
 ```
-<!-- R: 4110 -->
+<!-- R: 4126 -->
 
 
 # Models built on the fits
@@ -3511,7 +3536,7 @@ overlap rule "sd" flags 14 units
       ATT     1.299   0.10657     1.080     1.517       263
       ATC     1.253   0.10702     1.048     1.464       237
 ```
-<!-- R: 4155 -->
+<!-- R: 4171 -->
 
 The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here the
 same table:
@@ -3526,7 +3551,7 @@ fmt.Println(TableText(estimands, NamedColumn{"estimate", RColumn(estimates.Col(0
       ATT  1.299431 0.10657320  1.080369  1.516910       263
       ATC  1.253312 0.10701538  1.048388  1.464290       237
 ```
-<!-- R: 4188 -->
+<!-- R: 4204 -->
 
 `PredictCausal` gives the individual effects at new rows, and `FitResults` those at the training rows (`cate_mean`, `cate_lower`, ...).
 
@@ -3598,7 +3623,7 @@ covariate  difference    effect        bias
        x1  0.60590574 0.5267472  0.61065203
        x2 -0.03204808 0.4425192 -0.02713443
 ```
-<!-- R: 4234 4243 4251 -->
+<!-- R: 4250 4259 4267 -->
 
 The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than
 it is. Before weighting, the means of $x_1$ differ by 0.64 standard deviations between the arms; weighting by the inverse propensity scores leaves
@@ -3645,7 +3670,7 @@ n = 500 (263 treated), overlap rule "sd" flags 33 units
       ATT     1.302   0.10416     1.094     1.506       263
       ATC     1.261   0.11016     1.054     1.480       237
 ```
-<!-- R: 4287 -->
+<!-- R: 4303 -->
 
 The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the
 average effect:
@@ -3660,7 +3685,7 @@ fmt.Println(strings.Join(RColumn(Quantiles(Must(forest.SummaryValues()).Values("
 ```text
 1.87 1.96 2.05
 ```
-<!-- R: 4319 -->
+<!-- R: 4335 -->
 
 `BcfEffects` gives the effects at new rows:
 
@@ -3671,7 +3696,7 @@ fmt.Println(strings.Join(RColumn(Must(forest.BcfEffects(ctx, twoRows, []float64{
 ```text
 1.00 2.75
 ```
-<!-- R: 4334 -->
+<!-- R: 4350 -->
 
 The true average effect over the rows is about 2, and the true effects at the two new rows are 1.2 and 2.8.
 
@@ -3747,7 +3772,7 @@ for i := range 2 {
 [1,] 0.937 0.880 0.824 0.771 0.722 0.677
 [2,] 0.969 0.938 0.907 0.877 0.849 0.822
 ```
-<!-- R: 4360 -->
+<!-- R: 4376 -->
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
 grid:
@@ -3761,7 +3786,7 @@ fmt.Println(TableText([]string{"1", "2"}, NamedColumn{"estimate", Format(curves.
         1       284       210       363
         2       457       301       624
 ```
-<!-- R: 4375 -->
+<!-- R: 4391 -->
 
 The restricted mean survival time up to 365 days, the expected days alive in the first year:
 
@@ -3775,7 +3800,7 @@ fmt.Println(TableText([]string{"1", "2"}, NamedColumn{"estimate", RColumn(curves
         1     256.0      15.2     224.5     286.2
         2     300.7      15.4     267.9     327.9
 ```
-<!-- R: 4383 -->
+<!-- R: 4399 -->
 
 The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the grid
 and over the whole grid (the last row):
@@ -3795,7 +3820,7 @@ fmt.Println(len(times)+1, "average", last("mean"), last("median"), last("lower")
 ```text
 21 average 0.6695904 0.6610069 0.5015585 0.8777568
 ```
-<!-- R: 4402 -->
+<!-- R: 4418 -->
 
 Women die at about two thirds of the rate of men.
 
@@ -3823,7 +3848,7 @@ risk groups:
   3 (lowest risk)  76       44     41.9    0.3459  0.7294
               all 227      164    164.2   -0.0188  0.9850
 ```
-<!-- R: 4415 -->
+<!-- R: 4431 -->
 
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
 Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's
@@ -3883,7 +3908,7 @@ for c := range 2 {
 [2,] 0.267 0.531 0.700
 
 ```
-<!-- R: 4454 -->
+<!-- R: 4470 -->
 
 ### Recurrent events
 
@@ -3917,7 +3942,7 @@ fmt.Println(TableText([]string{"1", "2", "3"}, NamedColumn{"x", RColumn(subjects
         2     0.808        29         2     3.667     0.376     2.955     4.438
         3     0.385        42         1     2.149     0.394     1.281     2.876
 ```
-<!-- R: 4491 -->
+<!-- R: 4507 -->
 
 ## Responses with many zeros
 
@@ -3946,7 +3971,7 @@ fmt.Println(TableText([]string{"1", "2"}, hurdleColumns...))
         1     1.379     0.589     2.453         0     9.013     0.745     5.417
         2     3.309     2.354     4.550         0     9.544     0.192     4.102
 ```
-<!-- R: 4525 -->
+<!-- R: 4541 -->
 
 `y_hat` is the posterior mean of $E(y \mid \mathbf{x})$ with its credible interval; the prediction interval of a new response starts at zero for both
 rows. The probability of a zero falls from 0.745 to 0.192 between the two rows.
@@ -3986,7 +4011,7 @@ fmt.Println(TableText([]string{"1 ATE", "2 ATT", "3 ATC"}, NamedColumn{"estimate
     2 ATT  1.454538 0.1076921  1.247077  1.678727       247
     3 ATC  1.454538 0.1076921  1.247077  1.678727       253
 ```
-<!-- R: 4568 -->
+<!-- R: 4584 -->
 
 The individual effects are all the same:
 
@@ -3997,7 +4022,7 @@ fmt.Println(R7(slices.Min(cate)), R7(slices.Max(cate)))
 ```text
 1.454538 1.454538
 ```
-<!-- R: 4586 -->
+<!-- R: 4602 -->
 
 # Calibration and other packages
 
@@ -4681,7 +4706,7 @@ fmt.Println(RVector(Must(bartMachine.Predict(ctx, ReadCSV(xNew).Table()))))
 ```text
 11.786411 22.810381 17.655042 4.929971
 ```
-<!-- R: 5342 -->
+<!-- R: 5358 -->
 
 
 The predictions agree bit for bit when the data agree bit for bit. The file `x_new.csv` has 15 significant digits, so the four numbers differ a little

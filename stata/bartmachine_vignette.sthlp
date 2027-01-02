@@ -641,7 +641,8 @@ percent of the time. For regression it made little difference, so it is the defa
 {pstd}
 {bf:More to cross-validate (since version 2.4.0).} {cmd:sample_k_cvs} adds a drawn k to the fixed values, and {cmd:sparse_cvs} compares models with and without
 the sparse prior. Neither is in the default grid: in a study on 31 simulated and real problems ({cmd:calibration/cv_grid_study} in the repository), adding
-them, or k = 7, lowered the held-out error by at most 0.6% on average, within two standard errors of nothing, for 1.3 to 3.5 times the work.{p_end}
+them, or k = 7, lowered the held-out error by at most 0.6% on average, within two standard errors of nothing, for 1.3 to 3.5 times the work. {cmd:predict}
+and {cmd:k_fold_cv} can give the median or the mode of the posterior draws instead of their mean ({cmd:summarize_posterior_via()}; {it:Transforming the response}).{p_end}
 
 {pstd}
 {bf:The loss.} By default a regression is judged by the out-of-fold RMSE, which sees only the predicted mean. With the log density as {cmd:loss_function}
@@ -2623,8 +2624,8 @@ and the prediction intervals there:{p_end}
 
 
 {pstd}
-The true standard deviations are 0.2, 0.6 and 1.0. The line on the average σ² in the printed summary is not an estimate for such a model but a
-constant, the squared range of the response; the noise of every row is what {cmd:predict, sddraws} gives.{p_end}
+The true standard deviations are 0.2, 0.6 and 1.0. The printed summary of such a model gives the smallest, the largest and the median of these
+estimates over the training rows in place of an average σ²; the noise of any row is what {cmd:predict, sddraws} gives.{p_end}
 
 {pstd}
 When the noise grows with a predictor, a model with one σ² is wrong in two ways. Its prediction intervals have one width everywhere, too wide where
@@ -2723,7 +2724,10 @@ which the variance forest cannot do. With {cmd:response_transform(log)} the mode
 
 {pstd}
 {cmd:predict} gives the conditional mean of y, which is exp(f(x) + σ² / 2), averaged over the posterior draws; the exponential of a prediction of log y
-would only estimate the conditional median. {cmd:k_fold_cv} takes the same option, and its errors are on the scale of y too.{p_end}
+would only estimate the conditional median. {cmd:k_fold_cv} takes the same option, and its errors are on the scale of y too. With {cmd:heteroskedastic} as
+well, use {cmd:summarize_posterior_via(median)} in both functions (since version 2.4.0; {cmd:mode} is the third choice): the posterior mean of exp(f(x) +
+s²(x) / 2) does not exist then, as the posterior of s²(x) has a heavy tail, and a few extreme draws can make their average far too large. A warning
+says at how many rows they do.{p_end}
 
 {pstd}
 Two simulations compare the three models. Where the effects are multiplicative (y = exp(0.7u(x) + ε)), the model of log y had the smallest error in

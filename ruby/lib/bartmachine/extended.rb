@@ -84,16 +84,22 @@ module BartMachine
 
     # The predictions at the rows of x. A group that the training data did not have has the intercept 0, and the variance of the intercepts as further noise.
     # @param keep_draws [Boolean] also give the draws
-    # @param verbose [Boolean] warn as R does (`warn`) of features of x that the training data did not have, which are ignored
+    # @param summarize_posterior_via [String, Symbol] what y_hat of a regression is of the posterior draws of a row: "mean", "median" or "mode", the peak of a kernel density of them, as in
+    #   R. For a model of log(y) whose noise depends on the predictors (`response_transform: "log"`, `heteroskedastic: true`) use the median: a few extreme draws can make the mean far too large
+    # @param verbose [Boolean] warn as R does (`warn`) of features of x that the training data did not have, which are ignored, and of means that a few extreme draws rule
     # @return [Hash{String => Array}] mean (the response, the probability of the last of {#classes}, or the latent mean of an ordinal model), lower and upper
-    #   (its credible interval); for a regression prediction_lower and prediction_upper (the interval of a new response) and sd_mean (the
+    #   (its credible interval); for a regression y_hat (the prediction), of a model of log(y) with "mean" also unreliable_means (one number: of how many rows a few extreme draws
+    #   rule the mean), prediction_lower and prediction_upper (the interval of a new response) and sd_mean (the
     #   posterior mean of the standard deviation of the noise), but not for a {#quantile}: for an interval that contains a new response with probability 0.9, fit two models,
     #   with `quantile: 0.05` and `quantile: 0.95`, and take the predictions of both; for an ordinal model class_probs (a row per row, a column per level) and class (the number
     #   of the most probable level, from 0). With keep_draws also draws (a row of draws per row), sd_draws (regression) and class_draws (ordinal:
     #   num_samples columns per level).
-    def predict(x, conf_level: 0.95, keep_draws: false, num_threads: nil, verbose: false)
+    def predict(x, conf_level: 0.95, keep_draws: false, summarize_posterior_via: "mean", num_threads: nil, verbose: false)
+      via = BartMachine.summary_code(summarize_posterior_via)
       data, rows = table(x, verbose)
-      WrapperModel.results(@core.predict(data, rows, Float(conf_level), keep_draws ? true : false, BartMachine.threads(num_threads)))
+      results = WrapperModel.results(@core.predict(data, rows, Float(conf_level), keep_draws ? true : false, BartMachine.threads(num_threads), via))
+      BartMachine.warn_unreliable_means(results, rows) if verbose
+      results
     end
 
     # @return [Array] the class of each row: of an ordinal model the most probable level, of a classification the last of {#classes} where its probability is
@@ -108,21 +114,22 @@ module BartMachine
     # R's `bart_predict_for_test_data()` of a quantile model: the predictions at the rows of new_data, and their errors for the responses new_y. Those of the other models
     # are in {#summary_values} with new_data and new_y.
     # @param new_y [Array<Numeric>]
+    # @param summarize_posterior_via [String, Symbol] as for {#predict}, of the draws of the quantile
     # @return [Hash{String => Object}] "y_hat" (the predicted quantiles), "e" (the errors new_y - y_hat), "check_loss" (the mean check loss), "PseudoR1" (1 minus its ratio to
     #   that of the sample quantile of new_y) and "share_below" (the share of the responses at most their predictions, about {#quantile} for a good model)
-    def bart_predict_for_test_data(new_data, new_y, num_threads: nil, verbose: false)
+    def bart_predict_for_test_data(new_data, new_y, summarize_posterior_via: "mean", num_threads: nil, verbose: false)
       raise ArgumentError, "bart_predict_for_test_data is for quantile models here: summary_values(new_data:, new_y:) has the errors of the others" if quantile.nil?
 
       new_y = new_y.to_a.map { |v| Float(v) }
-      y_hat = predict(new_data, num_threads: num_threads, verbose: verbose)["mean"]
+      y_hat = predict(new_data, summarize_posterior_via: summarize_posterior_via, num_threads: num_threads, verbose: verbose)["y_hat"]
       errors = Core.quantile_errors(new_y.pack("d*"), y_hat.pack("d*"), quantile).unpack("d*")
       { "y_hat" => y_hat, "e" => new_y.zip(y_hat).map { |v, fitted| v - fitted }, **%w[check_loss PseudoR1 share_below].zip(errors).to_h }
     end
 
     # R's `bart_machine_get_sd_posterior()` of a heteroskedastic model: the posterior draws of the standard deviation of the noise. R's `sd_hat` is the mean over
     # the draws, which {#predict} gives as sd_mean.
-    # This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the
-    # responses, so it can be far above their variance.
+    # This is the noise of such a model, whose sigsq is a constant. The summary prints the smallest,
+    # largest and median posterior mean of it over the training rows.
     # @return [Array<Array<Float>>] a row of draws per row of x
     def bart_machine_get_sd_posterior(x, num_threads: nil, verbose: false)
       raise ArgumentError, "This model was not built with heteroskedastic: true." unless heteroskedastic?
@@ -173,17 +180,18 @@ module BartMachine
     #   model has the share misclassified and the multiclass Brier score; an error for a censored model
     #   and for a quantile model, whose errors {#bart_predict_for_test_data} gives
     # @param new_y [Array, nil] their responses, or labels among {#classes}
+    # @param verbose [Boolean] warn as R does (`warn`) if a few extreme draws rule some of the means of a model of log(y), and so the RMSE
     # @return [String]
-    def summary(new_data: nil, new_y: nil, num_threads: nil)
-      errors = held_out(new_data, new_y, num_threads)
+    def summary(new_data: nil, new_y: nil, num_threads: nil, verbose: false)
+      errors = held_out(new_data, new_y, num_threads, verbose)
       Broom.with_held_out(@core.summary, errors)
     end
 
     # @return [Hash{String => Object}] the numbers of {#summary} by R's names, as {Model#summary_values}. An ordinal model has no "rhat", and its
     #   "misclassification_error" is not rounded.
-    #   The parameters are those of {#summary}.
-    def summary_values(new_data: nil, new_y: nil, num_threads: nil)
-      errors = held_out(new_data, new_y, num_threads)
+    #   With new_data a model of log(y) also has "unreliable_means", as {#predict}. The parameters are those of {#summary}.
+    def summary_values(new_data: nil, new_y: nil, num_threads: nil, verbose: false)
+      errors = held_out(new_data, new_y, num_threads, verbose)
       of = if ordinal? then { "pred_type" => "ordinal" }
            else { "pred_type" => classification? ? "classification" : "regression", "rhat_of" => "f(x)" }
            end
@@ -224,11 +232,13 @@ module BartMachine
     private
 
     # as Model's
-    def held_out(new_data, new_y, num_threads)
+    def held_out(new_data, new_y, num_threads, verbose)
       return unless Broom.both_given?(new_data, new_y)
 
       y = ordinal? || classification? ? Broom.codes(new_y, classes) : new_y.to_a.map { |v| Float(v) }
-      @core.held_out_errors(*table(new_data, false), y.pack("d*"), BartMachine.threads(num_threads))
+      errors = @core.held_out_errors(*table(new_data, false), y.pack("d*"), BartMachine.threads(num_threads))
+      BartMachine.warn_unreliable_means(WrapperModel.results(errors), y.size) if verbose
+      errors
     end
 
     # The columns as those of the core of a {Model}, which has no others

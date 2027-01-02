@@ -8,6 +8,10 @@ version.
 
 The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor.
 
+- `SummarizePosteriorVia` (`Mean`, `Median` or `Mode`), R's `summarize_posterior_via`: whether the prediction of a regression is the mean (the default), the median or the mode of the
+  posterior draws of a row, for `Predict`, `BartPredictForTestData` and `Bart.KFoldCv`, whose errors are then those of these predictions. Use the median for a
+  model of log(y) with heteroskedastic noise, of which a few extreme draws can make the mean far too large: `unreliable_means` of the results counts the rows where they
+  do, and with `verbose: true` R's warning says so. The held-out errors of `Summary` and `SummaryValues` have both too.
 - `Bart.BartMachineBcf` takes missing values of the covariates: each covariate that has some is predicted from the other covariates, never from the treatment or the response, by a model of its
   own, also in new data. With `BcfOptions.Impute` false they are an error. A loaded model has not these models and needs new data without missing values.
 - A numeric covariate with the name of a column that the model adds (`time`, `num_previous`, `time_since`, `treatment`, `propensity_score`, and `propensity` of a causal forest) is no longer an
@@ -50,6 +54,8 @@ The first release, with the engine of bartMachine 2.4 and its model file. Versio
   (`log_predictive_density()`), `CheckPosteriorPredictive` (`check_posterior_predictive()`, also with your own statistics), `CheckSurvivalPredictions`
   (`check_survival_predictions()`), `CheckCausalAssumptions` (`check_causal_assumptions()`), `CheckSystematicErrorRegions` (`check_systematic_error_regions()`) and
   `CheckExtrapolation` (`check_extrapolation()`). Their result, `ModelCheck`, has R's tables and arrays, the text that R prints and R's plots.
+- The check of the calibration also shows whether the 90% prediction intervals (`CoverageLevel`) hold for small and for large predictions: `CoverageByPrediction`, their coverage in
+  4 groups (`NumGroups`) by the size of the held-out prediction, below the tests in the text and in the plot, and a test, `coverage`, of whether it differs between them.
 - The checks of R's assumptions about the noise: `CheckAssumptionHomoskedasticity` (`check_assumption_homoskedasticity()`), `CheckAssumptionIndependence`
   (`check_assumption_independence()`) and `CheckAssumptionErrorNormality` (`check_assumption_error_normality()`), whose results are
   `AssumptionChecks`. Those of normality and homoskedasticity have R's plot as `Figure` unless `Plot` is false.

@@ -234,6 +234,10 @@ same = fitted('heteroskedastic', 2, 'VariancePriorSd', 1.5);
 other = fitted('heteroskedastic', 2, 'VariancePriorSd', 0.5);
 assert(isequal(same.toBytes(), fileBytes('heteroskedastic')));
 assert(~isfield(same.summaryValues(), 'variance_prior_sd') && other.summaryValues().variance_prior_sd == 0.5);
+s = same.summaryValues(); g = same.glance();   % the numbers are checked against R's with the summaries
+assert(isnan(s.sigsq_mean) && isnan(g.sigma) && isequal([g.noise_sd_min g.noise_sd_median g.noise_sd_max], [s.noise_sd_min s.noise_sd_median s.noise_sd_max]));
+sds = same.predict(d.X).sd_mean;
+assert(isequal([min(sds) max(sds)], [s.noise_sd_min s.noise_sd_max]) && s.noise_sd_min < s.noise_sd_median && s.noise_sd_median < s.noise_sd_max);
 for wrong = [0 0.001 11 NaN]
     expectError(@() fitted('heteroskedastic', 2, 'VariancePriorSd', wrong), 'between 0.01 and 10', 'bartmachine:invalid');
 end
@@ -269,7 +273,7 @@ for field = fieldnames(d.Results)'
     assert(isequaln(double(d.Results.(field{1})(:)), want.([name '_' field{1}])), 'the diagnostic %s of %s is not R''s', field{1}, name);
 end
 assert(isequal(d.Results.log_response, double(strncmp(name, 'of_log', 6))) && ...
-    numel(fieldnames(d.Results)) == 23 + isfield(want, [name '_censored']) + isfield(want, [name '_k_fold_cv'])); % these two only where they say something
+    numel(fieldnames(d.Results)) == 23 + isfield(want, [name '_censored']) + isfield(want, [name '_k_fold_cv']) + isfield(want, [name '_heteroskedastic'])); % these three only where they say something
 printed = strrep(fileread(fullfile(referenceFolder('extended'), 'convergence_messages.txt')), sprintf('\r'), '');
 assert(~isempty(strfind([printed '== '], [sprintf('== %s\n', name) text(d, 'MaxRowsShown', shown) '== '])), 'the text of %s is not R''s', name);
 end

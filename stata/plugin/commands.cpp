@@ -604,6 +604,29 @@ void say_text(F f) {
   say_lines(text_of(f));
 }
 
+// The option summarize_posterior_via(mean|median|mode): BART_SUMMARIZE_VIA_...
+int32_t summary_of(const Options& options) {
+  const Texts known = {"mean", "median", "mode"};
+  const std::string given = options.word("summarize_posterior_via", "mean");
+  const auto found = std::find(known.begin(), known.end(), given);
+  if (found == known.end()) {
+    throw Fail(198, "summarize_posterior_via() must be mean, median or mode");
+  }
+  return static_cast<int32_t>(found - known.begin());
+}
+
+// R's warning about means of a model of the logarithm of the response that a few extreme draws rule, if the results have any: always, not only with verbose, as in R, since such a
+// mean can be wrong by many orders of magnitude
+void say_unreliable_means(const Results& r, std::size_t rows) {
+  if (bart_results_index(r.get(), "unreliable_means") < 0) {
+    return;
+  }
+  const Numbers counts = r["unreliable_means"];
+  say_text([&](char* buffer, std::size_t* bytes) {
+    return bart_unreliable_means_warning(static_cast<int32_t>(*std::max_element(counts.begin(), counts.end())), static_cast<int32_t>(rows), buffer, bytes);
+  });
+}
+
 // The warning of a fit, always: covariates that have the name of a column that the model adds have another in the trees
 void say_fit_warning(const Fitted& fitted) {
   if (fitted.wrapper != nullptr) {
@@ -721,8 +744,8 @@ void model_results(const std::string& name, const Fitted& fitted) {
   s.set("rhat", convergence[0]);
   s.set("ess_bulk", convergence[1]);
   s.set("ess_tail", convergence[2]);
-  double sigsq = NONE;
-  if (!classification) {
+  double sigsq = NONE;  // also of a heteroskedastic model, where it is a constant that says nothing of the noise
+  if (!classification && !(fitted.extended != nullptr && bart_extended_is_heteroskedastic(fitted.extended.get()))) {
     Numbers draws(size(bart_num_samples(m)));
     check(bart_sigsqs(m, draws.data()));
     sigsq = average_columns(draws, bart_num_samples(m), 1)[0];
@@ -2123,9 +2146,16 @@ void predict_extended(const Fitted& fitted) {
   if (ordinal) {
     own["outcome"] = "real";
   }
+  if (!ordinal && !classification) {
+    own["summarize_posterior_via"] = "word";
+  }
   const Options options = read_options(own, false);
   std::string what = chosen_kind(options, kinds);
   what = classification && what == "pr" ? "mean" : what;
+  const int32_t via = summary_of(options);
+  if (options.has("summarize_posterior_via") && what != "mean") {
+    throw Fail(198, "option summarize_posterior_via() is of the prediction: not with " + what);
+  }
   if (options.has("outcome") && what != "draws") {
     throw Fail(198, "option outcome() needs option draws");
   }
@@ -2172,8 +2202,11 @@ void predict_extended(const Fitted& fitted) {
       say_text([&](char* buffer, std::size_t* bytes) { return bart_extended_new_data_warning(model, at.get(), buffer, bytes); });
     }
     bart_results* out = nullptr;
-    check(bart_extended_predict(model, at.get(), options.conf_level(), all_draws ? 1 : 0, options.threads(), &out));
+    check(bart_extended_predict_via(model, at.get(), options.conf_level(), all_draws ? 1 : 0, via, options.threads(), &out));
     const Results r(out);
+    if (what == "mean") {
+      say_unreliable_means(r, size(n));
+    }
     if (what == "class") {
       Numbers predicted;
       for (const double v : r[ordinal ? "class" : "mean"]) {
@@ -2195,7 +2228,7 @@ void predict_extended(const Fitted& fitted) {
       const auto from = every.begin() + static_cast<std::ptrdiff_t>(size(draws, outcome));
       columns.assign(from, from + draws);
     } else {
-      columns = {r["mean"]};
+      columns = {r[ordinal || classification ? "mean" : "y_hat"]};
     }
   }
   new_variables(names, columns, data.keep, data.rows);
@@ -2208,7 +2241,7 @@ void predict_extended(const Fitted& fitted) {
   } else if (what == "credible" || what == "prediction") {
     labels = {percent + what + " interval, lower end", percent + what + " interval, upper end"};
   } else if (what == "mean") {
-    labels = {ordinal ? "Latent mean" : classification ? "Pr(" + y + " = " + class_text(bart_extended_label(model, 0)) + ")" : "Posterior mean"};
+    labels = {ordinal ? "Latent mean" : classification ? "Pr(" + y + " = " + class_text(bart_extended_label(model, 0)) + ")" : "Posterior " + options.word("summarize_posterior_via", "mean")};
   } else if (!all_draws) {
     labels = {what == "class" ? "Predicted class" : "Standard deviation of the noise"};
   }
@@ -2302,7 +2335,7 @@ void predict_other(const Fitted& fitted) {
   say_skipped(data.skipped);
 }
 
-// predict newvar(s) [if] [in] [, mean | pr | class | credible | prediction | draws  level(#) prob_rule_class(#) average(names) threads(#) verbose]
+// predict newvar(s) [if] [in] [, mean | pr | class | credible | prediction | draws  level(#) prob_rule_class(#) average(names) summarize_posterior_via(name) threads(#) verbose]
 void predict() {
   Session& s = session();
   const Fitted& fitted = current(true);
@@ -2321,12 +2354,17 @@ void predict() {
     throw Fail(103, "too many variables specified");
   }
   const Texts kinds = {"mean", "pr", "class", "credible", "prediction", "draws"};
-  Kinds own = {{"level", "real"}, {"prob_rule_class", "real"}, {"average", "words"}, {"num_draws_per_row", "int"}, {"threads", "int"}, {"verbose", "flag"}};
+  Kinds own = {{"level", "real"}, {"prob_rule_class", "real"}, {"average", "words"}, {"num_draws_per_row", "int"}, {"summarize_posterior_via", "word"}, {"threads", "int"}, {"verbose", "flag"}};
   for (const std::string& kind : kinds) {
     own[kind] = "flag";
   }
   const Options options = read_options(own, false);
   std::string kind = chosen_kind(options, kinds);
+  const int32_t via = summary_of(options);
+  if (options.has("summarize_posterior_via") && (classification || kind != "mean" || options.has("average"))) {
+    throw Fail(198, classification ? "option summarize_posterior_via() is for regressions; the model is a classification"
+                                   : "option summarize_posterior_via() is of the prediction: not with " + std::string(kind != "mean" ? kind : "average()"));
+  }
   if ((kind == "pr" || kind == "class") && !classification) {
     throw Fail(198, "option " + kind + " is for classifications; the model is a regression");
   }
@@ -2384,7 +2422,7 @@ void predict() {
     if (kind == "mean" || kind == "class") {
       Numbers mean(size(n));
       if (averaged.empty()) {
-        check(bart_predict(model, at.get(), threads, mean.data()));
+        check(bart_predict_via(model, at.get(), via, threads, mean.data()));
       } else {
         check(bart_average_prediction(averaged.data(), static_cast<int32_t>(averaged.size()), at.get(), threads, mean.data()));
       }
@@ -2407,7 +2445,7 @@ void predict() {
   }
   Texts labels;
   if (kind == "mean") {
-    std::string label = classification ? "Pr(second class)" : "Posterior mean";
+    std::string label = classification ? "Pr(second class)" : "Posterior " + options.word("summarize_posterior_via", "mean");
     if (!fitted.classes.empty() || !fitted.labels.empty()) {
       label = "Pr(" + (fitted.depvar.empty() ? "y" : fitted.depvar) + " = " + (fitted.classes.empty() ? fitted.labels[0] : shortest(fitted.classes[1])) + ")";
     }
@@ -4148,14 +4186,14 @@ struct Grid {
 };
 
 // k_fold_cv [if] [in] [, k_cvs() q_cvs() nu_cvs() nu_q_cvs() alpha_cvs() num_trees_cvs() k_folds(#) folds_vec(varname) genfolds(newvar) loss_function() prob_rule_class(#)
-// generate(stub) pointwise_log_density(stub) heteroskedastic num_variance_trees(#) variance_prior_sd(#) options]: R's k_fold_cv() at every point
+// generate(stub) pointwise_log_density(stub) heteroskedastic num_variance_trees(#) variance_prior_sd(#) summarize_posterior_via(name) options]: R's k_fold_cv() at every point
 void cv() {
   Session& s = session();
   const Fitted& fitted = current(true).ordinal() ? current(true) : current_or_log();
   const std::vector<std::pair<std::string, std::string>> in_grid = {{"k", "k"}, {"q", "q"}, {"nu", "nu"}, {"alpha", "alpha"}, {"num_trees", "num_trees"}};  // Stata's, the engine's
   Kinds own = with({{"nu_q_cvs", "reals"}, {"k_folds", "int"}, {"folds_vec", "word"}, {"genfolds", "word"}, {"generate", "word"}, {"loss_function", "word"},
                     {"prob_rule_class", "real"}, {"pointwise_log_density", "word"}, {"heteroskedastic", "flag"}, {"num_variance_trees", "int"},
-                    {"variance_prior_sd", "real"}}, COMMON);
+                    {"variance_prior_sd", "real"}, {"summarize_posterior_via", "word"}}, COMMON);
   for (const auto& g : in_grid) {
     own[g.first + "_cvs"] = g.first == "num_trees" ? "ints" : "reals";
   }
@@ -4203,6 +4241,10 @@ void cv() {
   // the option makes the models heteroskedastic, and those after a heteroskedastic model are
   if (options.has("heteroskedastic") && (classification || of_levels)) {
     throw Fail(198, "option heteroskedastic is for regressions");
+  }
+  const int32_t via = summary_of(options);
+  if (via != BART_SUMMARIZE_VIA_MEAN && (classification || of_levels)) {
+    throw Fail(198, "option summarize_posterior_via() is for regressions");
   }
   const bool heteroskedastic = options.has("heteroskedastic") || fitted.heteroskedastic();
   for (const char* of_forest : {"num_variance_trees", "variance_prior_sd"}) {
@@ -4253,12 +4295,11 @@ void cv() {
                                  loss_code, options.threads(), &Progress::report, &progress, &out));
   } else {
     Progress progress(options.log());
-    check(heteroskedastic ? bart_regression_k_fold_cv(table.get(), data.y.data(), engine.get(), &e, &engine_grid, folds.data(), folds.count, loss_code, options.threads(),
-                                                      &Progress::report, &progress, &out)
-                          : bart_k_fold_cv(table.get(), data.y.data(), engine.get(), &engine_grid, folds.data(), folds.count, loss_code, options.number("prob_rule_class", 0.5),
-                                           options.threads(), &Progress::report, &progress, &out));
+    check(bart_k_fold_cv_via(table.get(), data.y.data(), engine.get(), heteroskedastic ? &e : nullptr, &engine_grid, folds.data(), folds.count, loss_code,
+                             options.number("prob_rule_class", 0.5), via, options.threads(), &Progress::report, &progress, &out));
   }
   const Results r(out);
+  say_unreliable_means(r, size(n));
   const Numbers losses = r["oos_error"];
   const double chosen = r["best"].at(0);  // from 0, NaN if the loss is defined for no point
   const std::size_t best = std::isnan(chosen) ? losses.size() : static_cast<std::size_t>(chosen);
@@ -5145,6 +5186,7 @@ void data_figures(const Fitted& fitted, const Options& options, Figures& parts) 
     check(bart_extended_predict(fitted.extended.get(), at.get(), conf_level, 0, threads, &out));
     const Results r(out);
     y_hat = r["mean"];
+    say_unreliable_means(r, size(n));
     if (which == 2 && !std::isnan(fitted.quantile())) {
       throw Fail(198, "plot_y_vs_yhat does not support prediction intervals of quantile models: fit two models, one for each end");
     }
@@ -5888,12 +5930,13 @@ std::size_t num_classes_of(const Fitted& fitted) {
                                       : 0;
 }
 
-// check_calibration [depvar] [if] [in] [, new_exposure(varname|#) new_y_upper(varname) k_folds(#) folds_vec(varname) num_bins(#) level(#) seed(#) digits(#) generate(stub) noplot name(name)
+// check_calibration [depvar] [if] [in] [, new_exposure(varname|#) new_y_upper(varname) k_folds(#) folds_vec(varname) num_bins(#) num_groups(#) coverage_level(#) level(#) seed(#) digits(#) generate(stub) noplot name(name)
 // threads(#) nolog]: with depvar new data, else the data of the fit out of fold
 void check_calibration() {
   Session& s = session();
   const Fitted& fitted = current(true);
-  const Options options = read_options(with({{"new_exposure", "word"}, {"new_y_upper", "word"}, {"k_folds", "word"}, {"folds_vec", "word"}, {"num_bins", "int"}, {"level", "real"},
+  const Options options = read_options(with({{"new_exposure", "word"}, {"new_y_upper", "word"}, {"k_folds", "word"}, {"folds_vec", "word"}, {"num_bins", "int"}, {"num_groups", "int"},
+                                             {"coverage_level", "real"}, {"level", "real"},
                                              {"seed", "int"}, {"digits", "int"}, {"generate", "word"}, {"noplot", "flag"}, {"name", "word"}}, COMMON), false);
   PerObservation kept(options);
   Texts names = num_classes_of(fitted) > 0 ? numbered("p_hat", num_classes_of(fitted)) : Texts{"pit"};
@@ -5905,6 +5948,8 @@ void check_calibration() {
   arguments.read(options);
   arguments.o.conf_level = options.conf_level();
   arguments.o.num_bins = options.integer("num_bins", arguments.o.num_bins);
+  arguments.o.num_groups = options.integer("num_groups", arguments.o.num_groups);
+  arguments.o.coverage_level = options.number("coverage_level", arguments.o.coverage_level);
   Numbers exposure, upper;
   const CheckedRows data = checked_rows(fitted, options, arguments, exposure, upper);
   bart_results* out = nullptr;
@@ -5917,7 +5962,7 @@ void check_calibration() {
   say_check(r, options);
   say_left_out(data.fresh.data.rows.size(), data.fresh.rows.size());
   const Texts shown = r.texts("shown_levels");
-  for (const char* table : {"table", "bins", "histogram", "coverage"}) {
+  for (const char* table : {"table", "bins", "histogram", "coverage", "coverage_by_prediction"}) {
     table_matrix(r, table);
   }
   if (!shown.empty()) {
@@ -6306,6 +6351,7 @@ void held_out(const Fitted& fitted, const std::string& depvar, double rule, int 
   const std::string without = text_of_summary(fitted, rule);
   const std::string with = text_of([&](char* buffer, std::size_t* bytes) { return bart_summary_with_held_out(without.c_str(), errors.get(), buffer, bytes); });
   say_lines(with.substr(with.rfind("held-out statistics")));
+  say_unreliable_means(errors, y.size());  // the RMSE is that of these means
 }
 
 // bartmachine_summary [depvar] [if] [in] [, prob_rule_class(#) type(splits|trees) level(#) threads(#)]: the numbers of the list that R's summary() returns, with those of
@@ -6337,7 +6383,7 @@ void summary_values() {
                                        : bart_summary_values(fitted.model.get(), options.number("prob_rule_class", 0.5), &out));
   const Results r(out);
   const auto value = [&](const char* name) { return !causal && bart_results_index(r.get(), name) >= 0 ? r[name].at(0) : NONE; };
-  for (const char* name : {"n", "p", "num_trees", "num_burn_in", "num_samples", "num_chains", "num_cores", "thin", "time_to_build", "use_missing_data", "rhat", "sampling_error", "sig_sq_est", "sigsq_mean", "num_clusters_mean", "variance_prior_sd", "L1_err", "L2_err", "rmse", "PseudoRsq", "normality_p_val", "zero_mean_p_val", "misclassification_error", "quantile", "prior_k", "check_loss", "PseudoR1", "share_below"}) {
+  for (const char* name : {"n", "p", "num_trees", "num_burn_in", "num_samples", "num_chains", "num_cores", "thin", "time_to_build", "use_missing_data", "rhat", "sampling_error", "sig_sq_est", "sigsq_mean", "noise_sd_min", "noise_sd_median", "noise_sd_max", "num_clusters_mean", "variance_prior_sd", "L1_err", "L2_err", "rmse", "PseudoRsq", "normality_p_val", "zero_mean_p_val", "misclassification_error", "quantile", "prior_k", "check_loss", "PseudoR1", "share_below"}) {
     s.set(name, value(name));
   }
   for (const auto& [name, result] : HELD_OUT) {
@@ -6555,7 +6601,7 @@ void class_errors(const Numbers& y, const Numbers& prob, double rule, const std:
   say(format("  misclassification_error = %.7g   brier_score = %.7g   log_loss = %.7g", e[0], e[1], e[2]));
 }
 
-// bart_predict_for_test_data depvar [if] [in] [, prob_rule_class(#) generate(newvar) verbose threads(#)]: R's function of this name. The model in e() predicts
+// bart_predict_for_test_data depvar [if] [in] [, prob_rule_class(#) generate(newvar) summarize_posterior_via(name) verbose threads(#)]: R's function of this name. The model in e() predicts
 // these observations; the errors are those of the predictions for depvar
 void predict_for_test_data(const Options& options, const std::string& depvar) {
   Session& s = session();
@@ -6571,6 +6617,10 @@ void predict_for_test_data(const Options& options, const std::string& depvar) {
   }
   if (classification && !of_classes && fitted.classes.empty()) {
     throw Fail(198, "the file of the model does not say which values of the response its classes are: give bart_machine_load the option classes()");
+  }
+  const int32_t via = summary_of(options);
+  if (via != BART_SUMMARIZE_VIA_MEAN && classification) {
+    throw Fail(198, "option summarize_posterior_via() is for regressions");
   }
   const double rule = options.number("prob_rule_class", 0.5);
   if (!(rule >= 0 && rule <= 1)) {
@@ -6625,11 +6675,11 @@ void predict_for_test_data(const Options& options, const std::string& depvar) {
     predictions = predict_classes(fitted, "pr", at, n, Options(), options.threads()).columns;
   } else if (fitted.extended != nullptr) {
     bart_results* out = nullptr;
-    check(bart_extended_predict(fitted.extended.get(), at.get(), 0.95, 0, options.threads(), &out));
-    predictions = {Results(out)["mean"]};
+    check(bart_extended_predict_via(fitted.extended.get(), at.get(), 0.95, 0, via, options.threads(), &out));
+    predictions = {Results(out)["y_hat"]};
   } else {
     predictions.emplace_back(size(n));
-    check(bart_predict(fitted.model.get(), at.get(), options.threads(), predictions[0].data()));
+    check(bart_predict_via(fitted.model.get(), at.get(), via, options.threads(), predictions[0].data()));
   }
   Rows at_known;
   for (const Numbers& column : predictions) {
@@ -6661,13 +6711,13 @@ void predict_for_test_data(const Options& options, const std::string& depvar) {
 void errors() {
   Session& s = session();
   const Options options = read_options({{"classification", "flag"}, {"positive", "real"}, {"prob_rule_class", "real"}, {"outcomes", "reals"},
-                                        {"generate", "word"}, {"verbose", "flag"}, {"threads", "int"}}, false);
+                                        {"generate", "word"}, {"summarize_posterior_via", "word"}, {"verbose", "flag"}, {"threads", "int"}}, false);
   const Texts names = s.words("varlist");
   if (names.size() == 1) {
     predict_for_test_data(options, names[0]);
     return;
   }
-  for (const char* only : {"generate", "verbose", "threads"}) {
+  for (const char* only : {"generate", "summarize_posterior_via", "verbose", "threads"}) {
     if (options.has(only)) {
       throw Fail(198, std::string("option ") + only + " is for the predictions of the model in memory: give the outcome alone");
     }

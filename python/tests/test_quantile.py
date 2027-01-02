@@ -36,6 +36,7 @@ def test_the_models_are_rs(name, tmp_path):
     for model, state in ((fitted, "fit"), (loaded, "loaded")):
         assert model.quantile == given["quantile"]
         predicted = model.predict(new, keep_draws=True, num_threads=2)
+        assert np.array_equal(predicted.pop("y_hat"), predicted["mean"])
         assert set(predicted) == {"mean", "lower", "upper", "draws"} and all(same(v, want[key]) for key, v in predicted.items())
         if name == "mixed":
             assert all(same(v, want[key]) for key, v in model.get_linear_part().items())

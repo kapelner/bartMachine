@@ -161,6 +161,9 @@ export interface PredictOptions extends CallOptions {
   verbose?: boolean;
 }
 
+/** What the prediction at a row is of its posterior draws (R's `summarize_posterior_via`): their mean, their median, or the peak of a kernel density of them */
+export type SummarizePosteriorVia = "mean" | "median" | "mode";
+
 /** Of everything that fits models */
 export interface VerboseOptions {
   /**
@@ -496,7 +499,9 @@ export class BartMachine {
   /** The number of rows of the training data; 0 for a loaded model */
   readonly numRows: number;
   /**
-   * The numbers of {@link summary}, unrounded, by the names of the list that R's `summary()` returns. Regression: `sig_sq_est`, `sigsq_mean`, `L1_err`, `L2_err`,
+   * The numbers of {@link summary}, unrounded, by the names of the list that R's `summary()` returns. Regression: `sig_sq_est`, `sigsq_mean`
+   * (of a heteroskedastic model NaN, and then `noise_sd_min`, `noise_sd_median`, `noise_sd_max`:
+   * the smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows), `L1_err`, `L2_err`,
    * `rmse`, `PseudoRsq`, `normality_p_val`, `zero_mean_p_val`; classification: `confusion_matrix` (3 x 3: the actual classes in rows, the class whose probability is
    * predicted first, the shares of errors in the margins) and `misclassification_error`; `k` (mean and 95% interval) if it was sampled. What a loaded model does not
    * know is NaN or not there, as in R.
@@ -522,8 +527,11 @@ export class BartMachine {
    * The result has the normal QQ plot of the residuals as `figure`, unless `plot` is false.
    */
   checkAssumptionErrorNormality(options?: { plot?: boolean }): AssumptionCheck;
-  /** The posterior mean at each row: of the response or, for classification, of the probability of `classes[1]` */
-  predict(x: Data, options?: PredictOptions): Promise<Float64Array>;
+  /**
+   * The posterior mean at each row: of the response or, for classification, of the probability of `classes[1]`. summarizePosteriorVia ("mean"), for a regression: "median" or
+   * "mode" of the posterior draws instead, as in R. The three are close for these models; they can differ much for one of log(y) ({@link ExtendedModel.predict}).
+   */
+  predict(x: Data, options?: PredictOptions & { summarizePosteriorVia?: SummarizePosteriorVia }): Promise<Float64Array>;
   /** The label of each row: `classes[1]` where its probability is above `probRuleClass` (0.5) */
   predictClass(x: Data, options?: PredictOptions & { probRuleClass?: number }): Promise<Label[]>;
   /** R's `bart_machine_get_posterior()`: every posterior draw of f, or of the probability: rows x draws */
@@ -542,9 +550,12 @@ export class BartMachine {
   pdPlot(x: Data, j: string | number, values: ArrayLike<number>, options?: PdPlotOptions): Promise<PartialDependence>;
   /**
    * R's `bart_predict_for_test_data()`: the predictions for data whose response is known, and their errors. newY: the responses; for classification the labels of
-   * `classes`, or 1 and 0 if the model has none (1 is the class whose probability is predicted). probRuleClass: as in {@link predictClass}.
+   * `classes`, or 1 and 0 if the model has none (1 is the class whose probability is predicted). probRuleClass: as in {@link predictClass}. summarizePosteriorVia: as in
+   * {@link predict}; the errors are those of these predictions.
    */
-  bartPredictForTestData(newData: Data, newY: ArrayLike<Label>, options?: PredictOptions & { probRuleClass?: number }): Promise<TestPredictions>;
+  bartPredictForTestData(
+    newData: Data, newY: ArrayLike<Label>, options?: PredictOptions & { probRuleClass?: number; summarizePosteriorVia?: SummarizePosteriorVia },
+  ): Promise<TestPredictions>;
   /** The depth of the deepest leaf of every tree: draws x trees */
   treeDepths(): Matrix<Int32Array>;
   /** The number of nodes of every tree: draws x trees */
@@ -630,6 +641,8 @@ export interface SummaryValues {
   held_out_coverage?: number;
   held_out_misclassification_error?: number;
   held_out_brier_score?: number;
+  /** With test data, a model of log(y): of how many rows a few extreme draws rule the mean, and so the RMSE */
+  unreliable_means?: number;
   n: number;
   /** The number of features */
   p?: number;
@@ -661,6 +674,10 @@ export interface Glance {
   quantile?: number;
   check_loss?: number;
   "pseudo.r1"?: number;
+  /** Of a heteroskedastic model, whose `sigma` is NaN: the smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows */
+  noise_sd_min?: number;
+  noise_sd_median?: number;
+  noise_sd_max?: number;
   /** Classification and ordinal models */
   misclassification_error?: number;
 }
@@ -721,6 +738,10 @@ interface CensoredRows extends HeldOutRows {
 export interface CalibrationOptions extends PlotCheckOptions, CensoredRows {
   /** The bins of the histogram, or the points of each class (10) */
   numBins?: number;
+  /** The groups by the size of the prediction, for the coverage in each (4); not of classes */
+  numGroups?: number;
+  /** The level of the prediction intervals whose coverage is given by group (0.9) */
+  coverageLevel?: number;
 }
 /** Of {@link ModelChecks.logPredictiveDensity} */
 export interface LogDensityOptions extends ModelCheckOptions, CensoredRows {}
@@ -797,12 +818,14 @@ interface CalibrationRow {
 export interface CalibrationCheck extends ModelCheck, OneFigure {
   /** The tests; `level`: only of classes, the label that the row is of */
   readonly table: (CalibrationRow & { level?: string })[];
-  /** The probability integral transform of each record: uniform for a calibrated model. This and the next two are not there for classes. */
+  /** The probability integral transform of each record: uniform for a calibrated model. This and the next three are not there for classes. */
   readonly pit?: Float64Array;
   /** Its histogram, with the interval in which a bin of a calibrated model is */
   readonly histogram?: { from: number; to: number; density: number; lower: number; upper: number }[];
   /** The share of the responses in their central prediction intervals, for the levels 0.01, ..., 0.99 */
   readonly coverage?: { level: number; coverage: number; lower: number; upper: number }[];
+  /** The share of the responses in their prediction intervals of `coverageLevel`, in groups by the size of the held-out prediction, which is between `from` and `to` */
+  readonly coverageByPrediction?: { from: number; to: number; n: number; coverage: number; lower: number; upper: number }[];
   /** Classes only: the points of the plot, mean predicted probability against observed share */
   readonly bins?: { level: string; predicted: number; observed: number; lower: number; upper: number; n: number }[];
   /** Classes only: for each label that is checked, the mean distance of the points from the diagonal */
@@ -884,10 +907,11 @@ export interface ModelChecks {
   /**
    * R's `check_calibration()`: whether the predicted probabilities of classes, ordinal or not, are the shares that occur, or the predictive distributions of a regression, count or hurdle model
    * have the responses where they should. Small p-values speak against it.
-   * A check that is passed is an average over the records: prediction intervals that are too wide for small
-   * predictions and too narrow for large ones can pass it. If the noise may grow with the prediction, also compute
-   * the coverage on held-out records by the size of the prediction (by quarters of the predictions, say), or fit a
-   * heteroskedastic model, whose intervals follow the noise.
+   * The tests but `coverage` are averages over the records: prediction intervals that are too wide for small
+   * predictions and too narrow for large ones can pass them. `coverage` and the table `coverageByPrediction` look
+   * at groups of records by the size of the held-out prediction (4, `numGroups`): whether the 90% intervals
+   * (`coverageLevel`) contain 90% of the responses in each. If they do not, fit a heteroskedastic model, whose
+   * intervals follow the noise.
    */
   checkCalibration(x: Data | null, options?: CalibrationOptions): Promise<CalibrationCheck>;
   /** R's `log_predictive_density()`: the log density (or probability) of the held-out responses, to compare models of the same response. Larger is better. */
@@ -1387,6 +1411,8 @@ export interface CrossValidation<P = Matrix> {
   confusionLabels: Label[] | null;
   /** With lossFunction "log_density", rows x points: the log predictive density of every response, on the scale of y; otherwise null */
   pointwiseLogDensity: Matrix | null;
+  /** Of models of log(y) with the mean, by point: of how many rows a few extreme draws rule the prediction, and so the errors; otherwise null */
+  unreliableMeans: Float64Array | null;
 }
 /** What the choice among classification models minimizes (R's loss_function) */
 export type Loss = "brier" | "log" | "misclassification";
@@ -1413,12 +1439,13 @@ export interface OrdinalResponse extends PartOptions {
  * default at random. lossFunction ("brier"): what decides the best point of a classification; probRuleClass (0.5): the class is predicted where its probability is above
  * it. For a regression it is "rmse" (the default) or "log_density" ({@link RegressionLoss}), and heteroskedastic: true makes the standard deviation of the noise
  * depend on the predictors by a forest of numVarianceTrees (50) trees with the prior variancePriorSd (1.5), as in {@link bartMachineExtended}; nu and q have no effect then. As in R, the models of the folds of a regression have one chain unless numChains is given. {@link bartMachineCV} also builds the model with the best setting.
+ * summarizePosteriorVia ("mean"), for a regression: what the prediction of a row is of its posterior draws, as in {@link BartMachine.predict}; the errors are those of these predictions.
  */
 export function kFoldCv(
   x: Data,
   y: ArrayLike<Label>,
   grid?: Grid | { [K in keyof Grid]?: number }[],
-  options?: FitOptions & { kFolds?: number; foldsVec?: ArrayLike<number>; lossFunction?: Loss | RegressionLoss; probRuleClass?: number; heteroskedastic?: boolean; numVarianceTrees?: number; variancePriorSd?: number },
+  options?: FitOptions & { kFolds?: number; foldsVec?: ArrayLike<number>; lossFunction?: Loss | RegressionLoss; probRuleClass?: number; heteroskedastic?: boolean; numVarianceTrees?: number; variancePriorSd?: number; summarizePosteriorVia?: SummarizePosteriorVia },
 ): Promise<CrossValidation>;
 /** Of an ordinal response: the grid has no nu and q, and lossFunction is "rps" by default */
 export function kFoldCv(
@@ -1862,6 +1889,12 @@ export interface ExtendedPredictOptions extends PredictOptions {
   confLevel?: number;
   /** Also the draws */
   keepDraws?: boolean;
+  /**
+   * Of a regression: what `y_hat` is of the posterior draws of a row ("mean"). For a model of log(y) whose noise depends on the predictors (`responseTransform: "log"`,
+   * `heteroskedastic: true`) use "median": a few extreme draws can make the mean far too large. `unreliable_means`, of a model of log(y) with "mean", is the number of rows where
+   * they do; with `verbose` R's warning says so.
+   */
+  summarizePosteriorVia?: SummarizePosteriorVia;
 }
 
 /**
@@ -1917,7 +1950,8 @@ export class ExtendedModel {
    * R's `bart_machine_convergence_diagnostics()`, with the options of {@link BartMachine.bartMachineConvergenceDiagnostics}. f(x) is that of the whole model, with
    * the linear part and the random intercepts (x needs their columns), unlike that of {@link trees}: the latent mean of an ordinal model, and on the scale of
    * log(y) for a model of log(y), which the result `log_response` (1 or 0) says.
-   * The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of f(x).
+   * The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number), as
+   * the printed line says; look at that of f(x).
    */
   bartMachineConvergenceDiagnostics(x?: Data | null, options?: ConvergenceOptions): Promise<ConvergenceDiagnostics>;
   /**
@@ -1935,10 +1969,10 @@ export class ExtendedModel {
   getErrorDensity(options?: CallOptions & { grid?: ArrayLike<number> | null; confLevel?: number }): Promise<Results>;
   /** What only fitting gives (empty after loading): `in_sample_mean`; ordinal also `class_probs`, `class` (from 0), `misclassification_error` */
   fitResults(): Results;
-  /** R's `summary()` (and `print()`) of the model, line for line */
-  summary(options?: HeldOutData): string;
+  /** R's `summary()` (and `print()`) of the model, line for line. With `verbose` R's warning says if a few extreme draws rule some of the means of a model of log(y), and so the held-out RMSE */
+  summary(options?: HeldOutData & { verbose?: boolean }): string;
   /** The numbers of {@link summary}, as {@link BartMachine.summaryValues}. An ordinal model has no `rhat` and no `sampling_error`, and its `misclassification_error` is not rounded. */
-  summaryValues(options?: HeldOutData): SummaryValues;
+  summaryValues(options?: HeldOutData & { verbose?: boolean }): SummaryValues;
   /** R's `tidy()` of the trees, as {@link BartMachine.tidy} */
   tidy(options?: { type?: CountType }): { term: string; inclusion_proportion: number; count: number }[];
   /** The tests of R's `check_assumption_error_normality()` of a regression, as {@link BartMachine.checkAssumptionErrorNormality} */
@@ -1947,7 +1981,7 @@ export class ExtendedModel {
   glance(): Glance;
   /**
    * At the rows of x: `mean` (the response, the probability of `classes[1]`, or the latent mean of an ordinal model) and its credible interval `lower`, `upper`.
-   * Regression: `prediction_lower`, `prediction_upper`, the interval of a new response, and `sd_mean`, the posterior mean of the standard deviation of the
+   * Regression: `y_hat`, the prediction, which is the mean unless `summarizePosteriorVia` says otherwise; `prediction_lower`, `prediction_upper`, the interval of a new response, and `sd_mean`, the posterior mean of the standard deviation of the
    * noise; a quantile model has none of these three: for an interval that contains a new response with probability 0.9, fit two models, with `quantile` 0.05 and 0.95, and
    * take the predictions of both. Ordinal: `class_probs` (rows x levels) and `class` (the most probable level, from 0). With `keepDraws` also `draws` (rows x numSamples), `sd_draws`
    * (regression, the same shape) and `class_draws` (ordinal, rows x (numSamples * levels), level after level).
@@ -1958,12 +1992,12 @@ export class ExtendedModel {
    * ratio to that of the sample quantile of newY; `share_below`, the share of the responses at most their prediction. The errors of the other models are those of
    * {@link summaryValues} with newData and newY.
    */
-  bartPredictForTestData(newData: Data, newY: ArrayLike<number>, options?: PredictOptions): Promise<QuantileTestPredictions>;
+  bartPredictForTestData(newData: Data, newY: ArrayLike<number>, options?: PredictOptions & { summarizePosteriorVia?: SummarizePosteriorVia }): Promise<QuantileTestPredictions>;
   /**
    * R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise of a heteroskedastic model at each row, rows x numSamples. Their
    * mean over the draws is R's `sd_hat`.
-   * This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the
-   * responses, so it can be far above their variance.
+   * This is the noise of such a model, whose sigsq is a constant. The summary prints the smallest,
+   * largest and median posterior mean of it over the training rows.
    */
   bartMachineGetSdPosterior(newData: Data, options?: PredictOptions): Promise<Matrix>;
   /** The label of each row: the most probable level of an ordinal model or, for two classes, `classes[1]` where its probability is above `probRuleClass` (0.5) */

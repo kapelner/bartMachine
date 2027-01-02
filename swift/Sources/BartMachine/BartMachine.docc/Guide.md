@@ -363,9 +363,9 @@ The RMSE says how large the errors are, not whether the intervals and probabilit
 `checkCalibration` predicts each fold of the training data by a model of the others, and tests whether the responses are spread as the predictive distributions say: large p-values and a
 flat histogram speak for the model. The README lists all seven checks.
 
-A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
-ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
-predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+The tests but `coverage` are averages over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass them. `coverage` and the table `coverageByPrediction` look at groups of records by the size of the prediction. If the 90% intervals do
+not hold in each, fit a heteroskedastic model, whose intervals follow the noise.
 
 ```swift
 let calibration = try model.checkCalibration(training: x, kFolds: 5, seed: 1)
@@ -381,6 +381,14 @@ let histogram = try calibration.figure!.png(width: 800, height: 700)   // the hi
 2   spread -1.90187310 NA 0.05718775 200
 3 skewness -2.36762828 NA 0.01790251 200
 4  omnibus  9.23099947  3 0.02637217 200
+5 coverage  3.17460317  3 0.36548029 200
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+  from   to  n coverage lower upper
+  1.63 11.2 50     0.96 0.865 0.989
+ 11.29 14.1 50     0.92 0.812 0.968
+ 14.14 18.1 50     0.86 0.738 0.930
+ 18.22 25.8 50     0.90 0.786 0.957
 0.950 of the responses are in their 95% intervals
 ```
 

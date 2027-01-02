@@ -148,11 +148,13 @@ def compare_calibration(name, check):
     else:
         assert "folds" not in check.results
     if "pit" in check.results:
-        assert check.table["test"] == ["location", "spread", "skewness", "omnibus"]
+        assert check.table["test"] == ["location", "spread", "skewness", "omnibus", "coverage"]
         compare("calibration", name, check, {"pit": "pit", "density": "histogram.density"})
         shown = [9, 24, 49, 74, 89, 94, 98]
         for to, column in {"coverage": "coverage", "coverage_lower": "lower", "coverage_upper": "upper"}.items():
             assert same([check.coverage[column][i] for i in shown], WANT[f"calibration/{name}.{to}"])
+        for column in ("from", "to", "n", "coverage", "lower", "upper"):
+            assert same(check.coverage_by_prediction[column], WANT[f"calibration/{name}.group_{column}"])
         for end in ("lower", "upper"):
             assert same(check.histogram[end][:1], WANT[f"calibration/{name}.density_{end}"])
         return
@@ -186,6 +188,7 @@ def test_calibration_and_log_predictive_density_are_rs(name):
 
 def test_the_folds_given_and_leave_one_out():
     compare_calibration("given_folds", model("regression").check_calibration(X, num_bins=5, folds_vec=FOLDS, **OPTIONS))
+    compare_calibration("given_groups", model("regression").check_calibration(X, num_bins=5, num_groups=3, coverage_level=0.8, k_folds=3, **OPTIONS))
     compare("density", "settings", model("settings").log_predictive_density(X, k_folds=INF, seed=3, num_threads=THREADS), DENSITY)
 
 
@@ -418,7 +421,7 @@ def test_the_plots():
     given = dict(seed=3, num_threads=THREADS)
     checks = {
         "calibration of classes": (lambda **o: model("ordinal").check_calibration(X, k_folds=3, **given, **o), [3]),
-        "calibration": (lambda **o: model("regression").check_calibration(X, k_folds=3, **given, **o), [2]),
+        "calibration": (lambda **o: model("regression").check_calibration(X, k_folds=3, **given, **o), [3]),
         "predictive": (lambda **o: model("poisson").check_posterior_predictive(X, **given, **o), [4]),
         "survival": (lambda **o: model("survival").check_survival_predictions(X, k_folds=3, **given, **o), [1, 3]),
         "causal": (lambda **o: model("causal").check_causal_assumptions(X, propensity="model", **given, **o), [None] * 3),

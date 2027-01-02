@@ -33,6 +33,7 @@ static const char* (*name_of[])(const bart_model*, int32_t) = {bart_column_name,
 static int32_t (*num_levels)(const bart_model*, int32_t) = bart_column_num_levels;
 static const char* (*level)(const bart_model*, int32_t, int32_t) = bart_column_level;
 static int32_t (*predict[])(const bart_model*, const bart_table*, int32_t, double*) = {bart_predict, bart_posterior};
+static int32_t (*predict_via)(const bart_model*, const bart_table*, int32_t, int32_t, double*) = bart_predict_via;
 static int32_t (*average_prediction)(const bart_model* const*, int32_t, const bart_table*, int32_t, double*) = bart_average_prediction;
 static int32_t (*credible)(const bart_model*, const bart_table*, double, int32_t, double*) = bart_credible_intervals;
 static int32_t (*prediction)(const bart_model*, const bart_table*, double, int32_t, int32_t, double*) = bart_prediction_intervals;
@@ -179,6 +180,7 @@ static int32_t (*hurdle)(const bart_wrapper*, const bart_table*, double, const i
 static int32_t (*count)(const bart_wrapper*, const bart_table*, const double*, double, int32_t, int32_t, bart_results**) = bart_wrapper_count;
 static int32_t (*fit_messages)(const bart_table*, const bart_options*, const char*, int32_t, char*, size_t*) = bart_fit_messages;
 static int32_t (*permutations_warning)(int32_t, double, char*, size_t*) = bart_permutations_warning;
+static int32_t (*unreliable_means_warning)(int32_t, int32_t, char*, size_t*) = bart_unreliable_means_warning;
 static int32_t (*new_data_warning)(const bart_model*, const bart_table*, char*, size_t*) = bart_new_data_warning;
 static int32_t (*wrapper_new_data_warning)(const bart_wrapper*, const bart_table*, char*, size_t*) = bart_wrapper_new_data_warning;
 static int32_t (*multiclass_new_data_warning)(const bart_multiclass*, const bart_table*, char*, size_t*) = bart_multiclass_new_data_warning;
@@ -261,6 +263,8 @@ static int32_t (*fit_regression_cv_)(const bart_table*, const double*, const bar
                                      int (*)(double, void*), void*, bart_model**, bart_extended**, bart_results**) = bart_fit_regression_cv;
 static int32_t (*regression_k_fold_cv_)(const bart_table*, const double*, const bart_options*, const bart_extended_options*, const bart_grid*, const int32_t*,
                                         int32_t, int32_t, int32_t, int (*)(double, void*), void*, bart_results**) = bart_regression_k_fold_cv;
+static int32_t (*k_fold_cv_via_)(const bart_table*, const double*, const bart_options*, const bart_extended_options*, const bart_grid*, const int32_t*, int32_t, int32_t,
+                                 double, int32_t, int32_t, int (*)(double, void*), void*, bart_results**) = bart_k_fold_cv_via;
 static int32_t (*ordinal_k_fold_cv_)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*, const bart_extended_options*, const
                                bart_grid*, const int32_t*, int32_t, int32_t, int32_t, int (*)(double, void*), void*, bart_results**) = bart_ordinal_k_fold_cv;
 static int32_t (*fit_ordinal_cv_)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*, const bart_extended_options*, const
@@ -308,6 +312,7 @@ static int32_t (*extended_num_groups_)(const bart_extended*) = bart_extended_num
 static const char* (*extended_group_)(const bart_extended*, int32_t) = bart_extended_group;
 static int32_t (*extended_trees_)(const bart_extended*, bart_model**) = bart_extended_trees;
 static int32_t (*extended_predict_)(const bart_extended*, const bart_table*, double, int32_t, int32_t, bart_results**) = bart_extended_predict;
+static int32_t (*extended_predict_via_)(const bart_extended*, const bart_table*, double, int32_t, int32_t, int32_t, bart_results**) = bart_extended_predict_via;
 static int32_t (*extended_convergence_diagnostics)(const bart_extended*, const bart_table*, int32_t, const int32_t*, double, double, double, double,
                                                    int32_t, bart_results**) = bart_extended_convergence_diagnostics;
 static int32_t (*extended_linear_part_)(const bart_extended*, bart_results**) = bart_extended_linear_part;
@@ -552,6 +557,7 @@ int main(void) {
   FIELD(bart_check_options, max_depth);
   FIELD(bart_check_options, min_size);
   FIELD(bart_check_options, num_sign_flips);
+  FIELD(bart_check_options, coverage_level);
   printf("of %d %d %d %d %d\n", BART_OF_MODEL, BART_OF_EXTENDED, BART_OF_MULTICLASS, BART_OF_WRAPPER, BART_OF_BCF);
   printf("extended %d %d %d %d %d %d %d %d %d %d %d\n", BART_KIND_LINEAR_PART, BART_KIND_RANDOM_INTERCEPTS, BART_KIND_ORDINAL, BART_KIND_HETEROSKEDASTIC,
          BART_KIND_BCF, BART_KIND_CENSORED, BART_KIND_LOG_RESPONSE, BART_KIND_QUANTILE, BART_KIND_NONPARAMETRIC_ERRORS, BART_TRANSFORM_NONE, BART_TRANSFORM_LOG);

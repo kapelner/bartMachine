@@ -55,6 +55,12 @@ end
     fit(sd) = bart_machine_extended(X, y; heteroskedastic = true, num_variance_trees = 5, variance_prior_sd = sd, EX_OPTIONS...)
     @test bytes(fit(1.5)) == read(joinpath(EXTENDED, "heteroskedastic.bart"))
     @test !haskey(summary_values(fit(1.5)), :variance_prior_sd) && summary_values(fit(0.5)).variance_prior_sd == 0.5
+    model = fit(1.5)
+    (s, g) = (summary_values(model), glance(model))  # the numbers are checked against R's with the summaries
+    @test isnan(s.sigsq_mean) && isnan(g.sigma) && s.noise_sd_min < s.noise_sd_median < s.noise_sd_max
+    @test (g.noise_sd_min, g.noise_sd_median, g.noise_sd_max) == (s.noise_sd_min, s.noise_sd_median, s.noise_sd_max)
+    @test all(isapprox.(extrema(sum(bart_machine_get_sd_posterior(model, X); dims = 2) ./ 100), (s.noise_sd_min, s.noise_sd_max); rtol = 1e-12))
+    @test isnan(glance(bart_machine_load(joinpath(EXTENDED, "heteroskedastic.bart"))).noise_sd_max)
     for wrong in (0, 0.001, 11, NaN)
         @test occursin("between 0.01 and 10", message(() -> fit(wrong)))
     end

@@ -67,3 +67,58 @@ test_that("tidy() and glance() of a plain model", {
 	cgl = generics::glance(do.call(bartMachine, c(list(X_qst, y_qst_class, verbose = FALSE), qst_args)))
 	expect_true("misclassification_error" %in% names(cgl))
 })
+
+test_that("the summary of a heteroskedastic model gives the range of its noise, and not the constant sigma^2", {
+	n = 120
+	set.seed(302)
+	X = data.frame(x1 = runif(n), x2 = runif(n))
+	y = 50 * X$x1 + rnorm(n, sd = 2 + 10 * X$x2)
+	build = function(y, ...) do.call(bartMachine, c(list(X, y, heteroskedastic = TRUE, num_variance_trees = 10, verbose = FALSE, ...), qst_args))
+	noise_line = function(model) grep("noise sd", capture.output(print(model)), fixed = TRUE, value = TRUE)
+	noise_of = function(s) unname(unlist(s[c("noise_sd_min", "noise_sd_median", "noise_sd_max")]))
+	range_of = function(sd) c(min(sd), median(sd), max(sd))
+	fit = build(y)
+	sd = bart_machine_get_sd_posterior(fit, X)$sd_hat
+	out = capture.output(s <- summary(fit))
+	expect_identical(noise_of(s), range_of(sd))
+	expect_identical(s$sigsq_mean, NA_real_)
+	shown = signif(range_of(sd), 3)
+	expect_identical(noise_line(fit), paste0("noise sd s(x) over 120 training rows: from ", shown[1], " to ", shown[3], ", median ", shown[2], " "))
+	expect_false(any(grepl("avg sigsq", out)))
+	expect_true(any(grepl("sigsq est for y beforehand", out)))
+
+	#without the in-sample predictions: at the rows of the convergence line
+	few = build(y, run_in_sample = FALSE)
+	rows = bartMachine:::convergence_rows(n)
+	expect_identical(noise_of(summary(few, verbose = FALSE)), range_of(sd[rows]))
+	expect_match(noise_line(few), "over 50 training rows", fixed = TRUE)
+
+	#of log(y)
+	logged = build(exp(y / 50), response_transform = "log")
+	expect_match(noise_line(logged), "noise sd s(x) of log(y) over 120 training rows: from", fixed = TRUE)
+	expect_identical(noise_of(summary(logged, verbose = FALSE)), range_of(bart_machine_get_sd_posterior(logged, X)$sd_hat))
+
+	#a loaded model has no training data
+	file = withr::local_tempfile(fileext = ".bart")
+	bart_machine_save(fit, file)
+	loaded = bart_machine_load(file)
+	expect_identical(noise_line(loaded), "noise sd s(x): NA (a loaded model has no training data; bart_machine_get_sd_posterior() gives it at any rows) ")
+	expect_identical(noise_of(summary(loaded, verbose = FALSE)), rep(NA_real_, 3))
+
+	skip_if_not_installed("generics")
+	gl = generics::glance(fit)
+	expect_identical(gl$sigma, NA_real_)
+	expect_identical(noise_of(gl), noise_of(s))
+})
+
+test_that("the numbers of the noise are printed with 3 significant digits in any unit", {
+	line = function(...) bartMachine:::noise_summary_line(list(num_rows = 100000, min = ..1, median = ..2, max = ..3))
+	expect_identical(line(1.23456e-7, 0.123456, 1234567), "noise sd s(x) over 100000 training rows: from 1.23e-07 to 1230000, median 0.123")
+})
+
+test_that("the convergence diagnostics say that sigma^2 of a heteroskedastic model is a constant", {
+	settings = c(list(X_qst, y_qst, verbose = FALSE), qst_args)
+	says = function(model) any(grepl("sigsq .* NA  \\(a constant here: the noise of this model is s\\(x\\)\\)$", capture.output(bart_machine_convergence_diagnostics(model))))
+	expect_true(says(do.call(bartMachine, c(settings, heteroskedastic = TRUE, num_variance_trees = 5))))
+	expect_false(says(do.call(bartMachine, settings)))
+})

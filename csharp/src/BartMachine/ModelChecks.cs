@@ -7,13 +7,15 @@ public static unsafe class ModelChecks
     /// <summary>R's <c>check_calibration()</c>: whether the predictive distributions fit the responses of rows that the model did not see: the folds of the training data, or new data. For numbers it tests
     /// the probability integral transform and gives the coverage of the prediction intervals, for classes it compares the predicted probabilities with the shares observed. Of regressions, classifications,
     /// ordinal, multiclass, count and hurdle models, not of quantiles.
-    /// A check that is passed is an average over the records: prediction intervals that are too wide for small predictions and
-    /// too narrow for large ones can pass it. If the noise may grow with the prediction, also compute the coverage on held-out
-    /// records by the size of the prediction (by quarters of the predictions, say), or fit a heteroskedastic model, whose
-    /// intervals follow the noise.</summary>
+    /// The tests but "coverage" are averages over the records: prediction intervals that are too wide for small
+    /// predictions and too narrow for large ones can pass them. "coverage" and the table <see
+    /// cref="ModelCheck.CoverageByPrediction"/> look at groups of records by the size of the held-out prediction (4,
+    /// <see cref="CheckOptions.NumGroups"/>): whether the 90% intervals (<see cref="CheckOptions.CoverageLevel"/>)
+    /// contain 90% of the responses in each. If they do not, fit a heteroskedastic model, whose intervals follow the
+    /// noise.</summary>
     /// <param name="model">The model.</param>
     /// <param name="training">The data the model was fitted to, as for the fit; null is possible with new data, as for a loaded model.</param>
-    /// <param name="options"><see cref="CheckOptions.NewData"/>, <see cref="CheckOptions.NewY"/>, <see cref="CheckOptions.NewExposure"/>, <see cref="CheckOptions.NewYUpper"/>, <see cref="CheckOptions.KFolds"/>, <see cref="CheckOptions.FoldsVec"/>, <see cref="CheckOptions.NumBins"/>, <see cref="CheckOptions.ConfLevel"/>, <see cref="CheckOptions.Seed"/>, <see cref="CheckOptions.Plot"/>; null: R's defaults.</param>
+    /// <param name="options"><see cref="CheckOptions.NewData"/>, <see cref="CheckOptions.NewY"/>, <see cref="CheckOptions.NewExposure"/>, <see cref="CheckOptions.NewYUpper"/>, <see cref="CheckOptions.KFolds"/>, <see cref="CheckOptions.FoldsVec"/>, <see cref="CheckOptions.NumBins"/>, <see cref="CheckOptions.NumGroups"/>, <see cref="CheckOptions.CoverageLevel"/>, <see cref="CheckOptions.ConfLevel"/>, <see cref="CheckOptions.Seed"/>, <see cref="CheckOptions.Plot"/>; null: R's defaults.</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
@@ -23,7 +25,7 @@ public static unsafe class ModelChecks
         CancellationToken cancellationToken = default)
     {
         CheckOptions o = options ?? new CheckOptions();
-        o.Require(nameof(CheckCalibration), nameof(CheckOptions.NewData), nameof(CheckOptions.NewY), nameof(CheckOptions.NewExposure), nameof(CheckOptions.NewYUpper), nameof(CheckOptions.KFolds), nameof(CheckOptions.FoldsVec), nameof(CheckOptions.NumBins), nameof(CheckOptions.ConfLevel), nameof(CheckOptions.Seed), nameof(CheckOptions.Plot));
+        o.Require(nameof(CheckCalibration), nameof(CheckOptions.NewData), nameof(CheckOptions.NewY), nameof(CheckOptions.NewExposure), nameof(CheckOptions.NewYUpper), nameof(CheckOptions.KFolds), nameof(CheckOptions.FoldsVec), nameof(CheckOptions.NumBins), nameof(CheckOptions.NumGroups), nameof(CheckOptions.CoverageLevel), nameof(CheckOptions.ConfLevel), nameof(CheckOptions.Seed), nameof(CheckOptions.Plot));
         return Run(Native.bart_check_calibration, model, training, o, numThreads, progress, cancellationToken);
     }
 

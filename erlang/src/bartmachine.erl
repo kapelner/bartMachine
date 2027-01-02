@@ -582,15 +582,18 @@ What a model of any kind predicts at every row of `X`, which needs the columns o
 predicts at new data takes, and those of the kind.
 
 - **A model of `bart_machine/3`** of numbers or two classes: a list of the posterior means of the response or, for classification, of the probability of the
-  target class.
+  target class. Of a regression, the option `summarize_posterior_via` gives the `median` or the `mode` (the peak of a kernel density) of the posterior draws of a row in place of
+  their `mean`, as in R.
 - **A multiclass model**: a list per row of the posterior mean of the probability of every class, in the order of its `classes`.
 - **A model of `bart_machine_extended/3` or `bart_machine_ordinal/4`**: a map with `mean` (the response, the probability of the target
-  class, or the latent mean of an ordinal model) and `lower`, `upper`, its central credible interval; for a regression `prediction_lower`, `prediction_upper`,
+  class, or the latent mean of an ordinal model) and `lower`, `upper`, its central credible interval; for a regression `y_hat`, the prediction, which is the mean or what the option
+  `summarize_posterior_via` says: for a model of the logarithm of the response whose noise depends on the predictors take the `median`, as a few extreme draws can make the mean far too large.
+  `unreliable_means`, of a model of the logarithm with the `mean`, has the number of rows where they do, and `verbose` warns of them as R does. For a regression also `prediction_lower`, `prediction_upper`,
   the interval of a new response, and `sd_mean`, the posterior mean of the standard deviation of the noise; for an ordinal model `class_probs` (a list per row of a
   probability per level) and `class`, the number of the most probable level, from 1. With the option `keep_draws => true` also `draws` (a list per row), `sd_draws`
   (regression) and `class_draws` (ordinal: a list per row of a list per draw of a probability per level).
   A group that the training data did not have has the intercept 0, and the variance of the intercepts as further noise. Options: `conf_level` (0.95),
-  `keep_draws`, `stop`, `verbose`.
+  `keep_draws`, `summarize_posterior_via`, `stop`, `verbose`.
 - **A causal model**: the effects at the rows of `X`: `cate_draws` (a row per row, of the draws), `cate_mean`, `cate_sd`, `cate_lower`, `cate_upper`, `mu_0`,
   `mu_1`, `sd_0`, `sd_1`. Options: `conf_level` (0.95), `new_propensity` (the rows', if the model was given scores), `stop`.
 - **Survival and competing risks**: the curves at the rows of `X` on the grid of times (`survival_mean` has a row per time and a column per row of `X`),
@@ -618,7 +621,15 @@ predict({bartmachine_wrapper, _, _} = Model, X, Opts) ->
     end;
 predict({bartmachine_bcf, _, _}, _, _) -> {error, {invalid, <<"the effects of a Bayesian causal forest are given by bcf_effects/3">>}};
 predict(Model, X, Opts) ->
-    guarded(fun() -> {ok, {Bin, _}} = at_rows(Model, mean, X, Opts, []), {ok, floats(Bin)} end).
+    guarded(fun() -> {ok, {Bin, _}} = at_rows(Model, {mean, summary_of(Opts)}, X, Opts, [summarize_posterior_via]), {ok, floats(Bin)} end).
+
+%% How the posterior draws of a row become its prediction: BART_SUMMARIZE_VIA_...
+summary_of(Opts) -> choice(summarize_posterior_via, maps:get(summarize_posterior_via, Opts, mean), [mean, median, mode]).
+
+%% With verbose, R's warning about means of a model of the logarithm of the response that a few extreme draws rule, if the results have any
+warn_unreliable_means(#{unreliable_means := Counts}, N, Opts) ->
+    verbose(Opts) andalso warning(bartmachine_nif:unreliable_means_warning(round(lists:max(Counts)), N));
+warn_unreliable_means(_, _, _) -> true.
 
 -doc """
 R's `predict()` of a model of recurrent events, at new subjects with their histories (as for `bart_machine_recurrent/4`): the person-time records (`record_subject`, the row of `X` from
@@ -753,7 +764,7 @@ R's `bart_predict_for_test_data()`: the predictions at the rows of `NewData`, wh
   its ratio to that of the sample quantile of `NewY`, and the share of the responses at most their predictions. The errors of its other models are those of
   `summary_values/2` with `new_data` and `new_y`.
 
-Options: `prob_rule_class` (two classes), `stop`, `verbose`.
+Options: `prob_rule_class` (two classes), `summarize_posterior_via` (regression, as for `predict/3`; the errors are those of these predictions), `stop`, `verbose`.
 """.
 -spec bart_predict_for_test_data(model() | multiclass() | extended(), table(), response(), options()) -> result(map()).
 bart_predict_for_test_data({bartmachine_multiclass, _, _} = Model, NewData, NewY, Opts) ->
@@ -791,7 +802,7 @@ bart_predict_for_test_data({bartmachine_extended, _, _} = Model, NewData, NewY, 
         Quantile =:= undefined
             andalso invalid("bart_predict_for_test_data is for quantile models here: summary_values/2 with new_data and new_y has the errors of the others"),
         case predict(Model, NewData, maps:remove(keep_draws, Opts)) of
-            {ok, #{mean := Mean}} ->
+            {ok, #{y_hat := Mean}} ->
                 is_list(NewY) andalso length(Mean) =:= length(NewY) orelse invalid("new_y must have an element per row of the data"),
                 case bartmachine_nif:errors(doubles(new_y, NewY), doubles(prediction, Mean), {quantile, Quantile}) of
                     {ok, [CheckLoss, PseudoR1, ShareBelow]} ->
@@ -947,6 +958,7 @@ build and the in-sample confusion matrix. These take no options but those of the
 With `new_data`, rows that the model was not fitted to (this is not checked), and `new_y`, their responses as for `bart_predict_for_test_data/3`, the text has the held-out
 errors, as R's `summary(new_data = , new_y = )`: the RMSE and the coverage of the 95% prediction intervals, on the scale of the response also for a model of its logarithm;
 for classes and levels the share misclassified and the Brier score. Not for a censored response, causal forests and the models built on the fits. `stop` ends the predictions.
+With `verbose` R's warning says if a few extreme draws rule some of the means of a model of the logarithm of the response, and so the RMSE.
 """.
 -spec summary(model() | wrapper() | multiclass() | extended() | bcf(), options()) -> result(binary()).
 summary({bartmachine_model, Ref, Classes, _} = Model, Opts) when is_map(Opts) ->
@@ -975,7 +987,7 @@ summary({bartmachine_multiclass, Ref, Threads} = Model, Opts) when is_map(Opts) 
     end);
 summary({bartmachine_extended, Ref, Threads} = Model, Opts) when is_map(Opts) ->
     guarded(fun() ->
-        check_keys(Opts, ?HELD_OUT),
+        check_keys(Opts, [verbose | ?HELD_OUT]),
         with_held_out(Model, Opts, bartmachine_nif:extended_call(Ref, summary, Threads, caller_flag(), undefined))
     end);
 summary({bartmachine_bcf, Ref, Threads}, Opts) when is_map(Opts) ->
@@ -1010,7 +1022,9 @@ held_out(Model, Opts, Text) ->
                               end,
             ProbRule = number(prob_rule_class, maps:get(prob_rule_class, Opts, 0.5)),
             case bartmachine_nif:held_out(Ref, Columns, N, doubles(new_y, Y), ProbRule, Threads, caller_flag(), user_flag(Opts), Text) of
-                {ok, Errors} -> Errors;
+                {ok, {Items, _} = Errors} ->
+                    warn_unreliable_means(results_of(Items), N, Opts),
+                    Errors;
                 Error -> throw_error(Error)
             end
     end.
@@ -1250,6 +1264,9 @@ the target), `points` (as maps), `folds` (the fold of every row) and the errors,
 With `heteroskedastic => true` the models of a regression have a noise whose standard deviation depends on the predictors, by a forest of `num_variance_trees` (50) trees with the prior
 `variance_prior_sd` (1.5), as those of `bart_machine_extended/3`; `nu` and `q` have no effect on them.
 
+For a regression the option `summarize_posterior_via` says what the prediction of a row is of its posterior draws, as for `predict/3`: `mean` (the default), `median` or `mode`. The errors are those of these
+predictions. With `verbose => true`, R's warning if a few extreme draws rule some of the means of models of the logarithm of the response.
+
 `bart_machine_cv/3` also builds the model with the best setting.
 
 With the option `levels`, the values of an ordinal `Y` from the lowest to the highest, this is R's `k_fold_cv()` of an ordered factor. `predictions` are then, by point, a list per row of the probabilities of the levels, and
@@ -1258,10 +1275,15 @@ With the option `levels`, the values of an ordinal `Y` from the lowest to the hi
 `random_intercepts` are those of `bart_machine_ordinal/4`.
 """.
 -spec k_fold_cv(table(), response(), options()) -> result(map()).
-k_fold_cv(X, Y, #{levels := Levels} = Opts) -> ordinal_k_fold_cv(X, Y, Levels, Opts);
+k_fold_cv(X, Y, #{levels := Levels} = Opts) ->
+    case maps:get(summarize_posterior_via, Opts, mean) of
+        mean -> ordinal_k_fold_cv(X, Y, Levels, maps:remove(summarize_posterior_via, Opts));
+        _ -> {error, {invalid, <<"summarize_posterior_via is for regression: the predictions of this model are the posterior means of class probabilities">>}}
+    end;
 k_fold_cv(X, Y, Opts) ->
     guarded(fun() ->
-        {{_, N, _}, {_, _, Classes}, _} = Problem = problem(X, Y, Opts, [target, grid, k_folds, folds_vec, loss_function, prob_rule_class, heteroskedastic, num_variance_trees, variance_prior_sd]),
+        {{_, N, _}, {_, _, Classes}, _} = Problem = problem(X, Y, Opts, [target, grid, k_folds, folds_vec, loss_function, prob_rule_class, heteroskedastic, num_variance_trees, variance_prior_sd,
+                                                                               summarize_posterior_via]),
         Heteroskedastic = flag(heteroskedastic, Opts, false),
         OfNoise = Heteroskedastic orelse is_map_key(variance_prior_sd, Opts),  % the engine refuses the prior without heteroskedastic models
         OfNoise andalso Classes =/= undefined andalso invalid("heteroskedastic is for regression: the response must be numbers"),
@@ -1271,10 +1293,12 @@ k_fold_cv(X, Y, Opts) ->
         Of = fun(Key) -> case hd(Points) of #{Key := _} -> [maps:get(Key, P) || P <- Points]; _ -> [] end end,
         Folds = folds_given(Opts, N),
         What = {cross_validate, length(Points), doubles(k, Of(k)), doubles(q, Of(q)), doubles(nu, Of(nu)), doubles(alpha, Of(alpha)),
-                int32s(num_trees, Of(num_trees)), Folds, choice(loss_function, maps:get(loss_function, Opts, brier), ?LOSSES), number(prob_rule_class, maps:get(prob_rule_class, Opts, 0.5))},
+                int32s(num_trees, Of(num_trees)), Folds, choice(loss_function, maps:get(loss_function, Opts, brier), ?LOSSES), number(prob_rule_class, maps:get(prob_rule_class, Opts, 0.5)),
+                summary_of(Opts)},
         case study(case OfNoise of true -> erlang:append_element(What, noise_options(Heteroskedastic, Opts)); false -> What end, Problem, Opts) of
             {ok, Items} ->
                 R = results_of(Items),
+                warn_unreliable_means(R, N, Opts),
                 Densities = case R of
                                 #{log_density := Density, pointwise_log_density := Pointwise} ->
                                     #{log_density => Density, pointwise_log_density => transpose(Pointwise)};
@@ -1640,8 +1664,8 @@ Of a model of `bart_machine_extended/3` or `bart_machine_ordinal/4`, f(x) is tha
 
 R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically 1.3 to 1.8 in regressions
 on real data and 1.15 in binary classification. No value separates good fits from bad ones. Worry if the predictions, or their
-error out of sample, change from seed to seed; then use more chains or draws. The sigsq of a heteroskedastic model is a constant,
-so it has no R-hat (not a number); look at that of f(x).
+error out of sample, change from seed to seed; then use more chains or draws. The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number), as
+the printed line says; look at that of f(x).
 """.
 -spec bart_machine_convergence_diagnostics(model() | multiclass() | extended(), table() | undefined, options()) -> result(#{results := results(), text := binary()}).
 bart_machine_convergence_diagnostics(Model, Training, Opts) ->
@@ -3085,13 +3109,13 @@ extended_info(_) -> {error, {invalid, <<"this is not a model of bart_machine_ext
 
 extended_predict(M, X, Opts) ->
     guarded(fun() ->
-        check_keys(Opts, [conf_level, keep_draws, stop, verbose]),
+        check_keys(Opts, [conf_level, keep_draws, summarize_posterior_via, stop, verbose]),
         {Columns, N, _} = extended_table(M, X),
-        case extended_call(M, {predict, Columns, N, number(conf_level, maps:get(conf_level, Opts, 0.95)), flag(keep_draws, Opts, false)}, Opts) of
+        case extended_call(M, {predict, Columns, N, number(conf_level, maps:get(conf_level, Opts, 0.95)), flag(keep_draws, Opts, false), summary_of(Opts)}, Opts) of
             {ok, #{class_draws := Draws, class_probs := [First | _]} = R} ->
                 S = length(hd(Draws)) div length(First),
                 {ok, classes_from_one(R#{class_draws => [transpose(chunks(Row, S)) || Row <- Draws]})};
-            {ok, R} -> {ok, classes_from_one(R)};
+            {ok, R} -> warn_unreliable_means(R, N, Opts), {ok, classes_from_one(R)};
             Error -> Error
         end
     end).
@@ -3120,8 +3144,8 @@ bart_machine_get_sd_posterior(Model, NewData) -> bart_machine_get_sd_posterior(M
 R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise, for every row of `NewData` the list of its draws, whose mean is
 R's `sd_hat`. Only for a model of `bart_machine_extended/3` with `heteroskedastic => true`. Options: `stop`, `verbose`.
 
-This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the responses, so it
-can be far above their variance.
+This is the noise of such a model, whose sigsq is a constant. The summary prints the smallest,
+largest and median posterior mean of it over the training rows.
 """.
 -spec bart_machine_get_sd_posterior(extended(), table(), options()) -> result([[float()]]).
 bart_machine_get_sd_posterior(Model, NewData, Opts) ->
@@ -3456,7 +3480,7 @@ the coverage of prediction intervals. `Training`: the data the model was fitted 
 
 Options, with R's defaults: `new_data` and `new_y`, data that the model was not fitted to (`new_y`: numbers, or the classes or levels by their names); `new_exposure` of a count
 model, a number per row or `[Number]` for all; `new_y_upper` of a model with censored responses, their upper ends, `infinity` for a right-censored one (all observed);
-`num_bins` (10); `conf_level` (0.95); `k_folds` (5; `infinity` for leave-one-out) or `folds_vec`, any integers, equal for the training rows of a fold; `seed`; `plot`
+`num_bins` (10); `num_groups` (4) by the size of the prediction and `coverage_level` (0.9), both of `coverage_by_prediction`; `conf_level` (0.95); `k_folds` (5; `infinity` for leave-one-out) or `folds_vec`, any integers, equal for the training rows of a fold; `seed`; `plot`
 (`true`); `progress`, `stop`, and `verbose`, which prints nothing here, as in `k_fold_cv/3`: `progress` tells what R prints.
 
 Returns a map. As all these checks it has `text`, what R prints (`print/1` prints it, `check_text/2` gives it with other digits), `check`, from which the plots can be drawn
@@ -3464,17 +3488,19 @@ again, and its tables as maps of columns by R's names, which are themselves tabl
 
 - `table`: `test`, `statistic`, `df` (`nan`: the test has none), `p_value` (a small one speaks against the calibration), `n` and, of classes, `level`;
 - of classes `bins` (`level`, `predicted`, `observed`, `lower`, `upper`, `n`), `calibration_error` (one per level in `table`), `p_hat` (a list of rows) and `levels`, the names of its columns;
-- of others `pit`, the probability integral transform of every response, uniform for a calibrated model, `histogram` (`from`, `to`, `density`, `lower`, `upper`) and `coverage`
-  (`level`, `coverage`, `lower`, `upper`), the share of the responses in the prediction intervals of the levels 0.01 to 0.99;
+- of others `pit`, the probability integral transform of every response, uniform for a calibrated model, `histogram` (`from`, `to`, `density`, `lower`, `upper`), `coverage`
+  (`level`, `coverage`, `lower`, `upper`), the share of the responses in the prediction intervals of the levels 0.01 to 0.99, and `coverage_by_prediction` (`from`, `to`, `n`,
+  `coverage`, `lower`, `upper`), their share in those of `coverage_level` by the size of the held-out prediction;
 - `folds`, the fold of every training row, from 1, unless there are new data; and `figure`, R's plot, for `figure_png/2`, unless `plot` is `false`.
 
-A check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow
-for large ones can pass it. If the noise may grow with the prediction, also compute the coverage on held-out records by the size
-of the prediction (by quarters of the predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+The tests but `coverage` are averages over the records: prediction intervals that are too wide for small predictions and too narrow for large ones can
+pass them. `coverage` and the table `coverage_by_prediction` look at groups of records by the size of the held-out prediction (4, `num_groups`):
+whether the 90% intervals (`coverage_level`) contain 90% of the responses in each. If they do not, fit a heteroskedastic model, whose intervals follow
+the noise.
 """.
 -spec check_calibration(model() | multiclass() | extended() | wrapper(), table() | undefined, options()) -> result(map()).
 check_calibration(Model, Training, Opts) ->
-    check_model(?FUNCTION_NAME, Model, Training, Opts, ?NEW ++ [new_y_upper, num_bins, conf_level, plot]).
+    check_model(?FUNCTION_NAME, Model, Training, Opts, ?NEW ++ [new_y_upper, num_bins, num_groups, coverage_level, conf_level, plot]).
 
 -doc #{equiv => log_predictive_density(Model, Training, #{})}.
 -spec log_predictive_density(model() | multiclass() | extended() | wrapper(), table() | undefined) -> result(map()).
@@ -3482,7 +3508,7 @@ log_predictive_density(Model, Training) -> log_predictive_density(Model, Trainin
 
 -doc """
 R's `log_predictive_density()`: the logarithm of the predicted density (or probability) of every response, by which models of the same data can be compared: larger is
-better. The models, `Training` and the options are as those of `check_calibration/3`, without `num_bins`, `conf_level` and `plot`.
+better. The models, `Training` and the options are as those of `check_calibration/3`, without `num_bins`, `num_groups`, `coverage_level`, `conf_level` and `plot`.
 
 Returns `#{table, pointwise, folds, text, check}`: `table` has one row of `log_density` (the sum), `se` (its standard error), `mean` and `n`; `pointwise` is of every record.
 """.
@@ -3695,7 +3721,7 @@ check_option(search_in, X, _) -> {Columns, N, _} = table(X), [{search_in, {Colum
 check_option(new_y, Y, Model) -> [{new_y, doubles(new_y, checked_responses(Y, checked_classes(Model)))}];
 check_option(Name, Values, _) when Name =:= new_exposure; Name =:= new_y_upper; Name =:= new_time; Name =:= times -> [{Name, doubles(Name, Values)}];
 check_option(Name, Values, _) when Name =:= new_event; Name =:= folds_vec -> [{Name, int32s(Name, Values)}];
-check_option(Name, V, _) when Name =:= k_folds; Name =:= conf_level -> [{Name, double(Name, V)}];
+check_option(Name, V, _) when Name =:= k_folds; Name =:= conf_level; Name =:= coverage_level -> [{Name, double(Name, V)}];
 check_option(log_scale, V, _) -> [{log_scale, case flag(log_scale, #{log_scale => V}, true) of true -> 1; false -> 0 end}];
 check_option(estimand, V, _) -> [{estimand, choice(estimand, V, [ate, att, atc])}];
 check_option(predictions, V, _) -> [{out_of_fold, choice(predictions, V, [in_sample, out_of_fold])}];
@@ -3769,11 +3795,13 @@ summary_values(Model) -> summary_values(Model, #{}).
 The list that R's `summary()` returns, unrounded: the numbers behind `summary/1`, by R's names. Always `version` (of the engine), `pred_type` (`regression`,
 `classification`, `ordinal` or `multiclass`), `n`, `num_trees`, `num_burn_in`, `num_samples` and `time_to_build` (seconds), and but for a multiclass model `p`,
 `num_chains`, `num_cores`, `thin` and `use_missing_data`; `rhat` and `rhat_of` (`'f(x)'`: the largest split R-hat at 50 training rows; `nan` for a model from a file) and `sampling_error` (that of the mean prediction, as a share of the variance of the response; `nan` also with one chain or a censored response) for a regression or classification; `k` (posterior mean and
-95% interval) if it was sampled. Regression: `sig_sq_est`, `sigsq_mean`, `'L1_err'`, `'L2_err'`, `rmse`, `'PseudoRsq'`, `normality_p_val`, `zero_mean_p_val` (of a quantile instead of these from `'L1_err'` on `quantile`, `prior_k`, `check_loss`, `'PseudoR1'`, `share_below`);
+95% interval) if it was sampled. Regression: `sig_sq_est`, `sigsq_mean`
+(of a heteroskedastic model `nan`, and then `noise_sd_min`, `noise_sd_median`, `noise_sd_max`: the smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows), `'L1_err'`, `'L2_err'`, `rmse`, `'PseudoRsq'`, `normality_p_val`, `zero_mean_p_val` (of a quantile instead of these from `'L1_err'` on `quantile`, `prior_k`, `check_loss`, `'PseudoR1'`, `share_below`);
 classification and multiclass: `confusion_matrix`; classification and ordinal: `misclassification_error`; multiclass: `classes` and `multiclass_method`. `nan` is R's
 `NA`. What a model does not know, as one from a file its fit to the training data, is not there. Option of a classification: `prob_rule_class` (0.5).
 
-With the options `new_data` and `new_y`, as for `summary/2`, also `held_out_n` and `held_out_rmse`, `held_out_coverage` or `held_out_misclassification_error`, `held_out_brier_score`.
+With the options `new_data` and `new_y`, as for `summary/2`, also `held_out_n` and `held_out_rmse`, `held_out_coverage` or `held_out_misclassification_error`, `held_out_brier_score`,
+and of a model of the logarithm of the response `unreliable_means`, as `predict/3` gives it, here a number.
 
 Of a model built on the fits: what R's `print()` and `$estimates` show of a model built on the fits, which the file holds besides the forests: for causal effects `estimates` (3
 rows ATE, ATT, ATC by mean, sd, lower, upper), `ate_draws`, ...; for the others the grid `times` and counts. Results are maps from R's names to
@@ -3787,7 +3815,7 @@ summary_values({bartmachine_wrapper, _, _} = W, Opts) -> guarded(fun() -> check_
 summary_values({bartmachine_bcf, _, _} = M, Opts) -> guarded(fun() -> check_keys(Opts, []), bcf_values(M) end);
 summary_values(Model, Opts) ->
     guarded(fun() ->
-        check_keys(Opts, [prob_rule_class | ?HELD_OUT]),
+        check_keys(Opts, case Model of {bartmachine_extended, _, _} -> [verbose]; _ -> [] end ++ [prob_rule_class | ?HELD_OUT]),
         {Ref, More} = case Model of
                           {bartmachine_model, R, _, _} ->
                               {ok, #{classification := Is}} = info(Model),
@@ -3818,13 +3846,14 @@ pred_type(false) -> #{pred_type => regression, rhat_of => 'f(x)'}.
 
 summary_value(use_missing_data, [V]) -> V /= 0;
 summary_value(Name, [V]) when is_number(V), (Name =:= n orelse Name =:= p orelse Name =:= num_trees orelse Name =:= num_burn_in orelse Name =:= num_samples orelse
-                                             Name =:= num_chains orelse Name =:= num_cores orelse Name =:= thin orelse Name =:= held_out_n) -> round(V);
+                                             Name =:= num_chains orelse Name =:= num_cores orelse Name =:= thin orelse Name =:= held_out_n orelse Name =:= unreliable_means) -> round(V);
 summary_value(_, [V]) when not is_list(V) -> V;
 summary_value(_, Values) -> Values.
 
 -doc """
 The size, fit and convergence of a model in one row, R's `generics::glance()`: `#{pred_type, nobs, num_predictors, num_trees, num_samples, num_chains, rhat}` and for a
-regression `sigma` (the square root of the posterior mean of sigma^2), `rmse` and `r_squared` (R's `r.squared`, the in-sample pseudo-R^2), for a model of a quantile `undefined` with `quantile`, `check_loss` and `pseudo_r1` beside them, else
+regression `sigma` (the square root of the posterior mean of sigma^2), `rmse` and `r_squared` (R's `r.squared`, the in-sample pseudo-R^2), for a model of a quantile `undefined` with `quantile`, `check_loss` and `pseudo_r1` beside them, for a heteroskedastic model `sigma` `undefined` with
+`noise_sd_min`, `noise_sd_median` and `noise_sd_max` (the smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows), else
 `misclassification_error`. `undefined` stands for what is not known, as the fit to the training data of a model from a file.
 """.
 -spec glance(model() | extended()) -> result(map()).
@@ -3838,6 +3867,9 @@ glance(Model) ->
         {ok, case Type of
                  regression when is_map_key(quantile, V) ->
                      Row#{sigma => undefined, rmse => undefined, r_squared => undefined, quantile => Get(quantile), check_loss => Get(check_loss), pseudo_r1 => Get('PseudoR1')};
+                 regression when is_map_key(noise_sd_min, V) ->
+                     Row#{sigma => undefined, rmse => Get(rmse), r_squared => Get('PseudoRsq'), noise_sd_min => Get(noise_sd_min), noise_sd_median => Get(noise_sd_median),
+                          noise_sd_max => Get(noise_sd_max)};
                  regression -> Row#{sigma => math:sqrt(Get(sigsq_mean)), rmse => Get(rmse), r_squared => Get('PseudoRsq')};
                  _ -> Row#{misclassification_error => Get(misclassification_error)}
              end}

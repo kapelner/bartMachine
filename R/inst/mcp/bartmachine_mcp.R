@@ -201,7 +201,12 @@ model_summary <- function(id, fit) {
       if (is.null(quantile_of(fit))) {
         s$training_rmse <- fit$rmse_train
         s$training_pseudo_r2 <- fit$PseudoRsq
-        s$sigma_estimate <- safe(sqrt(mean(quietly(get_sigsqs(fit, verbose = FALSE)))))
+        if (isTRUE(fit$additions$heteroskedastic)) {                  # its sigma is a constant; a loaded model does not know the noise of its training rows
+          noise <- summary(fit, verbose = FALSE)[c("noise_sd_min", "noise_sd_median", "noise_sd_max")]
+          s <- c(s, noise[!is.na(unlist(noise))])
+        } else {
+          s$sigma_estimate <- safe(sqrt(mean(quietly(get_sigsqs(fit, verbose = FALSE)))))
+        }
       } else {                                                        # no sigma: that of the model is not the noise's
         s <- c(s, list(quantile = quantile_of(fit), k = fit$k))
         s$training_check_loss <- fit$check_loss_train
@@ -274,6 +279,21 @@ wants_log <- function(a, y) {
     stop("response_transform log needs a response above 0, but ", not_positive, " of the ", length(y), " values are not; for a response with zeros use fit_hurdle")
   }
   TRUE
+}
+
+# Means of a model of log(y) that a few extreme draws rule, for the warnings of an answer (R's warning names its own argument)
+unreliable_means <- function(n) paste("the predictions of", n, "rows are posterior means that a few extreme draws rule, so they can be far too large: use summarize_posterior_via median")
+# The value of expr, and for how many rows R warned of such means while it was made
+counting_unreliable_means <- function(expr) {
+  n <- 0L
+  value <- withCallingHandlers(expr, warning = function(w) {
+    found <- regmatches(conditionMessage(w), regexec("^The predictions of ([0-9]+) of the [0-9]+ rows are posterior means", conditionMessage(w)))[[1]]
+    if (length(found)) n <<- as.integer(found[2])
+  })
+  list(value = value, n = n)
+}
+only_regression <- function(a, kind) {
+  if (!is.null(a$summarize_posterior_via) && a$summarize_posterior_via != "mean" && kind != "regression") stop("summarize_posterior_via is for regression models; this one is ", kind)
 }
 
 # Quantile models (quantile): their predictions are of that quantile of y, and their errors are the check loss.
@@ -395,7 +415,9 @@ draw_check <- function(a, plots, heights) {
 CALIBRATED_CLASSES <- paste("bins has groups of rows with similar probabilities: observed is the share with the level, with its interval; calibration_error is the mean",
                             "distance of observed from predicted. location: is the level as frequent as predicted; spread: positive for probabilities too close to 0 and 1, negative for too cautious ones")
 CALIBRATED_INTERVALS <- paste("coverage: the share of the responses in the central prediction interval of each level, with its interval. location: positive for responses above",
-                              "their predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: all together")
+                              "their predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: these and skewness together. coverage_by_prediction and the test",
+                              "coverage: the share in the 90% intervals, in groups by the size of the prediction; a small p_value: they do not hold for small or for large predictions,",
+                              "and heteroskedastic may help")
 DENSITIES <- paste("log_density is a sum over the rows; compare it only between models of the same rows and response, with the same seed and k_folds. A difference",
                    "within about 2 of its difference_se of 0 decides nothing")
 
@@ -471,7 +493,9 @@ TOOLS <- list(
       upper_column = list(type = "string", description = "Regression with interval censoring: a column with the upper ends of the intervals (the response holds the lower ends)."),
       heteroskedastic = list(type = "boolean", description = paste(
         "Regression: the noise variance varies with the predictors (a second forest), so the prediction intervals are wider",
-        "where the noise is larger. To see whether it helps, compare log_density of cross_validate with and without it.")),
+        "where the noise is larger. To see whether it helps, compare log_density of cross_validate with and without it.",
+        "The summary then has the smallest, median and largest standard deviation of the noise over the training rows",
+        "(noise_sd_min, noise_sd_median, noise_sd_max) in place of sigma_estimate.")),
       variance_prior_sd = list(type = "number", description = paste(
         "With heteroskedastic: how much the noise may vary a priori, from 0.01 to 10 (default 1.5). Its standard deviation is",
         "within a factor of exp(variance_prior_sd) of the overall one with a probability of about 95%. Try 0.75 if a small",
@@ -661,6 +685,9 @@ TOOLS <- list(
                         "Counts: the expected count with intervals and P(y = 0), for the exposures in exposure_column."),
     inputSchema = schema("model_id", model_id_prop, data_props, list(
       intervals = list(type = "string", enum = list("none", "credible", "prediction"), description = "Regression only. Default none."),
+      summarize_posterior_via = list(type = "string", enum = list("mean", "median", "mode"), description = paste(
+        "Regression: what the prediction is of the posterior draws: their mean (default), median or mode. For a model of log(y) with heteroskedastic noise take the median:",
+        "a few extreme draws can make the mean far too large.")),
       type = list(type = "string", enum = list("prob", "class"), description = "Classification only. Default prob."),
       times = list(type = "array", items = list(type = "number"), description = "Censored regression only: the times at which to give the survival curve. A model of fit_survival has the grid of its fit."),
       log_scale = list(type = "boolean", description = "Censored regression with times: true (default) if the response is the log of the time."),
@@ -675,6 +702,7 @@ TOOLS <- list(
     run = function(a) {
       fit <- get_model(a$model_id)
       kind <- kind_of(fit)
+      only_regression(a, kind)
       df <- as_frame(a$data, a$data_csv_path)
       level <- a$conf_level %||% 0.95
       table <- NULL; extra <- list()
@@ -696,14 +724,17 @@ TOOLS <- list(
           table <- data.frame(prediction = quietly(predict(fit, X, type = type)))
           note <- if (type == "prob") paste0("probability of \"", fit$y_levels[1], "\"") else "predicted class"
         } else {
-          table <- data.frame(prediction = quietly(predict(fit, X)))
+          via <- a$summarize_posterior_via %||% "mean"
+          predicted <- quietly(counting_unreliable_means(predict(fit, X, summarize_posterior_via = via)))
+          table <- data.frame(prediction = predicted$value)
+          if (predicted$n > 0) extra$warnings <- I(unreliable_means(predicted$n))
           intervals <- a$intervals %||% "none"
           if (intervals == "prediction" && !is.null(quantile_of(fit))) stop(NO_PREDICTION_INTERVALS)
           if (intervals == "credible") table <- cbind(table, quietly(calc_credible_intervals(fit, X, conf_level = level)))
           if (intervals == "prediction") table <- cbind(table, quietly(calc_prediction_intervals(fit, X, conf_level = level)))
-          note <- if (is_log(fit)) "posterior mean of E(y | x), on the scale of y (the model is one of log(y))"
-                  else if (!is.null(quantile_of(fit))) paste0("posterior mean of the ", quantile_of(fit), " quantile of y given x")
-                  else "posterior mean of f(x)"
+          note <- if (is_log(fit)) paste("posterior", via, "of E(y | x), on the scale of y (the model is one of log(y))")
+                  else if (!is.null(quantile_of(fit))) paste0("posterior ", via, " of the ", quantile_of(fit), " quantile of y given x")
+                  else paste("posterior", via, "of f(x)")
         }
       } else if (kind == "causal") {
         X <- wrapper_predictors(fit, df)
@@ -750,7 +781,7 @@ TOOLS <- list(
       } else stop("predict does not know models of kind ", kind)
       if (!is.null(a$output_csv_path)) {
         utils::write.csv(table, a$output_csv_path, row.names = FALSE)
-        return(c(list(rows = nrow(table), columns = names(table), written_to = a$output_csv_path, prediction_is = note), extra["ate"]))
+        return(c(list(rows = nrow(table), columns = names(table), written_to = a$output_csv_path, prediction_is = note), extra[intersect(names(extra), c("ate", "warnings"))]))
       }
       c(list(prediction_is = note, predictions = table), extra)
     }),
@@ -973,7 +1004,7 @@ TOOLS <- list(
   check_calibration = list(
     description = paste("Check whether a model's predictions mean what they say, on rows it did not see (check_calibration). Classification,",
                         "multiclass and ordinal: whether an event predicted with probability 0.3 happens 30% of the time. Regression, count and hurdle",
-                        "models: whether the prediction intervals of every level contain the share of the responses that they state. Small p_values in",
+                        "models: whether the prediction intervals of every level contain the share of the responses that they state, and those of 90% also for small and for large predictions. Small p_values in",
                         "tests: not calibrated. Not for quantile, survival and causal models. The first check to make before probabilities or",
                         "intervals are reported."),
     inputSchema = schema("model_id", model_id_prop, held_out_props(),
@@ -992,8 +1023,9 @@ TOOLS <- list(
       tests <- plain_table(check)
       if (is.null(attr(check, "bins"))) {
         coverage <- attr(check, "coverage")
-        answer <- list(tests = tests, coverage = coverage[coverage$level %in% c(0.5, 0.8, 0.9, 0.95), ], pit_histogram = attr(check, "histogram"), note = CALIBRATED_INTERVALS)
-        panels <- 2
+        answer <- list(tests = tests, coverage = coverage[coverage$level %in% c(0.5, 0.8, 0.9, 0.95), ],
+                       coverage_by_prediction = attr(check, "coverage_by_prediction"), pit_histogram = attr(check, "histogram"), note = CALIBRATED_INTERVALS)
+        panels <- 3
       } else {
         answer <- list(tests = tests, bins = attr(check, "bins"), calibration_error = as.list(attr(check, "calibration_error")), note = CALIBRATED_CLASSES)
         panels <- length(unique(tests$level))
@@ -1213,6 +1245,9 @@ TOOLS <- list(
       log_density = list(type = "boolean", description = paste(
         "Regression: also the mean log predictive density of the left-out responses (log_density; larger is better), which judges the",
         "whole predictive distribution, the noise included. The models of the folds then have other seeds.")),
+      summarize_posterior_via = list(type = "string", enum = list("mean", "median", "mode"), description = paste(
+        "Regression: whether a left-out row is predicted by the mean (default), the median or the mode of its posterior draws; the errors are those of these predictions.",
+        "For response_transform log with heteroskedastic take the median.")),
       ordered_levels = list(type = "array", items = list(type = "string"), description = "Cross-validates an ordinal model: the response's levels from lowest to highest (three or more)."),
       ordinal_link = list(type = "string", enum = list("probit", "cloglog"), description = "Ordinal models: the link (default probit)."),
       linear_covariates = list(type = "array", items = list(type = "string"), description = "Ordinal models: numeric predictor columns that get a linear part as well."),
@@ -1238,15 +1273,19 @@ TOOLS <- list(
       of_log <- wants_log(a, y)
       noise <- Filter(function(opt) isTRUE(a[[opt]]), c("heteroskedastic", "log_density"))
       if (length(noise) && is.factor(y)) stop(paste(noise, collapse = ", "), ": only for a regression")
+      only_regression(a, if (is.ordered(y)) "ordinal" else if (is.factor(y)) "classification" else "regression")
       check_noise_prior(a)
       if (of_quantile && "log_density" %in% noise) stop("quantile does not take log_density: a quantile model is not one of the distribution of the response")
       args <- c(list(df[, setdiff(names(df), a$response), drop = FALSE], y, k_folds = a$k_folds %||% 5L, num_trees = a$num_trees %||% 50L,
                      seed = a$seed %||% 1L, num_chains = 1L, verbose = FALSE), parts, if (of_log) list(response_transform = "log"), if (of_quantile) list(quantile = a$quantile),
-                if ("heteroskedastic" %in% noise) c(list(heteroskedastic = TRUE), a["variance_prior_sd"][!is.null(a$variance_prior_sd)]), if ("log_density" %in% noise) list(loss_function = "log_density"))
-      cv <- quietly(do.call(k_fold_cv, args))
+                if ("heteroskedastic" %in% noise) c(list(heteroskedastic = TRUE), a["variance_prior_sd"][!is.null(a$variance_prior_sd)]), if ("log_density" %in% noise) list(loss_function = "log_density"),
+                 list(summarize_posterior_via = a$summarize_posterior_via %||% "mean"))
+      counted <- quietly(counting_unreliable_means(do.call(k_fold_cv, args)))
+      cv <- counted$value
       cv$y_hat <- NULL; cv$folds <- NULL; cv$phat <- NULL; cv$pointwise_log_density <- NULL
       if (of_quantile) cv$quantile <- a$quantile
       if (of_log) cv <- c(cv, list(response_transform = "log", scale = "y: the errors of predictions of y, which compare with those of a model of y"))
+      if (counted$n > 0) cv$warnings <- I(unreliable_means(counted$n))
       cv
     }),
 

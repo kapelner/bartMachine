@@ -211,7 +211,7 @@ This vignette was first published as \citet{bartMachine}, describing version 1.2
 \item \textbf{New defaults (2.3.0).} \code{sparse = TRUE}, and for binary classification \code{sample\_k = TRUE} with a prior centred on $k$, after the calibration study confirmed them (Section~\ref{sec:roadmap}). Every seeded result differs from version 2.2.0; \code{sparse = FALSE, sample\_k = FALSE} gives the models of 2.2.0.
 \item \textbf{Other languages (2.3.0).} Packages for thirteen other languages on the same engine, which read and write the same model file (Table~\ref{tab:languages} and Section~\ref{sec:languages}).
 \item \textbf{Checks of the predictions (2.4.0).} Calibration, simulated against observed responses, regions of systematic error and extrapolation (Section~\ref{subsec:checking_predictions}), the assumptions behind a causal effect (Section~\ref{subsec:causal}) and survival predictions (Section~\ref{subsec:survival}).
-\item \textbf{More to cross-validate (2.4.0).} \code{bartMachineCV} can also compare a drawn with a fixed $k$ (\code{sample\_k\_cvs}) and models with and without the sparse prior (\code{sparse\_cvs}), and judge a regression by the log predictive density (\code{loss\_function = "log\_density"}; Section~\ref{subsec:model_building}). \code{heteroskedastic\_cvs} compares a constant with a varying noise variance, and \code{variance\_prior\_sd} sets how much the noise may vary a priori (Section~\ref{subsec:heteroskedastic}).
+\item \textbf{More to cross-validate (2.4.0).} \code{bartMachineCV} can also compare a drawn with a fixed $k$ (\code{sample\_k\_cvs}) and models with and without the sparse prior (\code{sparse\_cvs}), and judge a regression by the log predictive density (\code{loss\_function = "log\_density"}; Section~\ref{subsec:model_building}). \code{heteroskedastic\_cvs} compares a constant with a varying noise variance, and \code{variance\_prior\_sd} sets how much the noise may vary a priori (Section~\ref{subsec:heteroskedastic}). \code{predict} and \code{k\_fold\_cv} can give the median or the mode of the posterior draws instead of their mean (\code{summarize\_posterior\_via}, Section~\ref{subsec:log_response}).
 \item \textbf{Priors (2.4.0).} The standard deviation of random intercepts has a half-Cauchy prior, which changes the results of all models with them (Section~\ref{subsec:linear_part}). \code{bart\_machine\_causal} can keep the treatment out of the sparse prior (\code{sparse\_covariates\_only}, Section~\ref{subsec:causal}).
 \item \textbf{Sampling error (2.4.0).} \code{print} and \code{summary} show how far the mean prediction is still off because the draws are finite, if there are two chains or more (Section~\ref{subsec:model_building}).
 \item \textbf{Exact prediction intervals.} Since version 2.2.0, \code{calc\_prediction\_intervals} computes the quantiles of the posterior predictive distribution instead of simulating from it (Section~\ref{subsec:credible_and_prediction_intervals}).
@@ -1880,12 +1880,20 @@ R> check_calibration(bart_machine_cv, seed = 1)
 2   spread -0.6759022 NA 0.4991028 160
 3 skewness -0.9290196 NA 0.3528789 160
 4  omnibus  1.7353259  3 0.6291088 160
+5 coverage  3.6571429  3 0.3009458 160
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+ from    to  n coverage lower upper
+ 8.62  8.88 40    0.925 0.801 0.974
+ 8.88  9.12 40    0.925 0.801 0.974
+ 9.14  9.64 40    0.825 0.681 0.913
+ 9.65 10.27 40    0.825 0.681 0.913
 \end{CodeOutput}
 \end{CodeChunk}
 %
 \noindent The first three tests are the components of Neyman's smooth test \citep{Neyman1937}, standard normal if the model is right. \code{location} is positive if the
 responses are higher than predicted, \code{spread} is positive if the intervals are too narrow and negative if they are too wide, and \code{omnibus} is the sum of the
-three squares. None of them finds anything here: the 50\%, 80\% and 95\% intervals of the held-out rows contain 53.1\%, 81.2\% and 91.9\% of the prices.
+three squares. \code{coverage} tests whether the 90\% intervals hold equally for small and for large predictions; the table below the tests has their coverage in four groups by the size of the prediction. None of the tests finds anything here: the 50\%, 80\% and 95\% intervals of the held-out rows contain 53.1\%, 81.2\% and 91.9\% of the prices.
 
 The check does not depend on the kind of noise, so it also serves for the models of Sections~\ref{subsec:linear_part} to~\ref{subsec:log_response}, where a test of normal residuals does
 not apply, and for counts. We use counts to show a model that fails. \code{bart\_machine\_count} fits Poisson and negative binomial models with the log-linear BART of
@@ -1908,6 +1916,14 @@ R> check_calibration(poisson, seed = 1)
 2   spread  18.590045 NA 3.868561e-77 400
 3 skewness  -2.962469 NA 3.051826e-03 400
 4  omnibus 375.236431  3 5.113164e-81 400
+5 coverage  12.860390  3 4.948457e-03 400
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+ from    to   n coverage lower upper
+ 1.29  2.83 100     0.62 0.522 0.709
+ 2.84  4.13 100     0.69 0.594 0.772
+ 4.14  5.87 100     0.52 0.423 0.615
+ 5.90 26.21 100     0.46 0.366 0.557
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1934,13 +1950,13 @@ R> check_calibration(poisson, seed = 1)
                 \caption{Negative binomial model}
                 \label{fig:calibration_negative_binomial}
         \end{subfigure}
-\caption{\code{check\_calibration} for two models of the same overdispersed counts. In each, the histogram of the PITs (left) should be flat, within the band, and the
-share of the responses in the central interval of each level (right) should follow the dashed line. The Poisson model's intervals are too narrow at every level.}
+\caption{\code{check\_calibration} for two models of the same overdispersed counts. In each, the histogram of the PITs (left) should be flat, within the band, the
+share of the responses in the central interval of each level (middle) should follow the dashed line, and the share in the 90\% interval (right) should be near 90\% for every group of predictions. The Poisson model's intervals are too narrow at every level.}
 \label{fig:calibration_counts}
 \end{figure}
 
 Calibration is an average over the rows. Intervals that are too wide for some rows and too narrow for others can be right on the whole, as those of a model
-with one $\sigsq$ are when the noise changes with a predictor; the tests of Section~\ref{subsubsec:constant_variance} look for that. In a small simulation (60 data sets of 300 rows per
+with one $\sigsq$ are when the noise changes with a predictor. \code{coverage} finds this where the noise changes with the size of the prediction; the tests of Section~\ref{subsubsec:constant_variance} look for it in the predictors too. In a small simulation (60 data sets of 300 rows per
 model; \code{calibration/model\_diagnostics/} in the repository) the tests rejected right models in 0 to 7\% of the data sets at the 5\% level and found overdispersed
 counts always.
 
@@ -3087,7 +3103,7 @@ R> round(calc_prediction_intervals(het, new), 2)
 \end{CodeOutput}
 \end{CodeChunk}
 %
-\noindent The true standard deviations are 0.2, 0.6 and 1.0. The line on the average $\sigsq$ in the printed summary is not an estimate for such a model but a constant, the squared range of the response; the noise of every row is what \code{bart\_machine\_get\_sd\_posterior} gives.
+\noindent The true standard deviations are 0.2, 0.6 and 1.0. The printed summary of such a model gives the smallest, the largest and the median of these estimates over the training rows in place of an average $\sigsq$; the noise of any row is what \code{bart\_machine\_get\_sd\_posterior} gives.
 
 When the noise grows with a predictor, a model with one $\sigma^2$ is wrong in
 two ways. Its prediction intervals have one width everywhere, too wide where
@@ -3224,7 +3240,7 @@ R> y_interval <- calc_prediction_intervals(log_fit, X_test)
 %
 \noindent \code{predict} gives the conditional mean of $y$, which is $\exp{f(\x) + \sigsq / 2}$, averaged over the posterior draws; the
 exponential of a prediction of $\log y$ would only estimate the conditional median. \code{k\_fold\_cv} takes the same argument, and its errors are
-on the scale of $y$ too.
+on the scale of $y$ too. With \code{heteroskedastic = TRUE} as well, use \code{summarize\_posterior\_via = "median"} in both functions (since version 2.4.0; \code{"mode"} is the third choice): the posterior mean of $\exp{f(\x) + s^2(\x) / 2}$ does not exist then, as the posterior of $s^2(\x)$ has a heavy tail, and a few extreme draws can make their average far too large. \code{predict} warns where they do.
 
 Table~\ref{tab:log_or_heteroskedastic} compares the three models on two simulations in which the spread of $y$ grows with its mean.
 Where the effects are multiplicative, the model of $\log y$ had the smallest error in all 20 data sets. Where the mean is

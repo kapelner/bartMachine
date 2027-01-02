@@ -42,13 +42,16 @@ const NOT_FOR_QUANTILES = ["variable_importance", "variable_selection", "importa
   "check_assumption_independence", "partial_dependence"];
 // The errors of a quantile model: the mean check loss, the pseudo R^1 and the share of the responses at most their prediction
 const QUANTILE_ERRORS = ["check_loss", "PseudoR1", "share_below"];
+const unreliableMeans = (n) => `the predictions of ${n} rows are posterior means that a few extreme draws rule, so they can be far too large: use summarize_posterior_via median`;
 const LOG_SCALE = "log(y): these numbers are about the model of log(y), so they do not compare with those of a model of y; predict and cross_validate are on the scale of y";
 const ORDINAL_DEPENDENCE = "average_prediction is the average probability of the level; in latent it is the average latent mean, whose larger values mean higher levels";
 const PLAIN = ["regression", "classification"];
 const CALIBRATED_CLASSES = "bins has groups of rows with similar probabilities: observed is the share with the level, with its interval; calibration_error is the mean distance of " +
   "observed from predicted. location: is the level as frequent as predicted; spread: positive for probabilities too close to 0 and 1, negative for too cautious ones";
 const CALIBRATED_INTERVALS = "coverage: the share of the responses in the central prediction interval of each level, with its interval. location: positive for responses above their " +
-  "predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: all together";
+  "predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: these and skewness together. coverage_by_prediction and the test " +
+  "coverage: the share in the 90% intervals, in groups by the size of the prediction; a small p_value: they do not hold for small or for large predictions, " +
+  "and heteroskedastic may help";
 const DENSITIES = "log_density is a sum over the rows; compare it only between models of the same rows and response, with the same seed and k_folds. A difference within about 2 of its " +
   "difference_se of 0 decides nothing";
 const SHOWN_LEVELS = [0.5, 0.8, 0.9, 0.95]; // of the coverage of the prediction intervals in an answer
@@ -349,8 +352,12 @@ export class Session {
       };
       if (f.kind === "regression") {
         if (f.log) Object.assign(s, { response_transform: "log", scale: LOG_SCALE });
+        const noise = () => { // of a heteroskedastic model, whose sigma is a constant; a loaded one does not know the noise of its training rows
+          const { noise_sd_min, noise_sd_median, noise_sd_max } = m.summaryValues();
+          return Number.isNaN(noise_sd_min) ? {} : { noise_sd_min, noise_sd_median, noise_sd_max };
+        };
         Object.assign(s, quantileOf(f) === null
-          ? { training_rmse: f.errors.rmse, training_pseudo_r2: f.errors.PseudoRsq, sigma_estimate: Math.sqrt(mean(trees.getSigsqs())) }
+          ? { training_rmse: f.errors.rmse, training_pseudo_r2: f.errors.PseudoRsq, ...(isExtended(f) && m.heteroskedastic ? noise() : { sigma_estimate: Math.sqrt(mean(trees.getSigsqs())) }) }
           : { // no sigma: that of the model is not the noise's
             quantile: quantileOf(f), k: m.summaryValues().prior_k, training_check_loss: f.errors.check_loss, training_pseudo_r1: f.errors.PseudoR1,
             training_share_below: f.errors.share_below,
@@ -695,12 +702,12 @@ export class Session {
     const { X, warnings } = newPredictors(m.columns, table);
     const extra = warnings.length ? { warnings } : {};
     const kindsOf = {
-      intervals: ["regression"], type: ["classification", "multiclass", "ordinal"], propensity_column: ["causal", "bcf"],
+      intervals: ["regression"], summarize_posterior_via: ["regression"], type: ["classification", "multiclass", "ordinal"], propensity_column: ["causal", "bcf"],
       rmst_horizon: ["survival", "competing_risks", ...(a.times === undefined ? [] : ["regression"])],
       end_time: ["recurrent"], event_times: ["recurrent"], event_times_column: ["recurrent"], exposure_column: ["count"],
     };
     for (const [name, kinds] of Object.entries(kindsOf)) {
-      if (a[name] !== undefined && !kinds.includes(f.kind) && a[name] !== "none") {
+      if (a[name] !== undefined && !kinds.includes(f.kind) && !["none", "mean"].includes(a[name])) {
         throw new ToolError(`${name} is for ${kinds.join(" or ")} models; this one is ${f.kind}`);
       }
     }
@@ -714,9 +721,11 @@ export class Session {
     }
     if (a.log_scale !== undefined) throw new ToolError("log_scale is for the survival curves of a censored regression: give times too");
     let rows, note;
-    const all = extended ? await m.predict(X, { confLevel }) : null; // of an extended model everything at once
+    const via = a.summarize_posterior_via ?? "mean";
+    const all = extended ? await m.predict(X, { confLevel, summarizePosteriorVia: via }) : null; // of an extended model everything at once
+    if (all?.unreliable_means?.[0] > 0) extra.warnings = [...warnings, unreliableMeans(all.unreliable_means[0])];
     if (f.kind === "regression") {
-      const columns = { prediction: extended ? all.mean : await m.predict(X) };
+      const columns = { prediction: extended ? all.y_hat : await m.predict(X, { summarizePosteriorVia: via }) };
       const intervals = a.intervals ?? "none";
       if (intervals === "prediction" && quantileOf(f) !== null) throw new ToolError(NO_PREDICTION_INTERVALS);
       if (intervals !== "none") {
@@ -726,8 +735,8 @@ export class Session {
           [`${prefix}_lower`]: extended ? all[`${of}lower`] : ends.column(0), [`${prefix}_upper`]: extended ? all[`${of}upper`] : ends.column(1),
         });
       }
-      [rows, note] = [tableRows(columns), f.log ? "posterior mean of E(y | x), on the scale of y (the model is one of log(y))"
-        : quantileOf(f) === null ? "posterior mean of f(x)" : `posterior mean of the ${text(quantileOf(f))} quantile of y given x`];
+      [rows, note] = [tableRows(columns), f.log ? `posterior ${via} of E(y | x), on the scale of y (the model is one of log(y))`
+        : quantileOf(f) === null ? `posterior ${via} of f(x)` : `posterior ${via} of the ${text(quantileOf(f))} quantile of y given x`];
     } else if (f.kind === "classification") {
       const p = Array.from(extended ? all.mean : await m.predict(X));
       [rows, note] = asClass
@@ -1050,8 +1059,9 @@ export class Session {
     const check = await f.model.checkCalibration(f.X ?? null, { ...rows, ...this.#settingsOfCheck(a) });
     const answer = check.bins
       ? { tests: check.table, bins: check.bins, calibration_error: check.calibrationError, note: CALIBRATED_CLASSES }
-      : { tests: check.table, coverage: check.coverage.filter((row) => SHOWN_LEVELS.includes(row.level)), pit_histogram: check.histogram, note: CALIBRATED_INTERVALS };
-    const panels = check.bins ? new Set(check.table.map((row) => row.level)).size : 2;
+      : { tests: check.table, coverage: check.coverage.filter((row) => SHOWN_LEVELS.includes(row.level)), coverage_by_prediction: check.coverageByPrediction,
+          pit_histogram: check.histogram, note: CALIBRATED_INTERVALS };
+    const panels = check.bins ? new Set(check.table.map((row) => row.level)).size : 3;
     return withPlots(a, { ...answer, ...extra }, check, Math.max(600, 230 * panels));
   }
 
@@ -1226,7 +1236,9 @@ export class Session {
     this.#checkFolds(numFolds, column.length);
     const settings = { numTrees: 50, ...bartSettings(a) };
     const noise = ["heteroskedastic", "log_density"].filter((name) => a[name]);
+    const via = a.summarize_posterior_via ?? "mean";
     if (a.ordered_levels !== undefined) {
+      if (via !== "mean") throw new ToolError("summarize_posterior_via is for regression models; this one is ordinal");
       if (noise.length) throw new ToolError(`${noise.join(", ")}: only for a regression`);
       wantsQuantile(a, false);
       wantsLog(a, column, false);
@@ -1247,20 +1259,22 @@ export class Session {
     let f = { kind: "regression", labels: [], y: column };
     const labelled = this.#labelled(column), quantile = wantsQuantile(a, !labelled), given = wantsLog(a, column, !labelled) ? { responseTransform: "log" } : {};
     if (noise.length && labelled) throw new ToolError(`${noise.join(", ")}: only for a regression`);
+    if (via !== "mean" && labelled) throw new ToolError("summarize_posterior_via is for regression models; this one is classification");
     if (noise.length && a.quantile !== undefined) {
       throw new ToolError(`quantile does not take ${noise.join(", ")}: a quantile model is not one of the distribution of the response`);
     }
-    const more = { ...noiseOf(a), ...(a.log_density ? { lossFunction: "log_density" } : {}) };
+    const more = { ...noiseOf(a), ...(a.log_density ? { lossFunction: "log_density" } : {}), ...(via === "mean" ? {} : { summarizePosteriorVia: via }) };
     if (labelled) {
       const classes = this.#classes(column);
       if (classes.length > 2) return { task: "multiclass", ...(await this.#outOfFold(X, column, classes, settings, numFolds)) };
       f = { kind: "classification", labels: this.#labels(classes), probRule: 0.5, y: column.map(text) };
     }
-    const { predictions, errors } = await bm.kFoldCv(X, f.y, {}, { kFolds: numFolds, ...this.#response(f), ...settings, ...given, ...quantile, ...more });
+    const { predictions, errors, unreliableMeans: counts } = await bm.kFoldCv(X, f.y, {}, { kFolds: numFolds, ...this.#response(f), ...settings, ...given, ...quantile, ...more });
     if (a.quantile !== undefined) return { task: f.kind, ...Object.fromEntries(QUANTILE_ERRORS.map((name) => [name, errors[name][0]])), ...quantile };
     return {
       task: f.kind, ...this.#errors(f, f.y, predictions.column(0)), ...(a.log_density ? { log_density: errors.log_density[0] } : {}),
       ...(given.responseTransform ? { response_transform: "log", scale: "y: the errors of predictions of y, which compare with those of a model of y" } : {}),
+      ...(counts?.[0] > 0 ? { warnings: [unreliableMeans(counts[0])] } : {}),
     };
   }
 

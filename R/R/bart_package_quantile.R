@@ -52,7 +52,7 @@ with_quantile_in_sample = function(bart_machine, y){
 }
 
 ##private: k_fold_cv for a quantile model. The engine's cross-validation builds plain regressions only, so each fold's model is built here
-k_fold_cv_quantile = function(X, y, folds_vec, args, verbose){
+k_fold_cv_quantile = function(X, y, folds_vec, args, verbose, summarize_posterior_via = "mean"){
 	args$run_in_sample = NULL
 	args$verbose = NULL
 	if (is.null(args$num_chains)){ #one chain, as in every cross-validation of a regression: the result does not depend on the cores
@@ -62,7 +62,7 @@ k_fold_cv_quantile = function(X, y, folds_vec, args, verbose){
 	for (fold in sort(unique(folds_vec))){
 		held_out = folds_vec == fold
 		model = do.call(build_bart_machine, c(list(X = X[!held_out, , drop = FALSE], y = y[!held_out], run_in_sample = FALSE, verbose = FALSE), args))
-		y_hat[held_out] = predict(model, X[held_out, , drop = FALSE], verbose = FALSE)
+		y_hat[held_out] = predict(model, X[held_out, , drop = FALSE], verbose = FALSE, summarize_posterior_via = summarize_posterior_via)
 		if (verbose){
 			cat(".")
 		}

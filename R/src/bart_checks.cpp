@@ -310,6 +310,45 @@ CoverageCurve coverage_curve(const std::vector<double>& u, const std::vector<dou
   return out;
 }
 
+CoverageByPrediction coverage_by_prediction(const std::vector<double>& u, const std::vector<double>& predicted, bool log_scale, int num_groups, double level, double conf) {
+  check_that(!u.empty() && predicted.size() == u.size(), "coverage by prediction: there must be a prediction per record");
+  check_that(level > 0 && level < 1 && conf > 0 && conf < 1, "coverage by prediction: the levels must be in (0, 1)");
+  const std::vector<int> group = score_groups(predicted, num_groups);
+  const std::size_t groups = static_cast<std::size_t>(*std::max_element(group.begin(), group.end())) + 1;
+  CoverageByPrediction out;
+  out.from.assign(groups, INF);
+  out.to.assign(groups, -INF);
+  out.count.assign(groups, 0);
+  std::vector<double> inside(groups, 0);
+  for (std::size_t i = 0; i < u.size(); i++) {
+    const std::size_t g = static_cast<std::size_t>(group[i]);
+    out.from[g] = std::min(out.from[g], predicted[i]);
+    out.to[g] = std::max(out.to[g], predicted[i]);
+    out.count[g]++;
+    inside[g] += std::fabs(2 * u[i] - 1) <= level ? 1 : 0;
+  }
+  double sum = 0;
+  const double share = std::accumulate(inside.begin(), inside.end(), 0.0) / static_cast<double>(u.size());
+  for (std::size_t g = 0; g < groups; g++) {
+    const double n = out.count[g], difference = inside[g] - n * share;
+    const std::pair<double, double> ends = wilson_interval(inside[g], n, conf);
+    out.coverage.push_back(inside[g] / n);
+    out.lower.push_back(ends.first);
+    out.upper.push_back(ends.second);
+    sum += share > 0 && share < 1 ? difference * difference / (n * share * (1 - share)) : 0;
+    if (log_scale) {
+      out.from[g] = portable_exp(out.from[g]);
+      out.to[g] = portable_exp(out.to[g]);
+    }
+  }
+  if (groups > 1) {
+    out.test.statistic = sum;
+    out.test.df = static_cast<double>(groups - 1);
+    out.test.p_value = chisq_upper_tail(sum, out.test.df);
+  }
+  return out;
+}
+
 std::vector<int> spaced_draws(int G, int R) {
   check_that(G >= 1 && R >= 1, "there must be draws, and at least one wanted");
   const int used = std::min(G, R);

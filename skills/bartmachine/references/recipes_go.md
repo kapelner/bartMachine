@@ -11,7 +11,6 @@ below is run, in order, by `scripts/dev/run test-lang go`, as one program: the f
 package main
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"log"
@@ -281,6 +280,7 @@ check(len(prediction.Values("prob_zero")) == 50)
 ## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
 `PdPlot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `InteractionInvestigator` don't take these options either: use models without them there.
+The printed summary of a model of varying noise gives the range and the median of the noise's standard deviation over the training rows.
 Whether the noise varies: compare both models by `HeteroskedasticCVs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
 Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
 
@@ -341,8 +341,8 @@ check(ofTen.Values("mean")[0] <= ofTen.Values("pi_upper")[0])
 
 ## 15. Checking a model before its numbers are reported
 
-A passed `CheckCalibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
-coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`Heteroskedastic = true`, recipe 12).
+The tests of `CheckCalibration` but `coverage` are averages over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. The test
+`coverage` and the table below the tests show the share of `y` in the 90% intervals by quarter of the prediction. If it is uneven, compare with a model of noise that varies (`Heteroskedastic = true`, recipe 12).
 
 ```go
 ofNew := bartmachine.DefaultCalibrationOptions() // without new data: cross-validation
@@ -359,21 +359,6 @@ where := bartmachine.DefaultSystematicErrorRegionsOptions()
 where.NewData, where.NewY = test, yTest
 regions := must(fitChains.CheckSystematicErrorRegions(ctx, train, where))
 fmt.Println(regions)
-lowestFirst := make([]int, len(yTest)) // by the prediction
-for i := range lowestFirst {
-	lowestFirst[i] = i
-}
-slices.SortFunc(lowestFirst, func(i, j int) int { return cmp.Compare(yTest[i]-regions.Errors[i], yTest[j]-regions.Errors[j]) })
-for quarter := range slices.Chunk(lowestFirst, 13) { // the share of y inside its 90% interval, by quarter of the prediction, from the lowest
-	inside := 0.
-	for _, i := range quarter {
-		if math.Abs(calibration.Pit[i]-0.5) <= 0.45 {
-			inside++
-		}
-	}
-	fmt.Printf("%.2f ", inside/float64(len(quarter)))
-}
-fmt.Println()
 fmt.Println(must(fitChains.CheckExtrapolation(ctx, train, test, nil)).Table.Dissimilarity) // Flagged: rows unlike the training data
 events := bartmachine.DefaultSurvivalPredictionsOptions()
 events.NewData, events.NewTime, events.NewEvent = all, obsTime, event // better: data not used for the fit
@@ -449,7 +434,9 @@ check(slices.Min(ofPrice.Values("mean")) > 0 && slices.Min(ofPrice.Values("predi
 for _, o := range []*bartmachine.Options{&logOpts, opts} { // both errors are on the scale of price: of the model of log(price), and of price
 	fmt.Println(must(bartmachine.KFoldCv(ctx, all, bartmachine.Values(price), o, nil, bartmachine.Folds{KFolds: 3})).RegressionErrors[0].RMSE)
 }
-// avoid it together with Heteroskedastic = true: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+medianPrice := must(ofLog.PredictVia(ctx, test, 0.95, false, bartmachine.ViaMedian)).Values("y_hat")
+check(slices.Min(medianPrice) > 0)
+// with Heteroskedastic = true as well always take the median of the draws, also in KFoldCvVia and BartPredictForTestDataVia: a few extreme draws can make the mean far too large
 ```
 
 ## 19. Interactions, constraints on them, and whether a linear model is enough

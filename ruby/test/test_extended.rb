@@ -65,6 +65,14 @@ class TestExtended < Minitest::Test
     assert_equal File.binread(File.join(FOLDER, "heteroskedastic.bart")), same.to_bytes
     refute same.summary_values.key?("variance_prior_sd")
     assert_equal 0.5, fit.call(0.5).summary_values["variance_prior_sd"]
+    noise, glance = %w[noise_sd_min noise_sd_median noise_sd_max], same.glance # the numbers are checked against R's with the summaries
+    assert same.summary_values["sigsq_mean"].nan? && glance["sigma"].nan?
+    assert_equal same.summary_values.values_at(*noise), glance.values_at(*noise)
+    sds = same.bart_machine_get_sd_posterior(X).map { |draws| draws.sum / draws.size }
+    assert_in_epsilon sds.min, glance["noise_sd_min"], 1e-12
+    assert_in_epsilon sds.max, glance["noise_sd_max"], 1e-12
+    loaded = BartMachine.from_bytes(same.to_bytes)
+    assert loaded.glance.values_at(*noise).all?(&:nan?)
     [0, 0.001, 11, Float::NAN].each { |wrong| assert_match(/between 0.01 and 10/, assert_raises(ArgumentError) { fit.call(wrong) }.message) }
     few = { num_burn_in: 5, num_samples: 10, num_chains: 1, seed: 1, variance_prior_sd: 0.5 }
     [-> { BartMachine.bart_machine_extended(X, Y, random_intercepts: "g", **few) }, -> { BartMachine.k_fold_cv(X, Y, **few) },

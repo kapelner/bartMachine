@@ -192,6 +192,7 @@ assert np.all((0 <= hp["prob_zero"]) & (hp["prob_zero"] <= 1))
 R's `linear_covariates`, `random_intercepts`, `censored` / `y_upper` and `heteroskedastic` of `bartMachine()`, which can be combined, and its ordered factors:
 
 `pd_plot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `interaction_investigator` don't take these options either: use models without them there.
+The printed summary of a model of varying noise gives the range and the median of the noise's standard deviation over the training rows.
 Whether the noise varies: compare both models by `heteroskedastic_cvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
 Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
 
@@ -237,8 +238,8 @@ assert np.all((cp["pi_lower"] <= cp["mean"]) & (cp["mean"] <= cp["pi_upper"]))
 
 ## 15. Checking a model before its numbers are reported
 
-A passed `check_calibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
-coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic=True`, recipe 12).
+The tests of `check_calibration` but `coverage` are averages over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. The test
+`coverage` and the table below the tests show the share of `y` in the 90% intervals by quarter of the prediction. If it is uneven, compare with a model of noise that varies (`heteroskedastic=True`, recipe 12).
 
 ```python
 fit = bartmachine.bart_machine(X.iloc[train], y[train], seed=1, num_trees=50)
@@ -248,9 +249,6 @@ print(pd.DataFrame(calibration.coverage).query("level in (0.5, 0.8, 0.95)"))
 fit.check_calibration(new_data=X.iloc[test], new_y=y[test], plot=False)    # with held-out rows nothing is refitted
 regions = fit.check_systematic_error_regions(X.iloc[train], seed=1, plot=False)
 print(regions)                                                             # where the predictions are too low (mean_error > 0) or too high
-lowest_first = np.argsort(y[train] - regions.errors)                       # by the predictions of the folds, which are those of the calibration (the same seed)
-inside = np.abs(calibration.pit - 0.5) <= 0.45                             # the share of y inside its 90% interval, by quarter of the prediction, from the lowest:
-print([round(inside[quarter].mean(), 2) for quarter in np.array_split(lowest_first, 4)])
 beyond = fit.check_extrapolation(X.iloc[train], X.iloc[test].assign(x1=2.0), plot=False)   # which new rows are unlike the training data
 assert all("x1" in names for names in beyond.table["outside"])
 poisson = bartmachine.bart_machine_count(X.iloc[train], claims[train], exposure=years[train], seed=1, num_trees=50)
@@ -307,7 +305,8 @@ of_price = fit_log.predict(X.iloc[test])                                   # mea
 assert np.all(of_price["mean"] > 0) and np.all(of_price["prediction_lower"] > 0)
 for transform in ("log", "none"):                                          # both errors are on the scale of price
     print(transform, bartmachine.k_fold_cv(X, price, k_folds=3, response_transform=transform, seed=1, num_trees=50).errors["rmse"])
-# avoid it together with heteroskedastic=True: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+price_median = fit_log.predict(X.iloc[test], summarize_posterior_via="median")["y_hat"]
+# with heteroskedastic=True as well always take the median of the draws, also in k_fold_cv and bart_predict_for_test_data: a few extreme draws can make the mean far too large
 ```
 
 ## 19. Interactions, constraints on them, and whether a linear model is enough

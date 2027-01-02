@@ -57,6 +57,12 @@ export function extendedSuite(name, bart, { threaded }) {
     const same = await fit(1.5), other = await fit(0.5);
     assert.ok(Buffer.from(same.toBytes()).equals(readFileSync(join(FOLDER, "heteroskedastic.bart"))));
     assert.deepEqual([same.summaryValues().variance_prior_sd, other.summaryValues().variance_prior_sd], [undefined, 0.5]);
+    const { sigsq_mean, noise_sd_min, noise_sd_median, noise_sd_max } = same.summaryValues(), glance = same.glance(); // the numbers are checked against R's with the summaries
+    assert.ok(Number.isNaN(sigsq_mean) && Number.isNaN(glance.sigma) && noise_sd_min < noise_sd_median && noise_sd_median < noise_sd_max);
+    assert.deepEqual([glance.noise_sd_min, glance.noise_sd_median, glance.noise_sd_max], [noise_sd_min, noise_sd_median, noise_sd_max]);
+    const sds = (await same.predict(X)).sd_mean;
+    assert.deepEqual([Math.min(...sds), Math.max(...sds)], [noise_sd_min, noise_sd_max]);
+    assert.ok(Number.isNaN(bart.fromBytes(same.toBytes()).glance().noise_sd_max));
     for (const wrong of [0, 0.001, 11, NaN]) await refused(fit(wrong), /between 0.01 and 10/);
     const few = { numBurnIn: 5, numSamples: 10, numChains: 1, seed: 1, variancePriorSd: 0.5 };
     await refused(bart.bartMachineExtended(X, Y, { randomIntercepts: "g", ...few }), /needs heteroskedastic/);
@@ -88,7 +94,7 @@ export function extendedSuite(name, bart, { threaded }) {
           assert.deepEqual(m.columns.map((c) => c.name).sort(), ["g", "x1", "x2"]);
           const all = await m.predict(fresh, { keepDraws: true, numThreads: 2 });
           check("", all);
-          assert.deepEqual(Object.keys(all).filter((key) => !(key in want) && key !== "class_draws"), []);
+          assert.deepEqual(Object.keys(all).filter((key) => !(key in want) && !["class_draws", "y_hat", "unreliable_means"].includes(key)), []);
           if (m.heteroskedastic) same((await m.bartMachineGetSdPosterior(fresh, { numThreads: 2 })).data, want.sd_draws, "bartMachineGetSdPosterior");
           else await refused(m.bartMachineGetSdPosterior(fresh), /not built with heteroskedastic = true/);
           assert.ok(!("draws" in (await m.predict(fresh))));

@@ -5,8 +5,9 @@ module BartMachine
   #
   # - {ModelCheckable#check_calibration}: `table` ("level" of classes only, "test", "statistic", "df", "p_value", "n"). Of classes also `bins` ("level", "predicted", "observed",
   #   "lower", "upper", "n": the points of the plot), `calibration_error` (by label, the mean distance of the points from the diagonal), `p_hat` (a row per record, a probability
-  #   per label of `levels`); of the others `pit` (the probability integral transform of every record), `histogram` ("from", "to", "density", "lower", "upper") and `coverage`
-  #   ("level", "coverage", "lower", "upper").
+  #   per label of `levels`); of the others `pit` (the probability integral transform of every record), `histogram` ("from", "to", "density", "lower", "upper"), `coverage`
+  #   ("level", "coverage", "lower", "upper") and `coverage_by_prediction` ("from", "to", "n", "coverage", "lower", "upper": of the intervals of one level, by the size of the held-out
+  #   prediction).
   # - {ModelCheckable#log_predictive_density}: `table` (one row: "log_density", "se", "mean", "n") and `pointwise`.
   # - {ModelCheckable#check_posterior_predictive}: `table` ("statistic", "observed", "mean", "lower", "upper", "p_value", "num_draws") and `replicated` (a row per simulated set).
   # - {ModelCheckable#check_survival_predictions}: `title`, `summary` ("measure", "estimate", "lower", "upper"), `risk_groups` ("group", "n", "observed", "expected", "statistic",
@@ -23,7 +24,7 @@ module BartMachine
   # `folds`, the fold of every training row, is there where folds were used, numbered from 1 as in R.
   class ModelCheck
     # The members, besides `figure` and `figures`
-    MEMBERS = %w[table bins histogram coverage summary risk_groups brier curves overlap balance sensitivity benchmarks title levels calibration_error p_hat pit pointwise replicated survival
+    MEMBERS = %w[table bins histogram coverage coverage_by_prediction summary risk_groups brier curves overlap balance sensitivity benchmarks title levels calibration_error p_hat pit pointwise replicated survival
                  propensity errors region_of_record threshold training weights folds].freeze
     # The figures of the checks that have several, in the engine's order
     FIGURES = { "check_survival_predictions" => %w[brier risk_groups], "check_causal_assumptions" => %w[overlap balance sensitivity] }.freeze
@@ -116,18 +117,22 @@ module BartMachine
   module ModelCheckable
     # R's `check_calibration()`: whether the predicted probabilities of classes, ordinal or not, are the shares that occur, or the responses of a regression, count or hurdle model are where
     # their predictive distributions have them. Small p-values speak against it.
-    # A check that is passed is an average over the records: prediction intervals that are too wide for small
-    # predictions and too narrow for large ones can pass it. If the noise may grow with the prediction, also compute
-    # the coverage on held-out records by the size of the prediction (by quarters of the predictions, say), or fit a
-    # heteroskedastic model, whose intervals follow the noise.
+    # The tests but `coverage` are averages over the records: prediction intervals that are too wide for small
+    # predictions and too narrow for large ones can pass them. `coverage` and the table `coverage_by_prediction`
+    # look at groups of records by the size of the held-out prediction (4, `num_groups`): whether the 90% intervals
+    # (`coverage_level`) contain 90% of the responses in each. If they do not, fit a heteroskedastic model, whose
+    # intervals follow the noise.
     # @param new_y [Array, nil] the response of the rows of new_data: numbers, or labels
     # @param new_exposure [Array<Numeric>, Numeric, nil] of a count model: the exposure of every new row, or one for all
     # @param new_y_upper [Array<Numeric>, nil] of a model with censored responses: the upper end of each, infinite for a right-censored one; by default all are observed
     # @param num_bins [Integer] the bins of the histogram, or the points of every class
+    # @param num_groups [Integer] the groups by the size of the prediction, for the coverage in each; not of classes
+    # @param coverage_level [Float] the level of the prediction intervals whose coverage is given by group
     # @return [ModelCheck]
-    def check_calibration(x, new_data: nil, new_y: nil, new_exposure: nil, new_y_upper: nil, k_folds: 5, folds_vec: nil, num_bins: 10, conf_level: 0.95, seed: nil, plot: true,
-                          num_threads: nil, progress: nil)
-      run_check("check_calibration", x, { new_data:, new_y:, new_exposure:, new_y_upper:, k_folds:, folds_vec:, num_bins:, conf_level:, seed: }, plot, num_threads, progress)
+    def check_calibration(x, new_data: nil, new_y: nil, new_exposure: nil, new_y_upper: nil, k_folds: 5, folds_vec: nil, num_bins: 10, num_groups: 4, coverage_level: 0.9,
+                          conf_level: 0.95, seed: nil, plot: true, num_threads: nil, progress: nil)
+      run_check("check_calibration", x, { new_data:, new_y:, new_exposure:, new_y_upper:, k_folds:, folds_vec:, num_bins:, num_groups:, coverage_level:, conf_level:,
+                                            seed: }, plot, num_threads, progress)
     end
 
     # R's `log_predictive_density()`: the log density (or probability) of held-out responses, by which models of the same response are compared; larger is better.
@@ -217,7 +222,7 @@ module BartMachine
                     when :new_y then response_codes(value.to_a).pack("d*")
                     when :new_y_upper, :new_time, :times, :propensity, :new_exposure then Array(value).map { |v| Data.missing?(v) ? Float::NAN : Float(v) }.pack("d*")
                     when :new_event, :folds_vec then value.to_a.map { |v| Integer(v) }.pack("l*")
-                    when :k_folds, :conf_level then Float(value)
+                    when :k_folds, :conf_level, :coverage_level then Float(value)
                     when :log_scale, :out_of_fold, :model_propensity, :statistics then value
                     else Integer(value)
                     end

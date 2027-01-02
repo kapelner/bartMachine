@@ -209,6 +209,12 @@ void set_interrupt_check(std::function<bool()> go_on) {
   });
 }
 
+// The noise of a heteroskedastic model: s(x) at its training rows (bart_augment.h; not known of a loaded model), of y or of log(y)
+struct VaryingNoise {
+  bool of_log = false;
+  NoiseRange sd;
+};
+
 struct BartModel::Data {
   std::vector<TrainingColumn> columns_;
   bool use_missing_data_ = false, missing_indicators_ = false;
@@ -232,6 +238,7 @@ struct BartModel::Data {
   double quantile_ = NaN;             // of a quantile model, whose sigma^2 is that of its working errors
   double prior_k_ = NaN;              // and its k
   double mean_num_clusters_ = NaN;    // of nonparametric errors: their number of clusters, on average over the draws; NaN: normal errors
+  std::optional<VaryingNoise> varying_noise_;  // of a heteroskedastic model, whose kept_sigsqs_ are a constant
   // the rows of the training data (every column, also those of a linear part and of random intercepts) whose f(x) gives the R-hat of the summary, and
   // their numbers; null: a loaded model
   std::shared_ptr<const internal::RowsOfTable> rows_of_f_;
@@ -280,7 +287,7 @@ struct BartModel::Data {
 struct ModelAssembly {
   static BartModel make(const Problem& problem, const FitOptions& options, ModelResult&& result, int num_threads, double build_seconds = NaN,
                         bool whole = true, const Table* training = nullptr, bool censored = false, bool k_fold_cv = true, double quantile = NaN,
-                        double mean_num_clusters = NaN) {
+                        double mean_num_clusters = NaN, const std::optional<VaryingNoise>& varying_noise = {}) {
     const auto shared = std::make_shared<BartModel::Data>();
     BartModel::Data& m = *shared;
     m.quantile_ = quantile;
@@ -310,6 +317,7 @@ struct ModelAssembly {
     m.censored_ = censored;
     m.k_fold_cv_ = k_fold_cv;
     m.mean_num_clusters_ = mean_num_clusters;
+    m.varying_noise_ = varying_noise;
     const auto keep_rows_of_f = [&m](const Table& data) {
       m.row_numbers_of_f_ = internal::convergence_rows(ConvergenceOptions(), &data, 0);
       m.rows_of_f_ = std::make_shared<const internal::RowsOfTable>(data, m.row_numbers_of_f_);
@@ -349,7 +357,7 @@ struct ModelAssembly {
   // The model of one forest of a model file of version 3
   static BartModel of_stored(const StoredForest& f, const std::vector<StoredColumn>& columns, bool use_missing_data, bool missing_indicators,
                              bool censored = false, bool k_fold_cv = true, double quantile = NaN, double prior_k = NaN,
-                             double mean_num_clusters = NaN) {
+                             double mean_num_clusters = NaN, const std::optional<VaryingNoise>& varying_noise = {}) {
     const auto shared = std::make_shared<BartModel::Data>();
     BartModel::Data& m = *shared;
     m.quantile_ = quantile;
@@ -357,6 +365,7 @@ struct ModelAssembly {
     m.censored_ = censored;
     m.k_fold_cv_ = k_fold_cv;
     m.mean_num_clusters_ = mean_num_clusters;
+    m.varying_noise_ = varying_noise;
     m.spec_.settings.classification = f.classification;
     m.spec_.settings.num_trees = f.num_trees;
     m.spec_.num_samples = f.num_samples;
@@ -617,6 +626,35 @@ const std::vector<double>& BartModel::sigsqs() const { return data_->kept_sigsqs
 void BartModel::predict(const Table& data, int num_threads, double* mean) const {
   const std::vector<double> x = data_->encode(data);
   bart::predict(data_->view(), data_->scale_, x.data(), data.num_rows, num_threads, nullptr, mean);
+}
+
+// the same numbers in both
+static PosteriorSummary summary_of(SummarizePosteriorVia via) {
+  require(via == SummarizePosteriorVia::mean || via == SummarizePosteriorVia::median || via == SummarizePosteriorVia::mode,
+          "summarize_posterior_via must be \"mean\", \"median\" or \"mode\"");
+  return static_cast<PosteriorSummary>(via);
+}
+
+static const char* const ONLY_MEANS = "summarize_posterior_via is for regression: the predictions of this model are the posterior means of class probabilities";
+
+SummarizePosteriorVia summarize_posterior_via_of(const std::string& name) { return static_cast<SummarizePosteriorVia>(posterior_summary_of(name)); }
+
+void BartModel::predict(const Table& data, int num_threads, double* y_hat, SummarizePosteriorVia via) const {
+  const PosteriorSummary summary = summary_of(via);
+  if (summary == PosteriorSummary::mean) {
+    predict(data, num_threads, y_hat);
+    return;
+  }
+  require(!data_->scale_.classification, ONLY_MEANS);
+  const std::vector<double> x = data_->encode(data);
+  const ForestView forest = data_->view();
+  summarize_draws(draws_of_forest(forest, data_->scale_, x.data(), data.num_rows), data.num_rows, forest.num_samples, summary, num_threads, y_hat);
+}
+
+// the values of this name, or null
+static const std::vector<double>* values_if_any(const Results& results, const char* name) {
+  const auto found = std::find_if(results.begin(), results.end(), [&](const NamedArray& a) { return a.name == name; });
+  return found == results.end() ? nullptr : &found->values;
 }
 
 void BartModel::average_prediction(const std::vector<const BartModel*>& models, const Table& data, int num_threads, double* mean) {
@@ -1140,6 +1178,15 @@ std::string BartModel::Data::summary_of_build(const std::string& version, const 
   return out;
 }
 
+// The line about the noise of a heteroskedastic model, as R's noise_summary_line()
+static std::string noise_line(const VaryingNoise& noise) {
+  const NoiseRange& sd = noise.sd;
+  const std::string of = noise.of_log ? "noise sd s(x) of log(y)" : "noise sd s(x)";
+  return sd.num_rows == 0 ? of + ": NA (a loaded model has no training data; bart_machine_get_sd_posterior() gives it at any rows)"
+                          : of + " over " + std::to_string(sd.num_rows) + " training rows: from " + internal::r_signif(sd.min, 3) + " to " +
+                                internal::r_signif(sd.max, 3) + ", median " + internal::r_signif(sd.median, 3);
+}
+
 std::string BartModel::summary(const std::string& version, const std::vector<std::string>& labels, double prob_rule) const {
   return summary_with_f(version, labels, prob_rule, ModelAssembly::draws_of_trees(*this, ModelAssembly::num_threads(*this)));
 }
@@ -1174,7 +1221,9 @@ std::string BartModel::summary_with_f(const std::string& version, const std::vec
       out += "\nsigsq est for y beforehand: " + r_text(r_round(m.sig_sq_est_, 3)) + " \n";
     }
     const double sigsq = reduce_matrix(m.kept_sigsqs_.data(), static_cast<int>(m.kept_sigsqs_.size()), 1, false, true, false)[0];
-    if (std::isnan(m.mean_num_clusters_)) {
+    if (m.varying_noise_) {
+      out += noise_line(*m.varying_noise_) + " \n";
+    } else if (std::isnan(m.mean_num_clusters_)) {
       out += "avg sigsq estimate after burn-in: " + r_text(r_round(sigsq, 5)) + " \n";
     } else {
       out += "nonparametric errors: avg variance after burn-in: " + r_text(r_round(sigsq, 5)) + " with avg number of clusters: " +
@@ -1447,7 +1496,10 @@ std::string diagnostics_text(const Results& r, int max_rows_shown, const std::fu
   const int num_chains = static_cast<int>(get1("num_chains")), thin = static_cast<int>(get1("thin"));
   const bool dispersed = get1("dispersed_starts") != 0, classification = get1("classification") != 0;
   // only the diagnostics of an ExtendedModel say so
-  const bool log_response = std::any_of(r.begin(), r.end(), [](const NamedArray& a) { return a.name == "log_response" && a.values.size() == 1 && a.values[0] != 0; });
+  const auto says = [&r](const char* name) {
+    return std::any_of(r.begin(), r.end(), [&](const NamedArray& a) { return a.name == name && a.values.size() == 1 && a.values[0] != 0; });
+  };
+  const bool log_response = says("log_response"), heteroskedastic = says("heteroskedastic");
   const double max_rhat = get1("max_rhat"), converged = get1("converged");
   const std::string thr = r_text(get1("rhat_threshold")), gthr = r_text(get1("geweke_z_threshold"));
   std::string out = "bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)\n";
@@ -1466,6 +1518,7 @@ std::string diagnostics_text(const Results& r, int max_rows_shown, const std::fu
         out += line;
         out += flag[i] != 0 ? "  <-- R-hat > " + thr : "";
         out += z_flag[i] != 0 ? "  <-- Geweke |z| > " + gthr : "";
+        out += heteroskedastic && c == 0 ? "  (a constant here: the noise of this model is s(x))" : "";
         out += "\n";
       }
     }
@@ -1641,6 +1694,9 @@ Results BartModel::convergence_with_f(const Table* training, const ConvergenceOp
   if (!m.k_fold_cv_) {
     out.push_back({"k_fold_cv", {0}, {1}});
   }
+  if (m.varying_noise_) {
+    out.push_back({"heteroskedastic", {1}, {1}});
+  }
   return out;
 }
 
@@ -1650,7 +1706,7 @@ std::string BartModel::convergence_text(const Results& r, int max_rows_shown) {
 
 std::vector<double> cross_validate(const Table& data, const double* y, const FitOptions& options, const Grid& grid, const std::vector<int>& fold,
                                    int num_folds, int num_threads, const ShareDone& progress, int num_variance_trees, std::vector<double>* ln_density,
-                                   double variance_prior_sd) {
+                                   double variance_prior_sd, SummarizePosteriorVia via) {
   const Problem problem(data, y, options, num_threads);
   const int n = data.num_rows;
   require(num_folds >= 2 && num_folds <= n, "num_folds must be at least 2 and at most the number of rows");
@@ -1677,7 +1733,7 @@ std::vector<double> cross_validate(const Table& data, const double* y, const Fit
   return bart::cross_validate(problem.spec, problem.data,
                               fold.empty() ? random_folds(n, num_folds, options.has_seed ? options.seed : fresh_seed()) : fold, num_folds, points,
                               num_threads, builds_done(progress, num_folds * grid.num_points), LEAST_SHARE,
-                              {num_variance_trees, false, variance_prior_sd}, ln_density);
+                              {num_variance_trees, false, variance_prior_sd}, ln_density, summary_of(via));
 }
 
 PermutationTest permutation_test(const Table& data, const double* y, const FitOptions& options, const std::vector<int>& columns,
@@ -2253,14 +2309,16 @@ static void require_only_noise(const ExtendedFitOptions& o, bool compares_noise)
 }
 
 static Results k_fold_cv_of(const Table& data, const double* y, const ExtendedFitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
-                            CvLoss loss, double prob_rule, int num_threads, const ShareDone& progress);
+                            CvLoss loss, double prob_rule, int num_threads, const ShareDone& progress, SummarizePosteriorVia via);
 
 // The out-of-fold predictions of models of log(y), on the scale of y, which need the sigma^2 of every draw, and of quantile models: a model per fold and point, as
 // R's k_fold_cv()
-// ln_density: null, or for the log predictive densities of y
+// ln_density: null, or for the log predictive densities of y. unreliable: for every point the number of rows whose mean a few draws rule
 static std::vector<double> cross_validate_extended(const Table& data, const double* y, const ExtendedFitOptions& options, const Grid& grid,
-                                                   const std::vector<int>& folds, int num_threads, const ShareDone& progress, std::vector<double>* ln_density) {
+                                                   const std::vector<int>& folds, int num_threads, const ShareDone& progress, std::vector<double>* ln_density,
+                                                   SummarizePosteriorVia via, std::vector<double>& unreliable) {
   const int n = data.num_rows, P = grid.num_points;
+  unreliable.assign(static_cast<std::size_t>(P), 0);
   std::vector<int> of_fold = folds;
   std::sort(of_fold.begin(), of_fold.end());
   of_fold.erase(std::unique(of_fold.begin(), of_fold.end()), of_fold.end());
@@ -2292,7 +2350,11 @@ static std::vector<double> cross_validate_extended(const Table& data, const doub
       }
       const ShareDone part = !progress ? ShareDone() : ShareDone([&](double share) { return progress((done + share) / total); });
       const ExtendedModel model = ExtendedModel::fit(used.table, y_train.data(), o, num_threads, part);
-      const std::vector<double> mean = find(model.predict(test.table(), 0.95, false, num_threads), "mean").values;
+      const Results predicted = model.predict(test.table(), 0.95, false, num_threads, via);
+      const std::vector<double>& y_hat_of_fold = find(predicted, "y_hat").values;
+      if (const std::vector<double>* const few_draws = values_if_any(predicted, "unreliable_means")) {
+        unreliable[at] += few_draws->at(0);
+      }
       std::vector<double> ln, y_test;
       for (int i : out) {
         y_test.push_back(y[i - 1]);
@@ -2301,7 +2363,7 @@ static std::vector<double> cross_validate_extended(const Table& data, const doub
         ln = model.log_density(test.table(), y_test.data(), num_threads);
       }
       for (std::size_t j = 0; j < out.size(); j++) {
-        y_hat[at * n + static_cast<std::size_t>(out[j] - 1)] = mean[j];
+        y_hat[at * n + static_cast<std::size_t>(out[j] - 1)] = y_hat_of_fold[j];
         if (ln_density != nullptr) {
           (*ln_density)[at * n + static_cast<std::size_t>(out[j] - 1)] = ln[j];
         }
@@ -2313,21 +2375,22 @@ static std::vector<double> cross_validate_extended(const Table& data, const doub
 }
 
 Results k_fold_cv(const Table& data, const double* y, const FitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
-                  CvLoss loss, double prob_rule, int num_threads, const ShareDone& progress) {
+                  CvLoss loss, double prob_rule, int num_threads, const ShareDone& progress, SummarizePosteriorVia via) {
   ExtendedFitOptions o;
   static_cast<FitOptions&>(o) = options;
-  return k_fold_cv_of(data, y, o, grid, fold, num_folds, loss, prob_rule, num_threads, progress);
+  return k_fold_cv_of(data, y, o, grid, fold, num_folds, loss, prob_rule, num_threads, progress, via);
 }
 
 Results regression_k_fold_cv(const Table& data, const double* y, const ExtendedFitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
-                             CvLoss loss, int num_threads, const ShareDone& progress) {
+                             CvLoss loss, int num_threads, const ShareDone& progress, SummarizePosteriorVia via) {
   require(!options.classification, "heteroskedastic needs a numeric response");
   require_only_noise(options, false);
-  return k_fold_cv_of(data, y, options, grid, fold, num_folds, loss, 0.5, num_threads, progress);
+  return k_fold_cv_of(data, y, options, grid, fold, num_folds, loss, 0.5, num_threads, progress, via);
 }
 
 static Results k_fold_cv_of(const Table& data, const double* y, const ExtendedFitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
-                            CvLoss loss, double prob_rule, int num_threads, const ShareDone& progress) {
+                            CvLoss loss, double prob_rule, int num_threads, const ShareDone& progress, SummarizePosteriorVia via) {
+  require(summary_of(via) == PosteriorSummary::mean || !options.classification, ONLY_MEANS);
   require_prob_rule(prob_rule);
   require_plain_loss(loss);
   CvOptions cv;
@@ -2349,10 +2412,11 @@ static Results k_fold_cv_of(const Table& data, const double* y, const ExtendedFi
   static_cast<FitOptions&>(of_folds) = options_of_folds(options);
   std::vector<double> ln_density;
   std::vector<double>* const densities = of_density ? &ln_density : nullptr;
+  std::vector<double> unreliable;
   std::vector<double> y_hat = options.log_response || of_quantile
-                                  ? cross_validate_extended(data, y, of_folds, grid, folds, num_threads, progress, densities)
+                                  ? cross_validate_extended(data, y, of_folds, grid, folds, num_threads, progress, densities, via, unreliable)
                                   : cross_validate(data, y, of_folds, grid, folds, num_folds, num_threads, progress,
-                                                   options.heteroskedastic ? options.num_variance_trees : 0, densities, options.variance_prior_sd);
+                                                   options.heteroskedastic ? options.num_variance_trees : 0, densities, options.variance_prior_sd, via);
   const std::vector<double> log_density = of_density ? mean_log_densities(ln_density, data.num_rows) : std::vector<double>();
   const int n = data.num_rows, P = grid.num_points;
   Results out;
@@ -2418,6 +2482,9 @@ static Results k_fold_cv_of(const Table& data, const double* y, const ExtendedFi
   const std::size_t best = internal::increasing(error)[0];
   out.push_back(cv_vector("best", {std::isnan(error[best]) ? NaN : static_cast<double>(best)}));
   out.push_back(cv_vector("oos_error", error));
+  if (options.log_response && via == SummarizePosteriorVia::mean) {
+    out.push_back(cv_vector("unreliable_means", unreliable));
+  }
   return out;
 }
 
@@ -3189,7 +3256,8 @@ static std::optional<ExtendedModel::Data> build_extended(ExtendedProblem& extend
   ForestArrays variance = std::move(m.result.second_forest);
   ExtendedModel::Data d(ModelAssembly::make(problem, o, std::move(m.result), num_threads, course.seconds(), false, &data, !a.upper.empty(),
                                              ordinal || (given.linear_covariates.empty() && given.random_intercepts.empty() && a.upper.empty() && !given.nonparametric_errors),
-                                             given.quantile, mean_num_clusters(m.fit.errors)));
+                                             given.quantile, mean_num_clusters(m.fit.errors),
+                                             given.heteroskedastic ? std::optional<VaryingNoise>({given.log_response, m.noise_sd}) : std::nullopt));
   d.fit = std::move(m.fit);
   d.fit.log_response = given.log_response;
   d.censored = !a.upper.empty();
@@ -3544,7 +3612,8 @@ ExtendedModel ExtendedModel::deserialize(const unsigned char* bytes, std::size_t
   AugmentedFit fit = augmented_fit_of(s, "model");
   Data d(ModelAssembly::of_stored(s.forest("model"), s.columns, s.use_missing_data, s.missing_indicators, censored,
                                   fit.num_levels > 0 || (fit.num_linear == 0 && fit.num_groups == 0 && !censored && !fit.errors.any()), fit.quantile,
-                                  number_of(s, "k", NaN), mean_num_clusters(fit.errors)));
+                                  number_of(s, "k", NaN), mean_num_clusters(fit.errors),
+                                  fit.heteroskedastic ? std::optional<VaryingNoise>({fit.log_response, {}}) : std::nullopt));
   d.fit = std::move(fit);
   d.ordinal = d.fit.num_levels > 0;
   d.censored = censored;
@@ -3614,8 +3683,11 @@ std::vector<double> ExtendedModel::log_density(const Table& data, const double* 
   return out;
 }
 
-Results ExtendedModel::predict(const Table& data, double conf_level, bool keep_draws, int num_threads) const {
+Results ExtendedModel::predict(const Table& data, double conf_level, bool keep_draws, int num_threads, SummarizePosteriorVia via) const {
   const Data& d = *data_;
+  const PosteriorSummary summary = summary_of(via);
+  const bool regression = !classification() && !d.ordinal;
+  require(regression || summary == PosteriorSummary::mean, ONLY_MEANS);
   require(conf_level >= 0 && conf_level <= 1, "conf_level must be between 0 and 1");
   AugmentedPosterior p = extended_posterior(d, data, keep_draws && d.ordinal, num_threads);
   if (!std::isnan(d.fit.quantile)) {
@@ -3644,6 +3716,16 @@ Results ExtendedModel::predict(const Table& data, double conf_level, bool keep_d
     r.push_back(cv_vector("prediction_lower", std::vector<double>(of_response.begin(), of_response.begin() + n)));
     r.push_back(cv_vector("prediction_upper", std::vector<double>(of_response.begin() + n, of_response.end())));
     r.push_back(cv_vector("sd_mean", p.noise_sd_mean));
+  }
+  if (regression) {
+    std::vector<double> y_hat = p.mean;
+    if (summary != PosteriorSummary::mean) {
+      summarize_draws(draws_in_matrix(p.draws.data(), n, S), n, S, summary, num_threads, y_hat.data());
+    }
+    r.push_back(cv_vector("y_hat", std::move(y_hat)));
+    if (d.fit.log_response && summary == PosteriorSummary::mean) {
+      r.push_back(cv_vector("unreliable_means", {static_cast<double>(count_unreliable_means(p.draws.data(), n, S, num_threads))}));
+    }
   }
   if (d.ordinal) {
     r.push_back(cv_matrix("class_probs", p.class_probs, n));
@@ -4451,7 +4533,12 @@ Results BartModel::summary_values_with_f(double prob_rule, const DrawsAt& f_draw
     if (std::isfinite(m.sig_sq_est_)) {
       put("sig_sq_est", m.sig_sq_est_);
     }
-    put("sigsq_mean", reduce_matrix(m.kept_sigsqs_.data(), static_cast<int>(m.kept_sigsqs_.size()), 1, false, true, false)[0]);
+    put("sigsq_mean", m.varying_noise_ ? NaN : reduce_matrix(m.kept_sigsqs_.data(), static_cast<int>(m.kept_sigsqs_.size()), 1, false, true, false)[0]);
+    if (m.varying_noise_) {
+      put("noise_sd_min", m.varying_noise_->sd.min);
+      put("noise_sd_median", m.varying_noise_->sd.median);
+      put("noise_sd_max", m.varying_noise_->sd.max);
+    }
     if (!std::isnan(m.mean_num_clusters_)) {
       put("num_clusters_mean", m.mean_num_clusters_);
     }
@@ -4618,7 +4705,11 @@ Results ExtendedModel::held_out_errors(const Table& data, const double* y, int n
   if (classification()) {
     return held_out_two_classes(y, mean, n, d.prob_rule);
   }
-  return held_out_regression(y, mean, find(p, "prediction_lower").values.data(), find(p, "prediction_upper").values.data(), n);
+  Results out = held_out_regression(y, mean, find(p, "prediction_lower").values.data(), find(p, "prediction_upper").values.data(), n);
+  if (d.fit.log_response) {  // the RMSE is that of these means
+    out.push_back(find(p, "unreliable_means"));
+  }
+  return out;
 }
 
 std::string summary_with_held_out(const std::string& summary, const Results& held_out) {

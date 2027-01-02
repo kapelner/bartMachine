@@ -18,6 +18,10 @@ Every function that R's bartMachine has has R's name, and R's arguments: `bart_m
 
 Added since the first draft:
 
+- `summarize_posterior_via` (`:mean`, `:median` or `:mode`), as in R: whether the prediction of a regression is the mean (the default), the median or the mode of the
+  posterior draws of a row, for `predict`, `extended_predictions` (its `y_hat`), `bart_predict_for_test_data` and `k_fold_cv`, whose errors are then those of these predictions. Use the median for a
+  model of log(y) with heteroskedastic noise, of which a few extreme draws can make the mean far too large: `unreliable_means` of `extended_predictions` counts the rows where they
+  do, and a warning says so, always, as in R. The held-out errors of `summary` and `summary_values` have both too.
 - Models built in the background, as in R: `wait = false` of all the functions that build a model (`bart_machine` and its relatives, `bart_machine_cv`, and those for causal effects, survival,
   competing risks, recurrent events, hurdle models and counts) returns a `BartMachineBuild` at once. `bart_machine_progress` tells how far it is, with the convergence of the chains and the
   sampling error of the mean prediction so far, `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` returns the model.
@@ -67,6 +71,8 @@ Added since the first draft:
 - The checks of a fitted model, R's functions of 2.4.0 with R's numbers and texts: `check_calibration`, `log_predictive_density`, `check_posterior_predictive` (also with statistics of your own,
   any Julia functions), `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`, for every kind of model that R's take. They return a
   `BartCheck` with R's tables, whose text is R's (`summary(check; digits)`, and the REPL), and with R's plots as `figure` or `figures` (`plot = false`: none; `plot_check_calibration(check)`, ...).
+- The check of the calibration also shows whether the 90% prediction intervals (`coverage_level`) hold for small and for large predictions: `coverage_by_prediction`, their coverage in
+  4 groups (`num_groups`) by the size of the held-out prediction, below the tests in the text and in the plot, and a test, `coverage`, of whether it differs between them.
 - The recipe for Plots.jl knows the new parts of the figures: a vertical axis of categories or without signs, small texts and dashed lines in a legend.
 - The assumptions about the noise: `check_assumption_homoskedasticity(model, X)`, `check_assumption_independence(model; order, groups, coordinates)` and `check_assumption_error_normality(model)`
   (R's `check_assumption_*()`), of which the first and the last have R's plot as `figure`, unless `plot = false`; the numbers of R's `summary()`, `summary_values`; R's `tidy`, `glance` and, of a causal model, `augment`; `bart_machine_build_info` (R's

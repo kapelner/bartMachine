@@ -363,9 +363,9 @@ The RMSE says how large the errors are, not whether the intervals and probabilit
 `CheckCalibration` predicts each fold of the training data by a model of the others, and tests whether the responses are spread as the predictive distributions say: large p-values and a
 flat histogram speak for the model. The README lists all seven checks.
 
-A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
-ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
-predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+The tests but `coverage` are averages over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass them. `coverage` and the table `CoverageByPrediction` look at groups of records by the size of the prediction. If the 90% intervals do
+not hold in each, fit a heteroskedastic model, whose intervals follow the noise.
 
 ```csharp
 using (ModelCheck check = model.CheckCalibration(x, new CheckOptions { KFolds = 5, Seed = 1 }))
@@ -383,6 +383,14 @@ using (ModelCheck check = model.CheckCalibration(x, new CheckOptions { KFolds = 
 2   spread -0.9349042 NA 0.3498377 200
 3 skewness  0.2849472 NA 0.7756846 200
 4  omnibus  2.5800739  3 0.4609936 200
+5 coverage  1.2214722  3 0.7478591 200
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+  from   to  n coverage lower upper
+  2.87 10.7 50     0.92 0.812 0.968
+ 10.71 13.4 50     0.92 0.812 0.968
+ 13.45 17.0 50     0.88 0.762 0.944
+ 17.14 26.0 50     0.94 0.838 0.979
 0.940 of the responses are in their 95% intervals
 ```
 

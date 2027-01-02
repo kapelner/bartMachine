@@ -95,8 +95,11 @@ classdef BartModel < bartmachine.CheckedModel
             %PREDICT The posterior mean at each row of X: of the response or, for classification, of the probability of Classes(2).
             %   mean = PREDICT(model, X) is a column. PREDICT(..., 'NumThreads', n) uses n threads. PREDICT(..., 'Verbose', true), as every method
             %   that predicts at new data, warns of columns and levels of factors that the training data did not have, which it ignores, as R does.
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Verbose', false));
-            mean = bartmachine.internal.bartmex('predict', obj.number(), bartmachine.internal.newData(obj.number(), X, obj.Info, call.Verbose), call.NumThreads);
+            %   PREDICT(..., 'SummarizePosteriorVia', 'median') of a regression gives the median of the posterior draws of each row, and 'mode' the peak of a kernel
+            %   density of them, as R's summarize_posterior_via, in place of their 'mean'.
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'SummarizePosteriorVia', 'mean', 'Verbose', false));
+            mean = bartmachine.internal.bartmex('predict', obj.number(), bartmachine.internal.newData(obj.number(), X, obj.Info, call.Verbose), call.NumThreads, ...
+                                                char(call.SummarizePosteriorVia));
         end
 
         function labels = predictClass(obj, X, varargin)
@@ -114,16 +117,16 @@ classdef BartModel < bartmachine.CheckedModel
             %   bartmachine.regressionErrors gives them. For a classification, whose y are labels as Classes: r.YHat, the predicted labels,
             %   r.PHat, the probabilities of Classes(2), and counts, misclassification_error, brier_score and log_loss, as
             %   bartmachine.classificationErrors gives them; a class is predicted where its probability is above 'ProbRuleClass' (0.5).
-            %   'NumThreads', 'Verbose' as in predict.
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ProbRuleClass', 0.5, 'Verbose', false));
+            %   'NumThreads', 'Verbose' and 'SummarizePosteriorVia' as in predict; the errors are those of these predictions.
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ProbRuleClass', 0.5, 'SummarizePosteriorVia', 'mean', 'Verbose', false));
             if ~obj.Classification
-                r = struct('YHat', obj.predict(X, 'NumThreads', call.NumThreads, 'Verbose', call.Verbose));
+                r = struct('YHat', obj.predict(X, 'NumThreads', call.NumThreads, 'SummarizePosteriorVia', call.SummarizePosteriorVia, 'Verbose', call.Verbose));
                 r.e = double(y(:)) - r.YHat;
                 e = bartmachine.regressionErrors(y, r.YHat);
             else
                 if isempty(obj.Classes), bartmachine.internal.fail('the file of the model has no labels of its classes: give them as ''Classes'' to bartMachineLoad or fromBytes'); end
                 codes = bartmachine.internal.codesOf(y, obj.Classes);
-                p = obj.predict(X, 'NumThreads', call.NumThreads, 'Verbose', call.Verbose);
+                p = obj.predict(X, 'NumThreads', call.NumThreads, 'SummarizePosteriorVia', call.SummarizePosteriorVia, 'Verbose', call.Verbose);
                 r = struct('YHat', {reshape(obj.Classes(1 + (p > call.ProbRuleClass)), [], 1)}, 'PHat', p);
                 e = bartmachine.classificationErrors(codes == 2, p, call.ProbRuleClass);
             end
@@ -328,7 +331,9 @@ classdef BartModel < bartmachine.CheckedModel
             %   version, pred_type, rhat_of (what rhat is of: 'f(x)' at 50 training rows; rhat is NaN for a loaded model), n, p (the features), num_trees, num_burn_in, num_samples,
             %   num_chains, num_cores, thin, time_to_build (seconds), use_missing_data, rhat, sampling_error (that of the mean prediction, as a share of the variance of the response;
             %   NaN with one chain, a censored response or a loaded model) and, if it was sampled, k (mean and 95% interval);
-            %   regression: sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq, normality_p_val, zero_mean_p_val; classification:
+            %   regression: sig_sq_est, sigsq_mean (of a heteroskedastic model NaN, and then noise_sd_min, noise_sd_median, noise_sd_max: the
+            %   smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows), L1_err, L2_err, rmse,
+            %   PseudoRsq, normality_p_val, zero_mean_p_val; classification:
             %   confusion_matrix (3 x 3: the actual classes in rows, the one whose probability is predicted first, the shares of errors in the
             %   margins; 'ProbRuleClass' is its cut-off, 0.5) and misclassification_error. What a loaded model does not know is NaN or not there, as in R.
             %   With 'NewData' and 'NewY', as for summary, also held_out_n and held_out_rmse, held_out_coverage or, for classification,

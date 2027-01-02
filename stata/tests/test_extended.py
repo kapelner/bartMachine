@@ -126,6 +126,12 @@ def test_the_models_are_rs(stata, name, tmp_path):
     ordinal, binary = name.startswith("ordinal"), name == "mixed_class"
     kind = {"mixed": "random_intercepts", "mixed_class": "random_intercepts", "interval": "linear_part", "heteroskedastic_prior": "heteroskedastic", "of_log": "log_response",
             "of_log_mixed": "log_response"}.get(name, "ordinal" if ordinal else name)
+    if "heteroskedastic" in name or name == "of_log_mixed":  # sigma^2 is a constant there; the noise is checked against the predictions
+        sds = predicted(stata, "bartmachine", "sd")
+        s = stata.ok("summary_values", model="bartmachine", options="").macros
+        assert result.macros["sigsq_mean"] == s["sigsq_mean"] == s["sigma"] == "."
+        assert float(s["noise_sd_min"]) == min(sds) and float(s["noise_sd_max"]) == max(sds)
+        assert float(s["noise_sd_min"]) < float(s["noise_sd_median"]) < float(s["noise_sd_max"])
     assert result.macros["method"] == kind and result.macros["num_classes"] == ("3" if ordinal else "2" if binary else ".")
     stata.ok("save", model="bartmachine", file=str(tmp_path / "m.bart"), options="")
     assert (tmp_path / "m.bart").read_bytes() == (FOLDER / f"{name}.bart").read_bytes()

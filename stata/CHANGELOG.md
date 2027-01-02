@@ -5,6 +5,10 @@
 The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor: every 2.4.x holds the
 engine of 2.4, gives the same results for a given seed and reads and writes R 2.4's model file; the patch number is this package's own.
 
+- `summarize_posterior_via(mean|median|mode)`, as in R: whether the prediction of a regression is the mean (the default), the median or the mode of the
+  posterior draws of a row, for `predict`, `bart_predict_for_test_data` and `k_fold_cv`, whose errors are then those of these predictions. Use the median for a
+  model of log(y) with heteroskedastic noise, of which a few extreme draws can make the mean far too large, which a
+  note says, always, as in R. So it does for the held-out errors of `bartmachine_summary` and for `plot_y_vs_yhat`.
 - `bart_machine_bcf` imputes missing values of the covariates, also in `predict`, from the other covariates, as in R; `noimpute` makes them an error.
 - A covariate of numbers with the name of a column that the model adds (`time`, `treatment`, `propensity`, ...) is called `x_<name>` in the trees, with a warning, as in R. In
   `interaction_constraints()` such a name is the covariate; the added column is given by its number.
@@ -20,6 +24,8 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
   `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`, all in `help check_calibration`. Without an outcome they check the estimation sample out of fold, with one
   (`check_calibration y if !train`) new data. The tables are matrices in `r()`, and `generate(stub)` keeps what there is per observation. `check_posterior_predictive` has the statistics that R
   names; functions of the user's have no natural form in Stata.
+- The check of the calibration also shows whether the 90% prediction intervals (`coverage_level()`) hold for small and for large predictions: `r(coverage_by_prediction)`, their coverage in
+  4 groups (`num_groups()`) by the size of the held-out prediction, below the tests in the text and in the plot, and a test, `coverage`, of whether it differs between them.
 - Commands that belong together share a help file (survival models; saving, loading and dropping; selection by permutation; the nodes of the trees; numbers of splits; importance and
   interactions; convergence), as Stata installs at most 100 files of a package. `help bartmachine` links every command to its place.
 - `sparse_covariates_only` for `bart_machine_causal`, as in R: the sparse prior for the covariates, but not for the treatment and the propensity score, whose small effects it would shrink. For observational studies

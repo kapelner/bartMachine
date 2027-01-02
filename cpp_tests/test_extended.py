@@ -87,7 +87,7 @@ def same_convergence(name, model, training, num_rows=50, rows=None, thresholds=(
         got = results(r)
         text = text_of(lib.bart_convergence_text, r, shown)
         lib.bart_results_free(r)
-        expected = DIAGNOSTICS + tuple(key for key in ("censored", "k_fold_cv") if f"{name}.{key}" in diagnostics_of_r)  # these only where they say something
+        expected = DIAGNOSTICS + tuple(key for key in ("censored", "k_fold_cv", "heteroskedastic") if f"{name}.{key}" in diagnostics_of_r)  # these only where they say something
         assert set(got) == set(expected), (name, set(got) ^ set(expected))
         num_compared += len(got) + 1
         for key in expected:

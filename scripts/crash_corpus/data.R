@@ -220,4 +220,7 @@ LARGE <- list(
   real_flchain = function() { d <- getExportedValue("survival", "flchain"); with_X(d[setdiff(names(d), "futime")], as.numeric(d$futime)) } # 7,874 rows
 )
 
-DATASETS <- c(GENERATED, lapply(REAL, function(d) function() read_real(d)), LARGE)
+# Real data of OpenML (openml.R), downloaded: only with --datasets cc18 or genes
+OPENML <- lapply(c(CC18, GENES), function(id) { force(id); function() read_openml(id) })
+
+DATASETS <- c(GENERATED, lapply(REAL, function(d) function() read_real(d)), LARGE, OPENML)

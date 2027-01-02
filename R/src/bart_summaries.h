@@ -6,6 +6,7 @@
 #include "bart_forest.h"
 
 #include <functional>
+#include <string>
 
 namespace bart {
 
@@ -20,6 +21,29 @@ void credible_intervals(const DrawsOfRows& draws, int n, int num_draws, double c
 // the same from the trees at the rows of x, on the GPU if one is in use
 void forest_credible_intervals(const ForestView& forest, const ResponseScale& scale, const double* x, int n, double coverage, int num_threads,
                                double* intervals);
+
+// How the draws of a row become the one number that is predicted (R's summarize_posterior_via), and the name of it ("mean", "median" or "mode"; anything else is an error)
+enum class PosteriorSummary { mean = 0, median = 1, mode = 2 };
+PosteriorSummary posterior_summary_of(const std::string& name);
+// The median of the draws: the middle one or the mean of the two in the middle, which is their quantile_type7 at 1/2, but also right for infinite draws.
+// NaN if a draw is. May reorder the draws. kept: room for numbers, kept from one call to the next.
+double median_of_draws(std::vector<double>& draws, std::vector<double>& kept);
+// The peak of a Gaussian kernel density of the draws, whose bandwidth is Silverman's, 0.9 min(sd, IQR / 1.34) S^(-1/5) (of these two the one that is not 0 if one is): the
+// highest of 512 points, the first of ties, evenly spaced from the 1st to the 99th percentile. Where that grid would be coarser than half a bandwidth, because a few draws are
+// extremely far away, the points are the draws themselves at evenly spaced ranks between the percentiles. The median where the draws do not vary, and if that is infinite;
+// other infinite draws (the exp() of a model of log(y) overflowed) are left out. NaN if a draw is. Reorders the draws.
+double mode_of_draws(std::vector<double>& draws);
+// The median or the mode of each of n rows (out: n). The mean is not computed here: predict() of bart_forest.h and reduce_matrix() have it
+void summarize_draws(const DrawsOfRows& draws, int n, int num_draws, PosteriorSummary summary, int num_threads, double* out);
+
+// A mean of draws that a few of them rule: their effective number (sum of D)^2 / sum of D^2 is below this share of them, or a draw is infinite. For draws of E(y | x) > 0 of a
+// model of log(y): with a noise that varies with x the posterior mean of exp(f + s^2 / 2) does not exist, as s^2 has the tail of an inverse gamma variable.
+constexpr double LEAST_EFFECTIVE_SHARE = 0.1;
+// The number of such rows of an n x num_draws matrix of draws that are not negative
+int count_unreliable_means(const double* draws, int n, int num_draws, int num_threads);
+// What the user is told of them; "" if there are none
+std::string unreliable_means_warning(int num_unreliable, int num_rows);
+
 // num_samples: 0 for the exact quantiles of the posterior predictive distribution, a mixture of normal distributions over the draws; else they are those of so many
 // simulated responses for every row, each with a sigma^2 draw of its own posterior sample. The intervals depend on
 // the seed and not on the number of threads.

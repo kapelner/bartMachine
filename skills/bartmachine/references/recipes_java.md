@@ -223,6 +223,7 @@ assert Arrays.stream(h.get("prob_zero")).allMatch(p -> 0 <= p && p <= 1);
 ## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
 `pdPlot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `interactionInvestigator` don't take these options either: use models without them there.
+The printed summary of a model of varying noise gives the range and the median of the noise's standard deviation over the training rows.
 Whether the noise varies: compare both models by `heteroskedasticCvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
 Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
 
@@ -281,8 +282,8 @@ assert IntStream.range(0, test.rows()).allMatch(i -> c.get("pi_lower")[i] <= c.g
 Every model has `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive`, `checkSurvivalPredictions`, `checkCausalAssumptions`,
 `checkSystematicErrorRegions` and `checkExtrapolation`; those that a check is not for are refused with R's reason. The first argument is the training data (null for a loaded model, with new data).
 
-A passed `checkCalibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
-coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic(true)`, recipe 12).
+The tests of `checkCalibration` but `coverage` are averages over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. The test
+`coverage` and the table below the tests show the share of `y` in the 90% intervals by quarter of the prediction. If it is uneven, compare with a model of noise that varies (`heteroskedastic(true)`, recipe 12).
 
 ```java
 CheckOptions outOfFold = CheckOptions.builder().kFolds(3).seed(1).build();                       // or newData(test).newY(yTest) instead of folds
@@ -296,11 +297,6 @@ Boolean[] far = model.checkExtrapolation(train, test).table().truths("flagged");
 assert far.length == test.rows();
 ModelCheck regions = model.checkSystematicErrorRegions(train, outOfFold, run);
 System.out.print(regions);                                                                       // where the predictions are too low or too high
-int[] lowestFirst = IntStream.range(0, 150).boxed().sorted(Comparator.comparingDouble(i -> y[i] - regions.errors()[i])).mapToInt(i -> i).toArray();  // the same seed: the same folds
-for (int q = 0; q < 4; q++) {                                                                     // the share of y inside its 90% interval, by quarter of the prediction, from the lowest
-    System.out.printf("%.2f ", Arrays.stream(lowestFirst, q * 150 / 4, (q + 1) * 150 / 4).mapToDouble(i -> Math.abs(calibration.pit()[i] - 0.5) <= 0.45 ? 1 : 0).average().getAsDouble());
-}
-System.out.println();
 System.out.print(model.logPredictiveDensity(train, outOfFold, run));                              // to compare models, with the same seed: larger is better
 System.out.print(survival.checkSurvivalPredictions(x, outOfFold, run));                           // concordance, Brier score, observed and expected events by risk
 System.out.print(causal.checkCausalAssumptions(x, CheckOptions.builder().seed(1).build(), run));  // overlap, balance, and how strong a confounder would explain the effect away
@@ -355,11 +351,12 @@ BartOptions log = options.toBuilder().responseTransform(BartOptions.ResponseTran
 try (ExtendedModel ofLog = Bart.bartMachineExtended(train, Response.numeric(Arrays.copyOfRange(price, 0, 150)), log, ExtendedOptions.defaults(), run)) {
     Results ofPrice = ofLog.predict(test, 0.95, false, run);                    // mean (of price, not of its logarithm), lower, upper, prediction_lower, ...
     assert Arrays.stream(ofPrice.get("mean")).allMatch(v -> v > 0) && Arrays.stream(ofPrice.get("prediction_lower")).allMatch(v -> v > 0);
+    double[] priceMedian = ofLog.predict(test, 0.95, false, SummarizePosteriorVia.MEDIAN, run).get("y_hat");
+    // with heteroskedastic(true) as well always take the median of the draws, also in kFoldCv and bartPredictForTestData: a few extreme draws can make the mean far too large
 }
 for (BartOptions o : List.of(log, options)) {                                   // both errors are on the scale of price
     System.out.println(o.responseTransform() + " " + Bart.kFoldCv(x, Response.numeric(price), o, Grid.builder().build(), 3, run).rmse()[0]);
 }
-// avoid it together with heteroskedastic(true): the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
 ```
 
 ## 19. Interactions, constraints on them, and whether a linear model is enough

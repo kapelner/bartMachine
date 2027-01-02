@@ -97,11 +97,12 @@ pub use held_out::HeldOutSummary;
 pub use matrix::{mean, reduce, Matrix, Over};
 pub use model::{predict_bart_machine_arr, Convergence, CountType, Interval, Model, PartialDependence, TestPredictions, TrainingColumn};
 pub use model_checks::{
-    CalibrationBins, CalibrationCheck, CalibrationCoverage, CalibrationHistogram, CalibrationOptions, CalibrationTests, CausalAssumptionsCheck, CausalAssumptionsFigures,
-    CausalAssumptionsOptions, CausalBalance, CausalBenchmarks, CausalOverlap, CausalSensitivity, CheckProgress, CheckedPropensity, ErrorRegionsTable, Estimand,
-    ExtrapolationCheck, ExtrapolationOptions, ExtrapolationTable, LogDensityTable, LogPredictiveDensity, LogPredictiveDensityOptions, PosteriorPredictiveCheck,
-    PosteriorPredictiveOptions, PosteriorPredictiveTable, Predictions, RiskGroups, Statistic, SurvivalBrier, SurvivalCurves, SurvivalPredictionsCheck,
-    SurvivalPredictionsFigures, SurvivalPredictionsOptions, SurvivalSummary, SystematicErrorRegions, SystematicErrorRegionsOptions,
+    CalibrationBins, CalibrationCheck, CalibrationCoverage, CalibrationHistogram, CalibrationOptions, CalibrationTests, CausalAssumptionsCheck,
+    CausalAssumptionsFigures, CausalAssumptionsOptions, CausalBalance, CausalBenchmarks, CausalOverlap, CausalSensitivity, CheckProgress, CheckedPropensity,
+    CoverageByPrediction, ErrorRegionsTable, Estimand, ExtrapolationCheck, ExtrapolationOptions, ExtrapolationTable, LogDensityTable, LogPredictiveDensity,
+    LogPredictiveDensityOptions, PosteriorPredictiveCheck, PosteriorPredictiveOptions, PosteriorPredictiveTable, Predictions, RiskGroups, Statistic,
+    SurvivalBrier, SurvivalCurves, SurvivalPredictionsCheck, SurvivalPredictionsFigures, SurvivalPredictionsOptions, SurvivalSummary, SystematicErrorRegions,
+    SystematicErrorRegionsOptions,
 };
 pub use multiclass::{MulticlassImportance, MulticlassMethod, MulticlassModel, MulticlassOptions, MulticlassPartialDependence, MulticlassTestPredictions};
 pub use options::{ErrorPrior, Options, ResponseTransform, VarianceEstimate};
@@ -110,8 +111,8 @@ pub use plot::{ConvergencePlots, Figure};
 pub use run::{Folds, Grid, GridPoint, PermutationTest, ReplicateInclusion, ReplicateInteractions, RmseByNumTrees, Run, SelectedVariables, Selection};
 pub use table::{IntoNumbers, Response, Table};
 pub use tuning::{
-    permutations_warning, ConfusionMatrix, CrossValidation, CvClassificationErrors, CvFit, CvOptions, Loss, Search, SelectedVariablesCv, SelectionCv,
-    SelectionRule,
+    permutations_warning, unreliable_means_warning, ConfusionMatrix, CrossValidation, CvClassificationErrors, CvFit, CvOptions, Loss, Search, SelectedVariablesCv, SelectionCv,
+    SelectionRule, SummarizePosteriorVia,
 };
 pub use wrappers::{bart_machine_load, from_bytes, AnyModel, CountFamily, Kind, NamedArray, OverlapRule, Propensity, Results, Role, WrapperModel, WrapperOptions};
 

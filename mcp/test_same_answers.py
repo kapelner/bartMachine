@@ -132,11 +132,12 @@ def predictions(server, kind, id):
         if kind.startswith("censored"):
             return [server.tool("predict", intervals="credible", **new), server.tool("predict", intervals="prediction", conf_level=0.8, **new),
                     server.tool("predict", times=[1, 2, 4, 8], **new), server.tool("predict", times=[0.5, 1, 2], log_scale=False, rmst_horizon=1.5, conf_level=0.8, **new)]
-        return [server.tool("predict", intervals="credible", **new), server.tool("predict", intervals="prediction", conf_level=0.8, **new)]
+        return [server.tool("predict", intervals="credible", **new), server.tool("predict", intervals="prediction", conf_level=0.8, **new),
+                server.tool("predict", summarize_posterior_via="median", **new), server.tool("predict", summarize_posterior_via="mode", **new)]
     if kind.startswith(("classification", "multiclass", "ordinal", "linear part and")):
         return [server.tool("predict", **new), server.tool("predict", type="class", **new)]
     if kind.startswith("quantile"):  # no prediction intervals
-        return [server.tool("predict", intervals="credible", conf_level=0.9, **new)]
+        return [server.tool("predict", intervals="credible", conf_level=0.9, **new), server.tool("predict", summarize_posterior_via="median", **new)]
     if kind == "recurrent":
         return [server.tool("predict", end_time="time", event_times=history[:8], **new)]
     out = [server.tool("predict", **new)]
@@ -259,6 +260,14 @@ compare("heteroskedastic: fit_model with tune", [server.tool("fit_model", data=d
                                                  for server in servers])
 compare("log, cross_validate, log density", [server.tool("cross_validate", data=data("pay"), response="pay", num_trees=10, response_transform="log", log_density=True) for server in servers])
 compare("log, cross_validate", [server.tool("cross_validate", data=data("pay"), response="pay", num_trees=10, response_transform="log") for server in servers])
+answers = [server.tool("cross_validate", data=data("pay"), response="pay", num_trees=10, response_transform="log", heteroskedastic=True, variance_prior_sd=10) for server in servers]
+compare("log, cross_validate, unreliable means", answers)
+same = len(answers[0]["warnings"]) == 1 and all(a["warnings"] == answers[0]["warnings"] for a in answers)
+failed.extend([] if same else ["unreliable means"])
+print("ok:" if same else "FAIL:", "cross_validate says the same of unreliable means", *([] if same else [a.get("warnings") for a in answers]))
+compare("cross_validate, median", [server.tool("cross_validate", data=data("y"), response="y", num_trees=10, summarize_posterior_via="median") for server in servers])
+compare("log, cross_validate, heteroskedastic, mode", [server.tool("cross_validate", data=data("pay"), response="pay", num_trees=10, response_transform="log", heteroskedastic=True,
+                                                                   summarize_posterior_via="mode") for server in servers])
 for name, more in (("quantile, cross_validate", {}), ("quantile, cross_validate, median", dict(k_folds=3))):
     compare(name, [server.tool("cross_validate", data=data("y"), response="y", num_trees=10, quantile=0.5 if more else 0.8, **more) for server in servers])
 compare("log, fit_model with tune", [server.tool("fit_model", data=data("pay"), response="pay", response_transform="log", tune=True, k_folds=3, num_burn_in=50, num_samples=100)

@@ -117,9 +117,9 @@ training data again; with `new_data` and `new_y`, rows that the model has not se
 calibration = check_calibration(model, X; seed = 1)
 ```
 
-A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
-ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
-predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+The tests but `coverage` are averages over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass them. `coverage` and the table `coverage_by_prediction` look at groups of records by the size of the prediction. If the 90% intervals do
+not hold in each, fit a heteroskedastic model, whose intervals follow the noise.
 
 Small p-values say that the responses are not spread as the predictive distributions say. The result is a [`BartCheck`](@ref): its tables are properties, and its plot is `calibration.figure`.
 

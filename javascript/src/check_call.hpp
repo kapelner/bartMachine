@@ -36,6 +36,7 @@ void take_check_options(bart::CheckOptions& o, Take take) {
   take("max_depth", o.max_depth);
   take("min_size", o.min_size);
   take("num_sign_flips", o.num_sign_flips);
+  take("coverage_level", o.coverage_level);
 }
 
 // name: R's, such as "check_calibration"
