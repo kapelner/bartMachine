@@ -326,17 +326,6 @@ class Chain {
   std::vector<RankTotal> rank_totals_, rank_table_;
   std::vector<ScoredSplit> scored_splits_;
   double cut_offset_ = 0;
-  // DEBUG, from the environment: in the warm start only some of the predictors are scored (calibration/warm_start_predictors/)
-  struct WarmSubset {
-    enum class Per { off, node, tree } per = Per::off;
-    bool third = false;      // m = p / 3 predictors, else the square root of p
-    bool weighted = false;   // drawn with weights 1 + the number of splits on them in the present forest
-    int all_until = 0;       // this many of the first iterations score all predictors
-  } warm_subset_;
-  std::vector<int> warm_counts_;
-  void read_warm_subset();
-  void count_warm_splits(const Node* node, int by);
-  void draw_warm_subset(std::vector<int>& predictors);
   int next_tree_ = 0;  // where the iteration goes on; 0: with the next iteration
   double sigsq_ = 1;
   std::vector<double> y_trans_;       // the response, or the latent variables for classification
