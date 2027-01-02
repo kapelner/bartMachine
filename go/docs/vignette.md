@@ -1293,6 +1293,11 @@ for _, name := range []string{"smooth", "jumps"} {
 	fmt.Println()
 }
 ```
+```text
+         250  1000  4000
+smooth 1.184 1.157 1.197
+jumps  1.080 0.967 1.114
+```
 <!-- R: 1413 -->
 
 For the smooth function, 4,000 iterations were the worst choice; for the one with jumps, 1,000 beat 250. Both results came back with three more seeds.

@@ -442,7 +442,7 @@ console.log(Object.fromEntries(Object.entries(oos).map(([name, v]) => [name, rou
 ```
 
 The pseudo-R² is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller). Folds can also
-be given, as `folds`, a fold number per row, to keep related rows together or to compare models on the same folds.
+be given, as `foldsVec`, a fold number per row, to keep related rows together or to compare models on the same folds.
 
 How does the number of trees m change the out-of-sample error? R's vignette answers with `rmse_by_num_trees` over 12 numbers of trees from 5 to 5,000
 and 200 random splits of the data, which takes about an hour on ten cores. The package has the same function, `bm.rmseByNumTrees`; this page runs it
@@ -1008,10 +1008,40 @@ coverage fell from 0.972 to 0.940 (10 data sets; BART on one of them: 18% worse)
 10 and q = 0.75 made the burn-in matter little (coverage 0.958 and 0.955, and 0.980 and 0.972), but not with n = 1,000 (RMSE 9% and 11% worse). So the
 default burn-in of 250 iterations is not raised: a large R̂ of σ² at the default chain lengths is expected, and what to check is the held-out error
 and the coverage. The code and results are in the repository, `calibration/sigma_drift/`. Why bartMachine does not find the end of the burn-in by
-itself, and what to do instead, is told in [a page of its own](https://kapelner.github.io/bartMachine/articles/burn-in.html).
+itself, and what to do instead, is told on [a page for all languages](https://kapelner.github.io/bartMachine/articles/burn-in.html).
 
 Where 250 iterations are far too few, the start from good trees (`numWarmStart: 5`) helped as much as thousands more or beyond that: on a data set
 with 1,000 predictors, of which three matter, the RMSE fell from 7.1 to 1.3, against 5.3 with 2,000 burn-in iterations.
+
+Whether a longer burn-in helps on your data, cross-validation can tell. We compare 250, 1,000 and 4,000 burn-in iterations on 1,000 records of ten
+predictors, for two responses: the smooth Friedman function, and a function with jumps and little noise. Every value gets the same five folds
+(`foldsVec`), in which the rows take turns. The data are simulated by R and read from a file. The errors are out-of-fold RMSEs:
+
+```js
+const burn = readCsv(`${DATA}/burn_in.csv`), XBurn = without(burn, "smooth", "jumps");
+const burnIn = [250, 1000, 4000];
+const folds = burn.smooth.map((_, i) => i % 5);
+console.log(" ".repeat(6) + burnIn.map((b) => String(b).padStart(6)).join(""));
+for (const name of ["smooth", "jumps"]) {
+  const rmse = [];
+  for (const numBurnIn of burnIn) {
+    const cv = await bm.kFoldCv(XBurn, burn[name], {}, { foldsVec: folds, numBurnIn, numChains: 4, seed: 1 });
+    rmse.push(cv.errors.rmse[0]);
+  }
+  check(1413, { [name]: rmse });
+  console.log(name.padEnd(6) + rmse.map((e) => e.toFixed(3).padStart(6)).join(""));
+}
+```
+
+```
+         250  1000  4000
+smooth 1.184 1.157 1.197
+jumps  1.080 0.967 1.114
+```
+
+For the smooth function, 4,000 iterations were the worst choice; for the one with jumps, 1,000 beat 250. Both results came back with three more seeds.
+The small difference between 250 and 1,000 for the smooth function did not: it changed its sign. So trust a difference only if it comes back with
+another seed.
 
 ## Building in the background
 
@@ -1104,9 +1134,9 @@ build.
 These numbers only inform; nothing stops by itself. The sampling error does not see what is left of the burn-in. A small R̂ does not prove
 convergence, and a large one, which is common for BART, does not mean that the model predicts badly. In our study, rules that ended the burn-in by the
 convergence of the chains hardly ever ended it except where the chains were already good after 250 iterations, and where they did not, the longer
-burn-in made the predictions worse for one function and better for another (the [vignette on the
-burn-in](https://kapelner.github.io/bartMachine/articles/burn-in.html), whose studies were run in R on the same engine, has the details). If you stop
-when R̂ looks good, that is optional stopping: the R̂ of the stopped model is then too optimistic.
+burn-in made the predictions worse for one function and better for another (the [page on the
+burn-in](https://kapelner.github.io/bartMachine/articles/burn-in.html) has these studies). If you stop when R̂ looks good, that is optional stopping:
+the R̂ of the stopped model is then too optimistic.
 
 ### A manual stop
 
