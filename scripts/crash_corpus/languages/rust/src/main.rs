@@ -2,8 +2,10 @@
 //!
 //!     crash-corpus CORPUS_DIR RESULTS_FILE [FIRST_CASE]
 use bartmachine::{
-    bart_machine_load, AnyModel, BcfOptions, CountFamily, CvOptions, Error, ExtendedOptions, Folds, MulticlassMethod, MulticlassOptions, Options,
-    OrdinalLink, Response, ResponseTransform, Results, Table, VarianceEstimate, WrapperModel, WrapperOptions,
+    bart_machine_load, predict_bart_machine_arr, AnyModel, AssumptionChecks, BcfOptions, CalibrationOptions, ConvergenceOptions, CountFamily, CountType, CvOptions, Error,
+    ExtendedOptions, ExtrapolationOptions, Folds, Grid, HomoskedasticityOptions, IndependenceOptions, LogPredictiveDensityOptions, Matrix, Model, MulticlassMethod, MulticlassOptions,
+    NormalityOptions, Options, OrdinalLink, PermutationTest, PosteriorPredictiveOptions, Response, ResponseTransform, Results, Selection, SystematicErrorRegionsOptions, Table,
+    VarianceEstimate, WrapperModel, WrapperOptions,
 };
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -101,8 +103,29 @@ fn table(columns: &[Column]) -> Result<Table<'_>, Error> {
     })
 }
 
-fn fit(case: &Case, x: &[Column], num_threads: usize) -> Result<AnyModel, Error> {
-    let x = table(x)?;
+/// The arguments of a case in the forms of the package
+struct Settings {
+    o: Options,
+    extended: ExtendedOptions,
+    multiclass: MulticlassOptions,
+    wrapper: WrapperOptions,
+    bcf: BcfOptions,
+    cv: CvOptions,
+    y: Vec<f64>,
+    treatment: Vec<f64>,
+    time: Vec<f64>,
+    end_time: Vec<f64>,
+    event: Vec<i32>,
+}
+
+impl Settings {
+    /// R predicts the probability of the first level
+    fn response<'a>(&'a self, case: &'a Case) -> Result<Response<'a>, Error> {
+        if case.labels.is_empty() { Ok(Response::from(&self.y)) } else { Response::target_class(&case.labels, &case.levels[0]) }
+    }
+}
+
+fn settings(case: &Case, num_threads: usize) -> Result<Settings, Error> {
     let mut o = if case.function == "bart_machine_bcf" { Options::for_bcf() } else { Options::new() }.num_threads(num_threads);
     let (mut extended, mut multiclass, mut wrapper, mut bcf, mut cv) =
         (ExtendedOptions::new(), MulticlassOptions::new(), WrapperOptions::new(), BcfOptions::new(), CvOptions::new());
@@ -190,20 +213,24 @@ fn fit(case: &Case, x: &[Column], num_threads: usize) -> Result<AnyModel, Error>
     if let Some(groups) = case.groups.get("interaction_constraints") {
         o = o.interaction_constraints(groups);
     }
-    let response = || if case.labels.is_empty() { Ok(Response::from(&y)) } else { Response::target_class(&case.labels, &case.levels[0]) };
+    Ok(Settings { o, extended, multiclass, wrapper, bcf, cv, y, treatment, time, end_time, event })
+}
+
+fn fit(case: &Case, x: &[Column], num_threads: usize) -> Result<AnyModel, Error> {
+    let (x, s) = (table(x)?, settings(case, num_threads)?);
     Ok(match case.function.as_str() {
-        "bart_machine" => AnyModel::Plain(o.bart_machine(&x, response()?)?),
-        "bart_machine_cv" => AnyModel::Plain(o.bart_machine_cv(&x, response()?, &cv)?.model),
-        "bart_machine_extended" => AnyModel::Extended(o.bart_machine_extended(&x, response()?, &extended)?),
-        "bart_machine_ordinal" => AnyModel::Extended(o.bart_machine_ordinal(&x, &case.labels, &case.levels, &extended)?),
-        "bart_machine_multiclass" => AnyModel::Multiclass(o.bart_machine_multiclass(&x, &case.labels, &multiclass)?),
-        "bart_machine_bcf" => AnyModel::Bcf(o.bart_machine_bcf(&x, &treatment, &y, &bcf)?),
-        "bart_machine_causal" => AnyModel::Wrapper(o.bart_machine_causal(&x, &treatment, &y, &wrapper)?),
-        "bart_machine_survival" => AnyModel::Wrapper(o.bart_machine_survival(&x, &time, &event, &wrapper)?),
-        "bart_machine_competing_risks" => AnyModel::Wrapper(o.bart_machine_competing_risks(&x, &time, &event, &wrapper)?),
-        "bart_machine_recurrent" => AnyModel::Wrapper(o.bart_machine_recurrent(&x, &event_times(case), &end_time, &wrapper)?),
-        "bart_machine_hurdle" => AnyModel::Wrapper(o.bart_machine_hurdle(&x, &y, &wrapper)?),
-        "bart_machine_count" => AnyModel::Wrapper(o.bart_machine_count(&x, &y, &wrapper)?),
+        "bart_machine" => AnyModel::Plain(s.o.bart_machine(&x, s.response(case)?)?),
+        "bart_machine_cv" => AnyModel::Plain(s.o.bart_machine_cv(&x, s.response(case)?, &s.cv)?.model),
+        "bart_machine_extended" => AnyModel::Extended(s.o.bart_machine_extended(&x, s.response(case)?, &s.extended)?),
+        "bart_machine_ordinal" => AnyModel::Extended(s.o.bart_machine_ordinal(&x, &case.labels, &case.levels, &s.extended)?),
+        "bart_machine_multiclass" => AnyModel::Multiclass(s.o.bart_machine_multiclass(&x, &case.labels, &s.multiclass)?),
+        "bart_machine_bcf" => AnyModel::Bcf(s.o.bart_machine_bcf(&x, &s.treatment, &s.y, &s.bcf)?),
+        "bart_machine_causal" => AnyModel::Wrapper(s.o.bart_machine_causal(&x, &s.treatment, &s.y, &s.wrapper)?),
+        "bart_machine_survival" => AnyModel::Wrapper(s.o.bart_machine_survival(&x, &s.time, &s.event, &s.wrapper)?),
+        "bart_machine_competing_risks" => AnyModel::Wrapper(s.o.bart_machine_competing_risks(&x, &s.time, &s.event, &s.wrapper)?),
+        "bart_machine_recurrent" => AnyModel::Wrapper(s.o.bart_machine_recurrent(&x, &event_times(case), &s.end_time, &s.wrapper)?),
+        "bart_machine_hurdle" => AnyModel::Wrapper(s.o.bart_machine_hurdle(&x, &s.y, &s.wrapper)?),
+        "bart_machine_count" => AnyModel::Wrapper(s.o.bart_machine_count(&x, &s.y, &s.wrapper)?),
         other => panic!("the corpus has the function {other}"),
     })
 }
@@ -267,6 +294,118 @@ fn wrapper_predictions(case: &Case, m: &WrapperModel, x: &Table<'_>) -> Result<P
     })
 }
 
+fn floats(values: &[usize]) -> Vec<f64> {
+    values.iter().map(|&v| v as f64).collect()
+}
+
+fn tested(checks: &AssumptionChecks) -> Predictions {
+    vec![("statistic", checks.tests.iter().map(|t| t.statistic).collect()), ("p_value", checks.tests.iter().map(|t| t.p_value).collect())]
+}
+
+fn permuted(t: PermutationTest) -> Predictions {
+    vec![("fit", vec![t.fit]), ("permuted_fits", t.permuted_fits), ("p_value", vec![t.p_value])]
+}
+
+/// The results of an analysis function, a matrix column by column. The model has one thread, as R's: refits of a classification have a chain per thread.
+fn analysis(case: &Case, m: &Model, x: &[Column], name: &str, values: &[String]) -> Result<Predictions, Error> {
+    let (x, s) = (&table(x)?, settings(case, 1)?);
+    let (o, y) = (&s.o, || s.response(case));
+    let counts = |m: Matrix<i32>| m.as_slice().iter().map(|&v| f64::from(v)).collect::<Vec<_>>();
+    let shares = |v: Vec<(String, f64)>| v.into_iter().map(|(_, share)| share).collect::<Vec<_>>();
+    Ok(match name {
+        "get_var_counts_over_chain" => {
+            vec![("splits", counts(m.get_var_counts_over_chain(CountType::Splits)?)), ("trees", counts(m.get_var_counts_over_chain(CountType::Trees)?))]
+        }
+        "get_var_props_over_chain" => {
+            vec![("splits", shares(m.get_var_props_over_chain(CountType::Splits)?)), ("trees", shares(m.get_var_props_over_chain(CountType::Trees)?))]
+        }
+        "get_sigsqs" => vec![("sigsqs", m.get_sigsqs()?)],
+        "bart_machine_convergence_diagnostics" => {
+            let d = m.bart_machine_convergence_diagnostics(Some(x), &ConvergenceOptions::new().num_rows(5))?;
+            picked(d.results().clone(), &["rhat", "ess_bulk", "ess_tail", "geweke_z_max", "max_rhat"])
+        }
+        "check_assumption_homoskedasticity" => {
+            let t = m.check_assumption_homoskedasticity(x, &HomoskedasticityOptions::new().num_permutations(3).num_trees(5).seed(1).plot(false))?;
+            [tested(&t), vec![("residuals", t.residuals)]].concat()
+        }
+        "check_assumption_independence" => {
+            let order: Vec<f64> = (1..=m.num_rows()).rev().map(|i| i as f64).collect();
+            let options = IndependenceOptions::new().order(order).num_permutations(9).bart_permutations(3).num_trees(5).seed(1);
+            tested(&m.check_assumption_independence(&options)?)
+        }
+        "check_assumption_error_normality" => tested(&m.check_assumption_error_normality(&NormalityOptions::new().plot(false))?),
+        "check_calibration" => {
+            let t = m.check_calibration(x, &CalibrationOptions::new().k_folds(2).num_bins(5).seed(1).plot(false))?;
+            let p_hat = t.p_hat.into_vec();
+            vec![("statistic", t.table.statistic), ("p_value", t.table.p_value), ("folds", floats(&t.folds)), ("pit", t.pit), ("p_hat", p_hat)]
+        }
+        "log_predictive_density" => {
+            let t = m.log_predictive_density(x, &LogPredictiveDensityOptions::new().k_folds(2).seed(1))?;
+            vec![("log_density", t.table.log_density), ("se", t.table.se), ("mean", t.table.mean), ("pointwise", t.pointwise)]
+        }
+        "check_posterior_predictive" => {
+            let options = PosteriorPredictiveOptions::new().statistics(["mean", "variance", "min", "max"]).num_draws(20).seed(1).plot(false);
+            let check = m.check_posterior_predictive(x, &options)?;
+            let (t, replicated) = (check.table, check.replicated.into_vec());
+            vec![("observed", t.observed), ("mean", t.mean), ("lower", t.lower), ("upper", t.upper), ("p_value", t.p_value), ("replicated", replicated)]
+        }
+        "check_systematic_error_regions" => {
+            let check = m.check_systematic_error_regions(x, &SystematicErrorRegionsOptions::new().num_sign_flips(9).k_folds(2).seed(1).plot(false))?;
+            let (t, errors) = (check.table, check.errors);
+            vec![
+                ("n", floats(&t.n)), ("mean_error", t.mean_error), ("lower", t.lower), ("upper", t.upper), ("statistic", t.statistic), ("p_value", t.p_value),
+                ("share_of_mse", t.share_of_mse), ("errors", errors),
+            ]
+        }
+        "check_extrapolation" => {
+            let t = m.check_extrapolation(x, &table(&case.odd)?, &ExtrapolationOptions::new().plot(false))?;
+            let flagged = t.table.flagged.iter().map(|f| f.map_or(f64::NAN, f64::from)).collect();
+            vec![("dissimilarity", t.table.dissimilarity), ("flagged", flagged), ("threshold", vec![t.threshold])]
+        }
+        "cov_importance_test" => permuted(o.cov_importance_test(x, y()?, &[&values[0]], 3, None)?),
+        "linearity_test" => permuted(o.linearity_test(x, &s.y, 3, None)?),
+        "k_fold_cv" => {
+            let r = o.k_fold_cv(x, y()?, &Grid::new(), &Folds::KFolds(2))?;
+            let mut p = vec![("predictions", r.predictions.into_vec()), ("folds", r.folds.iter().map(|&f| f64::from(f)).collect())];
+            p.extend(r.regression_errors.iter().flat_map(|e| [("rmse", vec![e.rmse]), ("L1_err", vec![e.l1])]));
+            p.extend(r.classification_errors.iter().flat_map(|e| [("brier_score", vec![e.brier_score]), ("log_loss", vec![e.log_loss])]));
+            p
+        }
+        "investigate_var_importance" => vec![("mean", o.investigate_var_importance(x, y()?, 2, 5, CountType::Splits)?.mean())],
+        "interaction_investigator" => vec![("mean", o.interaction_investigator(x, y()?, 2, 5)?.mean.into_vec())],
+        "var_selection_by_permute" => {
+            let selection = Selection { num_replicates: 2, num_permutations: 3, num_trees: 5, ..Selection::default() };
+            vec![("inclusion", o.var_selection_by_permute(x, y()?, selection)?.inclusion)]
+        }
+        "rmse_by_num_trees" => vec![("rmses", o.rmse_by_num_trees(x, y()?, &[2, 5], 1, Some(0.3))?.rmse.into_vec())],
+        "pd_plot" => vec![("averages", m.pd_plot(x, &values[0], &parsed::<f64>(&values[1..]), 0.95, false)?.averages.into_vec())],
+        "get_projection_weights" => vec![("weights", m.get_projection_weights(x, None, Some(&table(&case.training)?))?.into_vec())],
+        "tidy.bartMachine" => {
+            let t = m.tidy(CountType::Splits)?;
+            vec![("inclusion_proportion", t.iter().map(|f| f.inclusion_proportion).collect()), ("count", t.iter().map(|f| f.count as f64).collect())]
+        }
+        "glance.bartMachine" => {
+            let g = m.glance()?;
+            let known = |v: Option<f64>| vec![v.unwrap_or(f64::NAN)];
+            let mut p = vec![
+                ("nobs", known(g.nobs.map(|n| n as f64))), ("num_predictors", floats(&[g.num_predictors])), ("num_trees", floats(&[g.num_trees])),
+                ("num_samples", floats(&[g.num_samples])), ("num_chains", floats(&[g.num_chains])), ("rhat", known(g.rhat)),
+            ];
+            if m.is_classification() {
+                p.push(("misclassification_error", known(g.misclassification_error)));
+            } else {
+                p.extend([("sigma", known(g.sigma)), ("rmse", known(g.rmse)), ("r.squared", known(g.r_squared))]);
+            }
+            p
+        }
+        "bartMachineArr" => {
+            let models = o.bart_machine_arr(x, y()?, 2)?;
+            vec![("mean", predict_bart_machine_arr(&models.iter().collect::<Vec<_>>(), &table(&case.training)?)?)]
+        }
+        other => panic!("the runner does not know the analysis {other}"),
+    })
+}
+
 fn summary(model: &AnyModel) -> Result<String, Error> {
     match model {
         AnyModel::Plain(m) => m.summary(),
@@ -312,7 +451,11 @@ impl Out {
     }
 
     fn predictions(&mut self, what: &str, case: &Case, model: &AnyModel, x: &[Column]) {
-        for (name, values) in self.attempt(what, || predictions(case, model, x)).unwrap_or_default() {
+        self.results(what, || predictions(case, model, x));
+    }
+
+    fn results(&mut self, what: &str, results: impl FnOnce() -> Result<Predictions, Error>) {
+        for (name, values) in self.attempt(what, results).unwrap_or_default().into_iter().filter(|(_, values)| !values.is_empty()) {
             let numbers: Vec<String> = values.iter().map(|v| format!("{v:?}").replace("inf", "Inf")).collect(); // the shortest form, and NaN
             self.say(&[&[what, name][..], &numbers.iter().map(String::as_str).collect::<Vec<_>>()].concat());
         }
@@ -326,10 +469,11 @@ fn main() {
     let mut out = Out(OpenOptions::new().append(true).create(true).open(results).unwrap());
     let file = std::env::temp_dir().join(format!("crash-corpus-{}.bart", std::process::id()));
     let file = file.to_str().unwrap();
+    let analyses = read(&format!("{corpus}/analyses.txt"));
     for case in read_cases(&format!("{corpus}/cases.txt")).iter().filter(|c| c.id >= first) {
         out.say(&["case", &case.id.to_string(), &case.data_set, &case.model]);
         let x = read_columns(&read(&format!("{corpus}/data/{}.txt", case.data_set)), &mut 1);
-        if let Some(model) = out.attempt("fit", || fit(case, &x, 2)) {
+        if let Some(mut model) = out.attempt("fit", || fit(case, &x, 2)) {
             out.say(&["fit", "ok"]);
             out.predictions("training", case, &model, &case.training);
             out.predictions("odd", case, &model, &case.odd);
@@ -342,6 +486,12 @@ fn main() {
                 }
                 if let Some(hash) = out.attempt("threads", || save(&fit(case, &x, 1)?, file)) {
                     out.say(&["threads", "sha256", &hash]);
+                }
+            }
+            if let AnyModel::Plain(m) = &mut model {
+                m.set_num_threads(1);
+                for f in analyses.iter().filter(|f| f[0] == case.id.to_string()) {
+                    out.results(&format!("fn:{}", f[1]), || analysis(case, m, &x, &f[1], &f[2..]));
                 }
             }
             if x.len() > 1 && out.attempt("lacking", || predictions(case, &model, &case.training[1..])).is_some() {

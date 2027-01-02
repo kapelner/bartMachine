@@ -138,7 +138,26 @@ func table(columns []column) *bart.Table {
 	return t
 }
 
-func fit(c *testCase, columns []column, numThreads int) (bart.AnyModel, error) {
+// settings are the arguments of a case in the forms of the package.
+type settings struct {
+	o                           *bart.Options
+	e                           *bart.ExtendedOptions
+	m                           *bart.MulticlassOptions
+	w                           *bart.WrapperOptions
+	b                           *bart.BCFOptions
+	cv                          *bart.CVOptions
+	y, treatment, time, endTime []float64
+	event                       []int32
+}
+
+func (s settings) response(c *testCase) bart.Response {
+	if c.labels != nil {
+		return bart.ClassesOf(c.labels, c.levels[0]) // R predicts the probability of the first level
+	}
+	return bart.Values(s.y)
+}
+
+func settingsOf(c *testCase, numThreads int) settings {
 	o := bart.DefaultOptions()
 	if c.function == "bart_machine_bcf" {
 		o = bart.DefaultBCFModelOptions()
@@ -282,39 +301,41 @@ func fit(c *testCase, columns []column, numThreads int) (bart.AnyModel, error) {
 			panic(fmt.Sprintf("the runner does not know the argument %s = %q", name, v))
 		}
 	}
-	x, response := table(columns), bart.Values(y)
-	if c.labels != nil {
-		response = bart.ClassesOf(c.labels, c.levels[0])
-	}
+	return settings{o, e, m, w, b, cv, y, treatment, time, endTime, event}
+}
+
+func fit(c *testCase, columns []column, numThreads int) (bart.AnyModel, error) {
+	s := settingsOf(c, numThreads)
+	x, response, o := table(columns), s.response(c), s.o
 	switch c.function {
 	case "bart_machine":
 		return bart.BartMachine(ctx, x, response, o)
 	case "bart_machine_cv":
-		fit, err := bart.BartMachineCV(ctx, x, response, o, cv)
+		fit, err := bart.BartMachineCV(ctx, x, response, o, s.cv)
 		if err != nil {
 			return nil, err
 		}
 		return fit.Model, nil
 	case "bart_machine_extended":
-		return bart.BartMachineExtended(ctx, x, response, o, e)
+		return bart.BartMachineExtended(ctx, x, response, o, s.e)
 	case "bart_machine_ordinal":
-		return bart.BartMachineOrdinal(ctx, x, c.labels, c.levels, o, e)
+		return bart.BartMachineOrdinal(ctx, x, c.labels, c.levels, o, s.e)
 	case "bart_machine_multiclass":
-		return bart.BartMachineMulticlass(ctx, x, c.labels, o, m)
+		return bart.BartMachineMulticlass(ctx, x, c.labels, o, s.m)
 	case "bart_machine_bcf":
-		return bart.BartMachineBcf(ctx, x, treatment, y, o, b)
+		return bart.BartMachineBcf(ctx, x, s.treatment, s.y, o, s.b)
 	case "bart_machine_causal":
-		return bart.BartMachineCausal(ctx, x, treatment, y, o, w)
+		return bart.BartMachineCausal(ctx, x, s.treatment, s.y, o, s.w)
 	case "bart_machine_survival":
-		return bart.BartMachineSurvival(ctx, x, time, event, o, w)
+		return bart.BartMachineSurvival(ctx, x, s.time, s.event, o, s.w)
 	case "bart_machine_competing_risks":
-		return bart.BartMachineCompetingRisks(ctx, x, time, event, o, w)
+		return bart.BartMachineCompetingRisks(ctx, x, s.time, s.event, o, s.w)
 	case "bart_machine_recurrent":
-		return bart.BartMachineRecurrent(ctx, x, c.eventTimes, endTime, o, w)
+		return bart.BartMachineRecurrent(ctx, x, c.eventTimes, s.endTime, o, s.w)
 	case "bart_machine_hurdle":
-		return bart.BartMachineHurdle(ctx, x, y, o, w)
+		return bart.BartMachineHurdle(ctx, x, s.y, o, s.w)
 	case "bart_machine_count":
-		return bart.BartMachineCount(ctx, x, y, o, w)
+		return bart.BartMachineCount(ctx, x, s.y, o, s.w)
 	}
 	return must[bart.AnyModel](nil, fmt.Errorf("the corpus has the function %s", c.function)), nil
 }
@@ -419,6 +440,227 @@ func predictions(c *testCase, model bart.AnyModel, columns []column) ([]predicti
 	return picked(r, err, "mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero")
 }
 
+func floats[T int | int32](values []T) []float64 {
+	converted := make([]float64, len(values))
+	for i, v := range values {
+		converted[i] = float64(v)
+	}
+	return converted
+}
+
+func tested(checks *bart.AssumptionChecks) []prediction {
+	statistic, p := prediction{name: "statistic"}, prediction{name: "p_value"}
+	for _, t := range checks.Tests {
+		statistic.values, p.values = append(statistic.values, t.Statistic), append(p.values, t.PValue)
+	}
+	return []prediction{statistic, p}
+}
+
+func permuted(t *bart.PermutationTest, err error) ([]prediction, error) {
+	if err != nil {
+		return nil, err
+	}
+	return []prediction{{"fit", []float64{t.Fit}}, {"permuted_fits", t.PermutedFits}, {"p_value", []float64{t.PValue}}}, nil
+}
+
+// analysis returns the results of an analysis function, a matrix column by column, on one thread as R's: refits of a classification have a chain per thread.
+func analysis(c *testCase, m *bart.Model, columns []column, name string, values []string) ([]prediction, error) {
+	m.SetNumThreads(1)
+	s, x, one := settingsOf(c, 1), table(columns), bart.Seed(1)
+	y, o := s.response(c), s.o
+	switch name {
+	case "get_var_counts_over_chain":
+		splits, err := m.GetVarCountsOverChain(bart.CountSplits)
+		if err != nil {
+			return nil, err
+		}
+		trees, err := m.GetVarCountsOverChain(bart.CountTrees)
+		if err != nil {
+			return nil, err
+		}
+		return []prediction{{"splits", floats(splits.Data)}, {"trees", floats(trees.Data)}}, nil
+	case "get_var_props_over_chain":
+		splits, err := m.GetVarPropsOverChain(bart.CountSplits)
+		if err != nil {
+			return nil, err
+		}
+		trees, err := m.GetVarPropsOverChain(bart.CountTrees)
+		return []prediction{{"splits", splits}, {"trees", trees}}, err
+	case "get_sigsqs":
+		sigsqs, err := m.GetSigsqs()
+		return []prediction{{"sigsqs", sigsqs}}, err
+	case "bart_machine_convergence_diagnostics":
+		options := bart.DefaultConvergenceOptions()
+		options.NumRows = 5
+		d, err := m.BartMachineConvergenceDiagnostics(ctx, x, options)
+		if err != nil {
+			return nil, err
+		}
+		return picked(d.Results, nil, "rhat", "ess_bulk", "ess_tail", "geweke_z_max", "max_rhat")
+	case "check_assumption_homoskedasticity":
+		options := bart.DefaultHomoskedasticityOptions()
+		options.NumPermutations, options.NumTrees, options.Seed, options.Plot = 3, 5, one, false
+		t, err := m.CheckAssumptionHomoskedasticity(ctx, x, options)
+		if err != nil {
+			return nil, err
+		}
+		return append(tested(t), prediction{"residuals", t.Residuals}), nil
+	case "check_assumption_independence":
+		options := bart.DefaultIndependenceOptions()
+		options.NumPermutations, options.BARTPermutations, options.NumTrees, options.Seed = 9, 3, 5, one
+		for i := m.NumRows(); i > 0; i-- {
+			options.Order = append(options.Order, float64(i))
+		}
+		t, err := m.CheckAssumptionIndependence(ctx, options)
+		if err != nil {
+			return nil, err
+		}
+		return tested(t), nil
+	case "check_assumption_error_normality":
+		t, err := m.CheckAssumptionErrorNormality(&bart.NormalityOptions{})
+		if err != nil {
+			return nil, err
+		}
+		return tested(t), nil
+	case "check_calibration":
+		options := bart.DefaultCalibrationOptions()
+		options.KFolds, options.NumBins, options.Seed, options.Plot = 2, 5, one, false
+		t, err := m.CheckCalibration(ctx, x, options)
+		if err != nil {
+			return nil, err
+		}
+		p := []prediction{{"statistic", t.Table.Statistic}, {"p_value", t.Table.PValue}, {"folds", floats(t.Folds)}}
+		if t.PHat != nil {
+			return append(p, prediction{"p_hat", t.PHat.Data}), nil
+		}
+		return append(p, prediction{"pit", t.Pit}), nil
+	case "log_predictive_density":
+		options := bart.DefaultLogPredictiveDensityOptions()
+		options.KFolds, options.Seed = 2, one
+		t, err := m.LogPredictiveDensity(ctx, x, options)
+		if err != nil {
+			return nil, err
+		}
+		return []prediction{{"log_density", t.Table.LogDensity}, {"se", t.Table.SE}, {"mean", t.Table.Mean}, {"pointwise", t.Pointwise}}, nil
+	case "check_posterior_predictive":
+		options := bart.DefaultPosteriorPredictiveOptions()
+		options.Statistics = []bart.Statistic{{Statistic: "mean"}, {Statistic: "variance"}, {Statistic: "min"}, {Statistic: "max"}}
+		options.NumDraws, options.Seed, options.Plot = 20, one, false
+		t, err := m.CheckPosteriorPredictive(ctx, x, options)
+		if err != nil {
+			return nil, err
+		}
+		return []prediction{{"observed", t.Table.Observed}, {"mean", t.Table.Mean}, {"lower", t.Table.Lower}, {"upper", t.Table.Upper}, {"p_value", t.Table.PValue},
+			{"replicated", t.Replicated.Data}}, nil
+	case "check_systematic_error_regions":
+		options := bart.DefaultSystematicErrorRegionsOptions()
+		options.NumSignFlips, options.KFolds, options.Seed, options.Plot = 9, 2, one, false
+		t, err := m.CheckSystematicErrorRegions(ctx, x, options)
+		if err != nil {
+			return nil, err
+		}
+		return []prediction{{"n", floats(t.Table.N)}, {"mean_error", t.Table.MeanError}, {"lower", t.Table.Lower}, {"upper", t.Table.Upper}, {"statistic", t.Table.Statistic},
+			{"p_value", t.Table.PValue}, {"share_of_mse", t.Table.ShareOfMSE}, {"errors", t.Errors}}, nil
+	case "check_extrapolation":
+		t, err := m.CheckExtrapolation(ctx, x, table(c.odd), &bart.ExtrapolationOptions{})
+		if err != nil {
+			return nil, err
+		}
+		flagged := make([]float64, len(t.Table.Flagged))
+		for i, f := range t.Table.Flagged {
+			if f == nil {
+				flagged[i] = math.NaN()
+			} else if *f {
+				flagged[i] = 1
+			}
+		}
+		return []prediction{{"dissimilarity", t.Table.Dissimilarity}, {"flagged", flagged}, {"threshold", []float64{t.Threshold}}}, nil
+	case "cov_importance_test":
+		return permuted(bart.CovImportanceTest(ctx, x, y, o, values[:1], 3, 0))
+	case "linearity_test":
+		return permuted(bart.LinearityTest(ctx, x, s.y, o, 3, 0))
+	case "k_fold_cv":
+		r, err := bart.KFoldCv(ctx, x, y, o, nil, bart.Folds{KFolds: 2})
+		if err != nil {
+			return nil, err
+		}
+		p := []prediction{{"predictions", r.Data}, {"folds", floats(r.Folds)}}
+		for _, e := range r.RegressionErrors {
+			p = append(p, prediction{"rmse", []float64{e.RMSE}}, prediction{"L1_err", []float64{e.L1}})
+		}
+		for _, e := range r.ClassificationErrors {
+			p = append(p, prediction{"brier_score", []float64{e.BrierScore}}, prediction{"log_loss", []float64{e.LogLoss}})
+		}
+		return p, nil
+	case "investigate_var_importance":
+		r, err := bart.InvestigateVarImportance(ctx, x, y, o, 2, 5, bart.CountSplits)
+		if err != nil {
+			return nil, err
+		}
+		mean, _ := r.MeanSD()
+		return []prediction{{"mean", mean}}, nil
+	case "interaction_investigator":
+		r, err := bart.InteractionInvestigator(ctx, x, y, o, 2, 5)
+		if err != nil {
+			return nil, err
+		}
+		return []prediction{{"mean", r.Mean.Data}}, nil
+	case "var_selection_by_permute":
+		r, err := bart.VarSelectionByPermute(ctx, x, y, o, bart.Selection{NumReplicates: 2, NumPermutations: 3, NumTrees: 5, Alpha: 0.05})
+		if err != nil {
+			return nil, err
+		}
+		return []prediction{{"inclusion", r.Inclusion}}, nil
+	case "rmse_by_num_trees":
+		r, err := bart.RmseByNumTrees(ctx, x, y, o, []int{2, 5}, 1, 0.3)
+		if err != nil {
+			return nil, err
+		}
+		return []prediction{{"rmses", r.RMSE.Data}}, nil
+	case "pd_plot":
+		r, err := m.PdPlot(ctx, x, values[0], each(values[1:], float), 0.95, false)
+		if err != nil {
+			return nil, err
+		}
+		return []prediction{{"averages", r.Averages.Data}}, nil
+	case "get_projection_weights":
+		r, err := m.GetProjectionWeights(ctx, x, nil, table(c.training))
+		if err != nil {
+			return nil, err
+		}
+		return []prediction{{"weights", r.Data}}, nil
+	case "tidy.bartMachine":
+		rows, err := m.Tidy(bart.CountSplits)
+		share, count := prediction{name: "inclusion_proportion"}, prediction{name: "count"}
+		for _, f := range rows {
+			share.values, count.values = append(share.values, f.InclusionProportion), append(count.values, float64(f.Count))
+		}
+		return []prediction{share, count}, err
+	case "glance.bartMachine":
+		g, err := m.Glance()
+		if err != nil {
+			return nil, err
+		}
+		p := []prediction{{"nobs", floats([]int{g.NObs})}, {"num_predictors", floats([]int{g.NumPredictors})}, {"num_trees", floats([]int{g.NumTrees})},
+			{"num_samples", floats([]int{g.NumSamples})}, {"num_chains", floats([]int{g.NumChains})}, {"rhat", []float64{g.Rhat}}}
+		if m.IsClassification() {
+			return append(p, prediction{"misclassification_error", []float64{g.MisclassificationError}}), nil
+		}
+		return append(p, prediction{"sigma", []float64{g.Sigma}}, prediction{"rmse", []float64{g.RMSE}}, prediction{"r.squared", []float64{g.RSquared}}), nil
+	case "bartMachineArr":
+		models, err := bart.BartMachineArr(ctx, x, y, o, 2)
+		if err != nil {
+			return nil, err
+		}
+		mean, err := bart.PredictBartMachineArr(ctx, models, table(c.training))
+		for _, model := range models {
+			model.Close()
+		}
+		return []prediction{{"mean", mean}}, err
+	}
+	panic("the runner does not know the analysis " + name)
+}
+
 func summary(model bart.AnyModel) (string, error) {
 	switch m := model.(type) {
 	case *bart.Model:
@@ -463,7 +705,11 @@ func attempt[T any](what string, action func() (T, error)) (result T, ok bool) {
 }
 
 func writePredictions(what string, c *testCase, model bart.AnyModel, x []column) {
-	p, _ := attempt(what, func() ([]prediction, error) { return predictions(c, model, x) })
+	write(what, func() ([]prediction, error) { return predictions(c, model, x) })
+}
+
+func write(what string, results func() ([]prediction, error)) {
+	p, _ := attempt(what, results)
 	for _, r := range p {
 		fields := []string{what, r.name}
 		for _, v := range r.values {
@@ -482,6 +728,12 @@ func main() {
 	folder := must(os.MkdirTemp("", "crash-corpus-"))
 	defer os.RemoveAll(folder)
 	file := filepath.Join(folder, "m.bart")
+	analyses := map[int][][]string{}
+	for _, f := range read(filepath.Join(corpus, "analyses.txt")) {
+		if f[0] != "" {
+			analyses[integer(f[0])] = append(analyses[integer(f[0])], f[1:])
+		}
+	}
 	cases := readCases(filepath.Join(corpus, "cases.txt"))
 	for _, c := range slices.DeleteFunc(cases, func(c *testCase) bool { return c.id < first }) {
 		say("case", strconv.Itoa(c.id), c.dataSet, c.model)
@@ -509,6 +761,9 @@ func main() {
 				if ok {
 					say("threads", "sha256", hash)
 				}
+			}
+			for _, f := range analyses[c.id] {
+				write("fn:"+f[0], func() ([]prediction, error) { return analysis(c, model.(*bart.Model), x, f[0], f[1:]) })
 			}
 			if len(x) > 1 {
 				if _, ok := attempt("lacking", func() ([]prediction, error) { return predictions(c, model, c.training[1:]) }); ok {
