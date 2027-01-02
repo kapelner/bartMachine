@@ -3576,7 +3576,7 @@ Results ordinal_select_variables_cv(const Table& data, const std::int32_t* level
 
 Results ExtendedModel::partial_dependence(const Table& data, int feature, const std::vector<double>& values, int num_threads) const {
   const Data& d = *data_;
-  require(d.ordinal, "this partial dependence is of an ordinal model");
+  require(d.ordinal, "the partial dependence plot is for ordinal models here: R has none for the others with additions to the sampler");
   const std::vector<std::string>& names = d.trees.features();
   const int p = static_cast<int>(names.size());
   require(feature >= 0 && feature < p + d.fit.num_linear && !values.empty(), "there is no such feature, or no value");

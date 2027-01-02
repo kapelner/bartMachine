@@ -90,9 +90,6 @@ void set_options(bart::FitOptions& o, const val& given) {
       set(name, to, given[name]);
     }
   });
-  if (o.factor_orders < 0) {
-    throw std::invalid_argument("factor_orders must not be negative");
-  }
   if (has("mh_prob_steps")) {
     o.step_weights = numbers_of<double>(given["mh_prob_steps"]);
   }

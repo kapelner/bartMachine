@@ -89,9 +89,6 @@ void set_options(bart::FitOptions& o, const py::dict& given) {
   set("keep_leaf_y_avg", o.keep_leaf_y_avg);
   set("cov_prior_vec", o.column_weights);
   set("interaction_constraints", o.interaction_constraints);
-  if (o.factor_orders < 0) {
-    throw std::invalid_argument("factor_orders must not be negative");
-  }
   if (given.contains("s_sq_y")) {
     std::string value;
     set("s_sq_y", value);

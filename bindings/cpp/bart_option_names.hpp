@@ -28,6 +28,9 @@ void for_each_simple_option(bart::FitOptions& o, F&& f) {
   f("factor_orders", o.factor_orders);
   f("use_missing_data", o.use_missing_data);
   f("missing_indicators", o.missing_indicators);
+  if (o.factor_orders < 0) {  // as the C interface checks it
+    throw std::invalid_argument("factor_orders must not be negative");
+  }
 }
 
 // response_transform as R names its values

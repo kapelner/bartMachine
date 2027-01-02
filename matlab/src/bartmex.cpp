@@ -206,9 +206,6 @@ Call call_of(const mxArray* given, const bart::FitOptions& base = bart::FitOptio
       set(name, to, v);
     }
   });
-  if (o.factor_orders < 0) {
-    throw std::invalid_argument("factor_orders must not be negative");
-  }
   if (const mxArray* v = field(given, "mh_prob_steps")) {
     o.step_weights = numbers_of(v);
   }

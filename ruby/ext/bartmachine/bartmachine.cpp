@@ -134,9 +134,6 @@ void set_options(VALUE given, bart::FitOptions& o) {
       set(to, v);
     }
   });
-  if (o.factor_orders < 0) {
-    throw std::invalid_argument("factor_orders must not be negative");
-  }
   VALUE v = look_up(given, "mh_prob_steps");
   if (!NIL_P(v)) {
     o.step_weights = unpacked<double>(v);

@@ -117,9 +117,6 @@ void set_options(bart::FitOptions& o, const Napi::Value& v) {
       set(name, to, given.Get(name));
     }
   });
-  if (o.factor_orders < 0) {
-    throw std::invalid_argument("factor_orders must not be negative");
-  }
   if (given.Has("mh_prob_steps")) {
     o.step_weights = numbers_of<double>(given.Get("mh_prob_steps"));
   }
