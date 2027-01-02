@@ -6,7 +6,6 @@
     "BayesTree": "0.3-1.5",
     "R.rsp": "0.46.0",
     "Rcpp": "1.1.2",
-    "RcppEigen": "0.5.0.1-1",
     "RcppZiggurat": "0.1.8",
     "SoftBart": "1.0.3",
     "bartCause": "1.0-10",

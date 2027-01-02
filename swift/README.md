@@ -231,7 +231,7 @@ R prints them, from 1.
 
 ## License and citation
 
-MIT, as bartMachine. The engine contains code of Eigen (MPL 2.0) and Boost (BSL 1.0); see `THIRD_PARTY`.
+MIT, as bartMachine. The engine contains code of Boost (BSL 1.0); see `THIRD_PARTY`.
 
 Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical Software*,
 70(4), 1-40. [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04)

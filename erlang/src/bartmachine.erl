@@ -1507,6 +1507,9 @@ sequential method reports its progress only at the end.
 With the option `levels`, the values of an ordinal `Y` from the lowest to the highest, the fits are in-sample ranked probability scores, so the smaller the better, and `covariates` can also name linear covariates
 and the column of the random intercepts. The options `ordinal_link`, `linear_covariates` and
 `random_intercepts` are those of `bart_machine_ordinal/4`.
+
+This is the test for whether a column matters given the others; a factor is permuted as a whole. The p-value does not say how much
+it matters: for that, compare the error out of sample (`k_fold_cv`) with and without the column.
 """.
 -spec cov_importance_test(table(), response(), options()) -> result(#{fit := float(), permuted_fits := [float()], p_value := float()}).
 cov_importance_test(X, Y, #{levels := Levels} = Opts) -> ordinal_permutation_test(X, Y, Levels, Opts);
@@ -1634,6 +1637,11 @@ is an error.
 Of a model of `bart_machine_extended/3` or `bart_machine_ordinal/4`, f(x) is that of the whole model, with the linear part and the random intercepts (whose columns
 `Training` needs), unlike that of `extended_trees/1`: the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y), for which
 `log_response` is 1.
+
+R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically 1.3 to 1.8 in regressions
+on real data and 1.15 in binary classification. No value separates good fits from bad ones. Worry if the predictions, or their
+error out of sample, change from seed to seed; then use more chains or draws. The sigsq of a heteroskedastic model is a constant,
+so it has no R-hat (not a number); look at that of f(x).
 """.
 -spec bart_machine_convergence_diagnostics(model() | multiclass() | extended(), table() | undefined, options()) -> result(#{results := results(), text := binary()}).
 bart_machine_convergence_diagnostics(Model, Training, Opts) ->
@@ -1803,6 +1811,10 @@ Returns a map with `features`, their `inclusion`, the names chosen by the rules 
 
 With the option `levels`, the values of an ordinal `Y` from the lowest to the highest, the models are ordinal, with a chain per thread as in R; the selection is among the features of the trees. The options `ordinal_link`, `linear_covariates` and
 `random_intercepts` are those of `bart_machine_ordinal/4`.
+
+Not selected does not mean unimportant. The proportions sum to 1, so a few strong features, which take most of the splits, push
+the others below their own proportions under permuted responses, however much they matter; and every level of a factor is judged
+by itself. To ask whether a column matters, use `cov_importance_test`.
 """.
 -spec var_selection_by_permute(table(), response(), options()) -> result(map()).
 var_selection_by_permute(X, Y, #{levels := Levels} = Opts) -> ordinal_selection(X, Y, Levels, Opts);
@@ -1887,6 +1899,9 @@ trees (here 20 by default, as in R), as R's `investigate_var_importance()`. Retu
 
 With the option `levels`, the values of an ordinal `Y` from the lowest to the highest, the models are ordinal; linear covariates and random intercepts are no features. The options `ordinal_link`, `linear_covariates` and
 `random_intercepts` are those of `bart_machine_ordinal/4`.
+
+The proportions say how the trees use the features, not whether a feature matters: a factor has a proportion per level (add them
+up for the column), and strong features take splits from the others. To ask whether a column matters, use `cov_importance_test`.
 """.
 -spec investigate_var_importance(table(), response(), options()) -> result(map()).
 investigate_var_importance(X, Y, #{levels := Levels} = Given) -> ordinal_importance(X, Y, Levels, Given);
@@ -3104,6 +3119,9 @@ bart_machine_get_sd_posterior(Model, NewData) -> bart_machine_get_sd_posterior(M
 -doc """
 R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise, for every row of `NewData` the list of its draws, whose mean is
 R's `sd_hat`. Only for a model of `bart_machine_extended/3` with `heteroskedastic => true`. Options: `stop`, `verbose`.
+
+This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the responses, so it
+can be far above their variance.
 """.
 -spec bart_machine_get_sd_posterior(extended(), table(), options()) -> result([[float()]]).
 bart_machine_get_sd_posterior(Model, NewData, Opts) ->
@@ -3449,6 +3467,10 @@ again, and its tables as maps of columns by R's names, which are themselves tabl
 - of others `pit`, the probability integral transform of every response, uniform for a calibrated model, `histogram` (`from`, `to`, `density`, `lower`, `upper`) and `coverage`
   (`level`, `coverage`, `lower`, `upper`), the share of the responses in the prediction intervals of the levels 0.01 to 0.99;
 - `folds`, the fold of every training row, from 1, unless there are new data; and `figure`, R's plot, for `figure_png/2`, unless `plot` is `false`.
+
+A check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow
+for large ones can pass it. If the noise may grow with the prediction, also compute the coverage on held-out records by the size
+of the prediction (by quarters of the predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
 """.
 -spec check_calibration(model() | multiclass() | extended() | wrapper(), table() | undefined, options()) -> result(map()).
 check_calibration(Model, Training, Opts) ->

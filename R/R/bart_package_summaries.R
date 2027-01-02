@@ -13,6 +13,12 @@
 #' If the model is for regression, it prints the estimate of \eqn{\sigma^2} before the model was constructed as well as after so
 #' the user can inspect how much variance was explained.
 #'
+#' For a model with \code{heteroskedastic = TRUE}, the ``avg sigsq estimate after burn-in'' (\code{sigsq_mean}) is not an estimate of the noise but a
+#' constant, the squared range of the training responses, so it can be hundreds of times the line above it (the estimate beforehand, which is a variance)
+#' without anything being wrong. \code{\link{bart_machine_get_sd_posterior}} gives the standard deviation of the noise at each row. The Shapiro-Wilk test
+#' asks whether all residuals together look like draws from one normal distribution; if their variance differs from row to row they do not, even if each
+#' is normal, so for such a model a \eqn{p}-value of 0 is no sign of a fault.
+#'
 #' It also prints the largest rank-normalised split \eqn{\hat{R}}{R-hat} over the MCMC chains of \eqn{f(x)} at 50 evenly spaced training rows
 #' (regression and classification), those that \code{\link{bart_machine_convergence_diagnostics}} checks by default, with a note if it is above 1.01.
 #' That is common for BART at the default chain lengths and no reason by itself for a longer burn-in, which can predict better or worse (see there). Up to version

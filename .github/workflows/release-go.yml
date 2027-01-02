@@ -65,11 +65,11 @@ jobs:
           grep -qF "$v" go/CHANGELOG.md || { echo "::error::go/CHANGELOG.md does not mention $v"; exit 1; }
           echo "V=$v" >> "$GITHUB_ENV"
           echo "MODULE=$module" >> "$GITHUB_ENV"
-      # go/vendor_engine.py runs bindings/vendor.py, which copies the headers of Eigen, Boost and xoshiro.h from these R packages
+      # go/vendor_engine.py runs bindings/vendor.py, which copies the headers of Boost and xoshiro.h from these R packages
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
-      - run: install.packages(c("RcppEigen", "BH", "dqrng"))
+      - run: install.packages(c("BH", "dqrng"))
         shell: Rscript {0}
       - uses: actions/setup-go@v6
         with:

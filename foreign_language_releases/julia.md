@@ -87,7 +87,7 @@ automatic name check).
 Nothing is built: there is no artifact to upload. `ready_releases.sh --check julia` runs `julia --project=julia -e 'using Pkg; Pkg.test()'` with
 its own depot (`temp_install/.cache/julia`), holding a compute slot. While `julia/Project.toml` has the `[sources]` section, `bartmachine_jll` is
 the stand-in in `julia/dev/bartmachine_jll`, which has no binaries and points to the library `julia/dev/build.jl` compiles (it copies the engine
-with `bindings/vendor.py` and builds it with CMake; it needs python3 with R's RcppEigen, BH and dqrng or `BART_INCLUDE_DIRS`, CMake and a C++17
+with `bindings/vendor.py` and builds it with CMake; it needs python3 with R's BH and dqrng or `BART_INCLUDE_DIRS`, CMake and a C++17
 compiler).
 
 ### The binaries: Yggdrasil

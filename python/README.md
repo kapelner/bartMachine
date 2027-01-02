@@ -74,7 +74,11 @@ pip install ./python
 | `bart_machine_extended`, `bart_machine_ordinal`, `ExtendedModel` | a linear part, random intercepts, censored and ordinal responses, noise that varies (below; `bart_machine` makes them too) |
 | `bart_machine_bcf`, `BcfModel` | Bayesian causal forests, R's `bart_machine_bcf()` (below) |
 
-The options of a model have the engine's defaults (`bartmachine.default_options()`). Python's global lock is released while the engine works,
+A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
+predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+
+The options of a model have the engine's defaults (`bartmachine.default_options()`, where 0 in `num_samples` and `num_chains` and -1 in `sparse` and `sample_k` mean that the kind of model decides; see `Options`). Python's global lock is released while the engine works,
 Ctrl+C stops every long call, models can be pickled, and the package has type hints.
 
 `bart_machine_save(path, version=1)` writes the layout of bartMachine 2.2 instead of version 2 (compact trees, the default); `bart_machine_load` reads both.
@@ -256,4 +260,4 @@ mypy --config-file python/pyproject.toml python/src/bartmachine
 Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical Software*,
 70(4), 1-40. [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04)
 
-MIT license. The compiled engine contains parts of Eigen (MPL 2.0), Boost (BSL 1.0) and xoshiro (public domain): see `engine/LICENSES`.
+MIT license. The compiled engine contains parts of Boost (BSL 1.0) and xoshiro (public domain): see `engine/LICENSES`.

@@ -120,7 +120,7 @@ arguments_of <- function(args, X, model, seed) {
 
 INTERNAL_WARNING <- "NaNs produced|NAs introduced|longer object length|number of items to replace|not a multiple|out-of-range|no non-missing arguments|partial match|the condition has length"
 INTERNAL_MESSAGE <- paste0("^object '|^argument \"|could not find function|unused argument|subscript|non-conformable|undefined columns|std::|vector::|basic_string|bad_alloc|bad allocation|",
-  "cannot allocate|Eigen|index out of|Index out of|not compatible with requested type|Not compatible|expecting a|internal error|invalid '|missing value where")
+  "cannot allocate|index out of|Index out of|not compatible with requested type|Not compatible|expecting a|internal error|invalid '|missing value where")
 
 # Whether an error is a message that the package wrote for the user: stop(call. = FALSE), stop() in one of its functions, or checkmate's
 is_refusal <- function(e) {

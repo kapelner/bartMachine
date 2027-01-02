@@ -345,6 +345,10 @@ extension FittedModel {
     /// R's `check_calibration()`: whether the predictive distributions fit the responses of rows that the model did not see: the folds of the training data,
     /// or new data. For numbers it tests the probability integral transform and gives the coverage of the prediction intervals, for classes it compares the
     /// predicted probabilities with the shares observed. Of regressions, classifications, ordinal, multiclass, count and hurdle models, not of quantiles.
+    /// A check that is passed is an average over the records: prediction intervals that are too wide for small
+    /// predictions and too narrow for large ones can pass it. If the noise may grow with the prediction, also compute
+    /// the coverage on held-out records by the size of the prediction (by quarters of the predictions, say), or fit a
+    /// heteroskedastic model, whose intervals follow the noise.
     /// - Parameters:
     ///   - training: the data the model was fitted to, as for the fit; `nil` is possible with new data, as for a loaded model
     ///   - newData: data that the model was not fitted to (this is not checked); without them each fold of the training data is predicted by a model of the others

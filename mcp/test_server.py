@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Tests of a bartMachine MCP server over stdio: starts it, calls every tool, and checks the answers; exits 1 on the first failure.
 
-  python3 mcp/test_server.py                             the R server (needs bartMachine >= 2.3.0 and jsonlite on R's library path, e.g.
+  python3 mcp/test_server.py                             the R server (needs bartMachine >= 2.4.0 and jsonlite on R's library path, e.g.
                                                          R_LIBS=<library>); MCP_TEST_SCRIPT=<file> tests a script instead
   python3 mcp/test_server.py COMMAND [ARGUMENT...]       the server that COMMAND starts: bartmachine-mcp, node mcp/javascript/bin/bartmachine-mcp.js
 
 What only the R server has is tested there, and elsewhere that the server says so. mcp/test_servers.sh tests all three servers."""
 import base64, json, math, os, random, shutil, struct, subprocess, sys, tempfile, zlib
 
-# as an MCP client starts it: the server installed with the package (bartMachine >= 2.3.0); MCP_TEST_SCRIPT=<file> tests a script instead
+# as an MCP client starts it: the server installed with the package (bartMachine >= 2.4.0); MCP_TEST_SCRIPT=<file> tests a script instead
 command = sys.argv[1:] or (["Rscript", os.environ["MCP_TEST_SCRIPT"]] if os.environ.get("MCP_TEST_SCRIPT") else ["Rscript", "-e", "bartMachine::mcp_serve()"])
 proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
 next_id = 0
@@ -109,6 +109,10 @@ with tempfile.TemporaryDirectory() as d:
         check(not err and err2 and "allow_rds" in msg, "an RDS file is refused without allow_rds")
         err, loaded_rds = tool("load_model", path=rds, allow_rds=True)
         check(not err and loaded_rds["training_rmse"] == fit["training_rmse"], "an RDS file loads with allow_rds")
+        count = tool("fit_count", data=[{"x": i % 7, "y": i % 3} for i in range(40)], response="y", num_trees=5, num_burn_in=20, num_samples=20)[1]
+        tool("save_model", model_id=count["model_id"], path=rds, format="rds")
+        err, loaded_count = tool("load_model", path=rds, allow_rds=True)
+        check(not err and loaded_count["kind"] == "count", "the RDS file of a count model loads")
     else:
         only_in_r("save_model", "RDS files", model_id=fit["model_id"], path=rds, format="rds")
         with open(rds, "wb") as f:
@@ -269,12 +273,29 @@ check(not err and sv["kind"] == "survival", "fit_survival")
 new_x = [{"x1": 0.1, "x2": 0.5}, {"x1": 0.9, "x2": 0.5}]
 err, p = tool("predict", model_id=sv["model_id"], data=new_x)
 check(not err and len(p["survival"]) == 2 and len(p["survival"][0]) == len(p["times"]) and "median_survival" in p, "predict survival curves")
+err, c = tool("check_survival_predictions", model_id=sv["model_id"], times=[3, 6], k_folds=2)  # R's $ would take times for time, which is for data only
+check(not err and c["brier"], "check_survival_predictions with times alone")
+check(len(p["average_survival"]) == len(p["times"]) and "average_rmst" in p and all(name in tool_definitions["predict"]["description"] for name in ("average_survival", "average_incidence")),
+      "the average curve, which predict's description names")
 err, hr = tool("hazard_ratio", model_id=sv["model_id"], data_1=new_x[1:], data_0=new_x[:1])
 check(not err and hr["hazard_ratio"][-1]["time"] == "average", "hazard_ratio")
 cr = [{k: r[k] for k in ("x1", "x2", "time", "cause")} for r in surv_rows]
 err, crf = tool("fit_survival", data=cr, time="time", event="cause", num_time_points=8, num_trees=10, num_burn_in=50, num_samples=200)
 err2, p = tool("predict", model_id=crf["model_id"], data=new_x)
 check(not err and crf["kind"] == "competing_risks" and not err2 and set(p["incidence"]) == {"cause_1", "cause_2"}, "competing risks")
+with tempfile.TemporaryDirectory() as d:
+    for m, columns in ((sv, []), (crf, ["incidence_cause_1", "incidence_cause_2"])):
+        csv = os.path.join(d, m["model_id"] + ".csv")
+        err, all_of_it = tool("predict", model_id=m["model_id"], data=new_x)
+        err2, q = tool("predict", model_id=m["model_id"], data=new_x, output_csv_path=csv)
+        lines = [line.replace('"', "").split(",") for line in open(csv, encoding="utf-8").read().splitlines()]
+        last = dict(zip(lines[0], lines[-1]))
+        check(not err and not err2 and lines[0] == ["row", "time", "survival", "survival_lower", "survival_upper", *columns] == q["columns"] and len(lines) == 1 + q["rows"] == 1 + 2 * len(all_of_it["times"])
+              and last["row"] == "2" and abs(float(last["survival"]) - all_of_it["survival"][1][-1]) < 1e-6 and all(abs(float(last["incidence_" + c]) - v[1][-1]) < 1e-6 for c, v in all_of_it.get("incidence", {}).items())
+              and "survival" not in q and q["average_survival"] == all_of_it["average_survival"] and ("average_incidence" in q) == bool(columns), f"the curves of a {m['kind']} model in a CSV file")
+for name, t in tool_definitions.items():
+    if "num_chains" in t["inputSchema"]["properties"]:
+        check(("does not take this kind" in t["inputSchema"]["properties"]["num_chains"]["description"]) == (name != "fit_model"), f"{name}: whether convergence_diagnostics takes its models")
 rec_rows, histories = [], []
 for r in rows:
     end = random.randint(10, 20)
@@ -343,6 +364,13 @@ check(err, "censored_column and upper_column together are an error")
 err, vf = tool("fit_model", data=regression, response="y", heteroskedastic=True, **SMALL)
 err2, p = tool("predict", model_id=vf["model_id"], data=regression[:5], intervals="prediction")
 check(not err and not err2 and all(q["pi_lower"] < q["prediction"] < q["pi_upper"] for q in p["predictions"]), "heteroskedastic noise")
+err, narrow = tool("fit_model", data=regression, response="y", heteroskedastic=True, variance_prior_sd=0.3, **SMALL)
+err2, msg = tool("fit_model", data=regression, response="y", variance_prior_sd=0.3, **SMALL)
+err3, msg3 = tool("cross_validate", data=regression, response="y", k_folds=2, num_trees=10, variance_prior_sd=0.3)
+check(not err and narrow["training_rmse"] != vf["training_rmse"] and err2 and err3 and "needs heteroskedastic" in msg and "needs heteroskedastic" in msg3,
+      "the prior of the heteroskedastic noise")
+err, tuned = tool("fit_model", data=regression, response="y", heteroskedastic=True, tune=True, k_folds=2, **SMALL)
+check(not err and tuned["num_trees"] == SMALL["num_trees"], "tune of a model with heteroskedastic noise")
 err, ea = tool("error_assumptions", model_id=vf["model_id"])
 err2, msg = tool("check_assumption_homoskedasticity", model_id=vf["model_id"])
 check(not err and 0 <= ea["normality_pval"] <= 1 and err2 and "heteroskedastic" in msg, "which checks a model with heteroskedastic noise has")

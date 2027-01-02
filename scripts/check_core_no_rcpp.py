@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The core of the engine must not use R or Rcpp: every file of R/src but rcpp_bart.cpp and build_info.cpp. It is
 then compiled without R by cpp_tests/ and can be bound to other languages. Also checks that every .cpp file includes
-bart_core.h first (it defines NDEBUG before Eigen, without which Eigen's asserts could end the R session) and that
+bart_core.h first (it defines NDEBUG before the standard library and Boost, whose failed asserts could otherwise end the R session) and that
 xoshiro.h is the only header of dqrng in use, as the others are under the AGPL."""
 import re
 import sys

@@ -132,8 +132,8 @@ jobs:
         with:
           working-directory: R
           cache-version: ${{ matrix.check }}
-          # the vignette's examples of other packages; what exact_check.R integrates with
-          extra-packages: ${{ matrix.check == 'vignette-outputs' && 'any::bartMan, any::bartXViz' || matrix.check == 'exact-check' && 'any::mvtnorm' || '' }}
+          # the vignette's examples of other packages; what exact_check.R integrates with; what commits before 2.4.0's engine without Eigen link to
+          extra-packages: ${{ matrix.check == 'vignette-outputs' && 'any::bartMan, any::bartXViz' || matrix.check == 'exact-check' && 'any::mvtnorm' || matrix.check == 'bit-identity' && 'any::RcppEigen' || '' }}
 
       - name: bit-identity
         if: env.ASKED == 'true' && matrix.check == 'bit-identity'

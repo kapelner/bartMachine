@@ -232,10 +232,15 @@ class ModelChecks:
         the model did not see: each fold of the training data predicted by a model of the others or, with new_data, those. For all models but quantile, survival and causal ones.
 
         Classes: ``table`` (``level``, ``test``, ``statistic``, ``df``, ``p_value``, ``n``), ``bins`` (the mean predicted probability and the observed share by bin: ``level``,
-        ``predicted``, ``observed``, ``lower``, ``upper``, ``n``), ``calibration_error`` (one per level in ``shown_levels``) and ``p_hat`` (records x ``levels``). Others: ``table`` (the
+        ``predicted``, ``observed``, ``lower``, ``upper``, ``n``), ``calibration_error`` (one per level in ``shown_levels``: the mean distance of ``observed`` from ``predicted``, weighted by ``n``) and ``p_hat`` (records x ``levels``). Others: ``table`` (the
         same without ``level``), ``pit`` (where each response falls in its predictive distribution, between 0 and 1: uniform for a calibrated model), ``histogram`` of these
         (``from``, ``to``, ``density``, ``lower``, ``upper``) and ``coverage`` of the prediction intervals (``level``, ``coverage``, ``lower``, ``upper``). Small p-values say that the
         model is not calibrated. ``folds`` has the fold of every training row.
+
+        A check that is passed is an average over the records: prediction intervals that are too wide for
+        small predictions and too narrow for large ones can pass it. If the noise may grow with the
+        prediction, also compute the coverage on held-out records by the size of the prediction (by quarters
+        of the predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
 
         :param X: the training data, which the model does not keep; not needed with new_data, nor of use for a model from a file.
         :param new_data: data that the model was not fitted to (this is not checked), with their responses.

@@ -7,14 +7,18 @@
 #   gh workflow run languages.yml --ref BRANCH -f languages="python go"          these (c is the C interface)
 #
 #   changes     which languages a push or pull request touched (its folder, bindings/, the engine), or those asked for by hand
-#   engine      first `sha256sum -c` of the reference models, then the headers that bindings/vendor.py needs (Eigen, Boost.Random,
-#               xoshiro.h), taken from the R packages RcppEigen, BH and dqrng once, here, so that no other job needs R. Each job then runs
+#   engine      first `sha256sum -c` of the reference models, then the headers that bindings/vendor.py needs (Boost.Random,
+#               xoshiro.h), taken from the R packages BH and dqrng once, here, so that no other job needs R. Each job then runs
 #               `python bindings/vendor.py <package>/engine` itself with BART_INCLUDE_DIRS set to them (this job checks that this gives the
 #               same copy of the engine as R's headers do).
 #   <language>  build, compare with the reference models (scripts/install_all_language_packages_checks/, or the language's own reference
 #               test where there is no such program), then the language's tests. A runner without the language's toolchain says so in a
 #               notice: Octave runs on Linux only (MATLAB covers macOS and Windows), Swift and Erlang have no Windows job, Stata cannot run on
 #               CI at all.
+#               Then, on Linux, the recipes of the Agent Skill, skills/bartmachine/references/recipes_<language>.md, with the package just built
+#               (scripts/dev/run_recipes.sh, which fails unless every code block of the file ran): MATLAB and Octave both run those of matlab, and
+#               Stata's run with the plugin and the stand-in for Stata of stata/tests.
+#   r           R's recipes, skills/bartmachine/references/recipes.md, with R's package of the commit (scripts/dev/run skill-recipes)
 #   packaging   `cargo publish --workspace --dry-run` (both crates) and `rebar3 hex build`: what users compile from crates.io and Hex.
 #   reference   the result of the comparison with the reference models, for every language and runner; fails if any failed.
 #
@@ -48,6 +52,11 @@ on:
       - 'bindings/**'
       - 'R/src/**'
       - 'R/DESCRIPTION'
+      - 'R/NAMESPACE'
+      - 'R/R/**'
+      - 'R/inst/**'
+      - 'skills/**'
+      - 'scripts/dev/*recipes*'
       - 'cpp_tests/**'
       - 'scripts/install_all_language_packages_checks/**'
       - '.github/workflows/languages.yml'
@@ -56,7 +65,7 @@ on:
   workflow_dispatch:
     inputs:
       languages:
-        description: 'all, or some of: python javascript matlab julia java ruby csharp rust go php stata erlang swift c'
+        description: 'all, or some of: python javascript matlab julia java ruby csharp rust go php stata erlang swift c, or r for the recipes of R'
         type: string
         default: all
 
@@ -95,6 +104,7 @@ jobs:
       erlang: ${{ steps.asked.outputs.erlang == 'true' || steps.filter.outputs.erlang == 'true' }}
       swift: ${{ steps.asked.outputs.swift == 'true' || steps.filter.outputs.swift == 'true' }}
       c: ${{ steps.asked.outputs.c == 'true' || steps.filter.outputs.c == 'true' }}
+      r: ${{ steps.asked.outputs.r == 'true' || steps.filter.outputs.r == 'true' }}
     steps:
       - uses: actions/checkout@v7
       - name: the languages asked for by hand
@@ -103,7 +113,7 @@ jobs:
         env:
           LANGUAGES: ${{ inputs.languages }}
         run: |
-          known="python javascript matlab julia java ruby csharp rust go php stata erlang swift c"
+          known="python javascript matlab julia java ruby csharp rust go php stata erlang swift c r"
           read -ra asked <<< "${LANGUAGES//,/ }"
           [ ${#asked[@]} -gt 0 ] && [ "${asked[*]}" != all ] || read -ra asked <<< "$known"
           for language in "${asked[@]}"; do
@@ -121,21 +131,25 @@ jobs:
               - 'R/src/**'
               - 'R/DESCRIPTION'
               - 'scripts/install_all_language_packages_checks/**'
+              - 'scripts/dev/run_recipes.sh'
+              - 'scripts/dev/extract_recipes.py'
               - '.github/workflows/languages.yml'
-            python: [*shared, 'python/**']
-            javascript: [*shared, 'javascript/**']
-            matlab: [*shared, 'matlab/**']
-            julia: [*shared, 'julia/**']
-            java: [*shared, 'java/**']
-            ruby: [*shared, 'ruby/**']
-            csharp: [*shared, 'csharp/**']
-            rust: [*shared, 'rust/**']
-            go: [*shared, 'go/**']
-            php: [*shared, 'php/**']
-            stata: [*shared, 'stata/**', 'python/**']
-            erlang: [*shared, 'erlang/**']
-            swift: [*shared, 'swift/**']
+            python: [*shared, 'python/**', 'skills/bartmachine/references/recipes_python.md']
+            javascript: [*shared, 'javascript/**', 'skills/bartmachine/references/recipes_javascript.md']
+            matlab: [*shared, 'matlab/**', 'skills/bartmachine/references/recipes_matlab.md']
+            julia: [*shared, 'julia/**', 'skills/bartmachine/references/recipes_julia.md']
+            java: [*shared, 'java/**', 'skills/bartmachine/references/recipes_java.md']
+            ruby: [*shared, 'ruby/**', 'skills/bartmachine/references/recipes_ruby.md']
+            csharp: [*shared, 'csharp/**', 'skills/bartmachine/references/recipes_csharp.md']
+            rust: [*shared, 'rust/**', 'skills/bartmachine/references/recipes_rust.md']
+            go: [*shared, 'go/**', 'skills/bartmachine/references/recipes_go.md']
+            php: [*shared, 'php/**', 'skills/bartmachine/references/recipes_php.md']
+            stata: [*shared, 'stata/**', 'python/**', 'skills/bartmachine/references/recipes_stata.md']
+            erlang: [*shared, 'erlang/**', 'skills/bartmachine/references/recipes_erlang.md']
+            swift: [*shared, 'swift/**', 'skills/bartmachine/references/recipes_swift.md']
             c: [*shared, 'cpp_tests/**']
+            r: ['R/R/**', 'R/src/**', 'R/inst/**', 'R/NAMESPACE', 'R/DESCRIPTION', 'skills/bartmachine/references/recipes.md', 'scripts/dev/check_skill_recipes.R',
+                '.github/workflows/languages.yml']
 
   engine:
     needs: changes
@@ -148,21 +162,20 @@ jobs:
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
-      - name: Install RcppEigen, BH and dqrng
-        run: Rscript -e 'install.packages(c("RcppEigen", "BH", "dqrng"))'
+      - name: Install BH and dqrng
+        run: Rscript -e 'install.packages(c("BH", "dqrng"))'
       - name: Copy the engine with R's headers
         run: python3 bindings/vendor.py "$RUNNER_TEMP/engine"
-      - name: Split the headers the engine uses into the three directories of BART_INCLUDE_DIRS
+      - name: Split the headers the engine uses into the two directories of BART_INCLUDE_DIRS
         run: |
           h=$RUNNER_TEMP/headers
-          mkdir -p "$h/eigen" "$h/boost" "$h/dqrng"
-          cp -r "$RUNNER_TEMP/engine/include/Eigen" "$h/eigen/"
+          mkdir -p "$h/boost" "$h/dqrng"
           cp -r "$RUNNER_TEMP/engine/include/boost" "$h/boost/"
           cp "$RUNNER_TEMP/engine/include/xoshiro.h" "$RUNNER_TEMP/engine/include/mystdint.h" "$h/dqrng/"
       - name: The same engine from these headers alone
         run: |
           h=$RUNNER_TEMP/headers
-          BART_INCLUDE_DIRS="$h/eigen;$h/boost;$h/dqrng" python3 bindings/vendor.py "$RUNNER_TEMP/engine2"
+          BART_INCLUDE_DIRS="$h/boost;$h/dqrng" python3 bindings/vendor.py "$RUNNER_TEMP/engine2"
           diff -r "$RUNNER_TEMP/engine" "$RUNNER_TEMP/engine2"
       - uses: actions/upload-artifact@v7
         with:
@@ -191,7 +204,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python bindings/vendor.py python/engine
       - name: Build and install
@@ -201,6 +214,11 @@ jobs:
         run: python "$GITHUB_WORKSPACE/$CHECKS/check.py" "$GITHUB_WORKSPACE/$REF"
       - name: Tests
         run: python -m pytest python/tests
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          PYTHON: python
+        run: scripts/dev/run_recipes.sh python
       - name: Tests with coverage (pytest-cov; the installed package's files are mapped back to python/src)
         if: matrix.os == 'ubuntu-latest'
         run: |
@@ -241,7 +259,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python bindings/vendor.py javascript/engine
       - name: Build the Node addon (npm install compiles it with node-gyp)
@@ -256,6 +274,9 @@ jobs:
       - name: Tests
         working-directory: javascript
         run: node --test test/node.test.js
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh javascript
       - name: Type declarations
         if: runner.os == 'Linux'
         working-directory: javascript
@@ -295,7 +316,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python bindings/vendor.py matlab/engine
       - uses: matlab-actions/setup-matlab@v2
@@ -315,6 +336,17 @@ jobs:
         uses: matlab-actions/run-command@v2
         with:
           command: cd(fullfile('matlab', 'tests')); runTests
+      - name: The recipes of the Agent Skill as one script
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh extract matlab
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        uses: matlab-actions/run-command@v2
+        with:
+          command: cd('matlab'); diary(fullfile(getenv('RUNNER_TEMP'), 'recipes_matlab.log')); recipes_matlab; diary off
+      - name: Every recipe ran
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh check matlab "$RUNNER_TEMP/recipes_matlab.log"
 
   octave:
     needs: [changes, engine]
@@ -332,7 +364,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$RUNNER_TEMP/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python3 bindings/vendor.py matlab/engine
       - name: Install Octave
@@ -356,6 +388,8 @@ jobs:
         # gnuplot draws the plot tests' figures: Octave's default toolkit renders text with FreeType and OpenGL, which on the runner without a
         # window system failed with "ft_text_renderer: invalid bounding box, cannot render"
         run: octave --no-gui --no-window-system --eval "graphics_toolkit('gnuplot'); cd(fullfile('matlab', 'tests')); runTests"
+      - name: The recipes of the Agent Skill
+        run: scripts/dev/run_recipes.sh matlab
 
   julia:
     needs: [changes, engine]
@@ -384,7 +418,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit and compile it (julia/dev/build.jl runs bindings/vendor.py)
         run: julia julia/dev/build.jl
       - name: Install the dependencies
@@ -393,6 +427,9 @@ jobs:
         run: julia --project=julia "$CHECKS/check.jl" "$REF"
       - name: Tests
         run: julia --project=julia -e 'using Pkg; Pkg.test(; julia_args = ["-t2"])'
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh julia
       - name: Tests with coverage
         if: matrix.os == 'ubuntu-latest'
         run: julia --project=julia -e 'using Pkg; Pkg.test(; coverage = true, julia_args = ["-t2"])'
@@ -440,7 +477,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python bindings/vendor.py java/engine
       - name: Build the native library
@@ -455,6 +492,9 @@ jobs:
       - name: Tests
         working-directory: java
         run: mvn -B -ntp test
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh java
       - name: Tests with coverage (JaCoCo, the profile coverage of pom.xml)
         if: matrix.os == 'ubuntu-latest'
         working-directory: java
@@ -502,7 +542,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python bindings/vendor.py ruby/ext/bartmachine/engine
       - name: Install the dependencies (rice, minitest, rake-compiler)
@@ -516,6 +556,9 @@ jobs:
       - name: Tests
         working-directory: ruby
         run: bundle exec rake test
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh ruby
       - name: Tests with coverage (SimpleCov, which the Gemfile adds with COVERAGE=1; settings in ruby/.simplecov)
         if: matrix.os == 'ubuntu-latest'
         working-directory: ruby
@@ -562,7 +605,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python bindings/vendor.py csharp/engine
       - name: Build the native library
@@ -579,6 +622,9 @@ jobs:
           dotnet run --project "$consumer" -- "$GITHUB_WORKSPACE/$REF"
       - name: Tests
         run: dotnet test csharp/tests/BartMachine.Tests -c Release
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh csharp
       - name: Tests with coverage (coverlet, which the test project adds with -p:Coverage=true)
         if: matrix.os == 'ubuntu-latest'
         run: |
@@ -616,7 +662,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python bindings/vendor.py rust/bartmachine-sys/engine
       # no program in scripts/install_all_language_packages_checks: the crate's own reference test compares with == as they do
@@ -626,6 +672,9 @@ jobs:
       - name: Tests
         working-directory: rust
         run: cargo test --all-features --no-fail-fast
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh rust
       - name: llvm-tools for cargo-llvm-cov
         if: matrix.os == 'ubuntu-latest'
         run: rustup component add llvm-tools-preview
@@ -674,7 +723,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit where cgo compiles it (go/vendor_engine.py runs bindings/vendor.py)
         run: python go/vendor_engine.py
       - name: Compare with the reference models
@@ -683,6 +732,9 @@ jobs:
       - name: Tests
         working-directory: go
         run: go test -count=1 .
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh go
       - name: Tests with coverage (the package's Go code; the engine is C++)
         if: matrix.os == 'ubuntu-latest'
         working-directory: go
@@ -724,7 +776,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python bindings/vendor.py php/engine
       - name: Install the dependencies
@@ -742,6 +794,9 @@ jobs:
       - name: Tests
         working-directory: php
         run: php vendor/bin/phpunit
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh php
       - name: Tests with coverage (pcov; phpunit.xml.dist measures src/)
         if: matrix.os == 'ubuntu-latest'
         working-directory: php
@@ -784,7 +839,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$RUNNER_TEMP/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit where SwiftPM compiles it
         run: python bindings/vendor.py swift/Sources/CBartEngine
       # no program in scripts/install_all_language_packages_checks: the package's own reference test compares exactly as they do
@@ -794,6 +849,9 @@ jobs:
       - name: Tests
         working-directory: swift
         run: swift test
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh swift
       - name: Tests with coverage (llvm-cov of the Swift toolchain; the package's Swift code only, not the engine)
         if: matrix.os == 'ubuntu-latest'
         working-directory: swift
@@ -860,7 +918,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$RUNNER_TEMP/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the package
         run: python bindings/vendor.py erlang/c_src/engine
       - name: Compile (the hook builds the NIF)
@@ -885,6 +943,9 @@ jobs:
       - name: Tests
         working-directory: erlang
         run: rebar3 eunit
+      - name: The recipes of the Agent Skill
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/dev/run_recipes.sh erlang
       - name: Tests with coverage (rebar3 eunit --cover, as Cobertura by covertool, a global plugin so rebar.config is unchanged)
         if: matrix.os == 'ubuntu-latest'
         working-directory: erlang
@@ -925,7 +986,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$RUNNER_TEMP/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the Python package
         run: python bindings/vendor.py python/engine
       - name: Build the plugin
@@ -936,6 +997,33 @@ jobs:
         run: python -m pip install ./python pytest pandas scipy
       - name: Tests
         run: python -m pytest stata/tests
+      - name: The recipes of the Agent Skill
+        env:
+          PYTHON: python
+        run: scripts/dev/run_recipes.sh stata
+
+  r:
+    name: r (the recipes of the Agent Skill)
+    needs: changes
+    if: needs.changes.outputs.r == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      BARTMACHINE_SLOTS: 1  # the machine is ours: one compute slot with all its cores
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          cache-version: skill-recipes
+      - name: The recipes of the Agent Skill
+        run: |
+          scripts/dev/run skill-recipes | tee recipes.log
+          echo "recipes.md (R): $(tail -n 1 recipes.log)" >> "$GITHUB_STEP_SUMMARY"
 
   c:
     name: c (bindings/c)
@@ -964,7 +1052,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: The copy of the engine compiles by itself (bindings/vendor.py --check)
         run: python bindings/vendor.py "$RUNNER_TEMP/engine" --check
       - name: Build the C interface and its tests (cpp_tests/)
@@ -995,7 +1083,7 @@ jobs:
         shell: bash
         run: |
           h=$(cygpath -m "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Build and run with MSVC
         shell: bash
         run: |
@@ -1064,7 +1152,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$(cygpath -m "$RUNNER_TEMP")/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: The engine built by MSVC (julia/dev/build.jl, as the job julia)
         run: |
           julia julia/dev/build.jl
@@ -1137,7 +1225,7 @@ jobs:
       - name: BART_INCLUDE_DIRS
         run: |
           h=$RUNNER_TEMP/headers
-          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+          echo "BART_INCLUDE_DIRS=$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         if: matrix.language == 'rust'
       - name: Both crates as crates.io would get them (cargo publish --workspace verifies bartmachine against the packaged bartmachine-sys)
@@ -1168,7 +1256,7 @@ jobs:
 
   reference:
     name: reference models (every language)
-    needs: [changes, engine, python, javascript, matlab, octave, julia, java, ruby, csharp, rust, go, php, swift, erlang, stata, c, packaging]
+    needs: [changes, engine, python, javascript, matlab, octave, julia, java, ruby, csharp, rust, go, php, swift, erlang, stata, c, r, packaging]
     if: always() && needs.changes.outputs.any == 'true'
     runs-on: ubuntu-latest
     steps:

@@ -5,6 +5,7 @@
 
 #include "catch_amalgamated.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 // The engine's own exp and log: accurate, right at the edges, and the same bits on every platform (the numbers pinned here were computed on x86-64 Linux; the

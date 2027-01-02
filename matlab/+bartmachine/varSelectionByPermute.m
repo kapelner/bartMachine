@@ -32,6 +32,11 @@ function result = varSelectionByPermute(X, y, varargin)
 %   bartmachine.bartMachineOrdinal may be too. The selection is among the features of the trees (linear covariates and random intercepts are in every model), and as in R
 %   the models then have a chain per thread, so the result depends on 'NumThreads'.
 %
+%   Not selected does not mean unimportant. The proportions sum to 1, so a few strong
+%   features, which take most of the splits, push the others below their own proportions
+%   under permuted responses, however much they matter; and every level of a factor is
+%   judged by itself. To ask whether a column matters, use covImportanceTest.
+%
 %   See also bartmachine.varSelectionByPermuteCv, bartmachine.bartMachine, bartmachine.covImportanceTest.
 own = struct('NumReplicates', 10, 'NumPermutations', 100, 'NumTrees', 20, 'Alpha', 0.05, 'Model', {{}}, 'Classification', [], 'PositiveClass', [], ...
              'NumThreads', [], 'Progress', [], 'Verbose', false);

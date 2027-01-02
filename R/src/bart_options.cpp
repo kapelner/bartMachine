@@ -4,6 +4,7 @@
 #include "bart_math.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <numeric>
 
 namespace bart {

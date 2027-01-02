@@ -5,7 +5,7 @@
 #   tag mcp-vX.Y.Z         also publish: to PyPI and npm by trusted publishing, and the extensions as assets of a GitHub release. The tag must be the
 #                          version of mcp/python/src/bartmachine_mcp/__init__.py, which the manifests share (mcp/python/tests/test_units.py)
 #
-# The Python server depends on bartmachine from PyPI, so the package must be published first (python-v2.3.0): until then only the tests, which compile
+# The Python server depends on bartmachine from PyPI, so the package must be published first (python-v2.4.0): until then only the tests, which compile
 # python/, can pass. The npm package carries the WebAssembly build and does not need the package bartmachine on npm.
 #
 # Maintainer setup, once: on PyPI a pending trusted publisher (project bartmachine-mcp, workflow release-mcp.yml, environment pypi). npm has no pending
@@ -52,11 +52,11 @@ jobs:
           version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' mcp/python/src/bartmachine_mcp/__init__.py)
           [ "$GITHUB_REF_NAME" = "mcp-v$version" ] || { echo "::error::the tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
 
-      # bindings/vendor.py takes Eigen, Boost and xoshiro.h from the R packages RcppEigen, BH and dqrng; jsonlite and the others are for the R server
+      # bindings/vendor.py takes Boost and xoshiro.h from the R packages BH and dqrng; jsonlite and the others are for the R server
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
-      - run: Rscript -e 'install.packages(c("Rcpp", "RcppEigen", "BH", "dqrng", "ggplot2", "checkmate", "matrixStats", "jsonlite"))'
+      - run: Rscript -e 'install.packages(c("Rcpp", "BH", "dqrng", "ggplot2", "checkmate", "matrixStats", "jsonlite"))'
 
       # the version with which release-js.yml builds the package bartmachine
       - uses: mymindstorm/setup-emsdk@v16

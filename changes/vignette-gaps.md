@@ -9,5 +9,4 @@
       stored. The 2,831 references of the other languages' vignettes to R's blocks were moved (`r_lines.py check`).
 
 ## ROADMAP
-- New item, for 2.4.0 or later: the section on quantiles, errors of any shape and counts, and the example of `"logit"`, in the vignettes of the 13 other languages (R's blocks are in `bindings/vignette/r_outputs.txt`).
 - When `hetero-mean-first` (`constant_variance_share`) is merged: a sentence on it in the list of changes and in the section on heteroskedastic BART of R's vignette.

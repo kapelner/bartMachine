@@ -159,6 +159,10 @@ use, err := model.Tidy(bartmachine.CountSplits)                                 
 R's `check_calibration()`, `log_predictive_density()`, `check_posterior_predictive()`, `check_survival_predictions()`, `check_causal_assumptions()`,
 `check_systematic_error_regions()` and `check_extrapolation()`, methods of the kinds of model that each is for. Printed, a result is what R prints; `Figure` (or `Figures`) is R's plot.
 
+A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
+predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+
 ```go
 calibration, err := model.CheckCalibration(ctx, x, nil)                        // by cross-validation; or NewData and NewY in the options
 fmt.Println(calibration)                                                       // calibration.Table.PValue, .Pit, .Coverage, ...
@@ -196,7 +200,7 @@ folds and regions (`Folds`, `RegionOfRecord`) are R's, from 1.
 ## How the engine gets to you
 
 `go get` downloads files and runs nothing, and cgo compiles only the C and C++ files in the directory of the package. So the module, as its release
-tags (`go/v2.3.0`, ...) have it, contains the engine's C++ sources (`internal/engine`, with the parts of Eigen and Boost it needs) and compiles them
+tags (`go/v2.3.0`, ...) have it, contains the engine's C++ sources (`internal/engine`, with the parts of Boost it needs) and compiles them
 with the package: you need a C++17 compiler and `CGO_ENABLED=1`, nothing else, and the first build takes a few minutes. `go mod vendor` works: every
 directory of the engine is a Go package for that reason.
 
@@ -218,4 +222,4 @@ variable has no meaning here.)
 
 On Linux and Windows the engine uses OpenMP (`-fopenmp`). On macOS, whose compiler has none, it runs on one thread; the results are the same.
 
-MIT license. The headers of Eigen (MPL 2.0) and Boost (BSL 1.0) in `internal/engine/include` keep theirs: see `internal/engine/LICENSES`.
+MIT license. The headers of Boost (BSL 1.0) in `internal/engine/include` keep theirs: see `internal/engine/LICENSES`.
