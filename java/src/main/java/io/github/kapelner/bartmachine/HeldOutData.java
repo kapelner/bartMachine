@@ -72,9 +72,10 @@ public final class HeldOutData {
     }
 
     /** What the engine's errors make of the text of a summary, or without one their numbers. classes: the place of each is its code; null: a regression. */
-    private Object errors(List<String> classes, boolean asIntegers, String summary, Call call) {
+    private Object errors(List<String> classes, boolean asIntegers, String summary, RunOptions run, Call call) {
         double[] y = codes(classes);
         Object[] result = new Object[1];
+        Results[] errors = new Results[1];
         newData.use((table, arena) -> {
             MemorySegment codes = asIntegers ? arena.allocateFrom(JAVA_INT, Arrays.stream(y).mapToInt(v -> (int) v).toArray()) : arena.allocateFrom(JAVA_DOUBLE, y);
             MemorySegment out = arena.allocate(ADDRESS);
@@ -87,18 +88,28 @@ public final class HeldOutData {
                     text = Native.text((buffer, size) -> (int) Native.SUMMARY_WITH_HELD_OUT.invokeExact(given, held, buffer, size));
                 }
             } finally {
-                Results numbers = Results.take(held); // which frees them
-                result[0] = summary == null ? numbers : text;
+                errors[0] = Results.take(held); // which frees them
+                result[0] = summary == null ? errors[0] : text;
             }
         });
+        Bart.warnOfUnreliableMeans(errors[0], newData.rows(), run);
         return result[0];
     }
 
     String in(String summary, List<String> classes, boolean asIntegers, Call call) {
-        return (String) errors(classes, asIntegers, summary, call);
+        return in(summary, classes, asIntegers, RunOptions.defaults(), call);
+    }
+
+    /** run: whether it is verbose, for the warning about the means of a model of log(y). */
+    String in(String summary, List<String> classes, boolean asIntegers, RunOptions run, Call call) {
+        return (String) errors(classes, asIntegers, summary, run, call);
     }
 
     Results values(List<String> classes, boolean asIntegers, Call call) {
-        return (Results) errors(classes, asIntegers, null, call);
+        return values(classes, asIntegers, RunOptions.defaults(), call);
+    }
+
+    Results values(List<String> classes, boolean asIntegers, RunOptions run, Call call) {
+        return (Results) errors(classes, asIntegers, null, run, call);
     }
 }

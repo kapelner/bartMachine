@@ -283,6 +283,15 @@ wants_log <- function(a, y) {
 
 # Means of a model of log(y) that a few extreme draws rule, for the warnings of an answer (R's warning names its own argument)
 unreliable_means <- function(n) paste("the predictions of", n, "rows are posterior means that a few extreme draws rule, so they can be far too large: use summarize_posterior_via median")
+# The value of expr, and for how many rows R warned of such means while it was made
+counting_unreliable_means <- function(expr) {
+  n <- 0L
+  value <- withCallingHandlers(expr, warning = function(w) {
+    found <- regmatches(conditionMessage(w), regexec("^The predictions of ([0-9]+) of the [0-9]+ rows are posterior means", conditionMessage(w)))[[1]]
+    if (length(found)) n <<- as.integer(found[2])
+  })
+  list(value = value, n = n)
+}
 only_regression <- function(a, kind) {
   if (!is.null(a$summarize_posterior_via) && a$summarize_posterior_via != "mean" && kind != "regression") stop("summarize_posterior_via is for regression models; this one is ", kind)
 }
@@ -716,12 +725,9 @@ TOOLS <- list(
           note <- if (type == "prob") paste0("probability of \"", fit$y_levels[1], "\"") else "predicted class"
         } else {
           via <- a$summarize_posterior_via %||% "mean"
-          num_unreliable <- 0
-          table <- data.frame(prediction = quietly(withCallingHandlers(predict(fit, X, summarize_posterior_via = via), warning = function(w) {
-            found <- regmatches(conditionMessage(w), regexec("^The predictions of ([0-9]+) of the [0-9]+ rows are posterior means", conditionMessage(w)))[[1]]
-            if (length(found)) num_unreliable <<- as.integer(found[2])
-          })))
-          if (num_unreliable > 0) extra$warnings <- I(unreliable_means(num_unreliable))
+          predicted <- quietly(counting_unreliable_means(predict(fit, X, summarize_posterior_via = via)))
+          table <- data.frame(prediction = predicted$value)
+          if (predicted$n > 0) extra$warnings <- I(unreliable_means(predicted$n))
           intervals <- a$intervals %||% "none"
           if (intervals == "prediction" && !is.null(quantile_of(fit))) stop(NO_PREDICTION_INTERVALS)
           if (intervals == "credible") table <- cbind(table, quietly(calc_credible_intervals(fit, X, conf_level = level)))
@@ -1274,10 +1280,12 @@ TOOLS <- list(
                      seed = a$seed %||% 1L, num_chains = 1L, verbose = FALSE), parts, if (of_log) list(response_transform = "log"), if (of_quantile) list(quantile = a$quantile),
                 if ("heteroskedastic" %in% noise) c(list(heteroskedastic = TRUE), a["variance_prior_sd"][!is.null(a$variance_prior_sd)]), if ("log_density" %in% noise) list(loss_function = "log_density"),
                  list(summarize_posterior_via = a$summarize_posterior_via %||% "mean"))
-      cv <- quietly(do.call(k_fold_cv, args))
+      counted <- quietly(counting_unreliable_means(do.call(k_fold_cv, args)))
+      cv <- counted$value
       cv$y_hat <- NULL; cv$folds <- NULL; cv$phat <- NULL; cv$pointwise_log_density <- NULL
       if (of_quantile) cv$quantile <- a$quantile
       if (of_log) cv <- c(cv, list(response_transform = "log", scale = "y: the errors of predictions of y, which compare with those of a model of y"))
+      if (counted$n > 0) cv$warnings <- I(unreliable_means(counted$n))
       cv
     }),
 

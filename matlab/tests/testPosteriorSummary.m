@@ -73,6 +73,15 @@ for i = 1:size(files, 1)
             for what = {'check_loss', 'PseudoR1', 'share_below'}, same(want, ['test_upper_' via{1} '_' what{1}], t.(what{1})); end
         end
     end
+    if i < 3, continue, end
+    warning_ = ''; count = 0;   % the held-out RMSE of a model of log(y) is that of the means
+    if i == 4, warning_ = warningOfR(1); count = want.unreliable_means; end
+    lastwarn('');
+    s = summaryValues(model, 'NewData', X, 'NewY', d.time);
+    assert(strcmp(lastwarn(), warning_) && s.unreliable_means == count);
+    lastwarn('');
+    summary(model, 'NewData', X, 'NewY', d.time);
+    assert(strcmp(lastwarn(), warning_));
 end
 end
 

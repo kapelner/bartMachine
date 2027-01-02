@@ -30,6 +30,12 @@
                 @test same_values([test.check_loss, test.pseudo_r1, test.share_below], [want["test_upper.$via.$what"][1] for what in ("check_loss", "PseudoR1", "share_below")])
             end
         end
+        if is_log_response(model)   # the held-out RMSE is that of the means
+            warning = name == "unreliable" ? warnings[1] : nothing
+            s = told(() -> summary_values(model; new_data = X, new_y = time), warning)
+            @test s.unreliable_means === (name == "unreliable" ? Int(want["unreliable_means"][1]) : 0)
+            @test occursin("held-out statistics", told(() -> summary(model; new_data = X, new_y = time), warning))
+        end
     end
     folds, noise = [mod1(i, 3) for i in eachindex(y)], (; heteroskedastic = true, num_variance_trees = 5)
     for (name, response, given) in (("cv", y, (;)), ("cv_hetero", y, noise), ("cv_log", time, (; response_transform = :log)),

@@ -245,21 +245,26 @@ class ExtendedModel(ModelChecks):
             y = np.array([labels.index(v) for v in given], dtype=np.float64)
         else:
             y = _codes_of_two_classes(new_y, self._classes) if self.classification else _numbers(new_y, "new_y")
-        return self._core.held_out_errors(*self._new.table(new_data, False), y, _threads(num_threads))
+        errors = self._core.held_out_errors(*self._new.table(new_data, False), y, _threads(num_threads))
+        for name, values in errors:
+            if name == "unreliable_means":
+                _warn_of_unreliable_means(values[0], len(y))
+        return errors
 
     def summary(self, *, new_data: Any = None, new_y: Any = None, num_threads: int | None = None) -> str:
         """R's ``summary()`` (and ``print()``) of the model, line for line. ``print(model)`` shows it.
 
         :param new_data: rows that the model was not fitted to, for the held-out errors, as in :meth:`bartmachine.BartMachine.summary`: on the scale of y for a
             model of log(y); an ordinal model has the share misclassified and the multiclass Brier score; an error for a censored model and for a quantile model, whose
-            errors :meth:`bart_predict_for_test_data` gives.
+            errors :meth:`bart_predict_for_test_data` gives. For a model of log(y) a ``RuntimeWarning`` says if a few extreme draws rule some of the means, and so the RMSE.
         :param new_y: their responses, for classes the labels of :attr:`classes`."""
         held_out = self._held_out(new_data, new_y, num_threads)
         return self._core.summary() if held_out is None else _core.summary_with_held_out(self._core.summary(), held_out)
 
     def summary_values(self, *, new_data: Any = None, new_y: Any = None, num_threads: int | None = None) -> dict[str, Any]:
         """The numbers of :meth:`summary` by R's names, as :meth:`bartmachine.BartMachine.summary_values`. An ordinal model has no ``rhat``, and its
-        ``misclassification_error`` is not rounded. ``rhat`` is of the whole f(x), with the linear part and the random intercepts."""
+        ``misclassification_error`` is not rounded. ``rhat`` is of the whole f(x), with the linear part and the random intercepts.
+        With ``new_data`` a model of log(y) also has ``unreliable_means``, as :meth:`predict`, with its warning."""
         kind = "ordinal" if self.ordinal else "classification" if self.classification else "regression"
         pairs = self._core.summary_values() + (self._held_out(new_data, new_y, num_threads) or [])
         return summary_values_of(pairs, _core.engine_version, kind, None if self.ordinal else "f(x)")

@@ -85,6 +85,23 @@ func TestPosteriorSummariesOfModelsWithAdditions(t *testing.T) {
 				r.same("test_upper."+v.name+".share_below", e.ShareBelow)
 			}
 		}
+		if c[0] == "of_log" || c[0] == "unreliable" { // the held-out RMSE is that of the means
+			test, count, want := HeldOutData{NewData: x, NewY: floats(t, d["time"])}, 0.0, ""
+			if c[0] == "unreliable" {
+				count, want = r.values["unreliable_means"][0], warnings[0]
+			}
+			var s *SummaryValues
+			if said := warnedBy(t, func() { s = must(m.SummaryValues(test))(t) }); said != want || !slices.Equal(s.Values.Values("unreliable_means"), []float64{count}) {
+				t.Errorf("%s: the list of the summary warns: %q, R %q", c[0], said, want)
+			}
+			if said := warnedBy(t, func() { must(m.Summary(test))(t) }); said != want {
+				t.Errorf("%s: the summary warns: %q, R %q", c[0], said, want)
+			}
+			m.SetVerbose(false)
+			if said := warnedBy(t, func() { must(m.Summary(test))(t) }); said != "" {
+				t.Errorf("%s: the summary of a model that is not verbose warns: %q", c[0], said)
+			}
+		}
 	}
 	ordinal := must(UnmarshalAny(referenceFile(t, "extended", "ordinal.bart")))(t).(*ExtendedModel)
 	_, err := ordinal.PredictVia(background, x, 0.95, false, ViaMode)

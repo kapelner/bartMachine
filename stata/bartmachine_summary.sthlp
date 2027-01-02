@@ -39,7 +39,7 @@ after {helpb bart_machine_causal} and {helpb bart_machine_bcf}, the average effe
 {pstd}
 With {depvar}, the observations of {cmd:if} and {cmd:in} are test data, which the model was not fitted to (this is not checked): the command shows and stores the held-out errors, as R's
 {cmd:summary(model, new_data = , new_y = )}. For a regression they are the root mean squared error and the share of {depvar} within its 95% prediction interval, both on the scale of {depvar} also with
-{cmd:response_transform(log)}; for classes and levels the share misclassified and the Brier score. Observations with a missing {depvar}, or a missing predictor that the model does not take, are left out. A
+{cmd:response_transform(log)}, where a warning says if a few extreme draws rule some of the predicted means, and so the error; for classes and levels the share misclassified and the Brier score. Observations with a missing {depvar}, or a missing predictor that the model does not take, are left out. A
 model with a censored response has none.
 
 

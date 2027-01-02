@@ -141,7 +141,7 @@ check_assumption_error_normality(model::BartExtendedModel; plot::Bool = true) = 
 
 # ---- the list of R's summary(), and the generics of broom
 
-const SUMMARY_COUNTS = (:n, :p, :num_trees, :num_burn_in, :num_samples, :num_chains, :num_cores, :thin, :held_out_n)
+const SUMMARY_COUNTS = (:n, :p, :num_trees, :num_burn_in, :num_samples, :num_chains, :num_cores, :thin, :held_out_n, :unreliable_means)
 
 # The results of the engine as single values: counts as integers, NaN (R's NA) stays
 function summary_of(r::NamedTuple, first::NamedTuple)
@@ -179,11 +179,16 @@ held_out(model::BartModel, new_data, new_y, prob_rule_class) =
     held_out(y -> is_classification(model) ? target_codes(y, class_names(model)) : Float64.(y), model, new_data, new_y) do m, table, y, threads, out
         ccall(sym(:bart_held_out_errors), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}, Cdouble, Int32, Ref{Ptr{Cvoid}}), m, table, y, prob_rule_class, threads, out)
     end
-held_out(model::BartExtendedModel, new_data, new_y) =
-    held_out(y -> kind(model) === :ordinal ? class_numbers(y, class_names(model), Float64) : is_classification(model) ? target_codes(y, class_names(model)) : Float64.(y),
+function held_out(model::BartExtendedModel, new_data, new_y)
+    errors = held_out(y -> kind(model) === :ordinal ? class_numbers(y, class_names(model), Float64) : is_classification(model) ? target_codes(y, class_names(model)) : Float64.(y),
         model, new_data, new_y) do m, table, y, threads, out
         ccall(sym(:bart_extended_held_out_errors), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}, Int32, Ref{Ptr{Cvoid}}), m, table, y, threads, out)
     end
+    errors === nothing && return nothing
+    i = ccall(sym(:bart_results_index), Int32, (Ptr{Cvoid}, Cstring), errors, "unreliable_means")
+    i < 0 || warn_unreliable_means(one_result(errors, i), length(new_y))   # the RMSE is that of these means
+    return errors
+end
 held_out(model::BartMulticlassModel, new_data, new_y) =
     held_out(y -> class_numbers(y, class_names(model), Int32), model, new_data, new_y) do m, table, y, threads, out
         ccall(sym(:bart_multiclass_held_out_errors), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Int32}, Int32, Ref{Ptr{Cvoid}}), m, table, y, threads, out)
@@ -220,6 +225,7 @@ A [`BartExtendedModel`](@ref) has the same; an ordinal one has neither `rhat` no
 
 With `new_data`, rows that the model was not fitted to (this is not checked), and `new_y`, their responses, there are also `held_out_n` and, for a regression, `held_out_rmse` and
 `held_out_coverage` (of the 95% prediction intervals; both on the scale of y also for a model of log(y)), else `held_out_misclassification_error` and `held_out_brier_score`.
+A model of log(y) has `unreliable_means` too: at how many rows a few extreme draws rule the mean, and with it the RMSE. If there are any, a warning says so, always, as in R.
 """
 function summary_values(model::BartModel; prob_rule_class::Real = 0.5, new_data = nothing, new_y = nothing)
     errors = held_out(model, new_data, new_y, prob_rule_class)

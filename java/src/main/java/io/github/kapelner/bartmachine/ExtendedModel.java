@@ -704,8 +704,20 @@ public final class ExtendedModel implements SavedModel {
      * @return the text, ending in a newline
      */
     public String summary(HeldOutData test) {
-        return handle.use(model -> test.in(summary(), codedClasses(), false, (table, y, out) ->
-                (int) Native.EXTENDED_HELD_OUT_ERRORS.invokeExact(model, table, y, RunOptions.defaults().numThreads(), out)));
+        return summary(test, RunOptions.defaults());
+    }
+
+    /**
+     * The text of {@link #summary()} with the held-out errors, as R's {@code summary(new_data = , new_y = )}.
+     *
+     * @param test rows that the model was not fitted to, and their responses
+     * @param run the number of threads, and whether to print to the standard error R's warning if a few extreme draws rule some of the means of a model of
+     *     log(y), and so the RMSE
+     * @return the text, ending in a newline
+     */
+    public String summary(HeldOutData test, RunOptions run) {
+        return handle.use(model -> test.in(summary(), codedClasses(), false, run, (table, y, out) ->
+                (int) Native.EXTENDED_HELD_OUT_ERRORS.invokeExact(model, table, y, run.numThreads(), out)));
     }
 
     /** The classes in the order of their codes; null for a regression. */
@@ -730,8 +742,20 @@ public final class ExtendedModel implements SavedModel {
      * @return the numbers behind {@link #summary(HeldOutData)}
      */
     public SummaryValues summaryValues(HeldOutData test) {
-        return summaryValues().with(handle.use(model -> test.values(codedClasses(), false, (table, y, out) ->
-                (int) Native.EXTENDED_HELD_OUT_ERRORS.invokeExact(model, table, y, RunOptions.defaults().numThreads(), out))));
+        return summaryValues(test, RunOptions.defaults());
+    }
+
+    /**
+     * The list of {@link #summaryValues()} with the held-out errors, as R's {@code summary(new_data = , new_y = )}. That of a model of log(y) also has
+     * {@code unreliable_means}, as the results of {@code predict}.
+     *
+     * @param test rows that the model was not fitted to, and their responses
+     * @param run as for {@link #summary(HeldOutData, RunOptions)}
+     * @return the numbers behind {@link #summary(HeldOutData, RunOptions)}
+     */
+    public SummaryValues summaryValues(HeldOutData test, RunOptions run) {
+        return summaryValues().with(handle.use(model -> test.values(codedClasses(), false, run, (table, y, out) ->
+                (int) Native.EXTENDED_HELD_OUT_ERRORS.invokeExact(model, table, y, run.numThreads(), out))));
     }
 
     /**

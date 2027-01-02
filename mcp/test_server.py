@@ -6,7 +6,7 @@
   python3 mcp/test_server.py COMMAND [ARGUMENT...]       the server that COMMAND starts: bartmachine-mcp, node mcp/javascript/bin/bartmachine-mcp.js
 
 What only the R server has is tested there, and elsewhere that the server says so. mcp/test_servers.sh tests all three servers."""
-import base64, json, math, os, random, shutil, struct, subprocess, sys, tempfile, zlib
+import base64, json, math, os, random, re, shutil, struct, subprocess, sys, tempfile, zlib
 
 # as an MCP client starts it: the server installed with the package (bartMachine >= 2.4.0); MCP_TEST_SCRIPT=<file> tests a script instead
 command = sys.argv[1:] or (["Rscript", os.environ["MCP_TEST_SCRIPT"]] if os.environ.get("MCP_TEST_SCRIPT") else ["Rscript", "-e", "bartMachine::mcp_serve()"])
@@ -460,6 +460,15 @@ err2, cv0 = tool("cross_validate", data=skewed, response="pay", k_folds=3, num_t
 err3, cv1 = tool("cross_validate", data=skewed, response="pay", k_folds=3, num_trees=10)
 check(not err and not err2 and not err3 and cv0 == cv1 and 0.3 < cv["rmse"] / cv0["rmse"] < 3 and cv["rmse"] != cv0["rmse"] and cv["scale"].startswith("y") and "scale" not in cv0,
       "cross_validate of a model of log(y): the errors are on the scale of y")
+wild = dict(response="pay", response_transform="log", heteroskedastic=True, variance_prior_sd=10, num_trees=10)  # the prior lets the variance of the noise be anything
+err, wm = tool("fit_model", data=skewed, seed=1, **wild)
+err2, p = tool("predict", model_id=wm["model_id"], data=skewed)
+err3, q = tool("predict", model_id=wm["model_id"], data=skewed, summarize_posterior_via="median")
+err4, cv2 = tool("cross_validate", data=skewed, k_folds=3, **wild)
+err5, cv3 = tool("cross_validate", data=skewed, k_folds=3, summarize_posterior_via="median", **wild)
+said = re.compile(r"the predictions of [1-9]\d* rows are posterior means that a few extreme draws rule, so they can be far too large: use summarize_posterior_via median")
+check(not any((err, err2, err3, err4, err5)) and all(len(r["warnings"]) == 1 and said.fullmatch(r["warnings"][0]) for r in (p, cv2)) and not any("warnings" in r for r in (q, cv3, cv, cv0)),
+      "predict and cross_validate of a model of log(y) say once at how many rows a few draws rule the mean, and only then")
 err, tl = tool("fit_model", data=skewed, response="pay", response_transform="log", tune=True, k_folds=2, **{k: v for k, v in SMALL.items() if k != "num_trees"})
 err2, th = tool("fit_model", data=logged, response="pay", tune=True, k_folds=2, **{k: v for k, v in SMALL.items() if k != "num_trees"})
 check(not err and not err2 and tl["response_transform"] == "log" and close(tl, th), "tune of a model of log(y) chooses as that of the logarithms")

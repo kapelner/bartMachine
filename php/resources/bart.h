@@ -888,7 +888,7 @@ BART_API bart_status bart_k_fold_cv_via(const bart_table* data, const double* y,
                                         int32_t summarize_posterior_via, int32_t num_threads, bart_progress progress, void* user, bart_results** out);
 /* R's warning that a few extreme draws rule the posterior means of a model of log(y) at some rows, so that these predictions can be far too large: where the effective number of draws
  * of E(y | x), (sum of D)^2 / sum of D^2, is below 10% of them, or a draw is infinite. num_unreliable: the number of these rows, which is unreliable_means of the results of
- * bart_extended_predict(), bart_extended_predict_via(), bart_k_fold_cv_via() and the two functions it stands for (of several points give the largest); 0: the empty text.
+ * bart_extended_predict(), bart_extended_predict_via(), bart_extended_held_out_errors(), bart_k_fold_cv_via() and the two functions it stands for (of several points give the largest); 0: the empty text.
  * buffer, size: as bart_figure_json() */
 BART_API bart_status bart_unreliable_means_warning(int32_t num_unreliable, int32_t num_rows, char* buffer, size_t* size);
 BART_API void bart_extended_free(bart_extended* model);
@@ -1111,7 +1111,8 @@ BART_API bart_status bart_multiclass_summary_values(const bart_multiclass* model
  * of the training data; y: one response per row, none missing: a number, 1 or 0 of a classification, the level from 0 of an ordinal model, the class from 0 of
  * a multiclass one. The results, each one number: held_out_n (the rows) and, regression, held_out_rmse and held_out_coverage (the share of y within the 95%
  * prediction interval), both on the scale of y also for a model of log(y); otherwise held_out_misclassification_error and held_out_brier_score (ordinal and
- * multiclass: the multiclass Brier score), not rounded. A model with a censored response, or of a quantile (see bart_quantile_errors()), is BART_INVALID. R's list has them after those of bart_summary_values(). */
+ * multiclass: the multiclass Brier score), not rounded. A model with a censored response, or of a quantile (see bart_quantile_errors()), is BART_INVALID. R's list has them after those of bart_summary_values().
+ * Added in 2.4.0, of a model of log(y) also unreliable_means: of how many rows a few extreme draws rule the mean, and with it held_out_rmse: see bart_unreliable_means_warning(). */
 BART_API bart_status bart_held_out_errors(const bart_model* model, const bart_table* data, const double* y, double prob_rule, int32_t num_threads,
                                           bart_results** out);
 BART_API bart_status bart_extended_held_out_errors(const bart_extended* model, const bart_table* data, const double* y, int32_t num_threads, bart_results** out);

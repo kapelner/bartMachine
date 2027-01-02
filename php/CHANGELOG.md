@@ -11,7 +11,7 @@ The first release, with the engine of bartMachine 2.4 and its model file. Versio
 - `$summarizePosteriorVia` (`'mean'`, `'median'` or `'mode'`), R's `summarize_posterior_via`: whether the prediction of a regression is the mean (the default), the median or the mode of the
   posterior draws of a row, for `predict`, `bartPredictForTestData` and `Bart::kFoldCv`, whose errors are then those of these predictions. Use the median for a
   model of log(y) with heteroskedastic noise, of which a few extreme draws can make the mean far too large: `unreliable_means` of the results counts the rows where they
-  do, and with `verbose: true` R's warning says so.
+  do, and with `verbose: true` R's warning says so. The held-out errors of `summary` and `summaryValues` have both too.
 - `Bart::bartMachineBcf` takes missing values of the covariates, as R's `bart_machine_bcf()`: with `new BcfOptions(impute: true)` (the default) each covariate that has some is predicted from the other covariates, never from the
   treatment or the response, by a model of its own, also in new data.
 - A covariate of numbers may have the name of a column that the model adds (`time`, `num_previous`, `time_since`, `treatment`, `propensity_score`, or `propensity` of `Bart::bartMachineBcf`): it is called

@@ -684,29 +684,36 @@ public sealed unsafe class ExtendedModel : ISavedModel
     /// <summary>The text R's summary() and print() show for the model, line for line. <see cref="ToString"/> stays one line.</summary>
     /// <param name="test">Rows that the model was not fitted to and their responses, for the held-out errors, as R's summary(new_data = , new_y = ); null: none.</param>
     /// <param name="numThreads">The most threads of the predictions of these rows; 0 for one per processor.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning if a few extreme draws rule some of the means of a model of log(y), and so the RMSE.</param>
     /// <returns>The text, ending in a newline.</returns>
-    public string Summary(HeldOutData? test = null, int numThreads = 0)
+    public string Summary(HeldOutData? test = null, int numThreads = 0, bool verbose = false)
     {
         string text = Native.TextOf((buffer, size) => Native.bart_extended_summary(model, buffer, size));
-        return test == null ? text : HeldOut(test, text, numThreads).Text;
+        return test == null ? text : HeldOut(test, text, numThreads, verbose).Text;
     }
 
     /// <summary>The classes in the order of their codes; null for a regression.</summary>
     internal IReadOnlyList<string>? CodedClasses => Kind == ModelKind.Ordinal ? Labels : IsClassification ? [Labels[1], Labels[0]] : null;
 
-    private (NamedArrays Errors, string Text) HeldOut(HeldOutData test, string text, int numThreads) =>
-        test.Of(text, CodedClasses,
+    private (NamedArrays Errors, string Text) HeldOut(HeldOutData test, string text, int numThreads, bool verbose)
+    {
+        (NamedArrays Errors, string Text) held = test.Of(text, CodedClasses,
             (table, y, _, results) => Native.bart_extended_held_out_errors(model, table, y, Bart.Threads(numThreads), results));
+        Bart.WarnOfUnreliableMeans(held.Errors, test.Rows, verbose);
+        return held;
+    }
 
-    /// <summary>The list that R's summary() returns, unrounded. An ordinal model has "misclassification_error", but no "rhat".</summary>
+    /// <summary>The list that R's summary() returns, unrounded. An ordinal model has "misclassification_error", but no "rhat". With test data a model of log(y) also has
+    /// "unreliable_means", as <see cref="Predict"/>.</summary>
     /// <param name="test">Rows that the model was not fitted to and their responses, for the held-out errors, as R's summary(new_data = , new_y = ); null: none.</param>
     /// <param name="numThreads">The most threads of the predictions of these rows; 0 for one per processor.</param>
+    /// <param name="verbose">As for <see cref="Summary"/>.</param>
     /// <returns>The numbers behind <see cref="Summary"/>.</returns>
-    public SummaryValues SummaryValues(HeldOutData? test = null, int numThreads = 0)
+    public SummaryValues SummaryValues(HeldOutData? test = null, int numThreads = 0, bool verbose = false)
     {
         SummaryValues s = BartMachine.SummaryValues.Of(Kind == ModelKind.Ordinal ? "ordinal" : IsClassification ? "classification" : "regression",
             Take(result => Native.bart_extended_summary_values(model, result)));
-        return test == null ? s : s with { Values = s.Values.With(HeldOut(test, Summary(), numThreads).Errors) };
+        return test == null ? s : s with { Values = s.Values.With(HeldOut(test, Summary(), numThreads, verbose).Errors) };
     }
 
     /// <summary>R's generics::glance(): the size, fit and convergence of the model in one row. (Tidy() is that of the <see cref="Trees"/>.)</summary>

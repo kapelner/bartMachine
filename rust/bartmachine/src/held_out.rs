@@ -4,6 +4,7 @@ use crate::checks::SummaryValues;
 use crate::engine::{check, int, RawTable};
 use crate::error::{invalid, Result};
 use crate::model::text_of;
+use crate::tuning::warn_of_unreliable_means;
 use crate::wrappers::RawResults;
 use crate::{ExtendedModel, Model, MulticlassModel, Response, Table};
 use bartmachine_sys as ffi;
@@ -99,13 +100,17 @@ impl ExtendedModel {
     /// [`summary`](ExtendedModel::summary) and [`summary_values`](ExtendedModel::summary_values) with the errors at test data, as
     /// [`Model::summary_held_out`]. For a model of the logarithm they are on the scale of the response. Of an ordinal model they are the share misclassified and the
     /// multiclass Brier score; `new_y` is then made by [`Response::test_classes`]. An error for a censored response.
+    /// Of a model of the logarithm the values also have `unreliable_means`, as the results of [`predict`](ExtendedModel::predict): with
+    /// [`verbose`](ExtendedModel::set_verbose) R's warning about these rows is written to the standard error.
     pub fn summary_held_out<'y>(&self, new_data: &Table<'_>, new_y: impl Into<Response<'y>>) -> Result<HeldOutSummary> {
         let classes = self.classes();
         let y = numbers(&new_y.into(), if classes.is_empty() { None } else { Some(&classes) })?;
         let threads = int("num_threads", self.num_threads())?;
-        with_errors(&self.summary()?, self.summary_values()?, new_data, y.len(), |table, out| unsafe {
+        let summary = with_errors(&self.summary()?, self.summary_values()?, new_data, y.len(), |table, out| unsafe {
             ffi::bart_extended_held_out_errors(self.raw(), table, y.as_ptr(), threads, out)
-        })
+        })?;
+        warn_of_unreliable_means(self.verbose(), &summary.values.values, y.len())?;
+        Ok(summary)
     }
 }
 

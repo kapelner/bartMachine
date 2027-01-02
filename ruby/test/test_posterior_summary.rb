@@ -46,6 +46,14 @@ class TestPosteriorSummary < Minitest::Test
         test = model.bart_predict_for_test_data(X, Y.reverse, summarize_posterior_via: via)
         %w[check_loss PseudoR1 share_below].each { |what| same("test_upper.#{via}.#{what}", test[what]) }
       end
+      next unless %w[of_log unreliable].include?(name) # the held-out RMSE is that of the means
+
+      time = DATA["time"].map { |v| Float(v) }
+      warning, count = name == "unreliable" ? [WARNINGS[0], WANT["unreliable_means"][0]] : ["", 0]
+      assert_equal count, told(warning) { model.summary_values(new_data: X, new_y: time, verbose: true) }["unreliable_means"]
+      told(warning) { model.summary(new_data: X, new_y: time, verbose: true) }
+      told("") { model.summary(new_data: X, new_y: time) }
+      told(warning) { BartMachine::Plots.plot_y_vs_yhat(model, X, time, verbose: true) }
     end
     assert_includes assert_raises(ArgumentError) { load("extended", "ordinal.bart").predict(X, summarize_posterior_via: "mode") }.message, NO
   end

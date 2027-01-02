@@ -161,7 +161,7 @@ class TestChecks < Minitest::Test
     list = model.summary_values(**given)
     errors, others = list.partition { |key, _| key.start_with?("held_out") }.map(&:to_h)
     same_list(kind, name, errors)
-    assert_equal model.summary_values.keys, others.keys
+    assert_equal model.summary_values.keys + (name == "errors_of_log" ? ["unreliable_means"] : []), others.keys
     text = model.summary(**given)
     assert_includes text, "held-out statistics (n = #{y.size}"
     refute_includes text, "held-out error:"

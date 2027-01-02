@@ -958,6 +958,7 @@ build and the in-sample confusion matrix. These take no options but those of the
 With `new_data`, rows that the model was not fitted to (this is not checked), and `new_y`, their responses as for `bart_predict_for_test_data/3`, the text has the held-out
 errors, as R's `summary(new_data = , new_y = )`: the RMSE and the coverage of the 95% prediction intervals, on the scale of the response also for a model of its logarithm;
 for classes and levels the share misclassified and the Brier score. Not for a censored response, causal forests and the models built on the fits. `stop` ends the predictions.
+With `verbose` R's warning says if a few extreme draws rule some of the means of a model of the logarithm of the response, and so the RMSE.
 """.
 -spec summary(model() | wrapper() | multiclass() | extended() | bcf(), options()) -> result(binary()).
 summary({bartmachine_model, Ref, Classes, _} = Model, Opts) when is_map(Opts) ->
@@ -986,7 +987,7 @@ summary({bartmachine_multiclass, Ref, Threads} = Model, Opts) when is_map(Opts) 
     end);
 summary({bartmachine_extended, Ref, Threads} = Model, Opts) when is_map(Opts) ->
     guarded(fun() ->
-        check_keys(Opts, ?HELD_OUT),
+        check_keys(Opts, [verbose | ?HELD_OUT]),
         with_held_out(Model, Opts, bartmachine_nif:extended_call(Ref, summary, Threads, caller_flag(), undefined))
     end);
 summary({bartmachine_bcf, Ref, Threads}, Opts) when is_map(Opts) ->
@@ -1021,7 +1022,9 @@ held_out(Model, Opts, Text) ->
                               end,
             ProbRule = number(prob_rule_class, maps:get(prob_rule_class, Opts, 0.5)),
             case bartmachine_nif:held_out(Ref, Columns, N, doubles(new_y, Y), ProbRule, Threads, caller_flag(), user_flag(Opts), Text) of
-                {ok, Errors} -> Errors;
+                {ok, {Items, _} = Errors} ->
+                    warn_unreliable_means(results_of(Items), N, Opts),
+                    Errors;
                 Error -> throw_error(Error)
             end
     end.
@@ -3797,7 +3800,8 @@ The list that R's `summary()` returns, unrounded: the numbers behind `summary/1`
 classification and multiclass: `confusion_matrix`; classification and ordinal: `misclassification_error`; multiclass: `classes` and `multiclass_method`. `nan` is R's
 `NA`. What a model does not know, as one from a file its fit to the training data, is not there. Option of a classification: `prob_rule_class` (0.5).
 
-With the options `new_data` and `new_y`, as for `summary/2`, also `held_out_n` and `held_out_rmse`, `held_out_coverage` or `held_out_misclassification_error`, `held_out_brier_score`.
+With the options `new_data` and `new_y`, as for `summary/2`, also `held_out_n` and `held_out_rmse`, `held_out_coverage` or `held_out_misclassification_error`, `held_out_brier_score`,
+and of a model of the logarithm of the response `unreliable_means`, as `predict/3` gives it, here a number.
 
 Of a model built on the fits: what R's `print()` and `$estimates` show of a model built on the fits, which the file holds besides the forests: for causal effects `estimates` (3
 rows ATE, ATT, ATC by mean, sd, lower, upper), `ate_draws`, ...; for the others the grid `times` and counts. Results are maps from R's names to
@@ -3811,7 +3815,7 @@ summary_values({bartmachine_wrapper, _, _} = W, Opts) -> guarded(fun() -> check_
 summary_values({bartmachine_bcf, _, _} = M, Opts) -> guarded(fun() -> check_keys(Opts, []), bcf_values(M) end);
 summary_values(Model, Opts) ->
     guarded(fun() ->
-        check_keys(Opts, [prob_rule_class | ?HELD_OUT]),
+        check_keys(Opts, case Model of {bartmachine_extended, _, _} -> [verbose]; _ -> [] end ++ [prob_rule_class | ?HELD_OUT]),
         {Ref, More} = case Model of
                           {bartmachine_model, R, _, _} ->
                               {ok, #{classification := Is}} = info(Model),
@@ -3842,7 +3846,7 @@ pred_type(false) -> #{pred_type => regression, rhat_of => 'f(x)'}.
 
 summary_value(use_missing_data, [V]) -> V /= 0;
 summary_value(Name, [V]) when is_number(V), (Name =:= n orelse Name =:= p orelse Name =:= num_trees orelse Name =:= num_burn_in orelse Name =:= num_samples orelse
-                                             Name =:= num_chains orelse Name =:= num_cores orelse Name =:= thin orelse Name =:= held_out_n) -> round(V);
+                                             Name =:= num_chains orelse Name =:= num_cores orelse Name =:= thin orelse Name =:= held_out_n orelse Name =:= unreliable_means) -> round(V);
 summary_value(_, [V]) when not is_list(V) -> V;
 summary_value(_, Values) -> Values.
 

@@ -70,6 +70,14 @@ final class PosteriorSummaryTests: XCTestCase {
                     same("test_upper.\(name).share_below", [e.shareBelow])
                 }
             }
+            if model == "of_log" || model == "unreliable" {  // the held-out RMSE is that of the means
+                let warning = model == "unreliable" ? "Warning: \(Self.warnings[0])\n" : "", test = HeldOutData(try all(), numbers("time"))
+                var s: SummaryValues!
+                XCTAssertEqual(try StudiesTests.printed { s = try m.summaryValues(test: test, threads: 2, verbose: true) }.error, warning)
+                XCTAssertEqual(try s.values.vector("unreliable_means"), model == "unreliable" ? Self.want["unreliable_means"]! : [0])
+                XCTAssertEqual(try StudiesTests.printed { _ = try m.summary(test: test, threads: 2, verbose: true) }.error, warning)
+                XCTAssertEqual(try StudiesTests.printed { _ = try m.summary(test: test, threads: 2) }.error, "")
+            }
         }
         refused(Self.no) { _ = try extended("extended/ordinal.bart").predict(try all(), summarizePosteriorVia: .mode) }
     }

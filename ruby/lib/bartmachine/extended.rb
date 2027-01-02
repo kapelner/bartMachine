@@ -180,17 +180,18 @@ module BartMachine
     #   model has the share misclassified and the multiclass Brier score; an error for a censored model
     #   and for a quantile model, whose errors {#bart_predict_for_test_data} gives
     # @param new_y [Array, nil] their responses, or labels among {#classes}
+    # @param verbose [Boolean] warn as R does (`warn`) if a few extreme draws rule some of the means of a model of log(y), and so the RMSE
     # @return [String]
-    def summary(new_data: nil, new_y: nil, num_threads: nil)
-      errors = held_out(new_data, new_y, num_threads)
+    def summary(new_data: nil, new_y: nil, num_threads: nil, verbose: false)
+      errors = held_out(new_data, new_y, num_threads, verbose)
       Broom.with_held_out(@core.summary, errors)
     end
 
     # @return [Hash{String => Object}] the numbers of {#summary} by R's names, as {Model#summary_values}. An ordinal model has no "rhat", and its
     #   "misclassification_error" is not rounded.
-    #   The parameters are those of {#summary}.
-    def summary_values(new_data: nil, new_y: nil, num_threads: nil)
-      errors = held_out(new_data, new_y, num_threads)
+    #   With new_data a model of log(y) also has "unreliable_means", as {#predict}. The parameters are those of {#summary}.
+    def summary_values(new_data: nil, new_y: nil, num_threads: nil, verbose: false)
+      errors = held_out(new_data, new_y, num_threads, verbose)
       of = if ordinal? then { "pred_type" => "ordinal" }
            else { "pred_type" => classification? ? "classification" : "regression", "rhat_of" => "f(x)" }
            end
@@ -231,11 +232,13 @@ module BartMachine
     private
 
     # as Model's
-    def held_out(new_data, new_y, num_threads)
+    def held_out(new_data, new_y, num_threads, verbose)
       return unless Broom.both_given?(new_data, new_y)
 
       y = ordinal? || classification? ? Broom.codes(new_y, classes) : new_y.to_a.map { |v| Float(v) }
-      @core.held_out_errors(*table(new_data, false), y.pack("d*"), BartMachine.threads(num_threads))
+      errors = @core.held_out_errors(*table(new_data, false), y.pack("d*"), BartMachine.threads(num_threads))
+      BartMachine.warn_unreliable_means(WrapperModel.results(errors), y.size) if verbose
+      errors
     end
 
     # The columns as those of the core of a {Model}, which has no others

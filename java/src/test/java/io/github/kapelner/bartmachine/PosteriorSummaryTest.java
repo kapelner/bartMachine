@@ -86,6 +86,16 @@ class PosteriorSummaryTest {
                         assertEquals(new QuantileErrors(want.get(of + "check_loss")[0], want.get(of + "PseudoR1")[0], want.get(of + "share_below")[0]), e);
                     }
                 }
+                if (model.equals("of_log") || model.equals("unreliable")) { // the held-out RMSE is that of the means
+                    boolean bad = model.equals("unreliable");
+                    String warning = bad ? "Warning: " + warnings.get(0) + "\n" : "";
+                    HeldOutData test = HeldOutData.of(ExtendedTest.all(), time);
+                    SummaryValues[] s = new SummaryValues[1];
+                    assertEquals(warning, StudiesTest.printed(() -> s[0] = m.summaryValues(test, VERBOSE))[1]);
+                    assertEquals(bad ? want.get("unreliable_means")[0] : 0, s[0].values().scalar("unreliable_means"));
+                    assertEquals(warning, StudiesTest.printed(() -> m.summary(test, VERBOSE))[1]);
+                    assertEquals("", StudiesTest.printed(() -> m.summary(test))[1]);
+                }
             }
         }
         try (ExtendedModel ordinal = assertInstanceOf(ExtendedModel.class, load("extended/ordinal.bart"))) {
