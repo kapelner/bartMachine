@@ -767,7 +767,8 @@ def says(what, words, name, **arguments):
     check(err and words in msg, f"{what} is an error that says so" + ("" if err and words in msg else f", not {msg}"))
 held_out = dict(data=regression, response="y")
 probabilities = lambda table: all(0 <= t["p_value"] <= 1 for t in table)
-c = checked("check_calibration of a regression", lambda c: [t["test"] for t in c["tests"]] == ["location", "spread", "skewness", "omnibus"] and probabilities(c["tests"])
+c = checked("check_calibration of a regression", lambda c: [t["test"] for t in c["tests"]] == ["location", "spread", "skewness", "omnibus", "coverage"] and probabilities(c["tests"])
+            and [list(v) for v in c["coverage_by_prediction"]] == [["from", "to", "n", "coverage", "lower", "upper"]] * 4
             and [v["level"] for v in c["coverage"]] == [0.5, 0.8, 0.9, 0.95] and len(c["pit_histogram"]) == 10, "check_calibration", model_id=fit["model_id"], k_folds=3)
 new = checked("check_calibration with data", lambda n: n["tests"] != c["tests"], "check_calibration", model_id=fit["model_id"], **held_out)
 checked("a loaded model is checked with data", lambda n: n == new, "check_calibration", model_id=loaded["model_id"], **held_out)

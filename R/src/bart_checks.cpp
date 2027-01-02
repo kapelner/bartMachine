@@ -328,21 +328,24 @@ CoverageByPrediction coverage_by_prediction(const std::vector<double>& u, const 
     inside[g] += std::fabs(2 * u[i] - 1) <= level ? 1 : 0;
   }
   double sum = 0;
+  const double share = std::accumulate(inside.begin(), inside.end(), 0.0) / static_cast<double>(u.size());
   for (std::size_t g = 0; g < groups; g++) {
-    const double n = out.count[g], difference = inside[g] - n * level;
+    const double n = out.count[g], difference = inside[g] - n * share;
     const std::pair<double, double> ends = wilson_interval(inside[g], n, conf);
     out.coverage.push_back(inside[g] / n);
     out.lower.push_back(ends.first);
     out.upper.push_back(ends.second);
-    sum += difference * difference / (n * level * (1 - level));
+    sum += share > 0 && share < 1 ? difference * difference / (n * share * (1 - share)) : 0;
     if (log_scale) {
       out.from[g] = portable_exp(out.from[g]);
       out.to[g] = portable_exp(out.to[g]);
     }
   }
-  out.test.statistic = sum;
-  out.test.df = static_cast<double>(groups);
-  out.test.p_value = chisq_upper_tail(sum, out.test.df);
+  if (groups > 1) {
+    out.test.statistic = sum;
+    out.test.df = static_cast<double>(groups - 1);
+    out.test.p_value = chisq_upper_tail(sum, out.test.df);
+  }
   return out;
 }
 

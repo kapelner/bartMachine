@@ -54,7 +54,7 @@ out = do.call(rbind, lapply(names(situations), function(name){
 	if (any(bad)) stop(name, ": ", v[[which(bad)[1]]])
 	v = do.call(rbind, v)
 	of_mean = function(column) round(mean(v[, column], na.rm = TRUE), 4)
-	row = data.frame(situation = name, reps = reps, rejected = mean(v[, "coverage_by_prediction"] < 0.05), rejected_at_1_percent = mean(v[, "coverage_by_prediction"] < 0.01),
+	row = data.frame(situation = name, reps = reps, rejected = mean(v[, "coverage"] < 0.05), rejected_at_1_percent = mean(v[, "coverage"] < 0.01),
 		spread = mean(v[, "spread"] < 0.05), omnibus = mean(v[, "omnibus"] < 0.05), coverage_1 = of_mean("coverage_1"), coverage_2 = of_mean("coverage_2"),
 		coverage_3 = of_mean("coverage_3"), coverage_4 = of_mean("coverage_4"))
 	cat(date(), "\n"); print(row, digits = 3)

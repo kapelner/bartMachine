@@ -50,13 +50,14 @@ public sealed interface SavedModel extends AutoCloseable permits BartModel, Wrap
      * R's {@code check_calibration()}: whether the predictive distributions fit the responses of rows that the model did not see: the folds of the training data, or new data. For numbers it tests
      * the probability integral transform and gives the coverage of the prediction intervals, for classes it compares the predicted probabilities with the shares observed. Of regressions,
      * classifications, ordinal, multiclass, count and hurdle models, not of quantiles.
-     * A check that is passed is an average over the records: prediction intervals that are too wide for small
-     * predictions and too narrow for large ones can pass it. If the noise may grow with the prediction, also compute
-     * the coverage on held-out records by the size of the prediction (by quarters of the predictions, say), or fit a
+     * The tests but {@code coverage} are averages over the records: prediction intervals that are too wide for small
+     * predictions and too narrow for large ones can pass them. {@code coverage} and the table {@code
+     * coverageByPrediction} look at groups of records by the size of the held-out prediction (4, {@code numGroups}):
+     * whether the 90% intervals ({@code coverageLevel}) contain 90% of the responses in each. If they do not, fit a
      * heteroskedastic model, whose intervals follow the noise.
      *
      * @param training the data the model was fitted to, as for the fit; null is possible with new data, as for a loaded model
-     * @param options {@code newData}, {@code newY}, {@code newExposure}, {@code newYUpper}, {@code kFolds}, {@code foldsVec}, {@code numBins}, {@code confLevel}, {@code seed}, {@code plot}
+     * @param options {@code newData}, {@code newY}, {@code newExposure}, {@code newYUpper}, {@code kFolds}, {@code foldsVec}, {@code numBins}, {@code numGroups}, {@code coverageLevel}, {@code confLevel}, {@code seed}, {@code plot}
      * @param run the number of threads and the progress function
      * @return the check
      * @throws IllegalArgumentException if the check does not support the model or an argument is wrong, with R's reason

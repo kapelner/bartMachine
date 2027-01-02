@@ -274,7 +274,7 @@ Results check_calibration(const AnyModel& model, const Table* training, const Ch
   const CheckSubject s = subject_of(model);
   check_kind(s, what);
   demand(o.num_bins >= 2, "num_bins must be at least 2");
-  demand(o.num_groups >= 0, "num_groups must be at least 1");
+  demand(o.num_groups >= 1 || o.num_groups == -1, "num_groups must be at least 1");
   demand(o.coverage_level > 0 && o.coverage_level < 1, "coverage_level must be between 0 and 1");
   const double conf = level_of(o);
   const std::int32_t seed = seed_of(o);
@@ -322,7 +322,7 @@ Results check_calibration(const AnyModel& model, const Table* training, const Ch
     tests.add("spread", t.spread, n);
     tests.add("skewness", t.skewness, n);
     tests.add("omnibus", t.omnibus, n);
-    const CoverageByPrediction by_prediction = coverage_by_prediction(u, checked.mean, s.log_response, o.num_groups == 0 ? 4 : o.num_groups, o.coverage_level, conf);
+    const CoverageByPrediction by_prediction = coverage_by_prediction(u, checked.mean, s.log_response, o.num_groups == -1 ? 4 : o.num_groups, o.coverage_level, conf);
     tests.add("coverage", by_prediction.test, n);
     tests.put_into(out);
     put(out, "pit", u);
@@ -558,7 +558,7 @@ Results check_survival_predictions(const AnyModel& model, const Table* training,
   for (std::size_t k = 0; k < o.times.size(); k++) {
     demand(std::isfinite(o.times[k]) && o.times[k] > (k == 0 ? 0 : o.times[k - 1]), "times must be positive and increase");
   }
-  demand(o.num_groups >= 0, "num_groups must be at least 1");
+  demand(o.num_groups >= 1 || o.num_groups == -1, "num_groups must be at least 1");
   const double conf = level_of(o);
   const int num_given = (o.new_data != nullptr) + !o.new_time.empty() + !o.new_event.empty();
   demand(num_given == 0 || num_given == 3, "Give new_data, new_time and new_event together.");
@@ -603,7 +603,7 @@ Results check_survival_predictions(const AnyModel& model, const Table* training,
     refuse_incomplete(s, *o.new_data);
     h = s.survival_at(*o.new_data, time, times, o.log_scale, num_threads);
   }
-  const SurvivalChecks e = survival_checks(h.survival, times, time, event, h.cumulative_hazard, h.hazard_variance, o.num_groups == 0 ? 3 : o.num_groups, conf);
+  const SurvivalChecks e = survival_checks(h.survival, times, time, event, h.cumulative_hazard, h.hazard_variance, o.num_groups == -1 ? 3 : o.num_groups, conf);
 
   Results out;
   put_texts(out, "title", {"Survival predictions of " + std::to_string(time.size()) + " subjects (" + std::to_string(e.all.observed.at(0)) + " events), " +

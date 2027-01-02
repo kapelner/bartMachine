@@ -395,7 +395,9 @@ draw_check <- function(a, plots, heights) {
 CALIBRATED_CLASSES <- paste("bins has groups of rows with similar probabilities: observed is the share with the level, with its interval; calibration_error is the mean",
                             "distance of observed from predicted. location: is the level as frequent as predicted; spread: positive for probabilities too close to 0 and 1, negative for too cautious ones")
 CALIBRATED_INTERVALS <- paste("coverage: the share of the responses in the central prediction interval of each level, with its interval. location: positive for responses above",
-                              "their predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: all together")
+                              "their predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: these and skewness together. coverage_by_prediction and the test",
+                              "coverage: the share in the 90% intervals, in groups by the size of the prediction; a small p_value: they do not hold for small or for large predictions,",
+                              "and heteroskedastic may help")
 DENSITIES <- paste("log_density is a sum over the rows; compare it only between models of the same rows and response, with the same seed and k_folds. A difference",
                    "within about 2 of its difference_se of 0 decides nothing")
 
@@ -973,7 +975,7 @@ TOOLS <- list(
   check_calibration = list(
     description = paste("Check whether a model's predictions mean what they say, on rows it did not see (check_calibration). Classification,",
                         "multiclass and ordinal: whether an event predicted with probability 0.3 happens 30% of the time. Regression, count and hurdle",
-                        "models: whether the prediction intervals of every level contain the share of the responses that they state. Small p_values in",
+                        "models: whether the prediction intervals of every level contain the share of the responses that they state, and those of 90% also for small and for large predictions. Small p_values in",
                         "tests: not calibrated. Not for quantile, survival and causal models. The first check to make before probabilities or",
                         "intervals are reported."),
     inputSchema = schema("model_id", model_id_prop, held_out_props(),
@@ -992,8 +994,9 @@ TOOLS <- list(
       tests <- plain_table(check)
       if (is.null(attr(check, "bins"))) {
         coverage <- attr(check, "coverage")
-        answer <- list(tests = tests, coverage = coverage[coverage$level %in% c(0.5, 0.8, 0.9, 0.95), ], pit_histogram = attr(check, "histogram"), note = CALIBRATED_INTERVALS)
-        panels <- 2
+        answer <- list(tests = tests, coverage = coverage[coverage$level %in% c(0.5, 0.8, 0.9, 0.95), ],
+                       coverage_by_prediction = attr(check, "coverage_by_prediction"), pit_histogram = attr(check, "histogram"), note = CALIBRATED_INTERVALS)
+        panels <- 3
       } else {
         answer <- list(tests = tests, bins = attr(check, "bins"), calibration_error = as.list(attr(check, "calibration_error")), note = CALIBRATED_CLASSES)
         panels <- length(unique(tests$level))

@@ -86,8 +86,9 @@ CoverageCurve coverage_curve(const std::vector<double>& u, const std::vector<dou
 
 // The share of u in the central interval of one level (|2 u - 1| <= level) by groups of about equally many records of similar predictions (score_groups()), which
 // must not depend on the responses that u is of: held-out ones. from, to: the smallest and the largest prediction of a group (their exp with log_scale); lower,
-// upper: the Wilson interval of the share. test: sum over the groups of (inside - n level)^2 / (n level (1 - level)), about chi^2 with one degree of freedom per
-// group if all u are uniform; large if the shares differ between the groups or all from the level
+// upper: the Wilson interval of the share. test: whether the shares differ between the groups, Pearson's chi^2 for their equality (degrees of freedom: groups - 1; NaN
+// for one group). Not whether all differ from the level: that is what uniformity_tests() is for, and an error of the estimated noise, which moves the shares of all
+// groups together, would be found too often on new data (calibration/model_diagnostics)
 struct CoverageByPrediction {
   std::vector<double> from, to, coverage, lower, upper;
   std::vector<int> count;

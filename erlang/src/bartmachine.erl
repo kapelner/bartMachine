@@ -3456,7 +3456,7 @@ the coverage of prediction intervals. `Training`: the data the model was fitted 
 
 Options, with R's defaults: `new_data` and `new_y`, data that the model was not fitted to (`new_y`: numbers, or the classes or levels by their names); `new_exposure` of a count
 model, a number per row or `[Number]` for all; `new_y_upper` of a model with censored responses, their upper ends, `infinity` for a right-censored one (all observed);
-`num_bins` (10); `conf_level` (0.95); `k_folds` (5; `infinity` for leave-one-out) or `folds_vec`, any integers, equal for the training rows of a fold; `seed`; `plot`
+`num_bins` (10); `num_groups` (4) by the size of the prediction and `coverage_level` (0.9), both of `coverage_by_prediction`; `conf_level` (0.95); `k_folds` (5; `infinity` for leave-one-out) or `folds_vec`, any integers, equal for the training rows of a fold; `seed`; `plot`
 (`true`); `progress`, `stop`, and `verbose`, which prints nothing here, as in `k_fold_cv/3`: `progress` tells what R prints.
 
 Returns a map. As all these checks it has `text`, what R prints (`print/1` prints it, `check_text/2` gives it with other digits), `check`, from which the plots can be drawn
@@ -3464,17 +3464,19 @@ again, and its tables as maps of columns by R's names, which are themselves tabl
 
 - `table`: `test`, `statistic`, `df` (`nan`: the test has none), `p_value` (a small one speaks against the calibration), `n` and, of classes, `level`;
 - of classes `bins` (`level`, `predicted`, `observed`, `lower`, `upper`, `n`), `calibration_error` (one per level in `table`), `p_hat` (a list of rows) and `levels`, the names of its columns;
-- of others `pit`, the probability integral transform of every response, uniform for a calibrated model, `histogram` (`from`, `to`, `density`, `lower`, `upper`) and `coverage`
-  (`level`, `coverage`, `lower`, `upper`), the share of the responses in the prediction intervals of the levels 0.01 to 0.99;
+- of others `pit`, the probability integral transform of every response, uniform for a calibrated model, `histogram` (`from`, `to`, `density`, `lower`, `upper`), `coverage`
+  (`level`, `coverage`, `lower`, `upper`), the share of the responses in the prediction intervals of the levels 0.01 to 0.99, and `coverage_by_prediction` (`from`, `to`, `n`,
+  `coverage`, `lower`, `upper`), their share in those of `coverage_level` by the size of the held-out prediction;
 - `folds`, the fold of every training row, from 1, unless there are new data; and `figure`, R's plot, for `figure_png/2`, unless `plot` is `false`.
 
-A check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow
-for large ones can pass it. If the noise may grow with the prediction, also compute the coverage on held-out records by the size
-of the prediction (by quarters of the predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+The tests but `coverage` are averages over the records: prediction intervals that are too wide for small predictions and too narrow for large ones can
+pass them. `coverage` and the table `coverage_by_prediction` look at groups of records by the size of the held-out prediction (4, `num_groups`):
+whether the 90% intervals (`coverage_level`) contain 90% of the responses in each. If they do not, fit a heteroskedastic model, whose intervals follow
+the noise.
 """.
 -spec check_calibration(model() | multiclass() | extended() | wrapper(), table() | undefined, options()) -> result(map()).
 check_calibration(Model, Training, Opts) ->
-    check_model(?FUNCTION_NAME, Model, Training, Opts, ?NEW ++ [new_y_upper, num_bins, conf_level, plot]).
+    check_model(?FUNCTION_NAME, Model, Training, Opts, ?NEW ++ [new_y_upper, num_bins, num_groups, coverage_level, conf_level, plot]).
 
 -doc #{equiv => log_predictive_density(Model, Training, #{})}.
 -spec log_predictive_density(model() | multiclass() | extended() | wrapper(), table() | undefined) -> result(map()).
@@ -3482,7 +3484,7 @@ log_predictive_density(Model, Training) -> log_predictive_density(Model, Trainin
 
 -doc """
 R's `log_predictive_density()`: the logarithm of the predicted density (or probability) of every response, by which models of the same data can be compared: larger is
-better. The models, `Training` and the options are as those of `check_calibration/3`, without `num_bins`, `conf_level` and `plot`.
+better. The models, `Training` and the options are as those of `check_calibration/3`, without `num_bins`, `num_groups`, `coverage_level`, `conf_level` and `plot`.
 
 Returns `#{table, pointwise, folds, text, check}`: `table` has one row of `log_density` (the sum), `se` (its standard error), `mean` and `n`; `pointwise` is of every record.
 """.
@@ -3695,7 +3697,7 @@ check_option(search_in, X, _) -> {Columns, N, _} = table(X), [{search_in, {Colum
 check_option(new_y, Y, Model) -> [{new_y, doubles(new_y, checked_responses(Y, checked_classes(Model)))}];
 check_option(Name, Values, _) when Name =:= new_exposure; Name =:= new_y_upper; Name =:= new_time; Name =:= times -> [{Name, doubles(Name, Values)}];
 check_option(Name, Values, _) when Name =:= new_event; Name =:= folds_vec -> [{Name, int32s(Name, Values)}];
-check_option(Name, V, _) when Name =:= k_folds; Name =:= conf_level -> [{Name, double(Name, V)}];
+check_option(Name, V, _) when Name =:= k_folds; Name =:= conf_level; Name =:= coverage_level -> [{Name, double(Name, V)}];
 check_option(log_scale, V, _) -> [{log_scale, case flag(log_scale, #{log_scale => V}, true) of true -> 1; false -> 0 end}];
 check_option(estimand, V, _) -> [{estimand, choice(estimand, V, [ate, att, atc])}];
 check_option(predictions, V, _) -> [{out_of_fold, choice(predictions, V, [in_sample, out_of_fold])}];

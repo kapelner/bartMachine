@@ -20,7 +20,7 @@ Statistic = str | Callable[[Floats], float]
 ESTIMANDS = ("ATE", "ATT", "ATC")
 _WHOLE_COLUMNS = ("n", "num_draws", "at_risk", "nearest", "outside")
 _WHOLE_ARRAYS = ("folds", "region_of_record")
-_NUMBERS = ("conf_level", "threshold", "sd_y")  # one number each
+_NUMBERS = ("conf_level", "coverage_level", "threshold", "sd_y")  # one number each
 _TEXTS = ("check", "title", "estimand", "propensity_source")  # one text each
 _FIGURES = {"check_survival_predictions": ("brier", "risk_groups"), "check_causal_assumptions": ("overlap", "balance", "sensitivity")}
 
@@ -225,8 +225,8 @@ class ModelChecks:
 
     def check_calibration(
         self, X: Any = None, *, new_data: Any = None, new_y: Any = None, new_exposure: Any = None, new_y_upper: Any = None, k_folds: float = 5, folds_vec: Any = None,
-        num_bins: int = 10, conf_level: float = 0.95, seed: int | None = None, plot: bool = True, verbose: bool = False, num_threads: int | None = None,
-        progress: Callable[[float], bool | None] | None = None,
+        num_bins: int = 10, num_groups: int = 4, coverage_level: float = 0.9, conf_level: float = 0.95, seed: int | None = None, plot: bool = True, verbose: bool = False,
+        num_threads: int | None = None, progress: Callable[[float], bool | None] | None = None,
     ) -> ModelCheck:
         """R's ``check_calibration()``: whether the predicted probabilities, or the predictive distribution of a regression, count or hurdle model, agree with responses that
         the model did not see: each fold of the training data predicted by a model of the others or, with new_data, those. For all models but quantile, survival and causal ones.
@@ -234,13 +234,15 @@ class ModelChecks:
         Classes: ``table`` (``level``, ``test``, ``statistic``, ``df``, ``p_value``, ``n``), ``bins`` (the mean predicted probability and the observed share by bin: ``level``,
         ``predicted``, ``observed``, ``lower``, ``upper``, ``n``), ``calibration_error`` (one per level in ``shown_levels``: the mean distance of ``observed`` from ``predicted``, weighted by ``n``) and ``p_hat`` (records x ``levels``). Others: ``table`` (the
         same without ``level``), ``pit`` (where each response falls in its predictive distribution, between 0 and 1: uniform for a calibrated model), ``histogram`` of these
-        (``from``, ``to``, ``density``, ``lower``, ``upper``) and ``coverage`` of the prediction intervals (``level``, ``coverage``, ``lower``, ``upper``). Small p-values say that the
+        (``from``, ``to``, ``density``, ``lower``, ``upper``), ``coverage`` of the prediction intervals (``level``, ``coverage``, ``lower``, ``upper``)
+        and ``coverage_by_prediction``, that of the intervals of ``coverage_level`` by the size of the prediction (``from``, ``to``, ``n``, ``coverage``, ``lower``, ``upper``). Small p-values say that the
         model is not calibrated. ``folds`` has the fold of every training row.
 
-        A check that is passed is an average over the records: prediction intervals that are too wide for
-        small predictions and too narrow for large ones can pass it. If the noise may grow with the
-        prediction, also compute the coverage on held-out records by the size of the prediction (by quarters
-        of the predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+        The tests but ``coverage`` are averages over the records: prediction intervals that are too wide for small
+        predictions and too narrow for large ones can pass them. ``coverage`` and the table ``coverage_by_prediction``
+        look at groups of records by the size of the held-out prediction (4, ``num_groups``): whether the 90%
+        intervals (``coverage_level``) contain 90% of the responses in each. If they do not, fit a heteroskedastic
+        model, whose intervals follow the noise.
 
         :param X: the training data, which the model does not keep; not needed with new_data, nor of use for a model from a file.
         :param new_data: data that the model was not fitted to (this is not checked), with their responses.
@@ -250,13 +252,16 @@ class ModelChecks:
         :param k_folds: the number of random folds; ``math.inf`` leaves out one row at a time.
         :param folds_vec: a whole number per training row, its fold, instead of random ones.
         :param num_bins: of the probabilities or of the histogram.
+        :param num_groups: the groups by the size of the prediction, for the coverage in each; not of classes.
+        :param coverage_level: the level of the prediction intervals whose coverage is given by group.
         :param conf_level: of the intervals.
         :param seed: of the folds and their models.
         :param plot: draw the plot with matplotlib (without it there is a warning and no drawing); the result has it as ``figure`` in any case.
         :param verbose: print the progress.
         :param progress: called now and then with the share of the work that is done; the work stops if it returns False."""
         return self._check("check_calibration", X, new_data, plot, num_threads, progress, verbose, new_y=new_y, new_exposure=new_exposure, new_y_upper=new_y_upper,
-                           k_folds=float(k_folds), folds_vec=folds_vec, num_bins=int(num_bins), conf_level=float(conf_level), seed=seed)
+                           k_folds=float(k_folds), folds_vec=folds_vec, num_bins=int(num_bins), num_groups=int(num_groups),
+                           coverage_level=float(coverage_level), conf_level=float(conf_level), seed=seed)
 
     def log_predictive_density(
         self, X: Any = None, *, new_data: Any = None, new_y: Any = None, new_exposure: Any = None, new_y_upper: Any = None, k_folds: float = 5, folds_vec: Any = None,

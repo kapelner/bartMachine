@@ -22,6 +22,7 @@ classdef ModelCheck
         Levels            % calibration of classes: the labels, a cellstr
         Histogram         % calibration of the others, of the predictive probabilities: from, to, density, lower, upper
         Coverage          % calibration of the others, of the prediction intervals: level, coverage, lower, upper
+        CoverageByPrediction  % and of those of one level by the size of the held-out prediction: from, to, n, coverage, lower, upper
         Pit               % calibration of the others: the predictive probability of a response at most the observed one
         Pointwise         % log density: that of every row
         Replicated        % posterior predictive: the statistics of the simulated sets, sets x statistics
@@ -120,7 +121,7 @@ classdef ModelCheck
     methods (Access = private)
         function obj = with(obj, name, value)
             % what the text and the figures alone need (shown_levels, sd_y, ...) stays in Raw
-            shown = {'check', 'table', 'folds', 'bins', 'calibration_error', 'p_hat', 'levels', 'histogram', 'coverage', 'pit', 'pointwise', 'replicated', 'title', 'summary', ...
+            shown = {'check', 'table', 'folds', 'bins', 'calibration_error', 'p_hat', 'levels', 'histogram', 'coverage', 'coverage_by_prediction', 'pit', 'pointwise', 'replicated', 'title', 'summary', ...
                      'risk_groups', 'brier', 'curves', 'survival', 'overlap', 'balance', 'sensitivity', 'benchmarks', 'propensity', 'weights', 'errors', 'region_of_record', ...
                      'threshold', 'training', 'features', 'conf_level'};
             if ~any(strcmp(name, shown)), return, end

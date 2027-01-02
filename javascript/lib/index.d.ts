@@ -721,6 +721,10 @@ interface CensoredRows extends HeldOutRows {
 export interface CalibrationOptions extends PlotCheckOptions, CensoredRows {
   /** The bins of the histogram, or the points of each class (10) */
   numBins?: number;
+  /** The groups by the size of the prediction, for the coverage in each (4); not of classes */
+  numGroups?: number;
+  /** The level of the prediction intervals whose coverage is given by group (0.9) */
+  coverageLevel?: number;
 }
 /** Of {@link ModelChecks.logPredictiveDensity} */
 export interface LogDensityOptions extends ModelCheckOptions, CensoredRows {}
@@ -797,12 +801,14 @@ interface CalibrationRow {
 export interface CalibrationCheck extends ModelCheck, OneFigure {
   /** The tests; `level`: only of classes, the label that the row is of */
   readonly table: (CalibrationRow & { level?: string })[];
-  /** The probability integral transform of each record: uniform for a calibrated model. This and the next two are not there for classes. */
+  /** The probability integral transform of each record: uniform for a calibrated model. This and the next three are not there for classes. */
   readonly pit?: Float64Array;
   /** Its histogram, with the interval in which a bin of a calibrated model is */
   readonly histogram?: { from: number; to: number; density: number; lower: number; upper: number }[];
   /** The share of the responses in their central prediction intervals, for the levels 0.01, ..., 0.99 */
   readonly coverage?: { level: number; coverage: number; lower: number; upper: number }[];
+  /** The share of the responses in their prediction intervals of `coverageLevel`, in groups by the size of the held-out prediction, which is between `from` and `to` */
+  readonly coverageByPrediction?: { from: number; to: number; n: number; coverage: number; lower: number; upper: number }[];
   /** Classes only: the points of the plot, mean predicted probability against observed share */
   readonly bins?: { level: string; predicted: number; observed: number; lower: number; upper: number; n: number }[];
   /** Classes only: for each label that is checked, the mean distance of the points from the diagonal */
@@ -884,10 +890,11 @@ export interface ModelChecks {
   /**
    * R's `check_calibration()`: whether the predicted probabilities of classes, ordinal or not, are the shares that occur, or the predictive distributions of a regression, count or hurdle model
    * have the responses where they should. Small p-values speak against it.
-   * A check that is passed is an average over the records: prediction intervals that are too wide for small
-   * predictions and too narrow for large ones can pass it. If the noise may grow with the prediction, also compute
-   * the coverage on held-out records by the size of the prediction (by quarters of the predictions, say), or fit a
-   * heteroskedastic model, whose intervals follow the noise.
+   * The tests but `coverage` are averages over the records: prediction intervals that are too wide for small
+   * predictions and too narrow for large ones can pass them. `coverage` and the table `coverageByPrediction` look
+   * at groups of records by the size of the held-out prediction (4, `numGroups`): whether the 90% intervals
+   * (`coverageLevel`) contain 90% of the responses in each. If they do not, fit a heteroskedastic model, whose
+   * intervals follow the noise.
    */
   checkCalibration(x: Data | null, options?: CalibrationOptions): Promise<CalibrationCheck>;
   /** R's `log_predictive_density()`: the log density (or probability) of the held-out responses, to compare models of the same response. Larger is better. */

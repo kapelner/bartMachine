@@ -924,6 +924,7 @@ bart::CheckOptions model_check_options_of(const mxArray* given) {
   take("max_depth", o.max_depth);
   take("min_size", o.min_size);
   take("num_sign_flips", o.num_sign_flips);
+  take("coverage_level", o.coverage_level);
   if (const mxArray* v = field(given, "seed")) {
     o.has_seed = true;
     o.seed = integer_of(v, "Seed");

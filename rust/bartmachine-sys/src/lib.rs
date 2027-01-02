@@ -250,6 +250,7 @@ pub struct bart_check_options {
     pub max_depth: i32,
     pub min_size: i32,
     pub num_sign_flips: i32,
+    pub coverage_level: c_double,
 }
 
 /// What the model of a check is a pointer to: `bart_model`, `bart_extended`, `bart_multiclass`, `bart_wrapper` or `bart_bcf`

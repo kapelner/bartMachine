@@ -122,6 +122,10 @@ CalibrationOptions {
     new_y_upper: Option<Vec<f64>> = None, (upper: impl Into<Vec<f64>>) => Some(upper.into());
     /// The number of bins of the histogram, or of the probabilities (10)
     num_bins: usize = 10, (bins: usize) => bins;
+    /// The number of groups by the size of the prediction, for the coverage in each (4); not of classes
+    num_groups: usize = 4, (groups: usize) => groups;
+    /// The level of the prediction intervals whose coverage is given by group (0.9)
+    coverage_level: f64 = 0.9, (level: f64) => level;
     /// The level of the intervals (0.95)
     conf_level: f64 = 0.95, (level: f64) => level;
     /// Whether to draw R's figure (true, as in R), a member of the result
@@ -477,7 +481,7 @@ tables! {
 CalibrationTests {
     /// The level (class) of the test; empty for a model without classes
     level: Vec<String>,
-    /// `location`, `spread`, and, without classes, `skewness` and `omnibus`
+    /// `location`, `spread`, and, without classes, `skewness`, `omnibus` and `coverage` (by the size of the prediction)
     test: Vec<String>,
     statistic: Vec<f64>,
     /// The degrees of freedom; NaN where the test has none
@@ -506,6 +510,17 @@ CalibrationHistogram {
 /// The share of the responses in the central prediction intervals of the levels 0.01 to 0.99
 CalibrationCoverage {
     level: Vec<f64>,
+    coverage: Vec<f64>,
+    lower: Vec<f64>,
+    upper: Vec<f64>,
+}
+/// The share of the responses in the prediction intervals of one level, by the size of the held-out prediction: a row per group
+CoverageByPrediction {
+    /// The smallest prediction of the group
+    from: Vec<f64>,
+    /// The largest
+    to: Vec<f64>,
+    n: Vec<usize>,
     coverage: Vec<f64>,
     lower: Vec<f64>,
     upper: Vec<f64>,
@@ -906,6 +921,8 @@ fn calibration(model: &impl Checked, training: Option<&Table<'_>>, o: &Calibrati
     call.new_data(model, o.new_data, &o.new_y, &o.new_exposure)?;
     (call.options.new_y_upper, call.options.num_new_y_upper) = call.numbers(o.new_y_upper.clone())?;
     call.options.num_bins = int("num_bins", o.num_bins)?;
+    call.options.num_groups = int("num_groups", o.num_groups)?;
+    call.options.coverage_level = o.coverage_level;
     call.options.conf_level = o.conf_level;
     let mut found = CalibrationCheck::new(call.run(model, training, ffi::bart_check_calibration)?);
     if o.plot {
@@ -1050,10 +1067,11 @@ macro_rules! methods {
             /// R's `check_calibration()`: whether the predicted distributions (or the probabilities of classes) are those of the responses, by tests, a histogram or
             /// bins, and the coverage of prediction intervals. `training`: the data the model was fitted to, which are predicted by cross-validation; `None` is
             /// possible where the options have new data, which a loaded model needs. Not for quantile, survival and causal models.
-            /// A check that is passed is an average over the records: prediction intervals that are too wide for
-            /// small predictions and too narrow for large ones can pass it. If the noise may grow with the
-            /// prediction, also compute the coverage on held-out records by the size of the prediction (by quarters
-            /// of the predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+            /// The tests but `coverage` are averages over the records: prediction intervals that are too wide for small
+            /// predictions and too narrow for large ones can pass them. `coverage` and the table `coverage_by_prediction`
+            /// look at groups of records by the size of the held-out prediction (4, `num_groups`): whether the 90% intervals
+            /// (`coverage_level`) contain 90% of the responses in each. If they do not, fit a heteroskedastic model, whose
+            /// intervals follow the noise.
             pub fn check_calibration<'t>(&self, training: impl Into<Option<&'t Table<'t>>>, options: &CalibrationOptions<'_>) -> Result<CalibrationCheck> {
                 calibration(self, training.into(), options)
             }

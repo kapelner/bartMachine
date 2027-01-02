@@ -119,7 +119,7 @@ final class Native {
             JAVA_INT.withName("num_groups"), JAVA_INT.withName("log_scale"), JAVA_INT.withName("estimand"), JAVA_INT.withName("model_propensity"),
             MemoryLayout.paddingLayout(4), ADDRESS.withName("propensity"), JAVA_INT.withName("num_propensity"), MemoryLayout.paddingLayout(4),
             ADDRESS.withName("search_in"), JAVA_INT.withName("max_depth"), JAVA_INT.withName("min_size"), JAVA_INT.withName("num_sign_flips"),
-            MemoryLayout.paddingLayout(4));
+            MemoryLayout.paddingLayout(4), JAVA_DOUBLE.withName("coverage_level"));
 
     private static final Linker LINKER = Linker.nativeLinker();
     private static final SymbolLookup LIBRARY = findLibrary();

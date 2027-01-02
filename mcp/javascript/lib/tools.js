@@ -48,7 +48,9 @@ const PLAIN = ["regression", "classification"];
 const CALIBRATED_CLASSES = "bins has groups of rows with similar probabilities: observed is the share with the level, with its interval; calibration_error is the mean distance of " +
   "observed from predicted. location: is the level as frequent as predicted; spread: positive for probabilities too close to 0 and 1, negative for too cautious ones";
 const CALIBRATED_INTERVALS = "coverage: the share of the responses in the central prediction interval of each level, with its interval. location: positive for responses above their " +
-  "predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: all together";
+  "predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: these and skewness together. coverage_by_prediction and the test " +
+  "coverage: the share in the 90% intervals, in groups by the size of the prediction; a small p_value: they do not hold for small or for large predictions, " +
+  "and heteroskedastic may help";
 const DENSITIES = "log_density is a sum over the rows; compare it only between models of the same rows and response, with the same seed and k_folds. A difference within about 2 of its " +
   "difference_se of 0 decides nothing";
 const SHOWN_LEVELS = [0.5, 0.8, 0.9, 0.95]; // of the coverage of the prediction intervals in an answer
@@ -1050,8 +1052,9 @@ export class Session {
     const check = await f.model.checkCalibration(f.X ?? null, { ...rows, ...this.#settingsOfCheck(a) });
     const answer = check.bins
       ? { tests: check.table, bins: check.bins, calibration_error: check.calibrationError, note: CALIBRATED_CLASSES }
-      : { tests: check.table, coverage: check.coverage.filter((row) => SHOWN_LEVELS.includes(row.level)), pit_histogram: check.histogram, note: CALIBRATED_INTERVALS };
-    const panels = check.bins ? new Set(check.table.map((row) => row.level)).size : 2;
+      : { tests: check.table, coverage: check.coverage.filter((row) => SHOWN_LEVELS.includes(row.level)), coverage_by_prediction: check.coverageByPrediction,
+          pit_histogram: check.histogram, note: CALIBRATED_INTERVALS };
+    const panels = check.bins ? new Set(check.table.map((row) => row.level)).size : 3;
     return withPlots(a, { ...answer, ...extra }, check, Math.max(600, 230 * panels));
   }
 

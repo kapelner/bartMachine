@@ -32,14 +32,15 @@ classdef (Abstract) CheckedModel < handle
             %     'NewExposure'      the exposures of a count model, one per row or one for all
             %     'NewYUpper'        the upper ends of a model with censored responses (Inf: right censored)
             %     'NumBins'          of the probabilities, or of the histogram (10)
+            %     'NumGroups'        by the size of the prediction, for the coverage in each (4); not of classes
+            %     'CoverageLevel'    of the prediction intervals whose coverage is given by group (0.9)
             %
-            %   A check that is passed is an average over the records: prediction
-            %   intervals that are too wide for small predictions and too narrow for large
-            %   ones can pass it. If the noise may grow with the prediction, also compute
-            %   the coverage on held-out records by the size of the prediction (by
-            %   quarters of the predictions, say), or fit a heteroskedastic model, whose
+            %   The tests but coverage are averages over the records: prediction intervals that are too wide for small
+            %   predictions and too narrow for large ones can pass them. coverage and the table CoverageByPrediction look at
+            %   groups of records by the size of the held-out prediction (4, 'NumGroups'): whether the 90% intervals
+            %   ('CoverageLevel') contain 90% of the responses in each. If they do not, fit a heteroskedastic model, whose
             %   intervals follow the noise.
-            [X, call] = checkCall(varargin, {'NewData', [], 'NewY', [], 'NewExposure', [], 'NewYUpper', [], 'KFolds', [], 'FoldsVec', [], 'NumBins', [], 'ConfLevel', [], ...
+            [X, call] = checkCall(varargin, {'NewData', [], 'NewY', [], 'NewExposure', [], 'NewYUpper', [], 'KFolds', [], 'FoldsVec', [], 'NumBins', [], 'NumGroups', [], 'CoverageLevel', [], 'ConfLevel', [], ...
                                              'Seed', [], 'Plot', true, 'Progress', []});
             [check, fig, ax] = made(bartmachine.internal.modelCheck(obj, 'check_calibration', X, call), call);
         end
@@ -47,7 +48,7 @@ classdef (Abstract) CheckedModel < handle
         function check = logPredictiveDensity(obj, varargin)
             %LOGPREDICTIVEDENSITY R's log_predictive_density(): the log of the predictive density (or probability) of responses that the model has not seen.
             %   check = LOGPREDICTIVEDENSITY(model, X): check.Table has the sum over the rows, its standard error, the mean and n, and check.Pointwise the value of
-            %   every row. Of two models of the same responses, that with more predicts better. It has the options of checkCalibration but 'NumBins', 'ConfLevel' and 'Plot'.
+            %   every row. Of two models of the same responses, that with more predicts better. It has the options of checkCalibration but 'NumBins', 'NumGroups', 'CoverageLevel', 'ConfLevel' and 'Plot'.
             [X, call] = checkCall(varargin, {'NewData', [], 'NewY', [], 'NewExposure', [], 'NewYUpper', [], 'KFolds', [], 'FoldsVec', [], 'Seed', [], 'Progress', []});
             check = bartmachine.ModelCheck(bartmachine.internal.modelCheck(obj, 'log_predictive_density', X, call));
         end

@@ -487,7 +487,7 @@ def of_refusals(discrete, effect):
     refuse(calibration, r, data, "folds_vec must have the fold of each of the 80 training rows", folds_vec=[1, 2])
     refuse(calibration, r, data, "conf_level", conf_level=1.0)
     refuse(calibration, r, data, "num_bins", num_bins=1)
-    refuse(calibration, r, data, "num_groups must be at least 1", num_groups=-1)
+    refuse(calibration, r, data, "num_groups must be at least 1", num_groups=0)
     refuse(calibration, r, data, "coverage_level must be between 0 and 1", coverage_level=1.0)
     refuse(predictive, models["class"], data, "for the probabilities of a classification model see check_calibration().")
     refuse(predictive, models["censored"], data, "check_posterior_predictive() does not support censored responses")

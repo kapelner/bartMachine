@@ -12,8 +12,9 @@ dearest quarter. `check_calibration()` now shows this itself, for every model wi
   is held out, so within a group the responses inside are binomial(n_g, L) for the right distributions.
 - **Level.** A new argument, `coverage_level` = 0.9. `conf_level` is another thing: the level of the confidence intervals of what is shown (Wilson's, as for the other shares). 0.9 rather than 0.95, because a group of 50 to 100 rows has only 2 to 5 rows
   outside 95% intervals.
-- **Test.** A fifth row of the table, `coverage`: Pearson's X^2 = sum over the groups of (inside - n_g L)^2 / (n_g L (1 - L)), chi^2 with as many degrees of freedom as groups: it is large if the shares differ from each other or all from L. Calculated exactly for
-  4 binomial groups with L = 0.9, chi^2 has the level 0.047 to 0.054 at 5% from 20 rows per group on (0.065 with 10), and 0.011 to 0.018 at 1%.
+- **Test.** A fifth row of the table, `coverage`: Pearson's chi^2 test that the shares are equal in all groups (degrees of freedom: groups - 1). The level of the intervals on the whole is what `spread` tests.
+  The first version compared the shares with the level, X^2 = sum (inside - n_g L)^2 / (n_g L (1 - L)) with a degree of freedom per group. It failed the rule below and was replaced before the
+  second simulation: see "Results". By simulation with 4 binomial groups and L = 0.9 the test of equality has the level 0.03 to 0.05 at 5% from 20 rows per group on.
 - **Result.** A table `coverage_by_prediction` with `from`, `to` (the smallest and largest prediction; of a log response exp of it, the predicted median, in the unit of the response), `n`, `coverage`, `lower`, `upper`, and the number `coverage_level`. Existing rows, names, values and
   their order do not change. The text has the table below the tests.
 - **Not done: grouping by a column.** It would need one more argument with a column of numbers or texts in 14 languages and three servers, and `check_systematic_error_regions()` looks at the columns. The PITs are there for each record, so it is one line:
@@ -27,3 +28,8 @@ dearest quarter. `check_calibration()` now shows this itself, for every model wi
    data sets at 5% (5% plus 2.75 standard errors). Less than 5% is accepted and reported.
 2. *Power.* With a noise that grows with the mean (sd from 0.5 to 2.5) and constant noise in the model, it rejects at least 80%, and more often than `spread`.
 3. If a part fails, the test is changed and judged again with other seeds; the failure is reported.
+
+### Results
+
+*First run* (seeds 5001-5400; the comparison with the level): constant noise 3.8%, with 100 records 7.5%, **with 300 new records 11.7%: failed** (limit 8%; `spread`, which was there before, rejects 16.8% there). An error of the estimated
+sigma moves the coverage of all new records together; out of fold it cancels between the folds. *Changed, before any other result was used:* the test compares the groups with each other only, where that error cancels. It is judged by the same rule in a second run with the seeds 200001-200400.

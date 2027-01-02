@@ -14,7 +14,8 @@ use FFI\CData;
  *
  * - checkCalibration(): table (level of classes only, test, statistic, df, p_value, n). Of classes also bins (level, predicted, observed, lower, upper, n: the points of the plot),
  *   calibrationError (by label, the mean distance of the points from the diagonal), pHat (records x levels, a Matrix) and levels; of the others pit (the probability integral
- *   transform of every record), histogram (from, to, density, lower, upper) and coverage (level, coverage, lower, upper).
+ *   transform of every record), histogram (from, to, density, lower, upper), coverage (level, coverage, lower, upper) and
+ *   coverageByPrediction (from, to, n, coverage, lower, upper: of the intervals of one level, by the size of the held-out prediction).
  * - logPredictiveDensity(): table (one row: log_density, se, mean, n) and pointwise.
  * - checkPosteriorPredictive(): table (statistic, observed, mean, lower, upper, p_value, num_draws) and replicated (sets x statistics, a Matrix).
  * - checkSurvivalPredictions(): title, summary (measure, estimate, lower, upper), riskGroups (group, n, observed, expected, statistic, p_value), brier (time, brier, brier_km,
@@ -32,6 +33,7 @@ use FFI\CData;
  * @property-read list<array<string, float|string>> $bins
  * @property-read list<array<string, float>> $histogram
  * @property-read list<array<string, float>> $coverage
+ * @property-read list<array<string, float>> $coverageByPrediction
  * @property-read list<array<string, float|string>> $summary
  * @property-read list<array<string, float|string>> $riskGroups
  * @property-read list<array<string, float>> $brier

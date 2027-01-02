@@ -5888,12 +5888,13 @@ std::size_t num_classes_of(const Fitted& fitted) {
                                       : 0;
 }
 
-// check_calibration [depvar] [if] [in] [, new_exposure(varname|#) new_y_upper(varname) k_folds(#) folds_vec(varname) num_bins(#) level(#) seed(#) digits(#) generate(stub) noplot name(name)
+// check_calibration [depvar] [if] [in] [, new_exposure(varname|#) new_y_upper(varname) k_folds(#) folds_vec(varname) num_bins(#) num_groups(#) coverage_level(#) level(#) seed(#) digits(#) generate(stub) noplot name(name)
 // threads(#) nolog]: with depvar new data, else the data of the fit out of fold
 void check_calibration() {
   Session& s = session();
   const Fitted& fitted = current(true);
-  const Options options = read_options(with({{"new_exposure", "word"}, {"new_y_upper", "word"}, {"k_folds", "word"}, {"folds_vec", "word"}, {"num_bins", "int"}, {"level", "real"},
+  const Options options = read_options(with({{"new_exposure", "word"}, {"new_y_upper", "word"}, {"k_folds", "word"}, {"folds_vec", "word"}, {"num_bins", "int"}, {"num_groups", "int"},
+                                             {"coverage_level", "real"}, {"level", "real"},
                                              {"seed", "int"}, {"digits", "int"}, {"generate", "word"}, {"noplot", "flag"}, {"name", "word"}}, COMMON), false);
   PerObservation kept(options);
   Texts names = num_classes_of(fitted) > 0 ? numbered("p_hat", num_classes_of(fitted)) : Texts{"pit"};
@@ -5905,6 +5906,8 @@ void check_calibration() {
   arguments.read(options);
   arguments.o.conf_level = options.conf_level();
   arguments.o.num_bins = options.integer("num_bins", arguments.o.num_bins);
+  arguments.o.num_groups = options.integer("num_groups", arguments.o.num_groups);
+  arguments.o.coverage_level = options.number("coverage_level", arguments.o.coverage_level);
   Numbers exposure, upper;
   const CheckedRows data = checked_rows(fitted, options, arguments, exposure, upper);
   bart_results* out = nullptr;
@@ -5917,7 +5920,7 @@ void check_calibration() {
   say_check(r, options);
   say_left_out(data.fresh.data.rows.size(), data.fresh.rows.size());
   const Texts shown = r.texts("shown_levels");
-  for (const char* table : {"table", "bins", "histogram", "coverage"}) {
+  for (const char* table : {"table", "bins", "histogram", "coverage", "coverage_by_prediction"}) {
     table_matrix(r, table);
   }
   if (!shown.empty()) {

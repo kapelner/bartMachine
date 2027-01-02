@@ -56,7 +56,7 @@ struct CheckOptions {
   int num_draws = 1000;
   // check_survival_predictions()
   std::vector<double> times;               // empty: chosen from the data
-  int num_groups = 0;                      // 0: 3 groups of subjects by their risk; check_calibration(): 4 groups by the size of the prediction
+  int num_groups = -1;                     // -1: 3 groups of subjects by their risk; check_calibration(): 4 groups by the size of the prediction
   bool log_scale = true;                   // a model with censored responses is of the logarithm of the time
   // check_causal_assumptions()
   int estimand = 0;                        // 0 ATE, 1 ATT, 2 ATC

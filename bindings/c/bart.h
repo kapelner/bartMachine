@@ -1328,7 +1328,7 @@ typedef struct {
   int32_t num_draws;   /* 1000 */
   const double* times; /* survival: increasing; NULL: chosen from the data */
   int32_t num_times;
-  int32_t num_groups;       /* 0: R's default, 3 of survival (by risk) and 4 of calibration (by the size of the prediction) */
+  int32_t num_groups;       /* -1: R's default, 3 of survival (by risk) and 4 of calibration (by the size of the prediction) */
   int32_t log_scale;        /* 1: a model with censored responses is of the logarithm of the time */
   int32_t estimand;         /* causal: 0 ATE, 1 ATT, 2 ATC */
   int32_t model_propensity; /* 1: propensity = "model" */

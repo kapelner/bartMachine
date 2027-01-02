@@ -100,18 +100,25 @@ TEST_CASE("the coverage by the size of the prediction") {
   CHECK_THAT(c.coverage[1], WithinRel(2.0 / 3, 1e-12));
   CHECK(c.lower[0] == bart::wilson_interval(2, 3, 0.95).first);
   CHECK(c.upper[1] == bart::wilson_interval(2, 3, 0.95).second);
-  CHECK_THAT(c.test.statistic, WithinRel(2 * (2 - 2.7) * (2 - 2.7) / 0.27, 1e-12));
-  CHECK(c.test.df == 2);
-  CHECK_THAT(c.test.p_value, WithinRel(std::exp(-c.test.statistic / 2), 1e-10));  // chi^2 with 2 degrees of freedom
+  CHECK(c.test.statistic == 0);  // the same share in both groups, whatever the level
+  CHECK(c.test.df == 1);
+  CHECK(c.test.p_value == 1);
+  // R: chisq.test(matrix(c(2, 0, 0, 2, 2, 0), 2)): 2 of 2, 0 of 2 and 2 of 2 inside
+  const bart::CoverageByPrediction three = bart::coverage_by_prediction({0.5, 0.5, 0.99, 0.99, 0.5, 0.5}, {1, 2, 3, 4, 5, 6}, false, 3, 0.9, 0.95);
+  CHECK_THAT(three.test.statistic, WithinRel(6.0, 1e-12));
+  CHECK(three.test.df == 2);
+  CHECK_THAT(three.test.p_value, WithinRel(std::exp(-3.0), 1e-10));  // chi^2 with 2 degrees of freedom
+  CHECK(bart::coverage_by_prediction({0.5, 0.5}, {1, 2}, false, 2, 0.9, 0.95).test.p_value == 1);  // all inside
   // predictions of log(y): the same groups, in the unit of y
   const bart::CoverageByPrediction logs = bart::coverage_by_prediction(u, predicted, true, 2, 0.9, 0.95);
   CHECK_THAT(logs.from[1], WithinRel(std::exp(4.0), 1e-14));
   CHECK(logs.coverage == c.coverage);
   CHECK(logs.test.statistic == c.test.statistic);
-  // equal predictions stay together: one group is left, and the test has as many degrees of freedom as groups
+  // equal predictions stay together: one group is left, and there is nothing to compare
   const bart::CoverageByPrediction one = bart::coverage_by_prediction(u, std::vector<double>(6, 1), false, 4, 0.9, 0.95);
   CHECK(one.count == std::vector<int>{6});
-  CHECK(one.test.df == 1);
+  CHECK(std::isnan(one.test.statistic));
+  CHECK(std::isnan(one.test.p_value));
   CHECK(bart::coverage_by_prediction({0.5}, {1}, false, 4, 0.9, 0.95).coverage == std::vector<double>{1});
   CHECK_THROWS(bart::coverage_by_prediction(u, {1, 2}, false, 2, 0.9, 0.95));
   CHECK_THROWS(bart::coverage_by_prediction(u, predicted, false, 0, 0.9, 0.95));

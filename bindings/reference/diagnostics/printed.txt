@@ -4,6 +4,14 @@
 2   spread  1.399541 NA 0.16165089 80
 3 skewness  2.467759 NA 0.01359620 80
 4  omnibus  8.084814  3 0.04429099 80
+5 coverage  5.000000  4 0.28729750 80
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+  from   to  n coverage lower upper
+ 0.493 1.23 20     0.90 0.699 0.972
+ 1.279 1.73 20     0.95 0.764 0.991
+ 1.756 2.21 20     1.00 0.839 1.000
+ 2.228 2.72 20     1.00 0.839 1.000
 == calibration.class
   level     test statistic df     p_value  n
 1     1 location 0.2007606 NA 0.840885782 80
@@ -22,6 +30,27 @@
 2   spread  9.115712 NA 7.815536e-20 80
 3 skewness -1.901877 NA 5.718728e-02 80
 4  omnibus 90.049529  3 2.137564e-19 80
+5 coverage 89.444444  4 1.727878e-18 80
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+  from    to  n coverage lower upper
+ 0.474  1.38 20     0.60 0.387 0.781
+ 1.414  2.29 20     0.65 0.433 0.819
+ 2.397  3.70 20     0.60 0.387 0.781
+ 3.700 10.72 20     0.50 0.299 0.701
+== calibration.given_groups
+      test   statistic df    p_value  n
+1 location -0.19044000 NA 0.84896435 80
+2   spread  1.39954074 NA 0.16165089 80
+3 skewness  2.46775857 NA 0.01359620 80
+4  omnibus  8.08481404  3 0.04429099 80
+5 coverage  0.08368946  3 0.99372018 80
+
+share of the responses in the 80% prediction interval, by the size of the prediction:
+  from   to  n coverage lower upper
+ 0.493 1.47 26    0.808 0.621 0.915
+ 1.500 2.02 27    0.815 0.633 0.918
+ 2.077 2.72 27    0.815 0.633 0.918
 == density.regression
   log_density       se      mean  n
 1   -102.6994 4.557595 -1.283743 80
