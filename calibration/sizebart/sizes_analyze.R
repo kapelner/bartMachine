@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
-# The analysis of RULE-1.md. Usage: sizes_analyze.R <folder with the csv files of sizes.R> [compact output file, .csv.gz]
+# The analysis of RULE-1.md. Usage: sizes_analyze.R <folder with the csv files of sizes.R> [compact output file, .rds]
 args <- commandArgs(TRUE); files <- list.files(args[1], "__[0-9]+[.]csv$", full.names = TRUE, recursive = TRUE)
-d <- do.call(rbind, lapply(files, read.csv)); if (length(args) > 1) { o <- d; o$value <- signif(o$value, 6); write.csv(o, gzfile(args[2]), row.names = FALSE) }
+d <- do.call(rbind, lapply(files, read.csv)); if (length(args) > 1) { o <- d; o$value <- signif(o$value, 6); for (v in intersect(c("data", "arm", "metric"), names(o))) o[[v]] <- factor(o[[v]]); saveRDS(o, args[2], compress = "xz") }
 fails <- d[d$metric == "failed", ]; bad <- d[!is.finite(d$value), ]
 cat(length(files), "units,", length(unique(d$data)), "data sets,", nrow(fails), "sizes fitted (", nrow(fails) * 6, "fits ), failed", sum(fails$value), ", non-finite values", nrow(bad), "\n"); if (nrow(bad)) print(unique(bad[c("data", "size", "metric")]))
 stopifnot(!any(duplicated(d[c("data", "rep", "size", "metric")])))

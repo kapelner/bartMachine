@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
-# The analysis of RULE-4.md. Usage: study_analyze.R <folder with the csv files of study.R> [compact output file, .csv.gz]
+# The analysis of RULE-4.md. Usage: study_analyze.R <folder with the csv files of study.R> [compact output file, .rds]
 args <- commandArgs(TRUE); files <- list.files(args[1], "__[0-9]+[.]csv$", full.names = TRUE, recursive = TRUE)
-d <- do.call(rbind, lapply(files, read.csv)); if (length(args) > 1) { o <- d; o$value <- signif(o$value, 6); write.csv(o, gzfile(args[2]), row.names = FALSE) }
+d <- do.call(rbind, lapply(files, read.csv)); if (length(args) > 1) { o <- d; o$value <- signif(o$value, 6); for (v in intersect(c("data", "arm", "metric"), names(o))) o[[v]] <- factor(o[[v]]); saveRDS(o, args[2], compress = "xz") }
 f <- d[d$metric == "failed", ]; bad <- d[!is.finite(d$value), ]; folds <- sum(f$arm %in% c("t50", "t200") & f$value == 0) * 5
 cat(length(files), "units,", length(unique(d$data)), "data sets,", nrow(f), "fits and", folds, "fits of folds; failed", sum(f$value), "; non-finite values", nrow(bad), "\n"); if (nrow(bad)) print(table(bad$data, bad$metric))
 real <- function(x) startsWith(x, "ctr23"); se <- function(x) sd(x) / sqrt(length(x))

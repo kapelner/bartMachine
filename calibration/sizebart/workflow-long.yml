@@ -1,0 +1,51 @@
+# Ran from .github/workflows/ of a temporary branch. Exploratory: see long.R
+name: sizebart-long
+on: {push: {branches: [tmp-sizebart-long]}}
+permissions: {contents: read}
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+      - run: git apply --whitespace=nowarn calibration/sizebart/prototype.patch
+      - uses: r-lib/actions/setup-r@v2
+        with: {use-public-rspm: true}
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with: {working-directory: R, extra-packages: 'any::jsonlite, any::foreign', dependencies: '"hard"', cache-version: size}
+      - name: Install the patched package
+        run: mkdir lib && R CMD INSTALL --no-docs -l lib R
+      - run: R_LIBS=lib Rscript calibration/sizebart/fetch.R data .
+      - uses: actions/upload-artifact@v7
+        with: {name: data, path: data, if-no-files-found: error}
+  fits:
+    needs: data
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: {shard: [0, 1, 2, 3, 4, 5]}
+    steps:
+      - uses: actions/checkout@v7
+      - run: git apply --whitespace=nowarn calibration/sizebart/prototype.patch
+      - uses: r-lib/actions/setup-r@v2
+        with: {use-public-rspm: true}
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with: {working-directory: R, extra-packages: 'any::jsonlite, any::foreign', dependencies: '"hard"', cache-version: size}
+      - name: Install the patched package
+        run: mkdir lib && R CMD INSTALL --no-docs -l lib R
+      - uses: actions/download-artifact@v8
+        with: {name: data, path: data}
+      - name: Fits
+        shell: bash
+        env: {BARTMACHINE_THREADS: '4', R_LIBS: lib}
+        run: |
+          set -o pipefail
+          Rscript calibration/sizebart/long.R out . data ${{ matrix.shard }} 6 2>&1 | tee log.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: long-${{ matrix.shard }}
+          path: |
+            out/*.csv
+            log.txt

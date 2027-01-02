@@ -1,0 +1,82 @@
+552 units, 46 data sets, 3864 fits and 5520 fits of folds; failed 0 ; non-finite values 1 
+              
+               M_rhat
+  ctr23_361618      1
+
+==== REAL 
+t50        error to 200 trees of its burn-in  +5.85% (2.21)  to t50  +0.00% (0.00)  CPU to 200  0.25  y: covered 0.954 score  +5.6% 
+t100       error to 200 trees of its burn-in  +2.31% (1.07)  to t50  -3.54% (1.18)  CPU to 200  0.49  y: covered 0.950 score  +2.0% 
+t200       error to 200 trees of its burn-in  +0.00% (0.00)  to t50  -5.85% (2.21)  CPU to 200  1.00  y: covered 0.947 score  +0.0% 
+cv         error to 200 trees of its burn-in  +0.17% (0.20)  to t50  -5.68% (2.13)  CPU to 200  4.56  y: covered 0.948 score  +0.1% 
+size       error to 200 trees of its burn-in  +6.70% (2.56)  to t50  +0.85% (0.83)  CPU to 200  0.38  y: covered 0.953 score  +6.0% 
+t50_long   error to 200 trees of its burn-in  +4.10% (1.53)  to t50  -3.15% (1.72)  CPU to 200  0.24  y: covered 0.949 score  +3.2% 
+t200_long  error to 200 trees of its burn-in  +0.00% (0.00)  to t50  -7.25% (2.80)  CPU to 200  1.00  y: covered 0.942 score  +0.0% 
+size_long  error to 200 trees of its burn-in  +4.38% (1.54)  to t50  -2.87% (1.63)  CPU to 200  0.34  y: covered 0.949 score  +2.2% 
+
+==== SIMULATED 
+t50        error to 200 trees of its burn-in  -7.21% (2.42)  to t50  +0.00% (0.00)  CPU to 200  0.25  y: covered 0.957 score  -0.5%   f: covered 0.978 score -12.9% 
+t100       error to 200 trees of its burn-in  -5.95% (1.11)  to t50  +1.27% (1.47)  CPU to 200  0.47  y: covered 0.952 score  -0.8%   f: covered 0.983 score  -8.5% 
+t200       error to 200 trees of its burn-in  +0.00% (0.00)  to t50  +7.21% (2.42)  CPU to 200  1.00  y: covered 0.950 score  +0.0%   f: covered 0.987 score  +0.0% 
+cv         error to 200 trees of its burn-in  -5.45% (2.41)  to t50  +1.76% (0.89)  CPU to 200  4.50  y: covered 0.951 score  -1.1%   f: covered 0.987 score  -8.6% 
+size       error to 200 trees of its burn-in -14.43% (4.70)  to t50  -7.21% (2.66)  CPU to 200  0.40  y: covered 0.955 score  -2.5%   f: covered 0.981 score -27.1% 
+t50_long   error to 200 trees of its burn-in  -4.02% (2.57)  to t50  +1.01% (1.43)  CPU to 200  0.24  y: covered 0.951 score  -0.3%   f: covered 0.969 score  -8.8% 
+t200_long  error to 200 trees of its burn-in  +0.00% (0.00)  to t50  +5.03% (1.95)  CPU to 200  1.00  y: covered 0.946 score  +0.0%   f: covered 0.983 score  +0.0% 
+size_long  error to 200 trees of its burn-in -11.31% (5.85)  to t50  -6.28% (4.72)  CPU to 200  0.37  y: covered 0.948 score  -1.5%   f: covered 0.975 score -24.4% 
+
+==== the rule
+size       1 as accurate as 200: real FALSE, simulated TRUE | 2 beats cheaper sizes: real FALSE, simulated TRUE | 3 time 0.38 of 200: TRUE | 4 y TRUE, f TRUE, score_y FALSE, score_f TRUE | 5 losers 5: FALSE (ctr23_361236 ctr23_361247 ctr23_361264 ctr23_361268 ctr23_361617)
+size_long  1 as accurate as 200: real FALSE, simulated TRUE | 2 beats cheaper sizes: real FALSE, simulated TRUE | 3 time 0.35 of 200: TRUE | 4 y TRUE, f TRUE, score_y FALSE, score_f TRUE | 5 losers 5: FALSE (ctr23_361236 ctr23_361237 ctr23_361247 ctr23_361268 ctr23_361617)
+
+==== M
+size       mean M: median over fits 57 (2 to 183); above 180 in 1%; R-hat median 2.06, below 1.05 in 0%, below 1.1 in 1%; effective draws of 1000: median 27
+  accepted: stump_birth 0.039, stump_death 0.893, partner_birth 0.167, partner_death 0.160, graft_birth 0.098, graft_death 0.431 
+size_long  mean M: median over fits 58 (3 to 188); above 180 in 4%; R-hat median 2.25, below 1.05 in 1%, below 1.1 in 1%; effective draws of 1000: median 34
+  accepted: stump_birth 0.037, stump_death 0.890, partner_birth 0.158, partner_death 0.154, graft_birth 0.091, graft_death 0.419 
+
+==== by data set: error in % to 200 trees of the same burn-in (SE over replicates), mean M
+correlated1000  t50   -5.7  t100   -7.2  cv   -0.4  size   -8.7   long   -3.0  M 98, long 116 
+ctr23_361234    t50   +1.6  t100   +0.8  cv   +0.0  size   +0.9   long   +0.8  M 83, long 89 
+ctr23_361235    t50   +4.5  t100   +2.7  cv   +0.0  size   +3.8   long   +2.1  M 54, long 52 
+ctr23_361236    t50  +42.6  t100  +20.4  cv   +6.1  size  +62.9   long  +16.2  M 26, long 29 
+ctr23_361237    t50   +6.5  t100   +2.5  cv   +0.0  size   +4.5   long   +5.1  M 81, long 87 
+ctr23_361241    t50   -0.7  t100   -0.6  cv   -0.6  size   -0.5   long   -1.1  M 49, long 40 
+ctr23_361242    t50   +2.5  t100   +1.1  cv   +0.3  size   +2.2   long   +1.6  M 70, long 55 
+ctr23_361243    t50   -0.2  t100   +0.0  cv   +0.1  size   -0.3   long   -0.3  M 64, long 55 
+ctr23_361244    t50   +1.1  t100   +0.5  cv   +0.2  size   +2.6   long   +3.5  M 9, long 5 
+ctr23_361247    t50  +47.3  t100  +22.6  cv   +0.0  size  +51.3   long  +44.4  M 44, long 45 
+ctr23_361249    t50   +0.4  t100   +0.2  cv   +0.0  size   +0.3   long   +0.2  M 92, long 103 
+ctr23_361250    t50   +0.7  t100   +0.3  cv   -0.0  size   +1.0   long   +0.5  M 69, long 82 
+ctr23_361251    t50   +4.8  t100   +1.7  cv   +0.0  size   -0.3   long   -0.9  M 175, long 185 
+ctr23_361252    t50   +6.5  t100   +2.8  cv   +0.0  size  +10.1   long   +8.9  M 41, long 38 
+ctr23_361253    t50   +8.0  t100   +2.6  cv   +0.0  size   +0.8   long   +0.6  M 177, long 186 
+ctr23_361254    t50  +11.0  t100   +3.7  cv   +0.0  size   +3.3   long   +2.7  M 134, long 147 
+ctr23_361255    t50   +1.6  t100   +0.4  cv   +0.0  size   +0.4   long   +0.7  M 78, long 63 
+ctr23_361256    t50   +1.1  t100   -1.1  cv   +0.0  size   +2.4   long   +0.7  M 47, long 57 
+ctr23_361257    t50   +0.7  t100   -3.0  cv   -1.0  size   -0.3   long   -2.1  M 42, long 40 
+ctr23_361258    t50   +3.2  t100   +1.1  cv   +0.0  size   +3.2   long   +0.8  M 74, long 65 
+ctr23_361259    t50   -0.1  t100   -0.1  cv   +0.0  size   -0.3   long   +0.2  M 51, long 60 
+ctr23_361260    t50   +1.0  t100   -1.0  cv   -0.1  size   +1.1   long   +4.7  M 43, long 41 
+ctr23_361261    t50   -0.4  t100   -0.2  cv   +0.0  size   -0.2   long   -0.0  M 40, long 54 
+ctr23_361264    t50   -0.1  t100   +2.0  cv   +2.4  size   +9.8   long   +2.3  M 35, long 38 
+ctr23_361266    t50   +0.4  t100   +0.5  cv   +0.3  size   +0.6   long   +0.9  M 61, long 57 
+ctr23_361267    t50   -3.8  t100   -2.0  cv   -0.7  size   +6.2   long   +6.9  M 28, long 25 
+ctr23_361268    t50  +49.4  t100  +21.5  cv   +0.0  size  +46.7   long  +27.6  M 60, long 71 
+ctr23_361269    t50   +0.4  t100   +0.2  cv   +0.1  size   +0.4   long   +0.3  M 62, long 77 
+ctr23_361272    t50   -2.4  t100   -0.9  cv   -0.5  size   -0.5   long   +0.5  M 33, long 36 
+ctr23_361616    t50   +1.3  t100   -0.3  cv   +0.0  size   +0.2   long   -0.0  M 119, long 141 
+ctr23_361617    t50  +11.2  t100   +6.0  cv   +0.0  size  +16.1   long  +16.5  M 37, long 52 
+ctr23_361618    t50   -3.1  t100   -6.7  cv   -1.2  size   +1.0   long   +4.1  M 4, long 6 
+ctr23_361619    t50   +0.9  t100   +0.5  cv   +0.4  size   +1.2   long   +1.3  M 32, long 36 
+ctr23_361621    t50   +1.0  t100   +0.2  cv   +0.3  size   +0.6   long   +1.0  M 59, long 63 
+ctr23_361622    t50   +0.8  t100   +0.2  cv   +0.0  size   +1.2   long   +1.8  M 47, long 56 
+ctr23_361623    t50   +5.3  t100   +2.0  cv   +0.0  size   +2.2   long   +0.8  M 110, long 135 
+friedman1000    t50   -1.1  t100   -1.7  cv   +0.0  size   -5.9   long   -3.0  M 110, long 130 
+friedman200     t50   +0.4  t100   -3.2  cv   +0.0  size   -5.9   long   +4.2  M 74, long 82 
+friedman5000    t50   +1.0  t100   -3.0  cv   +0.0  size   -4.0   long   -3.4  M 146, long 158 
+linear1000      t50  -13.5  t100   -9.5  cv   -9.5  size  -14.4   long   -6.0  M 51, long 55 
+linear200       t50   -4.6  t100   -3.4  cv   -2.4  size   -3.4   long   +0.2  M 55, long 60 
+p100            t50   +2.2  t100   -1.1  cv   +0.0  size   -1.2   long   -1.9  M 113, long 135 
+sparse1000      t50   -7.6  t100   -8.4  cv   +0.0  size  -10.6   long   -3.8  M 76, long 83 
+step1000        t50  -21.0  t100  -12.6  cv  -21.0  size  -47.6   long  -55.2  M 6, long 4 
+step200         t50  -19.2  t100   -8.8  cv  -19.2  size  -41.5   long  -44.3  M 6, long 5 
+weak1000        t50  -10.3  t100   -6.5  cv   -7.5  size  -15.6   long   -8.5  M 21, long 22 
