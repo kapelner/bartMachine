@@ -394,8 +394,8 @@ probability_calibration_plot = function(bins, y_levels, conf_level){
 
 ##private: the histogram of the PITs, the coverage of all central intervals and that of one level by the size of the prediction, in one plot of three panels
 pit_plot = function(histogram, coverage, by_prediction, coverage_level, conf_level){
-	panels = c("Density of the PIT", "Share of the responses in the\ncentral interval of each level",
-		paste0("Share of the responses in the ", format(100 * coverage_level), "%\ninterval, by the size of the prediction"))
+	panels = c("Density of the PIT", "Share of the\nresponses in the central\ninterval of each level",
+		paste0("Share of the\nresponses in the ", format(100 * coverage_level), "%\ninterval, by prediction"))
 	of_panel = function(k) factor(panels[k], levels = panels)
 	bars = data.frame(panel = of_panel(1), x = (histogram$from + histogram$to) / 2, value = histogram$density)
 	band = data.frame(panel = of_panel(1), x = c(0, 1), lower = histogram$lower[1], upper = histogram$upper[1])

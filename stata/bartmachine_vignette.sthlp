@@ -494,7 +494,7 @@ four. Points that differ only in (ν, q) share the models of their folds, whose 
     bartMachine v2.4.0 for regression
     
     training data size: n = 160 and p = 41 
-    built in 0.2 secs on 4 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.00696 
@@ -831,7 +831,7 @@ for each school (drawn by R and read from the file that R wrote, as the other si
     bartMachine v2.4.0 for regression
     
     training data size: n = 300 and p = 2 
-    built in 0.1 secs on 4 cores, 1 chain, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 1 chain, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.741 
     avg sigsq estimate after burn-in: 5.28094 
@@ -876,7 +876,7 @@ which needs the school as a column of the training data. On every fifth student,
     bartMachine v2.4.0 for regression
     
     training data size: n = 240 and p = 2 
-    built in 0.1 secs on 4 cores, 1 chain, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 1 chain, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.595 
     avg sigsq estimate after burn-in: 5.00305 
@@ -903,7 +903,7 @@ which needs the school as a column of the training data. On every fifth student,
     bartMachine v2.4.0 for regression
     
     training data size: n = 240 and p = 2 
-    built in 0.1 secs on 4 cores, 1 chain, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 1 chain, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.595 
     avg sigsq estimate after burn-in: 0.79838 
@@ -945,7 +945,7 @@ The other two structures are given in the same way. Here the noise of 200 daily 
     bartMachine v2.4.0 for regression
     
     training data size: n = 200 and p = 2 
-    built in 0.1 secs on 4 cores, 1 chain, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 1 chain, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 1.327 
     avg sigsq estimate after burn-in: 1.06179 
@@ -986,7 +986,7 @@ And the yields of 200 plots of land share a smooth surface over their places, ea
     bartMachine v2.4.0 for regression
     
     training data size: n = 200 and p = 2 
-    built in 0.1 secs on 4 cores, 1 chain, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 1 chain, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 2.107 
     avg sigsq estimate after burn-in: 1.63565 
@@ -1153,7 +1153,7 @@ trees and the prediction time do not change:{p_end}
     Dispersed starting trees ON
     Thinning ON: 1 of every 20 sweeps after burn-in kept
     training data size: n = 500 and p = 10 
-    built in 0.5 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.3 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 0.99215 
@@ -1472,13 +1472,22 @@ For the cross-validated model of the automobile data:{p_end}
     2   spread -0.6759022 NA 0.4991028 160
     3 skewness -0.9290196 NA 0.3528789 160
     4  omnibus  1.7353259  3 0.6291088 160
+    5 coverage  3.6571429  3 0.3009458 160
+    
+    share of the responses in the 90% prediction interval, by the size of the prediction:
+     from    to  n coverage lower upper
+     8.62  8.88 40    0.925 0.801 0.974
+     8.88  9.12 40    0.925 0.801 0.974
+     9.14  9.64 40    0.825 0.681 0.913
+     9.65 10.27 40    0.825 0.681 0.913
 
 
 {pstd}
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. {cmd:location} is positive if the
 responses are higher than predicted, {cmd:spread} is positive if the intervals are too narrow and negative if they are too wide, and {cmd:omnibus} is the sum
-of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 53.1%, 81.2% and 91.9% of the
-prices.{p_end}
+of the three squares. {cmd:coverage} tests whether the 90% intervals hold equally for small and for large predictions; the table below the tests has their
+coverage in four groups by the size of the prediction. None of the tests finds anything here: the 50%, 80% and 95% intervals of the held-out rows
+contain 53.1%, 81.2% and 91.9% of the prices.{p_end}
 
 {pstd}
 The check does not depend on the kind of noise, so it also serves for models with censored responses, unequal noise or nonparametric errors, where a
@@ -1499,6 +1508,14 @@ drawn by R with {cmd:set.seed(1)} (in {cmd:data/counts.csv}), vary more than a P
     2   spread  18.590045 NA 3.868561e-77 400
     3 skewness  -2.962469 NA 3.051826e-03 400
     4  omnibus 375.236431  3 5.113164e-81 400
+    5 coverage  12.860390  3 4.948457e-03 400
+    
+    share of the responses in the 90% prediction interval, by the size of the prediction:
+     from    to   n coverage lower upper
+     1.29  2.83 100     0.62 0.522 0.709
+     2.84  4.13 100     0.69 0.594 0.772
+     4.14  5.87 100     0.52 0.423 0.615
+     5.90 26.21 100     0.46 0.366 0.557
 
 
 {pstd}
@@ -1507,13 +1524,15 @@ the 95% intervals contain only 67% of the counts. For the negative binomial mode
 
 {pstd}
 In each figure, the histogram of the PITs should be flat, within the band, and the share of the responses in the central interval of each level should
-follow the dashed line. The Poisson model's intervals are too narrow at every level.{p_end}
+follow the dashed line. The last panel has the share of the responses in the 90% interval for each group of predictions, which should be near 90% in
+all of them. The Poisson model's intervals are too narrow at every level.{p_end}
 
 {pstd}
 Calibration is an average over the rows. Intervals that are too wide for some rows and too narrow for others can be right on the whole, as those of a
-model with one σ² are when the noise changes with a predictor; the tests of {it:Constant variance} look for that. In a small simulation in R (60 data
-sets of 300 rows per model; {cmd:calibration/model_diagnostics/} in the repository) the tests rejected right models in 0 to 7% of the data sets at the 5%
-level and found overdispersed counts always.{p_end}
+model with one σ² are when the noise changes with a predictor. {cmd:coverage} finds this where the noise changes with the size of the prediction; the
+tests of {it:Constant variance} look for it in the predictors too. In a small simulation in R (60 data sets of 300 rows per model;
+{cmd:calibration/model_diagnostics/} in the repository) the tests rejected right models in 0 to 7% of the data sets at the 5% level and found
+overdispersed counts always.{p_end}
 
 {pstd}
 {bf:Simulated against observed responses.} A posterior predictive check (Gelman, Meng and Stern 1996) simulates new responses for the rows of the data from every posterior draw, and compares a
@@ -1641,7 +1660,7 @@ estimation sample, so the model is fitted again on these data (the same seed giv
     bartMachine v2.4.0 for regression
     
     training data size: n = 160 and p = 41 
-    built in 0.2 secs on 4 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.00696 
@@ -2138,7 +2157,7 @@ give the five true covariates ten times the weight of the others and compare the
     bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 100 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.267 
     avg sigsq estimate after burn-in: 2.12834 
@@ -2194,7 +2213,7 @@ give the five true covariates ten times the weight of the others and compare the
     bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 100 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.267 
     avg sigsq estimate after burn-in: 1.04388 
@@ -2348,7 +2367,7 @@ default model on 1,000 test observations:{p_end}
     
     number of specified covariate interactivity constraints = 4.
     training data size: n = 500 and p = 10
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.0696 
@@ -3211,7 +3230,7 @@ models of the folds have four chains here:{p_end}
     
     k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
     training data size: n = 332 and p = 7 
-    built in 0.3 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+    built in 0.2 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
     sampling error of the mean prediction: 0.00018 of the variance of y (4 chains)
@@ -3247,7 +3266,7 @@ error rates of the rows and of the columns. {cmd:bart_predict_for_test_data} mak
     
     k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
     training data size: n = 332 and p = 7 
-    built in 0.3 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+    built in 0.2 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
     sampling error of the mean prediction: 0.00018 of the variance of y (4 chains)
