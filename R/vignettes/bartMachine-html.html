@@ -25936,7 +25936,7 @@ row, and <code>bart_machine_get_sd_posterior</code> returns the posterior of
 [1,]     1.50     2.73
 [2,]     0.83     3.45
 [3,]     0.16     4.13</code></pre>
-<p>The true standard deviations are 0.2, 0.6 and 1.0. The line on the average <span class="math inline">\(\sigma^2\)</span> in the printed summary is not an estimate for such a model but a constant, the squared range of the response; the noise of every row is what <code>bart_machine_get_sd_posterior</code> gives.</p>
+<p>The true standard deviations are 0.2, 0.6 and 1.0. The printed summary of such a model gives the smallest, the largest and the median of these estimates over the training rows in place of an average <span class="math inline">\(\sigma^2\)</span>; the noise of any row is what <code>bart_machine_get_sd_posterior</code> gives.</p>
 <p>When the noise grows with a predictor, a model with one <span class="math inline">\(\sigma^2\)</span> is wrong in
 two ways. Its prediction intervals have one width everywhere, too wide where
 the noise is small and too narrow where it is large; and the noisiest rows
