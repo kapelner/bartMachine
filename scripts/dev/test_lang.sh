@@ -27,22 +27,18 @@ REF=bindings/reference/regression
 
 have() { command -v "$1" > /dev/null 2>&1; }
 
-# recipes W LANG EXT DIR COMMAND...: runs the recipes of skills/bartmachine/references/recipes_LANG.md, if there are any, as one program
-# (scripts/dev/extract_recipes.py) written into W/DIR and run there with COMMAND PROGRAM
+# recipes W LANG: runs the recipes of skills/bartmachine/references/recipes_LANG.md with the package built in W (scripts/dev/run_recipes.sh, as on GitHub)
 recipes() {
-  local w=$1 lang=$2 ext=$3 dir=$1/$4; shift 4
-  local md="$w/skills/bartmachine/references/recipes_$lang.md" program="$dir/recipes_$lang.$ext"
-  [ -f "$md" ] || return 0
-  python3 "$w/scripts/dev/extract_recipes.py" "$lang" "$md" "$program" || return 1
-  (cd "$dir" && "$slot" "$@" "$program") > "$w/recipes_$lang.log" 2>&1 || { tail -30 "$w/recipes_$lang.log"; echo "recipes_$lang.md failed"; return 1; }
-  echo "recipes_$lang.md ok"
+  local w=$1 lang=$2
+  "$slot" bash "$w/scripts/dev/run_recipes.sh" "$lang" > "$w/recipes_$lang.log" 2>&1 || { tail -30 "$w/recipes_$lang.log"; echo "recipes_$lang.md failed"; return 1; }
+  tail -1 "$w/recipes_$lang.log"
 }
 
 # copy LANG...: the files git knows (or would add) of these folders, without build products, into a new work directory
 copy() {
   local w; w="$(mktemp -d "${TMPDIR:-/tmp}/test-lang-XXXXXX")"
   (cd "$root" && git ls-files -co --exclude-standard -- "$@" bindings R/DESCRIPTION scripts/install_all_language_packages_checks \
-     skills scripts/vignette/vignette_source.py scripts/dev/extract_recipes.py LICENSE \
+     skills scripts/vignette/vignette_source.py scripts/dev/extract_recipes.py scripts/dev/run_recipes.sh LICENSE \
      'R/src/bart_*' | tar -cf - -T -) | tar -C "$w" -xf -
   echo "$w"
 }
@@ -55,7 +51,7 @@ python_() {
   "$slot" uv pip install -q --python "$env/bin/python" "$w/python" pytest pandas scikit-learn matplotlib || return 1
   "$env/bin/python" "$w/scripts/install_all_language_packages_checks/check.py" "$w/$REF" || return 1
   (cd "$w" && "$slot" "$env/bin/python" -m pytest -q python/tests) || return 1
-  recipes "$w" python py . "$env/bin/python"
+  PYTHON="$env/bin/python" recipes "$w" python
 }
 stata_() {  # the plugin against a stand-in for Stata, as on CI (and in Stata where there is one); the Python package is what it is compared with
   have uv && have cmake || { echo "no uv or cmake"; return 77; }
@@ -66,7 +62,8 @@ stata_() {  # the plugin against a stand-in for Stata, as on CI (and in Stata wh
   cp "$root"/stata/plugin/stplugin.[ch] "$w/stata/plugin/" 2> /dev/null || true   # git-ignored; CMake downloads them where they are missing
   "$slot" sh -c "cmake -S '$w/stata/plugin' -B '$w/build/stata' -DBART_ENGINE='$w/python/engine' && cmake --build '$w/build/stata' --target plugin" > "$w/plugin.log" 2>&1 ||
     { tail -30 "$w/plugin.log"; return 1; }
-  (cd "$w" && "$slot" "$env/bin/python" -m pytest -q stata/tests)
+  (cd "$w" && "$slot" "$env/bin/python" -m pytest -q stata/tests) || return 1
+  PYTHON="$env/bin/python" recipes "$w" stata
 }
 julia_() {
   have julia || { echo "no julia"; return 77; }
@@ -74,7 +71,7 @@ julia_() {
   (cd "$w" && "$slot" julia julia/dev/build.jl) || return 1
   (cd "$w" && julia --project=julia -e 'using Pkg; Pkg.instantiate()') || return 1
   (cd "$w" && "$slot" julia --project=julia -e 'using Pkg; Pkg.test(; julia_args = ["-t2"])') || return 1
-  recipes "$w" julia jl . julia --project=julia
+  recipes "$w" julia
 }
 javascript_() {
   have npm || { echo "no npm"; return 77; }
@@ -82,7 +79,7 @@ javascript_() {
   python3 "$w/bindings/vendor.py" "$w/javascript/engine" | tail -1 || return 1
   (cd "$w/javascript" && "$slot" npm install --no-audit --no-fund) || return 1
   (cd "$w/javascript" && "$slot" node --test test/node.test.js) || return 1
-  recipes "$w" javascript mjs javascript node   # inside the package, so that the program imports "bartmachine" by its name
+  recipes "$w" javascript
 }
 matlab_() {
   local w=$1
@@ -91,13 +88,13 @@ matlab_() {
     have matlab || { echo "no matlab"; return 77; }
     (cd "$w/matlab" && "$slot" matlab -batch "make") || return 1
     (cd "$w/matlab/tests" && "$slot" matlab -batch "addpath(fileparts(pwd)); runTests") || return 1   # first on the path, before a toolbox that is saved there
-    recipes "$w" matlab m matlab sh -c 'matlab -batch "run(\"$0\")"'
+    recipes "$w" matlab
   else
     have octave || { echo "no octave"; return 77; }
     # --norc: ~/.octaverc may put another checkout's matlab/ on the path (savepath does), whose functions would be tested instead of these
     (cd "$w/matlab" && "$slot" octave --norc --no-gui --no-window-system --eval "make") || return 1
     (cd "$w/matlab/tests" && "$slot" octave --norc --no-gui --no-window-system --eval "runTests") || return 1
-    recipes "$w" matlab m matlab octave --norc --no-gui --no-window-system
+    recipes "$w" matlab
   fi
 }
 java_() {
@@ -109,7 +106,7 @@ java_() {
   python3 "$w/bindings/vendor.py" "$w/java/engine" | tail -1 || return 1
   "$slot" bash "$w/java/build_native.sh" || return 1
   (cd "$w/java" && "$slot" mvn -B -q -ntp test) || return 1
-  recipes "$w" java java java "$jdk/bin/java" -ea --enable-native-access=ALL-UNNAMED -cp target/classes
+  recipes "$w" java
 }
 csharp_() {
   have dotnet || { echo "no dotnet"; return 77; }
@@ -118,7 +115,7 @@ csharp_() {
   python3 "$w/bindings/vendor.py" "$w/csharp/engine" | tail -1 || return 1
   "$slot" bash "$w/csharp/build_native.sh" || return 1
   (cd "$w" && "$slot" dotnet test csharp/tests/BartMachine.Tests -c Release --nologo) || return 1
-  recipes "$w" csharp cs csharp/docs/GuideRunner dotnet run -c Release --   # the project compiles the program, which lies beside it
+  recipes "$w" csharp
 }
 ruby_() {
   have bundle || { echo "no bundle"; return 77; }
@@ -127,21 +124,21 @@ ruby_() {
   (cd "$w/ruby" && bundle install --quiet) || return 1
   (cd "$w/ruby" && "$slot" bundle exec rake compile) || return 1
   (cd "$w/ruby" && "$slot" bundle exec rake test) || return 1
-  recipes "$w" ruby rb ruby bundle exec ruby -Ilib
+  recipes "$w" ruby
 }
 rust_() {
   have cargo || { echo "no cargo"; return 77; }
   local w=$1
   python3 "$w/bindings/vendor.py" "$w/rust/bartmachine-sys/engine" | tail -1 || return 1
   (cd "$w/rust" && "$slot" cargo test -q --all-features --no-fail-fast) || return 1
-  recipes "$w" rust rs rust/bartmachine/examples sh -c 'cargo run -q --all-features --example "$(basename "$0" .rs)"'
+  recipes "$w" rust
 }
 go_() {
   have go || { echo "no go"; return 77; }
   local w=$1
   python3 "$w/go/vendor_engine.py" | tail -1 || return 1
   (cd "$w/go" && "$slot" go test -count=1 .) || return 1
-  mkdir -p "$w/go/recipes" && recipes "$w" go go go/recipes go run
+  recipes "$w" go
 }
 php_() {
   have composer || { echo "no composer"; return 77; }
@@ -150,18 +147,14 @@ php_() {
   (cd "$w/php" && composer install --no-interaction --no-progress --quiet) || return 1
   (cd "$w/php" && "$slot" bash bin/bartmachine-build) || return 1
   (cd "$w/php" && "$slot" php vendor/bin/phpunit) || return 1
-  recipes "$w" php php php php -d ffi.enable=1
+  recipes "$w" php
 }
 swift_() {
   have swift || { echo "no swift"; return 77; }
   local w=$1
   python3 "$w/bindings/vendor.py" "$w/swift/Sources/CBartEngine" | tail -1 || return 1
   (cd "$w/swift" && "$slot" swift test) || return 1
-  mkdir -p "$w/recipes/Sources/Recipes"   # a package that uses this one; its only source file is the program
-  printf '%s\n' '// swift-tools-version: 5.9' 'import PackageDescription' \
-    'let package = Package(name: "Recipes", platforms: [.macOS(.v12)], dependencies: [.package(name: "BartMachine", path: "../swift")],' \
-    '    targets: [.executableTarget(name: "Recipes", dependencies: [.product(name: "BartMachine", package: "BartMachine")])])' > "$w/recipes/Package.swift"
-  recipes "$w" swift swift recipes/Sources/Recipes swift run --package-path "$w/recipes" Recipes
+  recipes "$w" swift
 }
 erlang_() {
   have rebar3 || { echo "no rebar3"; return 77; }
@@ -169,8 +162,7 @@ erlang_() {
   python3 "$w/bindings/vendor.py" "$w/erlang/c_src/engine" | tail -1 || return 1
   (cd "$w/erlang" && "$slot" rebar3 compile) || return 1
   (cd "$w/erlang" && "$slot" rebar3 eunit) || return 1
-  recipes "$w" erlang exprs erlang erl -noshell -pa _build/default/lib/bartmachine/ebin -eval \
-    'case file:eval(hd(init:get_plain_arguments())) of ok -> halt(0); Error -> io:format("~p~n", [Error]), halt(1) end.' -extra
+  recipes "$w" erlang
 }
 
 [ $# -ge 1 ] || { sed -n '2,13p' "$0"; exit 2; }

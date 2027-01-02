@@ -111,7 +111,7 @@ branch, tags or someone else's branch, and delete the branch on GitHub once it i
 |---|---|
 | R's whole test suite, on Linux, macOS and Windows | `R-tests.yml` |
 | The same seeded fits at two commits | `R-tests.yml -f checks=bit-identity` (`-f before=COMMIT`, by default where the branch left `v*`) |
-| The recipes of `skills/` | `R-tests.yml -f checks=skill-recipes` |
+| The recipes of `skills/`: R's; the other languages' run with their tests (one file alone here: `scripts/dev/run_recipes.sh LANG`) | `languages.yml -f languages=r`, or `R-tests.yml -f checks=skill-recipes`; `languages.yml` |
 | What R prints for its vignette (`bindings/vignette/r_outputs.txt`) | `R-tests.yml -f checks=vignette-outputs`, then `gh run download RUN -n r_outputs` |
 | Whether the sampler draws from the right posterior | `R-tests.yml -f checks=exact-check` (`-f only=REGEX`) |
 | The engine with gcc, clang and on a Mac, both sanitizers, fuzzing, the static checks | `cpp-checks.yaml` |

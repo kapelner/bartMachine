@@ -9,7 +9,7 @@ license: MIT
 bartMachine fits BART: a sum of many small regression trees with a prior that keeps each tree weak, sampled by MCMC. Every
 prediction comes with a posterior, so intervals, variable importance and tests come with it. From version 2.0.0 the engine is
 C++ (no Java). This skill is for 2.4.0. What came
-after 2.1.0 is marked with its version: in R, recipes 10-13 need 2.3.0 and recipes 14-17 need 2.4.0; the packages for the other languages start with 2.4.0.
+after 2.1.0 is marked with its version: in R, recipes 10-13, 18, 19 and 22 need 2.3.0 and recipes 14-17 need 2.4.0; the packages for the other languages start with 2.4.0.
 
 ## When BART is a good choice
 
@@ -20,6 +20,8 @@ after 2.1.0 is marked with its version: in R, recipes 10-13 need 2.3.0 and recip
 - More than two classes (`?bartMachine_multiclass`, recipe 2), effects of a binary treatment (`bart_machine_causal`, `bart_machine_bcf`), time-to-event
   data with censoring, competing risks or recurrent events, and responses with many exact zeros (2.3.0, recipes 11-13).
 - Quantiles of the response, and counts with or without exposures (2.4.0, recipes 14 and 15).
+- Groups of rows (random intercepts), an effect known to be linear, censored times, ordered levels, noise that varies (2.3.0, recipe 18), and positive responses whose effects
+  multiply (2.3.0, recipe 19).
 
 Prefer something else when a linear model is clearly adequate.
 
@@ -42,7 +44,7 @@ that variation (`variance_prior_sd`), `sparse_covariates_only` for causal effect
    4.0.0. Never write them in new code. Arguments after `...` must be written in full.
 6. **Intervals**: `calc_credible_intervals()` is for f(x), the mean, with columns `ci_lower`, `ci_upper`.
    `calc_prediction_intervals()` is for a new y, with columns `pi_lower`, `pi_upper`. Use the prediction interval when the
-   question is where a new observation will fall.
+   question is where a new observation will fall. For a difference between rows, or the probability of one, use the posterior draws (recipe 21).
 7. **Convergence**: for anything you will report, fit with `num_chains = 4` and look at the R-hat of f(x) in
    `bart_machine_convergence_diagnostics(fit)` or `summary(fit)`. Above 1.01 is common for BART. Do not raise `num_burn_in` for
    that alone, as it can predict better or worse: compare settings by held-out error, `summary(fit, new_data = , new_y = )` (2.3.0) or
@@ -92,10 +94,10 @@ checks, so they match the current version:
 |---|---|---|
 | Fit, predict, intervals | 1 | `bartMachine`, `predict`, `calc_credible_intervals`, `calc_prediction_intervals` |
 | Binary and multiclass classification | 2 | `bartMachine` with a factor `y`, `predict(type = "prob" / "class")`, `multiclass_method` |
-| Tune | 3 | `bartMachineCV` |
+| Tune, also for the prediction intervals | 3 | `bartMachineCV`, `loss_function = "log_density"`, `heteroskedastic_cvs`, `sample_k_cvs` (2.4.0) |
 | Out-of-sample error | 4 | `k_fold_cv` |
 | Missing predictors | 5 | `use_missing_data`, `missing_indicators` |
-| Importance, selection, tests | 6 | `investigate_var_importance`, `var_selection_by_permute`, `cov_importance_test` |
+| Importance, selection, tests | 6 | `investigate_var_importance`, `var_selection_by_permute`, `var_selection_by_permute_cv`, `cov_importance_test` |
 | Convergence | 7 | `num_chains`, `bart_machine_convergence_diagnostics` |
 | Partial dependence | 8 | `pd_plot` |
 | Save, load, export | 9, 10 | `saveRDS`, `bart_machine_export`, `bart_machine_import`; `bart_machine_save`, `bart_machine_load` (2.3.0) |
@@ -106,6 +108,14 @@ checks, so they match the current version:
 | Counts, with exposures | 15 | `bart_machine_count` (2.4.0) |
 | Check a model before its numbers are reported | 16 | `check_calibration`, `check_systematic_error_regions`, `check_extrapolation`, `check_posterior_predictive`, `log_predictive_density`, `check_survival_predictions`, `check_causal_assumptions` (2.4.0) |
 | A long fit in the background, with its progress, stopped early | 17 | `bartMachine(wait = FALSE)`, `bart_machine_progress`, `bart_machine_stop`, `bart_machine_wait` (2.4.0) |
+| Groups, linear terms, censored and ordinal responses, noise that varies | 18 | `random_intercepts`, `linear_covariates`, `censored`, an ordered factor `y`, `heteroskedastic`, `bart_machine_aft_survival` (2.3.0) |
+| A positive response with multiplicative effects | 19 | `response_transform = "log"` (2.3.0) |
+| Interactions, constraints on them, is a linear model enough | 20 | `interaction_investigator`, `interaction_constraints`, `cov_prior_vec`, `linearity_test` |
+| Posterior draws, averaged models, the training rows behind a prediction | 21 | `bart_machine_get_posterior`, `bartMachineArr`, `get_projection_weights` |
+| Predict many rows on a GPU | 22 | `set_bart_machine_gpu`, `bart_machine_gpu_status`, `bart_machine_gpu_devices` (2.3.0) |
+
+Without a recipe, but with a help page: the error by the number of trees (`rmse_by_num_trees`), the plots `plot_y_vs_yhat`, `plot_convergence_diagnostics` and
+`bart_machine_watch`, the draws of the noise variance (`get_sigsqs`), and the trees themselves (`extract_raw_node_data`).
 
 ## Other languages
 
@@ -117,7 +127,7 @@ few things only R has, and where each function lives. R's functions have R's nam
 `wait = FALSE` is the option `wait` in Python, Julia, JavaScript (Node only), MATLAB, Ruby, PHP and Erlang, `nowait` in Stata, and a function of its own in Java, C#, Swift, Go and Rust (`bartMachineNoWait`).
 `summary` is the text that R prints, `summary_values` the numbers. The arguments have R's names too.
 
-Tested recipes for the same tasks, run by the repository's checks (`scripts/dev/run test-lang LANG`):
+Tested recipes for the same tasks, run by the repository's checks on GitHub. All 13 files have the same recipes under the same numbers, which are not R's: go by the titles:
 
 | Language | Recipes |
 |---|---|
