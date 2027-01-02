@@ -1310,19 +1310,19 @@ def record_all(interp, block, numbers, data=None):
     elif block == "1646":
         check(block, same=float(interp.r["N"] == 0))
     elif block in ("2935", "3365", "4300"):  # R's quantiles of the draws
-        name, variable = {"2919": ("beta", "beta_x1"), "3349": ("kappa", "dispersion"), "4284": ("ate", "ate")}[block]
+        name, variable = {"2935": ("beta", "beta_x1"), "3365": ("kappa", "dispersion"), "4300": ("ate", "ate")}[block]
         check(block, **{name: np.quantile(data[variable], [0.025, 0.5, 0.975])})
     elif block == "2952":
         check(block, correlation=interp.r["rho"])
     elif block == "2975":
         check(block, table=[data["aft"], data["naive"]])
     elif block in ("3007", "3017", "3060", "3252", "3302", "3349", "4076"):  # the variables that the block lists, observation by observation
-        name, variables = {"2991": ("survival", ["c_s1", "c_s2", "c_s3", "c_s4"]),
-                           "3001": ("median", ["c_median_estimate", "c_median_lower", "c_median_upper"]),
-                           "3044": ("pi", ["pi_lower", "pi_upper"]), "3236": ("table", ["q05", "true_q05", "q95", "true_q95"]),
-                           "3286": ("table", ["grid", "truth", "density", "ci_lower_bd", "ci_upper_bd"]),
-                           "3333": ("table", ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"]),
-                           "4060": ("probabilities", ["poor", "fair", "good", "excellent"])}[block]
+        name, variables = {"3007": ("survival", ["c_s1", "c_s2", "c_s3", "c_s4"]),
+                           "3017": ("median", ["c_median_estimate", "c_median_lower", "c_median_upper"]),
+                           "3060": ("pi", ["pi_lower", "pi_upper"]), "3252": ("table", ["q05", "true_q05", "q95", "true_q95"]),
+                           "3302": ("table", ["grid", "truth", "density", "ci_lower_bd", "ci_upper_bd"]),
+                           "3349": ("table", ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"]),
+                           "4076": ("probabilities", ["poor", "fair", "good", "excellent"])}[block]
         check(block, **{name: np.column_stack([data[v] for v in variables])})
     elif block == "3047":
         check(block, sd=data["sd_hat"])
