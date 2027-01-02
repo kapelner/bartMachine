@@ -1707,8 +1707,8 @@ check(3044, pi: intervals)
 intervals.each { |row| p row.map { |v| v.round(2) } }
 ```
 
-The true standard deviations are 0.2, 0.6 and 1.0. The line on the average σ² in the printed summary is not an estimate for such a model but a
-constant, the squared range of the response; the noise of every row is what `bart_machine_get_sd_posterior` gives.
+The true standard deviations are 0.2, 0.6 and 1.0. The printed summary of such a model gives the smallest, the largest and the median of these
+estimates over the training rows in place of an average σ²; the noise of any row is what `bart_machine_get_sd_posterior` gives.
 
 When the noise grows with a predictor, a model with one σ² is wrong in two ways. Its prediction intervals have one width everywhere, too wide where
 the noise is small and too narrow where it is large; and the noisiest rows pull its estimate of the mean as hard as the quietest ones. Here the mean

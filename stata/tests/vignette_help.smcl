@@ -1283,8 +1283,8 @@ and the prediction intervals there:{p_end}
 {* block 3044}
 
 {pstd}
-The true standard deviations are 0.2, 0.6 and 1.0. The line on the average σ² in the printed summary is not an estimate for such a model but a
-constant, the squared range of the response; the noise of every row is what {cmd:predict, sddraws} gives.{p_end}
+The true standard deviations are 0.2, 0.6 and 1.0. The printed summary of such a model gives the smallest, the largest and the median of these
+estimates over the training rows in place of an average σ²; the noise of any row is what {cmd:predict, sddraws} gives.{p_end}
 
 {pstd}
 When the noise grows with a predictor, a model with one σ² is wrong in two ways. Its prediction intervals have one width everywhere, too wide where
