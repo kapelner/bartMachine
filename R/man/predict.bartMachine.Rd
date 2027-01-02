@@ -11,7 +11,8 @@
   ...,
   prob_rule_class = NULL,
   verbose = getOption("bartMachine.verbose", TRUE),
-  keep_in_memory = nrow(new_data) <= 10000
+  keep_in_memory = nrow(new_data) <= 10000,
+  summarize_posterior_via = "mean"
 )
 }
 \arguments{
@@ -25,7 +26,7 @@ return the estimate of \eqn{P(Y = 1)}(the ``positive'' class) or ``class'' which
 class of the object, in the original label, based on if the probability estimate is greater
 than \code{prob_rule_class}. Default is ``prob.''}
 
-\item{...}{Parameters that are ignored. \code{prob_rule_class}, \code{verbose} and \code{keep_in_memory} come after \code{...}, so they must be
+\item{...}{Parameters that are ignored. \code{prob_rule_class}, \code{verbose}, \code{keep_in_memory} and \code{summarize_posterior_via} come after \code{...}, so they must be
 given by their full names (since 1.4.5; other packages' arguments such as \code{prob = TRUE} no longer partially match them).}
 
 \item{prob_rule_class}{The rule to determine when the class estimate is \eqn{Y = 1} (the ``positive'' class) based on the probability estimate. This
@@ -37,9 +38,12 @@ is being predicted. Default is \code{TRUE}. The default is \code{getOption("bart
 \item{keep_in_memory}{Whether what this call prepared stays in memory after it: \code{new_data}, its form for the engine (8 bytes per row and predictor), its posterior
 draws if they were computed, and the model's trees ready for the next prediction. The next call on the same data is then faster; see the details. The default is \code{TRUE} up to 10,000 rows and
 \code{FALSE} above, where the data would take much memory. The results are the same either way.}
+
+\item{summarize_posterior_via}{For regression: how the posterior draws of a row's prediction become the one number that is returned: \code{"mean"} (the default), \code{"median"} or
+\code{"mode"}. See the section ``Mean, median or mode''.}
 }
 \value{
-If regression, a numeric vector of \code{y_hat}, the best guess as to the response (with \code{quantile} of \code{\link{bartMachine}}, the posterior mean of that quantile). If classification and \code{type = ``prob''},
+If regression, a numeric vector of \code{y_hat}, the best guess as to the response: the posterior mean, or what \code{summarize_posterior_via} says (with \code{quantile} of \code{\link{bartMachine}}, of that quantile). If classification and \code{type = ``prob''},
 a numeric vector of \code{p_hat}, the best guess as to the probability of the response class being  the ''positive'' class. If classification and
 \code{type = ''class''}, a character vector of the best guess of the response's class labels.
 For a multiclass model (a factor response with more than two levels, see \code{\link{bartMachine_multiclass}}), \code{type = ``prob''} gives an
@@ -58,6 +62,26 @@ A data set of more than 10,000 rows is not kept: every function then prepares it
 large data and have the memory, \code{predict} with \code{keep_in_memory = TRUE} before the others keeps it until the next prediction on other data.
 \code{keep_in_memory = FALSE} also gives back what earlier predictions of the session left in memory.
 }
+\section{Mean, median or mode}{
+
+The prediction at a row is a summary of its posterior draws of \eqn{E(y | x)} on the scale of \code{y} (with \code{quantile}, of the draws of the quantile; with
+\code{response_transform = "log"}, of the draws of \eqn{\exp(f(x) + \sigma^2 / 2)}{exp(f(x) + sigma^2 / 2)}). \code{summarize_posterior_via} chooses it:
+\describe{
+  \item{\code{"mean"}}{The posterior mean, which has the smallest expected squared error if it exists.}
+  \item{\code{"median"}}{The middle draw, or the mean of the two in the middle. A few extreme draws do not move it.}
+  \item{\code{"mode"}}{The peak of a Gaussian kernel density of the draws: the highest of 512 points, evenly spaced between the 1st and the 99th percentile, with Silverman's bandwidth
+    \eqn{0.9 \min(sd, IQR / 1.34) S^{-1/5}}{0.9 min(sd, IQR / 1.34) S^(-1/5)} for \eqn{S} draws. (If that grid is coarser than half a bandwidth, as a few draws are extremely far away, draws
+    at evenly spaced ranks take its place.) It is slower, a fraction of a millisecond to some milliseconds per row, and noisier than the other two.}
+}
+For most models the three are close. They differ for models of \code{log(y)} with a noise that varies with the predictors (\code{response_transform = "log"} and
+\code{heteroskedastic = TRUE}): there the posterior mean of \eqn{\exp(f(x) + \sigma^2(x) / 2)}{exp(f(x) + sigma^2(x) / 2)} does not exist, because the posterior of \eqn{\sigma^2(x)}{sigma^2(x)} has a heavy tail, and the average of
+the draws can be larger than every response by many orders of magnitude. For any model of \code{log(y)}, \code{"mean"} therefore gives a warning with the number of rows where a few draws rule the average: those where the effective number of
+draws, \eqn{(\sum D)^2 / \sum D^2}{(sum of D)^2 / (sum of D^2)}, is below 10\% of them, or a draw is infinite. Use the median then. Infinite draws: the median is infinite if half of the draws are, and the mode
+leaves them out as long as the median is finite.
+
+Models for classification, with several classes and with an ordinal response, whose predictions are the posterior means of probabilities, take only \code{"mean"}.
+}
+
 \examples{
 #Regression example
 \dontrun{

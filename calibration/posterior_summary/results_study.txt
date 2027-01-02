@@ -1,0 +1,172 @@
+NO DATA boston no r_boston.csv in /home/runner/work/bartMachine/bartMachine/datasets: datasets/download_data.R gets it 
+70 splits, 0 failed
+
+CONSTANT NOISE: RMSE relative to the mean of the model with a constant noise (geometric mean over the splits)
+                  mean median  mode geometric median_of_y
+auction              1  0.929 0.952     0.985       0.932
+cars                 1  1.000 1.000     1.000       1.000
+concrete             1  0.998 1.050     0.996       0.994
+cps88                1  0.999 1.000     0.999       1.020
+cpu                  1  0.902 0.839     1.120       0.902
+fps                  1  0.267 0.186     1.050       0.267
+health               1  0.999 1.000     1.000       1.010
+kings                1  1.010 1.030     1.010       1.020
+parkinsons           1  1.000 1.030     1.000       1.010
+sim_const            1  0.986 1.030     0.987       1.290
+sim_small            1  1.030 1.230     1.000       1.070
+sim_vary             1  0.999 1.040     1.000       1.280
+superconductivity    1  0.941 0.972     0.942       0.918
+video                1  0.994 1.060     0.987       0.998
+
+CONSTANT NOISE: mean prediction / mean target
+                   mean median  mode geometric median_of_y
+auction           0.996  0.993 0.989     0.993       0.989
+cars              1.000  1.000 1.000     1.000       0.997
+concrete          1.010  1.010 0.997     1.010       1.000
+cps88             1.030  1.020 1.010     1.020       0.892
+cpu               1.000  1.010 1.010     0.990       1.010
+fps               1.000  1.000 1.000     0.999       1.000
+health            1.020  1.010 1.010     1.010       0.953
+kings             0.993  0.986 0.976     0.987       0.973
+parkinsons        0.997  0.994 0.989     0.993       0.986
+sim_const         1.020  1.000 0.973     1.000       0.890
+sim_small         1.010  0.995 0.975     0.995       0.971
+sim_vary          1.010  0.972 0.918     0.973       0.751
+superconductivity 1.110  1.060 0.978     1.050       0.921
+video             1.000  0.997 0.980     0.995       0.985
+
+CONSTANT NOISE: share of the predictions outside their 95% credible interval
+                  mean median mode geometric median_of_y
+auction              0      0    0         0      0.0000
+cars                 0      0    0         0      0.0000
+concrete             0      0    0         0      0.0000
+cps88                0      0    0         0      0.0055
+cpu                  0      0    0         0      0.0000
+fps                  0      0    0         0      0.0000
+health               0      0    0         0      0.0000
+kings                0      0    0         0      0.0000
+parkinsons           0      0    0         0      0.0000
+sim_const            0      0    0         0      0.0000
+sim_small            0      0    0         0      0.0000
+sim_vary             0      0    0         0      0.0000
+superconductivity    0      0    0         0      0.0000
+video                0      0    0         0      0.0000
+
+CONSTANT NOISE: largest prediction / largest response
+                   mean median  mode geometric median_of_y
+auction           0.936  0.937 0.936     0.935       0.933
+cars              1.030  1.030 1.030     1.030       1.020
+concrete          0.990  0.976 0.985     0.987       0.969
+cps88             0.271  0.270 0.269     0.269       0.238
+cpu               0.863  0.830 0.785     0.841       0.829
+fps               0.995  0.995 0.996     0.995       0.995
+health            0.595  0.588 0.574     0.593       0.553
+kings             0.689  0.659 0.661     0.672       0.651
+parkinsons        1.100  1.090 1.100     1.100       1.080
+sim_const         0.453  0.446 0.446     0.448       0.398
+sim_small         0.862  0.859 0.855     0.853       0.838
+sim_vary          0.183  0.177 0.161     0.176       0.136
+superconductivity 1.440  1.070 1.080     1.100       0.935
+video             0.788  0.819 0.871     0.768       0.809
+
+CONSTANT NOISE: share of the rows that the warning of predict() counts
+                  mean
+auction              0
+cars                 0
+concrete             0
+cps88                0
+cpu                  0
+fps                  0
+health               0
+kings                0
+parkinsons           0
+sim_const            0
+sim_small            0
+sim_vary             0
+superconductivity    0
+video                0
+
+VARYING NOISE: RMSE relative to the mean of the model with a constant noise (geometric mean over the splits)
+                      mean median  mode geometric median_of_y
+auction           1.02e+10 13.100 7.650    26.200       1.650
+cars              9.92e-01  0.998 1.010     0.992       0.999
+concrete          9.22e-01  0.925 0.967     0.915       0.925
+cps88             1.00e+00  1.000 1.000     1.000       1.010
+cpu               9.62e-01  1.060 1.110     1.040       1.060
+fps               5.05e+03  0.585 0.318     3.680       0.565
+health            1.07e+00  1.020 1.010     1.030       0.978
+kings             1.01e+00  1.030 1.070     1.020       1.050
+parkinsons        1.19e+00  1.170 1.190     1.190       1.160
+sim_const         1.03e+00  1.010 1.050     1.010       1.280
+sim_small         8.61e-01  0.872 1.010     0.862       0.925
+sim_vary          2.02e+00  0.610 0.581     0.671       1.210
+superconductivity 7.48e+02  0.856 0.877     0.863       0.838
+video             1.03e+00  1.030 1.080     1.030       1.050
+
+VARYING NOISE: mean prediction / mean target
+                      mean median  mode geometric median_of_y
+auction           1.14e+24  1.310 1.170     1.670       1.000
+cars              1.00e+00  1.000 1.000     1.000       0.998
+concrete          1.01e+00  1.000 0.999     1.000       0.998
+cps88             1.04e+00  1.030 1.010     1.030       0.898
+cpu               1.01e+00  0.997 0.985     0.999       0.996
+fps               8.02e+12  1.000 1.000     1.000       1.000
+health            1.06e+00  1.050 1.040     1.050       0.992
+kings             9.87e-01  0.980 0.969     0.982       0.965
+parkinsons        1.01e+00  1.000 1.000     1.000       0.993
+sim_const         1.02e+00  1.000 0.973     1.010       0.891
+sim_small         1.01e+00  0.998 0.984     0.998       0.972
+sim_vary          1.16e+00  1.010 0.942     1.020       0.749
+superconductivity 1.52e+06  1.060 0.992     1.060       0.966
+video             1.00e+00  0.995 0.978     0.994       0.978
+
+VARYING NOISE: share of the predictions outside their 95% credible interval
+                    mean median mode geometric median_of_y
+auction           0.0105      0    0         0      0.0090
+cars              0.0000      0    0         0      0.0000
+concrete          0.0000      0    0         0      0.0000
+cps88             0.0000      0    0         0      0.0100
+cpu               0.0000      0    0         0      0.0000
+fps               0.0015      0    0         0      0.0000
+health            0.0000      0    0         0      0.0435
+kings             0.0000      0    0         0      0.0000
+parkinsons        0.0000      0    0         0      0.0000
+sim_const         0.0000      0    0         0      0.0000
+sim_small         0.0000      0    0         0      0.0000
+sim_vary          0.0010      0    0         0      0.1920
+superconductivity 0.0135      0    0         0      0.0000
+video             0.0000      0    0         0      0.0000
+
+VARYING NOISE: largest prediction / largest response
+                      mean median   mode geometric median_of_y
+auction           3.66e+26 21.800 11.100    52.100       0.944
+cars              9.91e-01  0.986  0.987     0.990       0.985
+concrete          9.66e-01  1.000  1.040     0.965       0.997
+cps88             2.83e-01  0.281  0.280     0.279       0.235
+cpu               9.22e-01  0.888  0.788     0.893       0.887
+fps               5.31e+15  0.997  0.997     0.996       0.997
+health            1.64e+00  0.659  0.588     0.773       0.506
+kings             6.60e-01  0.652  0.644     0.649       0.627
+parkinsons        1.07e+00  1.090  1.110     1.070       1.070
+sim_const         4.85e-01  0.460  0.430     0.464       0.414
+sim_small         7.80e-01  0.781  0.827     0.772       0.760
+sim_vary          1.04e+01  0.312  0.240     0.343       0.131
+superconductivity 7.98e+08  0.992  1.010     0.977       0.970
+video             7.81e-01  0.759  0.743     0.768       0.745
+
+VARYING NOISE: share of the rows that the warning of predict() counts
+                    mean
+auction           0.0230
+cars              0.0000
+concrete          0.0000
+cps88             0.0000
+cpu               0.0000
+fps               0.0015
+health            0.0005
+kings             0.0000
+parkinsons        0.0000
+sim_const         0.0000
+sim_small         0.0000
+sim_vary          0.0030
+superconductivity 0.0520
+video             0.0000

@@ -328,8 +328,10 @@ true = lists:min(PriceMean) > 0 andalso lists:min(PriceLower) > 0,
 [begin                                                                              % both errors are on the scale of price
      {ok, #{rmse := PriceRmse}} = bartmachine:k_fold_cv(X, Price, #{response_transform => Transform, k_folds => 3, seed => 1, num_trees => 50}),
      io:format("~p ~p~n", [Transform, PriceRmse])
- end || Transform <- [log, none]].
-% avoid it together with heteroskedastic => true: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+ end || Transform <- [log, none]],
+{ok, #{y_hat := PriceMedian}} = bartmachine:predict(OfLog, Xte, #{summarize_posterior_via => median}),
+true = lists:min(PriceMedian) > 0.
+% with heteroskedastic => true as well always take the median of the draws, also in k_fold_cv and bart_predict_for_test_data: a few extreme draws can make the mean far too large
 ```
 
 ## 19. Interactions, constraints on them, and whether a linear model is enough

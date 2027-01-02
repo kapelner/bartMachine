@@ -313,12 +313,13 @@ bart_machine price x1 x2 x3 g if train, response_transform(log) num_trees(50) se
 predict double price_hat if !train                                          // the mean of price, not of its logarithm
 predict double price_lower price_upper if !train, prediction
 assert price_hat > 0 & price_lower > 0 if !train
+* with heteroskedastic as well always take the median of the draws, also in k_fold_cv and bart_predict_for_test_data: a few extreme draws can make the mean far too large
+predict double price_median if !train, summarize_posterior_via(median)
 k_fold_cv, k_folds(3) nolog                                                 // of the model in memory; the errors are on the scale of price
 matrix list r(errors)
 quietly bart_machine price x1 x2 x3 g if train, num_trees(50) seed(1) num_chains(2) name(plain) nolog
 k_fold_cv, k_folds(3) nolog                                                 // compare its rmse with that of the model of the logarithm
 matrix list r(errors)
-* avoid it together with heteroskedastic: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
 ```
 
 ## 19. Interactions, constraints on them, and whether a linear model is enough

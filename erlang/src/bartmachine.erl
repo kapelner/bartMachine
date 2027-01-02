@@ -582,15 +582,18 @@ What a model of any kind predicts at every row of `X`, which needs the columns o
 predicts at new data takes, and those of the kind.
 
 - **A model of `bart_machine/3`** of numbers or two classes: a list of the posterior means of the response or, for classification, of the probability of the
-  target class.
+  target class. Of a regression, the option `summarize_posterior_via` gives the `median` or the `mode` (the peak of a kernel density) of the posterior draws of a row in place of
+  their `mean`, as in R.
 - **A multiclass model**: a list per row of the posterior mean of the probability of every class, in the order of its `classes`.
 - **A model of `bart_machine_extended/3` or `bart_machine_ordinal/4`**: a map with `mean` (the response, the probability of the target
-  class, or the latent mean of an ordinal model) and `lower`, `upper`, its central credible interval; for a regression `prediction_lower`, `prediction_upper`,
+  class, or the latent mean of an ordinal model) and `lower`, `upper`, its central credible interval; for a regression `y_hat`, the prediction, which is the mean or what the option
+  `summarize_posterior_via` says: for a model of the logarithm of the response whose noise depends on the predictors take the `median`, as a few extreme draws can make the mean far too large.
+  `unreliable_means`, of a model of the logarithm with the `mean`, has the number of rows where they do, and `verbose` warns of them as R does. For a regression also `prediction_lower`, `prediction_upper`,
   the interval of a new response, and `sd_mean`, the posterior mean of the standard deviation of the noise; for an ordinal model `class_probs` (a list per row of a
   probability per level) and `class`, the number of the most probable level, from 1. With the option `keep_draws => true` also `draws` (a list per row), `sd_draws`
   (regression) and `class_draws` (ordinal: a list per row of a list per draw of a probability per level).
   A group that the training data did not have has the intercept 0, and the variance of the intercepts as further noise. Options: `conf_level` (0.95),
-  `keep_draws`, `stop`, `verbose`.
+  `keep_draws`, `summarize_posterior_via`, `stop`, `verbose`.
 - **A causal model**: the effects at the rows of `X`: `cate_draws` (a row per row, of the draws), `cate_mean`, `cate_sd`, `cate_lower`, `cate_upper`, `mu_0`,
   `mu_1`, `sd_0`, `sd_1`. Options: `conf_level` (0.95), `new_propensity` (the rows', if the model was given scores), `stop`.
 - **Survival and competing risks**: the curves at the rows of `X` on the grid of times (`survival_mean` has a row per time and a column per row of `X`),
@@ -618,7 +621,15 @@ predict({bartmachine_wrapper, _, _} = Model, X, Opts) ->
     end;
 predict({bartmachine_bcf, _, _}, _, _) -> {error, {invalid, <<"the effects of a Bayesian causal forest are given by bcf_effects/3">>}};
 predict(Model, X, Opts) ->
-    guarded(fun() -> {ok, {Bin, _}} = at_rows(Model, mean, X, Opts, []), {ok, floats(Bin)} end).
+    guarded(fun() -> {ok, {Bin, _}} = at_rows(Model, {mean, summary_of(Opts)}, X, Opts, [summarize_posterior_via]), {ok, floats(Bin)} end).
+
+%% How the posterior draws of a row become its prediction: BART_SUMMARIZE_VIA_...
+summary_of(Opts) -> choice(summarize_posterior_via, maps:get(summarize_posterior_via, Opts, mean), [mean, median, mode]).
+
+%% With verbose, R's warning about means of a model of the logarithm of the response that a few extreme draws rule, if the results have any
+warn_unreliable_means(#{unreliable_means := Counts}, N, Opts) ->
+    verbose(Opts) andalso warning(bartmachine_nif:unreliable_means_warning(round(lists:max(Counts)), N));
+warn_unreliable_means(_, _, _) -> true.
 
 -doc """
 R's `predict()` of a model of recurrent events, at new subjects with their histories (as for `bart_machine_recurrent/4`): the person-time records (`record_subject`, the row of `X` from
@@ -753,7 +764,7 @@ R's `bart_predict_for_test_data()`: the predictions at the rows of `NewData`, wh
   its ratio to that of the sample quantile of `NewY`, and the share of the responses at most their predictions. The errors of its other models are those of
   `summary_values/2` with `new_data` and `new_y`.
 
-Options: `prob_rule_class` (two classes), `stop`, `verbose`.
+Options: `prob_rule_class` (two classes), `summarize_posterior_via` (regression, as for `predict/3`; the errors are those of these predictions), `stop`, `verbose`.
 """.
 -spec bart_predict_for_test_data(model() | multiclass() | extended(), table(), response(), options()) -> result(map()).
 bart_predict_for_test_data({bartmachine_multiclass, _, _} = Model, NewData, NewY, Opts) ->
@@ -791,7 +802,7 @@ bart_predict_for_test_data({bartmachine_extended, _, _} = Model, NewData, NewY, 
         Quantile =:= undefined
             andalso invalid("bart_predict_for_test_data is for quantile models here: summary_values/2 with new_data and new_y has the errors of the others"),
         case predict(Model, NewData, maps:remove(keep_draws, Opts)) of
-            {ok, #{mean := Mean}} ->
+            {ok, #{y_hat := Mean}} ->
                 is_list(NewY) andalso length(Mean) =:= length(NewY) orelse invalid("new_y must have an element per row of the data"),
                 case bartmachine_nif:errors(doubles(new_y, NewY), doubles(prediction, Mean), {quantile, Quantile}) of
                     {ok, [CheckLoss, PseudoR1, ShareBelow]} ->
@@ -1250,6 +1261,9 @@ the target), `points` (as maps), `folds` (the fold of every row) and the errors,
 With `heteroskedastic => true` the models of a regression have a noise whose standard deviation depends on the predictors, by a forest of `num_variance_trees` (50) trees with the prior
 `variance_prior_sd` (1.5), as those of `bart_machine_extended/3`; `nu` and `q` have no effect on them.
 
+For a regression the option `summarize_posterior_via` says what the prediction of a row is of its posterior draws, as for `predict/3`: `mean` (the default), `median` or `mode`. The errors are those of these
+predictions. With `verbose => true`, R's warning if a few extreme draws rule some of the means of models of the logarithm of the response.
+
 `bart_machine_cv/3` also builds the model with the best setting.
 
 With the option `levels`, the values of an ordinal `Y` from the lowest to the highest, this is R's `k_fold_cv()` of an ordered factor. `predictions` are then, by point, a list per row of the probabilities of the levels, and
@@ -1258,10 +1272,15 @@ With the option `levels`, the values of an ordinal `Y` from the lowest to the hi
 `random_intercepts` are those of `bart_machine_ordinal/4`.
 """.
 -spec k_fold_cv(table(), response(), options()) -> result(map()).
-k_fold_cv(X, Y, #{levels := Levels} = Opts) -> ordinal_k_fold_cv(X, Y, Levels, Opts);
+k_fold_cv(X, Y, #{levels := Levels} = Opts) ->
+    case maps:get(summarize_posterior_via, Opts, mean) of
+        mean -> ordinal_k_fold_cv(X, Y, Levels, maps:remove(summarize_posterior_via, Opts));
+        _ -> {error, {invalid, <<"summarize_posterior_via is for regression: the predictions of this model are the posterior means of class probabilities">>}}
+    end;
 k_fold_cv(X, Y, Opts) ->
     guarded(fun() ->
-        {{_, N, _}, {_, _, Classes}, _} = Problem = problem(X, Y, Opts, [target, grid, k_folds, folds_vec, loss_function, prob_rule_class, heteroskedastic, num_variance_trees, variance_prior_sd]),
+        {{_, N, _}, {_, _, Classes}, _} = Problem = problem(X, Y, Opts, [target, grid, k_folds, folds_vec, loss_function, prob_rule_class, heteroskedastic, num_variance_trees, variance_prior_sd,
+                                                                               summarize_posterior_via]),
         Heteroskedastic = flag(heteroskedastic, Opts, false),
         OfNoise = Heteroskedastic orelse is_map_key(variance_prior_sd, Opts),  % the engine refuses the prior without heteroskedastic models
         OfNoise andalso Classes =/= undefined andalso invalid("heteroskedastic is for regression: the response must be numbers"),
@@ -1271,10 +1290,12 @@ k_fold_cv(X, Y, Opts) ->
         Of = fun(Key) -> case hd(Points) of #{Key := _} -> [maps:get(Key, P) || P <- Points]; _ -> [] end end,
         Folds = folds_given(Opts, N),
         What = {cross_validate, length(Points), doubles(k, Of(k)), doubles(q, Of(q)), doubles(nu, Of(nu)), doubles(alpha, Of(alpha)),
-                int32s(num_trees, Of(num_trees)), Folds, choice(loss_function, maps:get(loss_function, Opts, brier), ?LOSSES), number(prob_rule_class, maps:get(prob_rule_class, Opts, 0.5))},
+                int32s(num_trees, Of(num_trees)), Folds, choice(loss_function, maps:get(loss_function, Opts, brier), ?LOSSES), number(prob_rule_class, maps:get(prob_rule_class, Opts, 0.5)),
+                summary_of(Opts)},
         case study(case OfNoise of true -> erlang:append_element(What, noise_options(Heteroskedastic, Opts)); false -> What end, Problem, Opts) of
             {ok, Items} ->
                 R = results_of(Items),
+                warn_unreliable_means(R, N, Opts),
                 Densities = case R of
                                 #{log_density := Density, pointwise_log_density := Pointwise} ->
                                     #{log_density => Density, pointwise_log_density => transpose(Pointwise)};
@@ -3085,13 +3106,13 @@ extended_info(_) -> {error, {invalid, <<"this is not a model of bart_machine_ext
 
 extended_predict(M, X, Opts) ->
     guarded(fun() ->
-        check_keys(Opts, [conf_level, keep_draws, stop, verbose]),
+        check_keys(Opts, [conf_level, keep_draws, summarize_posterior_via, stop, verbose]),
         {Columns, N, _} = extended_table(M, X),
-        case extended_call(M, {predict, Columns, N, number(conf_level, maps:get(conf_level, Opts, 0.95)), flag(keep_draws, Opts, false)}, Opts) of
+        case extended_call(M, {predict, Columns, N, number(conf_level, maps:get(conf_level, Opts, 0.95)), flag(keep_draws, Opts, false), summary_of(Opts)}, Opts) of
             {ok, #{class_draws := Draws, class_probs := [First | _]} = R} ->
                 S = length(hd(Draws)) div length(First),
                 {ok, classes_from_one(R#{class_draws => [transpose(chunks(Row, S)) || Row <- Draws]})};
-            {ok, R} -> {ok, classes_from_one(R)};
+            {ok, R} -> warn_unreliable_means(R, N, Opts), {ok, classes_from_one(R)};
             Error -> Error
         end
     end).

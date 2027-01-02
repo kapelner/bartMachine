@@ -9,7 +9,8 @@ use crate::options::RawOptions;
 use crate::ordinal::RawOrdinal;
 use crate::run::checked;
 use crate::wrappers::results;
-use crate::{Kind, Matrix, Model, Options, OverlapRule, QuantileErrors, Response, Results, Run, Table, TrainingColumn};
+use crate::tuning::warn_of_unreliable_means;
+use crate::{Kind, Matrix, Model, Options, OverlapRule, QuantileErrors, Response, Results, Run, SummarizePosteriorVia, Table, TrainingColumn};
 use bartmachine_sys as ffi;
 use std::ffi::{c_char, CString};
 use std::path::Path;
@@ -523,15 +524,27 @@ impl ExtendedModel {
 
     /// The predictions at the rows of `data`, which needs every column of the training data. A group that the training data did not have has the intercept 0,
     /// and the variance of the intercepts as further noise. The results: `mean` (the response, the probability of the second class, or the latent mean of an
-    /// ordinal model), `lower`, `upper` (its credible interval); regression: `prediction_lower`, `prediction_upper` (the interval of a new response),
+    /// ordinal model), `lower`, `upper` (its credible interval); regression: `y_hat` (the prediction, here the mean) and, of a model of the logarithm of the response, `unreliable_means`
+    /// (one number: of how many rows a few extreme draws rule the mean, which can then be far too large, see [`predict_via`](ExtendedModel::predict_via)), `prediction_lower`, `prediction_upper` (the interval of a new response),
     /// `sd_mean` (the posterior mean of the standard deviation of the noise), but not of a [`quantile`](ExtendedModel::quantile): for an interval that contains a new response
     /// with probability 0.9, build two models, of the quantiles 0.05 and 0.95, and take the predictions of both; ordinal: `class_probs` (rows x levels), `class` (the number of the most
     /// probable level, from 0). With `keep_draws` also `draws` (rows x draws), `sd_draws` (regression) and `class_draws` (ordinal, rows x (draws *
     /// levels), level after level).
     pub fn predict(&self, data: &Table<'_>, conf_level: f64, keep_draws: bool) -> Result<Results> {
+        self.predict_via(data, conf_level, keep_draws, SummarizePosteriorVia::Mean)
+    }
+
+    /// [`predict`](ExtendedModel::predict) where the prediction `y_hat` of a regression is the mean, the median or the mode of the posterior draws (R's `summarize_posterior_via`).
+    /// For a model of the logarithm of the response whose noise depends on the predictors take the median: the posterior mean of such a model does not exist, and a few extreme draws can make
+    /// the average far too large. `unreliable_means` says at how many rows they do (only with the mean), and with [`verbose`](ExtendedModel::set_verbose) R's warning is written to the
+    /// standard error. Classification and ordinal models take only the mean.
+    pub fn predict_via(&self, data: &Table<'_>, conf_level: f64, keep_draws: bool, summarize_posterior_via: SummarizePosteriorVia) -> Result<Results> {
         let table = self.new_table(data)?;
         let threads = self.threads()?;
-        results(|out| unsafe { ffi::bart_extended_predict(self.raw(), table.as_ptr(), conf_level, keep_draws.into(), threads, out) })
+        let via = summarize_posterior_via.code();
+        let r = results(|out| unsafe { ffi::bart_extended_predict_via(self.raw(), table.as_ptr(), conf_level, keep_draws.into(), via, threads, out) })?;
+        warn_of_unreliable_means(self.verbose, &r, data.num_rows())?;
+        Ok(r)
     }
 
     /// R's `bart_predict_for_test_data()` of a model of a [`quantile`](ExtendedModel::quantile): the predicted quantiles at the rows of `new_data`, whose responses `new_y` are
@@ -549,13 +562,24 @@ impl ExtendedModel {
     /// # Ok::<(), bartmachine::Error>(())
     /// ```
     pub fn bart_predict_for_test_data(&self, new_data: &Table<'_>, new_y: &[f64]) -> Result<QuantileTestPredictions> {
+        self.bart_predict_for_test_data_via(new_data, new_y, SummarizePosteriorVia::Mean)
+    }
+
+    /// [`bart_predict_for_test_data`](ExtendedModel::bart_predict_for_test_data) with the mean, the median or the mode of the posterior draws of the quantile as the predictions. The errors
+    /// are those of these predictions.
+    pub fn bart_predict_for_test_data_via(
+        &self,
+        new_data: &Table<'_>,
+        new_y: &[f64],
+        summarize_posterior_via: SummarizePosteriorVia,
+    ) -> Result<QuantileTestPredictions> {
         let Some(quantile) = self.quantile() else {
             return invalid("bart_predict_for_test_data is for quantile models here: summary_held_out has the errors of the others");
         };
         if new_y.len() != new_data.num_rows() {
             return invalid(format!("new_y has {} values and the data have {} rows", new_y.len(), new_data.num_rows()));
         }
-        let y_hat = self.predict(new_data, 0.95, false)?["mean"].values.clone();
+        let y_hat = self.predict_via(new_data, 0.95, false, summarize_posterior_via)?["y_hat"].values.clone();
         let errors = quantile_errors(new_y, &y_hat, quantile)?;
         Ok(QuantileTestPredictions { e: new_y.iter().zip(&y_hat).map(|(y, p)| y - p).collect(), y_hat, errors })
     }

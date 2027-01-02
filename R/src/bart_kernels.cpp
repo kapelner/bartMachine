@@ -205,7 +205,20 @@ void add_vectors(double* total, const double* const* x, int num, int n) {
   }
 }
 
-const Kernels KERNELS = {"scalar", sum, sum_at, sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, add_fit, split_block, add_block, label_records, normal_cdfs, normal_cdfs_unclamped, exps, logs, count_highest, add_vectors, at_most};
+int keep_between(const double* x, int n, double low, double high, double* kept, int* below) {
+  int less = 0, in = 0, nans = 0;
+  for (int i = 0; i < n; i++) {  // without branches: every number is stored, and the next one overwrites it if it is not kept
+    const double v = x[i];
+    less += v < low;
+    nans += v != v;
+    kept[in] = v;
+    in += (v >= low) & (v <= high);
+  }
+  *below = less;
+  return nans == 0 ? in : -1;
+}
+
+const Kernels KERNELS = {"scalar", sum, sum_at, sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, add_fit, split_block, add_block, label_records, normal_cdfs, normal_cdfs_unclamped, exps, logs, count_highest, add_vectors, at_most, keep_between};
 
 }  // namespace scalar
 
@@ -341,7 +354,9 @@ std::uint64_t at_most(const std::int16_t* codes, std::int16_t rank) {
 using scalar::at_most;
 #endif
 
-const Kernels KERNELS = {"vector", sum, sum_at, scalar::sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, add_fit, split_block, add_block, label_records, normal_cdfs, normal_cdfs_unclamped, exps, logs, count_highest, add_vectors, at_most};
+using scalar::keep_between;
+
+const Kernels KERNELS = {"vector", sum, sum_at, scalar::sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, add_fit, split_block, add_block, label_records, normal_cdfs, normal_cdfs_unclamped, exps, logs, count_highest, add_vectors, at_most, keep_between};
 
 }  // namespace vector
 
@@ -570,7 +585,40 @@ std::uint64_t at_most(const std::int16_t* codes, std::int16_t rank) {
   return ~above;
 }
 
-const Kernels KERNELS = {"avx2", sum, sum_at, sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, add_fit, split_block, add_block, label_records, normal_cdfs, normal_cdfs_unclamped, exps, logs, count_highest, add_vectors, at_most};
+int keep_between(const double* x, int n, double low, double high, double* kept, int* below) {
+  // for each set of the 4 numbers to keep: the halves of these numbers, moved to the front
+  static constexpr std::uint8_t TO_FRONT[16][8] = {
+      {0, 0, 0, 0, 0, 0, 0, 0}, {0, 1, 0, 0, 0, 0, 0, 0}, {2, 3, 0, 0, 0, 0, 0, 0}, {0, 1, 2, 3, 0, 0, 0, 0},
+      {4, 5, 0, 0, 0, 0, 0, 0}, {0, 1, 4, 5, 0, 0, 0, 0}, {2, 3, 4, 5, 0, 0, 0, 0}, {0, 1, 2, 3, 4, 5, 0, 0},
+      {6, 7, 0, 0, 0, 0, 0, 0}, {0, 1, 6, 7, 0, 0, 0, 0}, {2, 3, 6, 7, 0, 0, 0, 0}, {0, 1, 2, 3, 6, 7, 0, 0},
+      {4, 5, 6, 7, 0, 0, 0, 0}, {0, 1, 4, 5, 6, 7, 0, 0}, {2, 3, 4, 5, 6, 7, 0, 0}, {0, 1, 2, 3, 4, 5, 6, 7}};
+  static constexpr int SIZE[16] = {0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4};
+  const __m256d lows = _mm256_set1_pd(low), highs = _mm256_set1_pd(high);
+  __m256i less = _mm256_setzero_si256();
+  __m256d nans = _mm256_setzero_pd();
+  int in = 0;
+  const int end = n - n % 4;
+  for (int i = 0; i < end; i += 4) {
+    const __m256d v = _mm256_loadu_pd(x + i);
+    less = _mm256_sub_epi64(less, _mm256_castpd_si256(_mm256_cmp_pd(v, lows, _CMP_LT_OQ)));
+    nans = _mm256_or_pd(nans, _mm256_cmp_pd(v, v, _CMP_UNORD_Q));
+    const int keep = _mm256_movemask_pd(_mm256_and_pd(_mm256_cmp_pd(v, lows, _CMP_GE_OQ), _mm256_cmp_pd(v, highs, _CMP_LE_OQ)));
+    const __m256i order = _mm256_cvtepu8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(TO_FRONT[keep])));
+    _mm256_storeu_ps(reinterpret_cast<float*>(kept + in), _mm256_permutevar8x32_ps(_mm256_castpd_ps(v), order));  // in <= i, so there is room for 4
+    in += SIZE[keep];
+  }
+  int rest = 0;
+  const int kept_of_rest = scalar::keep_between(x + end, n - end, low, high, kept + in, &rest);
+  if (kept_of_rest < 0 || _mm256_movemask_pd(nans) != 0) {
+    return -1;
+  }
+  std::int64_t counts[4];
+  _mm256_storeu_si256(reinterpret_cast<__m256i*>(counts), less);
+  *below = static_cast<int>(counts[0] + counts[1] + counts[2] + counts[3]) + rest;
+  return in + kept_of_rest;
+}
+
+const Kernels KERNELS = {"avx2", sum, sum_at, sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, add_fit, split_block, add_block, label_records, normal_cdfs, normal_cdfs_unclamped, exps, logs, count_highest, add_vectors, at_most, keep_between};
 
 }  // namespace avx2
 

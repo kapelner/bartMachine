@@ -162,6 +162,13 @@ function oneOf(value, known, name) {
   return known.indexOf(value);
 }
 
+// How the posterior draws of a row become its prediction (R's summarize_posterior_via)
+function summaryOf(options) {
+  const value = options.summarizePosteriorVia ?? "mean";
+  oneOf(value, ["mean", "median", "mode"], "summarizePosteriorVia");
+  return value;
+}
+
 function lossOf(value, known) {
   oneOf(value, known, "lossFunction");
   return LOSS_CODES.indexOf(value);
@@ -438,6 +445,11 @@ export function createApi(core, io) {
       if (given !== null) warn(guardedCore(() => coreModel.new_data_warning(...given)));
     }
     return table;
+  }
+
+  // With verbose, R's warning about posterior means of a model of log(y) that a few extreme draws rule. r: the results, which then have unreliable_means
+  function warnOfUnreliableMeans(r, rows, options) {
+    if (options.verbose && "unreliable_means" in r) warn(guardedCore(() => core.unreliable_means_warning(Math.max(...r.unreliable_means), rows)));
   }
 
   // R's bart_machine_convergence_diagnostics() of a model ({@link BartMachine.bartMachineConvergenceDiagnostics}); its text is R's print()
@@ -861,7 +873,7 @@ export function createApi(core, io) {
       return [run(options, () => coreModel[method](table, rows, threads(options), ...more)), rows];
     }
     async predict(x, options = {}) {
-      return this.#predictions("predict", x, options)[0];
+      return this.#predictions("predict", x, options, summaryOf(options))[0];
     }
     async predictClass(x, options = {}) {
       if (!this.classification) throw invalid("the model is a regression");
@@ -1750,12 +1762,15 @@ export function createApi(core, io) {
     async predict(x, options = {}) {
       const coreModel = this.#alive();
       const table = this.#table(x, options);
-      return results(await run(options, () => coreModel.predict(...table, threads(options), options.confLevel ?? 0.95, options.keepDraws ?? false)));
+      const via = summaryOf(options);
+      const r = results(await run(options, () => coreModel.predict(...table, threads(options), options.confLevel ?? 0.95, options.keepDraws ?? false, via)));
+      warnOfUnreliableMeans(r, r.mean.length, options);
+      return r;
     }
     // R's bart_predict_for_test_data() of a quantile model: the predicted quantiles for data whose response is known, and their errors
     async bartPredictForTestData(newData, newY, options = {}) {
       if (this.quantile === null) throw invalid("bartPredictForTestData is for quantile models here: summaryValues({ newData, newY }) has the errors of the others");
-      const y = floats(newY, "newY"), yHat = (await this.predict(newData, { ...options, keepDraws: false })).mean;
+      const y = floats(newY, "newY"), yHat = (await this.predict(newData, { ...options, keepDraws: false })).y_hat;
       const [check_loss, PseudoR1, share_below] = guardedCore(() => core.quantile_errors(y, yHat, this.quantile));
       return { yHat, check_loss, PseudoR1, share_below, e: y.map((v, i) => v - yHat[i]) };
     }
@@ -2193,10 +2208,12 @@ export function createApi(core, io) {
   }
 
   async function kFoldCv(x, y, grid = {}, options = {}) {
-    const own = ["kFolds", "foldsVec", "lossFunction", "probRuleClass", "heteroskedastic", "numVarianceTrees", "variancePriorSd"];
+    const own = ["kFolds", "foldsVec", "lossFunction", "probRuleClass", "heteroskedastic", "numVarianceTrees", "variancePriorSd", "summarizePosteriorVia"];
+    const via = summaryOf(options);
     const ordinal = isOrdinal(options), forest = varianceForest(options);
     const ofNoise = forest.heteroskedastic || forest.variance_prior_sd !== undefined; // the engine refuses the prior without heteroskedastic models
     if (ordinal && ofNoise) throw invalid("heteroskedastic needs a numeric response");
+    if (ordinal && via !== "mean") throw invalid("summarizePosteriorVia is for regression: the predictions of this model are the posterior means of class probabilities");
     let names, points;
     if (Array.isArray(grid)) {
       // a list of points, e.g. to pair nu and q as R's nu_q_cvs
@@ -2238,8 +2255,9 @@ export function createApi(core, io) {
     if (ofNoise && p.classes !== null) throw invalid("heteroskedastic needs a numeric response");
     const given = [columns, points.length, foldsOf(options.foldsVec, kFolds), kFolds, lossOf(options.lossFunction ?? "brier", LOSSES)];
     const [folds, r] = withoutFolds(await run(options, (report) => (ofNoise
-      ? core.regression_k_fold_cv(...p.args, report, forest, ...given)
-      : core.k_fold_cv(...p.args, report, ...given, Number(options.probRuleClass ?? 0.5)))));
+      ? core.regression_k_fold_cv(...p.args, report, forest, ...given, via)
+      : core.k_fold_cv(...p.args, report, ...given, Number(options.probRuleClass ?? 0.5), via))));
+    warnOfUnreliableMeans(r, folds.length, options);
     const kinds = "check_loss" in r ? ["check_loss", "PseudoR1", "share_below"] : p.classes === null ? ["L1_err", "L2_err", "rmse", "PseudoRsq"] : ["misclassification_error", "brier_score", "log_loss"];
     if ("log_density" in r) kinds.push("log_density");
     return {

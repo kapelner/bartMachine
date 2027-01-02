@@ -15,7 +15,7 @@ report what fails, and what works, at
 {title:Syntax}
 
 {p 8 20 2}
-{cmd:bart_predict_for_test_data} {depvar} {ifin} [{cmd:,} {opt prob_rule_class(#)} {opt generate(newvar)} {opt verbose} {opt threads(#)}]    (the model in memory predicts)
+{cmd:bart_predict_for_test_data} {depvar} {ifin} [{cmd:,} {opt prob_rule_class(#)} {opt generate(newvar)} {opt summarize_posterior_via(name)} {opt verbose} {opt threads(#)}]    (the model in memory predicts)
 
 {p 8 20 2}
 {cmd:bart_predict_for_test_data} {depvar} {it:prediction} {ifin} [{cmd:,} {it:options}]
@@ -28,6 +28,7 @@ report what fails, and what works, at
 {synoptline}
 {syntab:the model in memory predicts}
 {synopt:{opt generate(newvar)}}keep the predictions: the posterior means, or for two classes the probabilities of {cmd:e(class1)}; for three or more classes a probability per class, in {it:newvar}1, {it:newvar}2, ...{p_end}
+{synopt:{opt summarize_posterior_via(name)}}for a regression: {cmd:mean} (the default), {cmd:median} or {cmd:mode} of the posterior draws as the prediction, as for {help bartmachine_p:predict}{p_end}
 {synopt:{opt verbose}}show R's warning about levels of factors that the training data did not have{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
 {syntab:given predictions}

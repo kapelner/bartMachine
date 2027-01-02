@@ -42,6 +42,7 @@ const NOT_FOR_QUANTILES = ["variable_importance", "variable_selection", "importa
   "check_assumption_independence", "partial_dependence"];
 // The errors of a quantile model: the mean check loss, the pseudo R^1 and the share of the responses at most their prediction
 const QUANTILE_ERRORS = ["check_loss", "PseudoR1", "share_below"];
+const unreliableMeans = (n) => `the predictions of ${n} rows are posterior means that a few extreme draws rule, so they can be far too large: use summarize_posterior_via median`;
 const LOG_SCALE = "log(y): these numbers are about the model of log(y), so they do not compare with those of a model of y; predict and cross_validate are on the scale of y";
 const ORDINAL_DEPENDENCE = "average_prediction is the average probability of the level; in latent it is the average latent mean, whose larger values mean higher levels";
 const PLAIN = ["regression", "classification"];
@@ -695,12 +696,12 @@ export class Session {
     const { X, warnings } = newPredictors(m.columns, table);
     const extra = warnings.length ? { warnings } : {};
     const kindsOf = {
-      intervals: ["regression"], type: ["classification", "multiclass", "ordinal"], propensity_column: ["causal", "bcf"],
+      intervals: ["regression"], summarize_posterior_via: ["regression"], type: ["classification", "multiclass", "ordinal"], propensity_column: ["causal", "bcf"],
       rmst_horizon: ["survival", "competing_risks", ...(a.times === undefined ? [] : ["regression"])],
       end_time: ["recurrent"], event_times: ["recurrent"], event_times_column: ["recurrent"], exposure_column: ["count"],
     };
     for (const [name, kinds] of Object.entries(kindsOf)) {
-      if (a[name] !== undefined && !kinds.includes(f.kind) && a[name] !== "none") {
+      if (a[name] !== undefined && !kinds.includes(f.kind) && !["none", "mean"].includes(a[name])) {
         throw new ToolError(`${name} is for ${kinds.join(" or ")} models; this one is ${f.kind}`);
       }
     }
@@ -714,9 +715,11 @@ export class Session {
     }
     if (a.log_scale !== undefined) throw new ToolError("log_scale is for the survival curves of a censored regression: give times too");
     let rows, note;
-    const all = extended ? await m.predict(X, { confLevel }) : null; // of an extended model everything at once
+    const via = a.summarize_posterior_via ?? "mean";
+    const all = extended ? await m.predict(X, { confLevel, summarizePosteriorVia: via }) : null; // of an extended model everything at once
+    if (all?.unreliable_means?.[0] > 0) extra.warnings = [...warnings, unreliableMeans(all.unreliable_means[0])];
     if (f.kind === "regression") {
-      const columns = { prediction: extended ? all.mean : await m.predict(X) };
+      const columns = { prediction: extended ? all.y_hat : await m.predict(X, { summarizePosteriorVia: via }) };
       const intervals = a.intervals ?? "none";
       if (intervals === "prediction" && quantileOf(f) !== null) throw new ToolError(NO_PREDICTION_INTERVALS);
       if (intervals !== "none") {
@@ -726,8 +729,8 @@ export class Session {
           [`${prefix}_lower`]: extended ? all[`${of}lower`] : ends.column(0), [`${prefix}_upper`]: extended ? all[`${of}upper`] : ends.column(1),
         });
       }
-      [rows, note] = [tableRows(columns), f.log ? "posterior mean of E(y | x), on the scale of y (the model is one of log(y))"
-        : quantileOf(f) === null ? "posterior mean of f(x)" : `posterior mean of the ${text(quantileOf(f))} quantile of y given x`];
+      [rows, note] = [tableRows(columns), f.log ? `posterior ${via} of E(y | x), on the scale of y (the model is one of log(y))`
+        : quantileOf(f) === null ? `posterior ${via} of f(x)` : `posterior ${via} of the ${text(quantileOf(f))} quantile of y given x`];
     } else if (f.kind === "classification") {
       const p = Array.from(extended ? all.mean : await m.predict(X));
       [rows, note] = asClass
@@ -1226,7 +1229,9 @@ export class Session {
     this.#checkFolds(numFolds, column.length);
     const settings = { numTrees: 50, ...bartSettings(a) };
     const noise = ["heteroskedastic", "log_density"].filter((name) => a[name]);
+    const via = a.summarize_posterior_via ?? "mean";
     if (a.ordered_levels !== undefined) {
+      if (via !== "mean") throw new ToolError("summarize_posterior_via is for regression models; this one is ordinal");
       if (noise.length) throw new ToolError(`${noise.join(", ")}: only for a regression`);
       wantsQuantile(a, false);
       wantsLog(a, column, false);
@@ -1247,10 +1252,11 @@ export class Session {
     let f = { kind: "regression", labels: [], y: column };
     const labelled = this.#labelled(column), quantile = wantsQuantile(a, !labelled), given = wantsLog(a, column, !labelled) ? { responseTransform: "log" } : {};
     if (noise.length && labelled) throw new ToolError(`${noise.join(", ")}: only for a regression`);
+    if (via !== "mean" && labelled) throw new ToolError("summarize_posterior_via is for regression models; this one is classification");
     if (noise.length && a.quantile !== undefined) {
       throw new ToolError(`quantile does not take ${noise.join(", ")}: a quantile model is not one of the distribution of the response`);
     }
-    const more = { ...noiseOf(a), ...(a.log_density ? { lossFunction: "log_density" } : {}) };
+    const more = { ...noiseOf(a), ...(a.log_density ? { lossFunction: "log_density" } : {}), ...(via === "mean" ? {} : { summarizePosteriorVia: via }) };
     if (labelled) {
       const classes = this.#classes(column);
       if (classes.length > 2) return { task: "multiclass", ...(await this.#outOfFold(X, column, classes, settings, numFolds)) };

@@ -24,6 +24,21 @@ public enum CvLoss
     LogDensity = 5,
 }
 
+/// <summary>How the posterior draws of a row become the one number that is predicted (R's <c>summarize_posterior_via</c>), for regression. Of a model of log(y) the draws are those of
+/// E(y | x), on the scale of y. For most models the three are close; for a model of log(y) whose noise depends on the predictors use the median, as a few extreme draws can make the mean far
+/// too large.</summary>
+public enum SummarizePosteriorVia
+{
+    /// <summary>Their mean (the default).</summary>
+    Mean = 0,
+
+    /// <summary>Their median: the middle draw, or the mean of the two in the middle.</summary>
+    Median = 1,
+
+    /// <summary>Their mode: the peak of a kernel density of the draws, which takes some milliseconds per row.</summary>
+    Mode = 2,
+}
+
 /// <summary>How <see cref="Bart.BartMachineClassesCV"/> finds the settings.</summary>
 public enum CvSearch
 {

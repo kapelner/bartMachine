@@ -23,6 +23,8 @@ end
     for (model, state) in ((fitted, "fit"), (loaded, "loaded"))
         @test kind(model) === :quantile && model_quantile(model) == given.quantile
         r = extended_predictions(model, X; keep_draws = true)
+        @test r.y_hat == r.mean
+        r = Base.structdiff(r, (; y_hat = nothing))
         @test Set(keys(r)) == Set([:mean, :lower, :upper, :draws]) && all(key -> same_values(r[key], want[String(key)]), keys(r))
         name == "mixed" && (part = get_linear_part(model); @test all(key -> same_values(part[key], want[String(key)]), keys(part)))
         @test same_values(get_sigsqs(tree_model(model)), want["sigsqs"]) && mask_build(summary(model)) == QUANTILE_TEXTS["$name.$state"]

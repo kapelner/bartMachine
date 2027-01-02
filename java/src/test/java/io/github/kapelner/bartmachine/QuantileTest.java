@@ -75,8 +75,8 @@ class QuantileTest {
                 assertEquals(ModelKind.QUANTILE, m.kind());
                 assertEquals(quantile, m.quantile().getAsDouble());
                 Results got = m.predict(at, 0.95, true, TWO);
-                assertEquals(List.of("draws", "lower", "mean", "upper"), got.names().stream().sorted().toList());
-                got.names().forEach(key -> assertArrayEquals(want.get(key), got.get(key), key));
+                assertEquals(List.of("draws", "lower", "mean", "upper", "y_hat"), got.names().stream().sorted().toList());
+                got.names().forEach(key -> assertArrayEquals(want.get(key.equals("y_hat") ? "mean" : key), got.get(key), key));
                 if (mixed) {
                     Results part = m.getLinearPart();
                     part.names().forEach(key -> assertArrayEquals(want.get(key), part.get(key), key));

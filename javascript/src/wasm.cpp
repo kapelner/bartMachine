@@ -330,8 +330,8 @@ class Model {
     const bart::Convergence c = m_.convergence();
     return array_of(std::vector<double>{c.rhat, c.ess_bulk, c.ess_tail});
   }
-  val predict(const val& table, int rows, int threads) const {
-    return fill(table, rows, rows, [&](const bart::Table& t, double* to) { m_.predict(t, threads, to); });
+  val predict(const val& table, int rows, int threads, const std::string& summarize_posterior_via) const {
+    return fill(table, rows, rows, [&](const bart::Table& t, double* to) { m_.predict(t, threads, to, bart::summarize_posterior_via_of(summarize_posterior_via)); });
   }
   val posterior(const val& table, int rows, int threads) const {
     return fill(table, rows, static_cast<std::size_t>(rows) * m_.num_samples(), [&](const bart::Table& t, double* to) { m_.posterior(t, threads, to); });
@@ -1023,8 +1023,10 @@ class Extended {
   }
   val serialize() const { return copy_of(m_.serialize(), "Uint8Array"); }
   std::shared_ptr<Model> trees() const { return std::make_shared<Model>(m_.trees()); }
-  val predict(const val& table, int rows, int threads, double conf_level, bool keep_draws) const {
-    return guarded([&] { return results_of(m_.predict(Data(table, rows).table, conf_level, keep_draws, threads)); });
+  val predict(const val& table, int rows, int threads, double conf_level, bool keep_draws, const std::string& summarize_posterior_via) const {
+    return guarded([&] {
+      return results_of(m_.predict(Data(table, rows).table, conf_level, keep_draws, threads, bart::summarize_posterior_via_of(summarize_posterior_via)));
+    });
   }
   val aft_survival(const val& table, int rows, int threads, const val& times, bool log_scale, double horizon, double conf_level, bool keep_draws) const {
     return guarded([&] {
@@ -1179,21 +1181,23 @@ bart::Grid grid_of(const val& points, int num_points) {
 
 // R's k_fold_cv() at every point, as results
 val k_fold_cv(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, const val& points, int num_points,
-              const val& fold, int num_folds, int loss, double prob_rule) {
+              const val& fold, int num_folds, int loss, double prob_rule, const std::string& summarize_posterior_via) {
   return guarded([&] {
     const Problem p(table, y, classification, given);
     return results_of(bart::k_fold_cv(p.data.table, p.y.data(), p.options, grid_of(points, num_points), numbers_of<int>(fold), num_folds,
-                                      static_cast<bart::CvLoss>(loss), prob_rule, threads, report_to(on_progress)));
+                                      static_cast<bart::CvLoss>(loss), prob_rule, threads, report_to(on_progress),
+                                      bart::summarize_posterior_via_of(summarize_posterior_via)));
   });
 }
 
 // The same for a regression that may be heteroskedastic
 val regression_k_fold_cv(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, const val& extended,
-                         const val& points, int num_points, const val& fold, int num_folds, int loss) {
+                         const val& points, int num_points, const val& fold, int num_folds, int loss, const std::string& summarize_posterior_via) {
   return guarded([&] {
     const Problem p(table, y, classification, given);
     return results_of(bart::regression_k_fold_cv(p.data.table, p.y.data(), extended_options_of(given, extended, false), grid_of(points, num_points),
-                                                 numbers_of<int>(fold), num_folds, static_cast<bart::CvLoss>(loss), threads, report_to(on_progress)));
+                                                 numbers_of<int>(fold), num_folds, static_cast<bart::CvLoss>(loss), threads, report_to(on_progress),
+                                                 bart::summarize_posterior_via_of(summarize_posterior_via)));
   });
 }
 
@@ -1345,6 +1349,9 @@ val multiclass_cv_try_messages(const val& given, const val& multiclass, const va
 }
 val multiclass_fit_messages(int num_classes, const val& given, const val& multiclass) {
   return guarded([&] { return val(bart::multiclass_fit_messages(num_classes, multiclass_options_of(given, multiclass))); });
+}
+val unreliable_means_warning(int num_unreliable, int num_rows) {
+  return guarded([&] { return val(bart::unreliable_means_warning(num_unreliable, num_rows)); });
 }
 val permutations_warning(int num_permutations, double alpha) {
   return guarded([&] { return val(bart::permutations_warning(num_permutations, alpha)); });
@@ -1784,6 +1791,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
   emscripten::function("fit_regression_cv", &fit_regression_cv);
   emscripten::function("cv_try_messages", &cv_try_messages);
   emscripten::function("fit_messages", &fit_messages);
+  emscripten::function("unreliable_means_warning", &unreliable_means_warning);
   emscripten::function("permutations_warning", &permutations_warning);
   emscripten::function("select_variables_cv", &select_variables_cv);
   emscripten::function("fit_multiclass_cv", &fit_multiclass_cv);

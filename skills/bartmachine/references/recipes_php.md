@@ -335,7 +335,8 @@ $check(min($ofPrice['mean']) > 0 && min($ofPrice['prediction_lower']) > 0);
 foreach ([$ofLog, $options] as $o) {                                             // both errors are on the scale of price
     echo $o->responseTransform->name, ': ', Bart::kFoldCv($x, $price, $o, [], kFolds: 3, numThreads: 2)->rmse[0], "\n";
 }
-// avoid it together with heteroskedastic: true: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+$priceMedian = $logModel->predict($test, numThreads: 2, summarizePosteriorVia: 'median')['y_hat'];
+// with heteroskedastic: true as well always take the median of the draws, also in kFoldCv and bartPredictForTestData: a few extreme draws can make the mean far too large
 ```
 
 ## 19. Interactions, constraints on them, and whether a linear model is enough

@@ -449,7 +449,9 @@ check(slices.Min(ofPrice.Values("mean")) > 0 && slices.Min(ofPrice.Values("predi
 for _, o := range []*bartmachine.Options{&logOpts, opts} { // both errors are on the scale of price: of the model of log(price), and of price
 	fmt.Println(must(bartmachine.KFoldCv(ctx, all, bartmachine.Values(price), o, nil, bartmachine.Folds{KFolds: 3})).RegressionErrors[0].RMSE)
 }
-// avoid it together with Heteroskedastic = true: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+medianPrice := must(ofLog.PredictVia(ctx, test, 0.95, false, bartmachine.ViaMedian)).Values("y_hat")
+check(slices.Min(medianPrice) > 0)
+// with Heteroskedastic = true as well always take the median of the draws, also in KFoldCvVia and BartPredictForTestDataVia: a few extreme draws can make the mean far too large
 ```
 
 ## 19. Interactions, constraints on them, and whether a linear model is enough

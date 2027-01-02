@@ -183,3 +183,9 @@ Written by `make_diagnostics_reference.R`, whose header lists every model and re
 regions and of the predictors out of range. `more_<name>.txt` have the combinations that these leave out (parts of extended models together, missing values, exposures and new data of every kind, all multiclass
 methods, `folds_vec`, leave-one-out, a user's statistics, Bayesian causal forests), and `printed.txt` what R prints of some of the results. `cpp_tests/test_model_checks.py` compares all of it with the C interface with `==`, but
 the models with soft splits, which only R has. The SHA-256 of the files are in `SHA256SUMS`.
+
+## The mean, the median or the mode as the prediction (`posterior_summary/`)
+
+Written by `make_posterior_summary_reference.R`, whose header lists the cases, in the format of `nodes/`: `numbers.txt` has what R's `predict()`, `bart_predict_for_test_data()` and `k_fold_cv()` give with each
+`summarize_posterior_via`, of model files of the other folders and of `unreliable.bart`, a model of log(y) with a noise so variable that a few draws rule some of its means; `warnings.txt` R's two warnings about it.
+Every number is compared with `==`. `cpp_tests/test_posterior_summary.py` does it through the C interface.

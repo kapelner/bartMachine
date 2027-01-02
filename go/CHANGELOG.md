@@ -15,6 +15,10 @@ engine is compiled a file per source (`vendor_engine.py`), as two of its sources
 
 Added since the first draft:
 
+- `SummarizePosteriorVia` (`ViaMean`, `ViaMedian` or `ViaMode`), R's `summarize_posterior_via`: whether the prediction of a regression is the mean (the default), the median or the mode of the
+  posterior draws of a row, for `PredictVia`, `BartPredictForTestDataVia` and `KFoldCvVia`, whose errors are then those of these predictions. Use the median for a
+  model of log(y) with heteroskedastic noise, of which a few extreme draws can make the mean far too large: `unreliable_means` of the results counts the rows where they
+  do, and with `Options.Verbose` R's warning says so.
 - `BartMachineBcf` imputes missing values of the covariates, also of new rows, from the other covariates (`BCFOptions.Impute`, on in `DefaultBCFOptions`), as in R.
 - A covariate of numbers with the name of a column that the model adds (`time`, `treatment`, `propensity`, ...) is called `x_<name>` in the trees, with a warning on the standard error, as in R:
   `FitWarning` of the model returns the text. In `InteractionConstraints` such a name is the covariate; the added column is given by its number.

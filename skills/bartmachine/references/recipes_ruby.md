@@ -288,7 +288,8 @@ check.call(of_price["mean"].all?(&:positive?) && of_price["prediction_lower"].al
 %w[log none].each do |transform|               # both errors are on the scale of price
   p transform, BartMachine.k_fold_cv(x, price, k_folds: 3, response_transform: transform, seed: 1, num_trees: 50).errors["rmse"]
 end
-# avoid it together with heteroskedastic: true: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+price_median = of_log.predict(x_test, summarize_posterior_via: "median")["y_hat"]
+# with heteroskedastic: true as well always take the median of the draws, also in k_fold_cv and bart_predict_for_test_data: a few extreme draws can make the mean far too large
 ```
 
 ## 19. Interactions, constraints on them, and whether a linear model is enough

@@ -307,7 +307,8 @@ of_price = fit_log.predict(X.iloc[test])                                   # mea
 assert np.all(of_price["mean"] > 0) and np.all(of_price["prediction_lower"] > 0)
 for transform in ("log", "none"):                                          # both errors are on the scale of price
     print(transform, bartmachine.k_fold_cv(X, price, k_folds=3, response_transform=transform, seed=1, num_trees=50).errors["rmse"])
-# avoid it together with heteroskedastic=True: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+price_median = fit_log.predict(X.iloc[test], summarize_posterior_via="median")["y_hat"]
+# with heteroskedastic=True as well always take the median of the draws, also in k_fold_cv and bart_predict_for_test_data: a few extreme draws can make the mean far too large
 ```
 
 ## 19. Interactions, constraints on them, and whether a linear model is enough

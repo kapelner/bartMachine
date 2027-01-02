@@ -3,6 +3,7 @@ from __future__ import annotations
 import itertools
 import math
 import os
+import sys
 import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -159,6 +160,17 @@ def _warn_of_few_permutations(num_permutations: int, alpha: float) -> None:
     text = _core.permutations_warning(num_permutations, alpha)
     if text:
         warnings.warn(text, stacklevel=3)
+
+
+def _warn_of_unreliable_means(num_unreliable: float, num_rows: int) -> None:
+    """R's warning about posterior means of a model of log(y) that a few extreme draws rule, always and not only with verbose, as in R: such a mean can be wrong by many orders
+    of magnitude. At the first line outside the package, which may have called it through another of its functions."""
+    text = _core.unreliable_means_warning(int(num_unreliable), num_rows)
+    if text:
+        frame, level = sys._getframe(1), 2
+        while frame.f_back is not None and str(frame.f_globals.get("__name__")).partition(".")[0] == __package__:
+            frame, level = frame.f_back, level + 1
+        warnings.warn(text, RuntimeWarning, stacklevel=level)
 
 
 #: What the choice among classification models minimizes (R's ``loss_function``), and the searches, by the engine's numbers
@@ -649,12 +661,14 @@ class BartMachine(ModelChecks):
             return None
         return (0, 1) if self._classes is None else self._classes
 
-    def predict(self, X: Any, *, num_threads: int | None = None, verbose: bool = False) -> Floats:
+    def predict(self, X: Any, *, summarize_posterior_via: str = "mean", num_threads: int | None = None, verbose: bool = False) -> Floats:
         """The posterior mean at each row: of the response or, for classification, of the probability of ``classes[1]``.
 
+        :param summarize_posterior_via: of a regression, what is given of the posterior draws of each row: ``"mean"``, ``"median"`` or ``"mode"``, the peak of a kernel density
+            of them, as in R. The three are close for these models; they can differ much for one of log(y) (:meth:`ExtendedModel.predict`).
         :param verbose: here and in the other predictions, warn as R does of columns, and levels of factors, that the training data did not have.
             They are ignored in any case."""
-        return self._core.predict(*self._table(X, verbose), _threads(num_threads))
+        return self._core.predict(*self._table(X, verbose), _threads(num_threads), summarize_posterior_via)
 
     def predict_class(self, X: Any, *, prob_rule_class: float = 0.5, num_threads: int | None = None, verbose: bool = False) -> NDArray[Any]:
         """The label of each row: ``classes[1]`` where its probability is above ``prob_rule_class``."""
@@ -662,7 +676,7 @@ class BartMachine(ModelChecks):
             raise ValueError("the model is a regression")
         if self._classes is None:
             raise ValueError("the file of the model has no labels of its classes: give them to bart_machine_load() or from_bytes()")
-        probabilities = self._core.predict(*self._table(X, verbose), _threads(num_threads))
+        probabilities = self._core.predict(*self._table(X, verbose), _threads(num_threads), "mean")
         labels: NDArray[Any] = np.array(self._classes)[(probabilities > prob_rule_class).astype(int)]
         return labels
 
@@ -682,7 +696,8 @@ class BartMachine(ModelChecks):
         return self._core.prediction_intervals(*self._table(X, verbose), conf_level, num_draws_per_row, _threads(num_threads))
 
     def bart_predict_for_test_data(
-        self, new_data: Any, new_y: Any, *, prob_rule_class: float = 0.5, num_threads: int | None = None, verbose: bool = False
+        self, new_data: Any, new_y: Any, *, prob_rule_class: float = 0.5, summarize_posterior_via: str = "mean", num_threads: int | None = None,
+        verbose: bool = False
     ) -> dict[str, Any]:
         """R's ``bart_predict_for_test_data()``: the predictions for data whose response is known, and their errors. Regression: ``y_hat``, what
         :func:`regression_errors` gives and ``e``, the errors ``new_y - y_hat``. Classification: ``y_hat`` (the labels predicted), ``p_hat`` (the probabilities of ``classes[1]``) and what
@@ -690,8 +705,9 @@ class BartMachine(ModelChecks):
 
         :param new_y: the responses; for classification the labels of :attr:`classes`, or 1 and 0 if the model has none (1 is the class
             whose probability is predicted).
-        :param prob_rule_class: as in :meth:`predict_class`."""
-        predicted = self.predict(new_data, num_threads=num_threads, verbose=verbose)
+        :param prob_rule_class: as in :meth:`predict_class`.
+        :param summarize_posterior_via: as in :meth:`predict`; the errors are those of these predictions."""
+        predicted = self.predict(new_data, summarize_posterior_via=summarize_posterior_via, num_threads=num_threads, verbose=verbose)
         if not self.classification:
             return {"y_hat": predicted, **regression_errors(new_y, predicted), "e": _numbers(new_y, "new_y") - predicted}
         classes = (0, 1) if self._classes is None else self._classes
@@ -973,6 +989,7 @@ def k_fold_cv(
     heteroskedastic: bool = False,
     num_variance_trees: int | None = None,
     variance_prior_sd: float | None = None,
+    summarize_posterior_via: str = "mean",
     classification: bool | None = None,
     positive_class: Any = None,
     num_threads: int | None = None,
@@ -996,6 +1013,9 @@ def k_fold_cv(
     :param variance_prior_sd: the prior of that forest, as in :func:`bart_machine_extended` (1.5).
     :param prob_rule_class: the class is predicted where its probability is above this, for the confusion matrix and the misclassification error (not
         of an ordinal response, whose most probable level is predicted).
+    :param summarize_posterior_via: for regression: whether the prediction of a row is the ``"mean"``, the ``"median"`` or the ``"mode"`` of its posterior draws, as in
+        :meth:`BartMachine.predict`. The errors are those of these predictions. A ``RuntimeWarning`` says if a few extreme draws rule some of the means
+        of models of log(y), which can then be far too large: use the median.
     :param options: those of the models. An ordinal response (an ordered pandas categorical with three or more categories, or any labels with ``levels``) takes those of
         :func:`bart_machine_ordinal` too, and has no ``nu`` and ``q`` in the grid."""
     from ._extended import ordinal_problem
@@ -1022,6 +1042,8 @@ def k_fold_cv(
     if ordinal is not None:
         if heteroskedastic:
             raise ValueError("heteroskedastic needs a numeric response")
+        if summarize_posterior_via != "mean":
+            raise ValueError("summarize_posterior_via is for regression: the predictions of this model are the posterior means of class probabilities")
         r = dict(_core.ordinal_k_fold_cv(*ordinal.args, columns, len(points), _folds(folds_vec, k_folds), k_folds,
                                          _one_of("rps" if loss_function is None else loss_function, LOSSES, "loss"), _threads(num_threads), progress))
         return CrossValidation(points, r["phat"].reshape((len(ordinal.codes), len(ordinal.labels), len(points)), order="F"), _folds_of(r),
@@ -1035,10 +1057,12 @@ def k_fold_cv(
             raise ValueError("heteroskedastic needs a numeric response")
         table, response, _, model_options = problem.args
         results = dict(_core.regression_k_fold_cv(table, response, model_options, _variance_forest(heteroskedastic, num_variance_trees, variance_prior_sd), columns, len(points),
-                                                  _folds(folds_vec, k_folds), k_folds, loss, _threads(num_threads), progress))
+                                                  _folds(folds_vec, k_folds), k_folds, loss, _threads(num_threads), progress, summarize_posterior_via))
     else:
         results = dict(_core.k_fold_cv(*problem.args, columns, len(points), _folds(folds_vec, k_folds), k_folds, loss, float(prob_rule_class), _threads(num_threads),
-                                       progress))
+                                       progress, summarize_posterior_via))
+    if "unreliable_means" in results:
+        _warn_of_unreliable_means(results["unreliable_means"].max(), len(results["folds"]))
     best = float(results["best"][0])
     of_kind = (("misclassification_error", "brier_score", "log_loss") if problem.classes is not None
                else ("L1_err", "L2_err", "rmse", "PseudoRsq") if problem.options.get("quantile") is None else ("check_loss", "PseudoR1", "share_below"))

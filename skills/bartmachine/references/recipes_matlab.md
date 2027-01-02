@@ -314,7 +314,8 @@ for transform = {'log', 'none'}                                               % 
     cv = bartmachine.kFoldCv(X, price, [], 'KFolds', 3, 'ResponseTransform', transform{1}, 'Seed', 1, 'NumTrees', 50);
     fprintf('%s: %.2f\n', transform{1}, cv.rmse);
 end
-% avoid it together with 'Heteroskedastic', true: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+r = predict(ofLog, Xte, 'SummarizePosteriorVia', 'median');   % in r.y_hat
+% with 'Heteroskedastic', true as well always take the median of the draws, also in kFoldCv and bartPredictForTestData: a few extreme draws can make the mean far too large
 ```
 
 ## 19. Interactions, constraints on them, and whether a linear model is enough
