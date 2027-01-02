@@ -1817,11 +1817,18 @@ bart::AugmentedFit augmented_fit(const Rcpp::List& forest, const Rcpp::List& a) 
   return f;
 }
 
+Rcpp::NumericVector noise_range_to_r(const bart::NoiseRange& r) {
+  return Rcpp::NumericVector::create(Rcpp::Named("num_rows") = r.num_rows, Rcpp::Named("min") = r.min, Rcpp::Named("median") = r.median, Rcpp::Named("max") = r.max);
+}
+
 Rcpp::List augmented_to_r(const bart::ModelSpec& spec, int p, const bart::Augmentation& a, const bart::AugmentedModel& m) {
   bart::ModelSpec used = spec;
   used.settings.classification = m.fit.scale.classification;
   Rcpp::List out = to_r(used, p, m.result);
   out["augmented"] = augmented_fit_to_r(m.fit);
+  if (m.noise_sd.num_rows > 0) {  // only of a heteroskedastic model with in_sample
+    out["noise_sd"] = noise_range_to_r(m.noise_sd);
+  }
   if (a.errors.keep_labels) {
     out["error_labels"] = m.fit.errors.labels;
   }
@@ -1863,6 +1870,10 @@ Rcpp::List bart_build_augmented_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y
       in_sample ? x.begin() : nullptr, num_cores, between_slices);
   return augmented_to_r(spec, x.ncol(), *a, m);
 }
+
+// Of the posterior means of s(x) of a heteroskedastic model at some rows: num_rows, min, median and max (bart::noise_range), for summary()
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_noise_range_cpp(Rcpp::NumericVector sd_mean) { return noise_range_to_r(bart::noise_range(to_vector(sd_mean))); }
 
 // How well y_hat predicts the quantile of y: the mean check loss, Koenker and Machado's pseudo-R^1 and the share of the y at most y_hat
 // [[Rcpp::export]]

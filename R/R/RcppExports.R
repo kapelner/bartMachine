@@ -245,6 +245,10 @@ bart_build_augmented_cpp <- function(x, y, settings, augment, num_cores, in_samp
     .Call(`_bartMachine_bart_build_augmented_cpp`, x, y, settings, augment, num_cores, in_sample, verbose)
 }
 
+bart_noise_range_cpp <- function(sd_mean) {
+    .Call(`_bartMachine_bart_noise_range_cpp`, sd_mean)
+}
+
 bart_quantile_errors_cpp <- function(y, y_hat, quantile) {
     .Call(`_bartMachine_bart_quantile_errors_cpp`, y, y_hat, quantile)
 }

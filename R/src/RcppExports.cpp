@@ -957,6 +957,17 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_noise_range_cpp
+Rcpp::NumericVector bart_noise_range_cpp(Rcpp::NumericVector sd_mean);
+RcppExport SEXP _bartMachine_bart_noise_range_cpp(SEXP sd_meanSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type sd_mean(sd_meanSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_noise_range_cpp(sd_mean));
+    return rcpp_result_gen;
+END_RCPP
+}
 // bart_quantile_errors_cpp
 Rcpp::List bart_quantile_errors_cpp(Rcpp::NumericVector y, Rcpp::NumericVector y_hat, double quantile);
 RcppExport SEXP _bartMachine_bart_quantile_errors_cpp(SEXP ySEXP, SEXP y_hatSEXP, SEXP quantileSEXP) {
@@ -2126,6 +2137,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_reduce_cpp", (DL_FUNC) &_bartMachine_bart_reduce_cpp, 4},
     {"_bartMachine_bart_summarize_rows_cpp", (DL_FUNC) &_bartMachine_bart_summarize_rows_cpp, 3},
     {"_bartMachine_bart_build_augmented_cpp", (DL_FUNC) &_bartMachine_bart_build_augmented_cpp, 7},
+    {"_bartMachine_bart_noise_range_cpp", (DL_FUNC) &_bartMachine_bart_noise_range_cpp, 1},
     {"_bartMachine_bart_quantile_errors_cpp", (DL_FUNC) &_bartMachine_bart_quantile_errors_cpp, 3},
     {"_bartMachine_bart_augmented_posterior_cpp", (DL_FUNC) &_bartMachine_bart_augmented_posterior_cpp, 8},
     {"_bartMachine_bart_mixture_intervals_cpp", (DL_FUNC) &_bartMachine_bart_mixture_intervals_cpp, 4},
