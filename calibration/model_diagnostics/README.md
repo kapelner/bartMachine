@@ -37,3 +37,15 @@ situation, 300 records unless something else is said. The rule was fixed before 
 - **Level:** 3.2 to 6.8% in the ten situations with right models, at 1% 0.2 to 1.5%. The rule is met.
 - **Power:** 93.8% for a noise whose sd grows with the mean from 0.5 to 2.5, where `spread` finds 3.2%. With 100 records only 25%: look at the shares and their intervals too.
 - The intervals of a heteroskedastic model cover a little more than 90% for the smallest predictions (0.92).
+
+## The tests on new data
+
+With `new_data` one model predicts all records, so what it has wrong (its mean, its noise) is shared by them. The tests of `check_calibration()` took the records as independent: with about as many new as training records the variance of such a
+statistic is twice what they assumed, and a test at 5% rejects in 2 P(Z > 1.96 / sqrt(2)) = 17%. `coverage_by_prediction.R` found 18.2% for `spread`.
+
+`new_data_level.R` counts how often `location`, `spread`, `skewness` and `omnibus` reject (classification: `location` and `spread` of every level), 400 data sets per situation: 16 with right models (all kinds, 20 to 3000 new and 100 to 1000 training
+records) and 4 with wrong ones. **The rule, fixed before the first run of this script:**
+
+- Right models: each test rejects at most 9% at 5% in every situation (5% plus 3.7 standard errors, as there are some 60 numbers), and at most 6.5% on average over the situations. A test may reject too rarely, which is reported.
+- Wrong models: at least 80% for exponential errors (`skewness`), overdispersed counts (`spread`), new responses that are 0.4 standard deviations of the noise too high (`location`) and a noise of the new data 1.4 times as large (`spread`).
+- A version that fails is reported, and the next one is judged with other seeds.
