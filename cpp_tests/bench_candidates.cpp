@@ -40,7 +40,7 @@ struct Work {
 
 // --- Chain::partition below the root: the responses of a node's records, to the left and the right ---
 
-void partition_now(Work& w) {
+[[maybe_unused]] void partition_now(Work& w) {
   double* __restrict a = w.left.data();
   double* __restrict b = w.right.data();
   const double* __restrict r = w.r.data();
@@ -58,7 +58,7 @@ void partition_now(Work& w) {
 
 // --- Chain::fill_daughter_records ---
 
-void fill_now(Work& w) {
+[[maybe_unused]] void fill_now(Work& w) {
   int* __restrict a = w.rows_left.data();
   int* __restrict b = w.rows_right.data();
   const std::uint16_t* __restrict codes = w.codes.data();
@@ -77,9 +77,9 @@ void residuals_now(Work& w, int leaves) {
   bart::kernels().next_residuals(w.n, w.out.data(), {w.in_leaf.data(), w.in_value, leaves}, {w.out_leaf.data(), w.out_value, leaves});
 }
 
-void split_sums_now(Work& w) { w.num_left = bart::kernels().split_sums(w.n, w.r.data(), w.codes.data(), 1, w.last_left, w.sums); }
+[[maybe_unused]] void split_sums_now(Work& w) { w.num_left = bart::kernels().split_sums(w.n, w.r.data(), w.codes.data(), 1, w.last_left, w.sums); }
 
-void sum_at_now(Work& w) { w.sums[0] = bart::kernels().sum_at(w.r.data(), w.records.data(), w.n); }
+[[maybe_unused]] void sum_at_now(Work& w) { w.sums[0] = bart::kernels().sum_at(w.r.data(), w.records.data(), w.n); }
 
 #if defined(__x86_64__)
 // The permutation of 8 halves that moves those of a set to the front, for each of the 256 sets
@@ -344,12 +344,12 @@ int main(int argc, char** argv) {
   if (sizes.empty()) {
     sizes = {200, 2000, 20000, 200000};
   }
-  const auto same_sides = [](const Work& a, const Work& b) { return a.num_left == b.num_left && equal(a.left, b.left, a.num_left) && equal(a.right, b.right, a.n - a.num_left); };
-  const auto same_rows = [](const Work& a, const Work& b) {
+  [[maybe_unused]] const auto same_sides = [](const Work& a, const Work& b) { return a.num_left == b.num_left && equal(a.left, b.left, a.num_left) && equal(a.right, b.right, a.n - a.num_left); };
+  [[maybe_unused]] const auto same_rows = [](const Work& a, const Work& b) {
     return a.num_left == b.num_left && equal(a.rows_left, b.rows_left, a.num_left) && equal(a.rows_right, b.rows_right, a.n - a.num_left);
   };
   const auto same_out = [](const Work& a, const Work& b) { return equal(a.out, b.out, a.n); };
-  const auto same_sums = [](const Work& a, const Work& b) { return a.num_left == b.num_left && std::memcmp(a.sums, b.sums, sizeof a.sums) == 0; };
+  [[maybe_unused]] const auto same_sums = [](const Work& a, const Work& b) { return a.num_left == b.num_left && std::memcmp(a.sums, b.sums, sizeof a.sums) == 0; };
   std::vector<Group> groups;
 #if defined(__x86_64__)
   __builtin_cpu_init();
