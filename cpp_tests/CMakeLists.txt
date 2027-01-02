@@ -55,6 +55,8 @@ add_executable(bench_interfaces bench_interfaces.cpp)
 target_link_libraries(bench_interfaces PRIVATE bart bart_cpp core)
 add_executable(bench_kernels bench_kernels.cpp)
 target_link_libraries(bench_kernels PRIVATE core)
+add_executable(bench_candidates bench_candidates.cpp)
+target_link_libraries(bench_candidates PRIVATE core)
 
 # Catch2 v3, the amalgamated pair
 add_library(catch2 STATIC third_party/catch2/catch_amalgamated.cpp)
