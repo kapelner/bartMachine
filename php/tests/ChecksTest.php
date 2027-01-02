@@ -239,7 +239,8 @@ final class ChecksTest extends TestCase
     {
         $given = ['newData' => $x, 'newY' => array_reverse($y), 'numThreads' => 2];
         $list = $model->summaryValues(...$given)->values;
-        $names = array_values(array_diff($list->names(), $model->summaryValues()->values->names()));
+        $names = array_values(array_diff($list->names(), $model->summaryValues()->values->names(), ['unreliable_means']));
+        self::assertSame($name === 'errors_of_log', isset($list['unreliable_means']));
         $expected = array_values(array_filter(array_keys($want), static fn (string $key): bool => str_starts_with($key, "$name.")));
         self::assertCount(3, $expected);
         self::assertEqualsCanonicalizing($expected, array_map(static fn (string $what): string => "$name.$what", $names));

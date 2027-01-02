@@ -262,7 +262,8 @@ classdef ExtendedModel < bartmachine.CheckedModel
             %SUMMARY R's summary() (and print()) of the model, line for line: a char array. disp(model), and typing the model's name, show it.
             %   With 'NewData' and 'NewY' also the held-out errors, as summary of a bartmachine.BartModel: on the scale of y for a model of log(y); of an ordinal model
             %   the share misclassified and the multiclass Brier score. They are an error for a censored model and for a quantile model,
-            %   whose errors bartPredictForTestData gives.
+            %   whose errors bartPredictForTestData gives. For a model of log(y) the warning bartmachine:unreliableMeans says if a few extreme draws rule some of the
+            %   means, and so the RMSE.
             call = bartmachine.internal.ownOptions(varargin, struct('NewData', [], 'NewY', [], 'NumThreads', []));
             errors = bartmachine.internal.heldOut(obj, call, 'xheld_out', obj.Id, []);
             text = bartmachine.internal.withHeldOut(bartmachine.internal.utf8text(bartmachine.internal.bartmex('xsummary', obj.Id)), errors);
@@ -270,7 +271,7 @@ classdef ExtendedModel < bartmachine.CheckedModel
 
         function s = summaryValues(obj, varargin)
             %SUMMARYVALUES The numbers of summary as a struct with R's names, as summaryValues of a bartmachine.BartModel. An ordinal model has no rhat, and
-            %   its misclassification_error is not rounded.
+            %   its misclassification_error is not rounded. With 'NewData' a model of log(y) also has unreliable_means, as predict, with its warning.
             call = bartmachine.internal.ownOptions(varargin, struct('NewData', [], 'NewY', [], 'NumThreads', []));
             errors = bartmachine.internal.heldOut(obj, call, 'xheld_out', obj.Id, []);
             of = {'pred_type', 'regression', 'rhat_of', 'f(x)'};

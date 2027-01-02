@@ -260,6 +260,11 @@ compare("heteroskedastic: fit_model with tune", [server.tool("fit_model", data=d
                                                  for server in servers])
 compare("log, cross_validate, log density", [server.tool("cross_validate", data=data("pay"), response="pay", num_trees=10, response_transform="log", log_density=True) for server in servers])
 compare("log, cross_validate", [server.tool("cross_validate", data=data("pay"), response="pay", num_trees=10, response_transform="log") for server in servers])
+answers = [server.tool("cross_validate", data=data("pay"), response="pay", num_trees=10, response_transform="log", heteroskedastic=True, variance_prior_sd=10) for server in servers]
+compare("log, cross_validate, unreliable means", answers)
+same = len(answers[0]["warnings"]) == 1 and all(a["warnings"] == answers[0]["warnings"] for a in answers)
+failed.extend([] if same else ["unreliable means"])
+print("ok:" if same else "FAIL:", "cross_validate says the same of unreliable means", *([] if same else [a.get("warnings") for a in answers]))
 compare("cross_validate, median", [server.tool("cross_validate", data=data("y"), response="y", num_trees=10, summarize_posterior_via="median") for server in servers])
 compare("log, cross_validate, heteroskedastic, mode", [server.tool("cross_validate", data=data("pay"), response="pay", num_trees=10, response_transform="log", heteroskedastic=True,
                                                                    summarize_posterior_via="mode") for server in servers])

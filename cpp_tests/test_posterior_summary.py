@@ -77,6 +77,10 @@ for name, file in models.items():
     if name == "unreliable":
         same("unreliable_means", before["unreliable_means"])
         assert warning(int(before["unreliable_means"][0]), n) == warnings[0]
+    if name in ("of_log", "unreliable"):  # the held-out RMSE is that of these means
+        held_out = call(lib.bart_extended_held_out_errors, model, data, time, 2)
+        assert list(held_out) == ["held_out_n", "held_out_rmse", "held_out_coverage", "unreliable_means"]
+        assert held_out["unreliable_means"] == before["unreliable_means"]
     lib.bart_extended_free(model)
 assert warning(0, n) == ""
 

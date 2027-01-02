@@ -114,20 +114,20 @@ module BartMachine
     end
 
     # The fitted against the actual values of a regression (R: plot_y_vs_yhat), with `intervals: :credible` or `:prediction` and whether each covers the
-    # actual value. in_sample: whether x, y are the training data, for the title.
+    # actual value. in_sample: whether x, y are the training data, for the title. verbose: warn as the model's predict does.
     # @return [Figure]
-    def plot_y_vs_yhat(model, x, y, intervals: nil, conf_level: 0.95, in_sample: true, num_threads: nil)
+    def plot_y_vs_yhat(model, x, y, intervals: nil, conf_level: 0.95, in_sample: true, num_threads: nil, verbose: false)
       regression!(model, "the plot of y against its fit")
       raise ArgumentError, "the plot of y against its fit is for regression models" if model.is_a?(ExtendedModel) && model.ordinal?
 
       kind = { nil => 0, credible: 1, prediction: 2 }.fetch(intervals&.to_sym) { raise ArgumentError, "intervals must be nil, :credible or :prediction" }
       call = { conf_level: conf_level, num_threads: num_threads }
       if model.is_a?(ExtendedModel) # its predictions hold everything
-        r = model.predict(x, **call)
+        r = model.predict(x, verbose: verbose, **call)
         fitted = r["mean"]
         ends = [[], %w[lower upper], %w[prediction_lower prediction_upper]][kind].map { |name| r[name] }.transpose
       else
-        fitted = model.predict(x, num_threads: num_threads)
+        fitted = model.predict(x, num_threads: num_threads, verbose: verbose)
         ends = [-> { [] }, -> { model.calc_credible_intervals(x, **call) }, -> { model.calc_prediction_intervals(x, **call) }][kind].call
       end
       Figure.new([Core.figure_y_vs_yhat(y.to_a.map(&:to_f).pack("d*"), fitted.pack("d*"), ends.map(&:first).pack("d*"), ends.map(&:last).pack("d*"), kind,

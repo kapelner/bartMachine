@@ -1262,11 +1262,12 @@ export class Session {
       if (classes.length > 2) return { task: "multiclass", ...(await this.#outOfFold(X, column, classes, settings, numFolds)) };
       f = { kind: "classification", labels: this.#labels(classes), probRule: 0.5, y: column.map(text) };
     }
-    const { predictions, errors } = await bm.kFoldCv(X, f.y, {}, { kFolds: numFolds, ...this.#response(f), ...settings, ...given, ...quantile, ...more });
+    const { predictions, errors, unreliableMeans: counts } = await bm.kFoldCv(X, f.y, {}, { kFolds: numFolds, ...this.#response(f), ...settings, ...given, ...quantile, ...more });
     if (a.quantile !== undefined) return { task: f.kind, ...Object.fromEntries(QUANTILE_ERRORS.map((name) => [name, errors[name][0]])), ...quantile };
     return {
       task: f.kind, ...this.#errors(f, f.y, predictions.column(0)), ...(a.log_density ? { log_density: errors.log_density[0] } : {}),
       ...(given.responseTransform ? { response_transform: "log", scale: "y: the errors of predictions of y, which compare with those of a model of y" } : {}),
+      ...(counts?.[0] > 0 ? { warnings: [unreliableMeans(counts[0])] } : {}),
     };
   }
 

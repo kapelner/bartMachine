@@ -639,6 +639,8 @@ export interface SummaryValues {
   held_out_coverage?: number;
   held_out_misclassification_error?: number;
   held_out_brier_score?: number;
+  /** With test data, a model of log(y): of how many rows a few extreme draws rule the mean, and so the RMSE */
+  unreliable_means?: number;
   n: number;
   /** The number of features */
   p?: number;
@@ -1396,6 +1398,8 @@ export interface CrossValidation<P = Matrix> {
   confusionLabels: Label[] | null;
   /** With lossFunction "log_density", rows x points: the log predictive density of every response, on the scale of y; otherwise null */
   pointwiseLogDensity: Matrix | null;
+  /** Of models of log(y) with the mean, by point: of how many rows a few extreme draws rule the prediction, and so the errors; otherwise null */
+  unreliableMeans: Float64Array | null;
 }
 /** What the choice among classification models minimizes (R's loss_function) */
 export type Loss = "brier" | "log" | "misclassification";
@@ -1951,10 +1955,10 @@ export class ExtendedModel {
   getErrorDensity(options?: CallOptions & { grid?: ArrayLike<number> | null; confLevel?: number }): Promise<Results>;
   /** What only fitting gives (empty after loading): `in_sample_mean`; ordinal also `class_probs`, `class` (from 0), `misclassification_error` */
   fitResults(): Results;
-  /** R's `summary()` (and `print()`) of the model, line for line */
-  summary(options?: HeldOutData): string;
+  /** R's `summary()` (and `print()`) of the model, line for line. With `verbose` R's warning says if a few extreme draws rule some of the means of a model of log(y), and so the held-out RMSE */
+  summary(options?: HeldOutData & { verbose?: boolean }): string;
   /** The numbers of {@link summary}, as {@link BartMachine.summaryValues}. An ordinal model has no `rhat` and no `sampling_error`, and its `misclassification_error` is not rounded. */
-  summaryValues(options?: HeldOutData): SummaryValues;
+  summaryValues(options?: HeldOutData & { verbose?: boolean }): SummaryValues;
   /** R's `tidy()` of the trees, as {@link BartMachine.tidy} */
   tidy(options?: { type?: CountType }): { term: string; inclusion_proportion: number; count: number }[];
   /** The tests of R's `check_assumption_error_normality()` of a regression, as {@link BartMachine.checkAssumptionErrorNormality} */

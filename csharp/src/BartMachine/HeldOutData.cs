@@ -34,6 +34,8 @@ public sealed unsafe class HeldOutData
         CheckRows(labels.Length);
     }
 
+    internal int Rows => newData.Rows;
+
     private void CheckRows(int given)
     {
         if (given != newData.Rows)

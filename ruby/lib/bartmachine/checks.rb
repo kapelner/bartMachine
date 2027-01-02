@@ -134,7 +134,7 @@ module BartMachine
 
   # What the generics of R's broom return of a model
   module Broom
-    COUNTS = %w[n p num_trees num_burn_in num_samples num_chains num_cores thin held_out_n].freeze
+    COUNTS = %w[n p num_trees num_burn_in num_samples num_chains num_cores thin held_out_n unreliable_means].freeze
     private_constant :COUNTS
 
     # @private whether there is test data for the held-out errors

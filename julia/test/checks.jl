@@ -125,7 +125,7 @@ function same_errors(kind, name, model, X, y)
     r = summary_values(model; given...)
     errors = NamedTuple(k => r[k] for k in keys(r) if startswith(String(k), "held_out"))
     same_list(kind, name, errors)
-    @test setdiff(keys(r), keys(errors)) == collect(keys(summary_values(model)))
+    @test setdiff(keys(r), keys(errors)) == [keys(summary_values(model))...; (name == "errors_of_log" ? [:unreliable_means] : Symbol[])]
     text = summary(model; given...)
     @test occursin("held-out statistics (n = $(length(y))", text) && !occursin("held-out error:", text) && occursin("held-out error:", summary(model))
     return text
