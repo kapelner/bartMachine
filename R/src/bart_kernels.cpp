@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <atomic>
 #include <type_traits>
-#include <type_traits>
 
 #if defined(__x86_64__) && defined(__GNUC__) && !defined(BARTMACHINE_NO_SIMD)
 #include <immintrin.h>
@@ -115,6 +114,28 @@ int split_sums(int n, const double* r, const std::uint16_t* codes, std::uint16_t
   return num_left;
 }
 
+// without a branch, which the processor could not predict: every record is written to both sides, and only the right one moves on
+template <class T, class Of>
+int split_to_sides(int n, const int* __restrict records, const std::uint16_t* __restrict codes, std::uint16_t shift, std::uint16_t last_left, T* __restrict left,
+                   T* __restrict right, const Of& of) {
+  int l = 0, k = 0;
+  for (int at = 0; at < n; at++) {
+    const int i = records[at], goes_left = static_cast<std::uint16_t>(codes[i] + shift) <= last_left ? 1 : 0;
+    left[l] = right[k] = of(i);
+    l += goes_left;
+    k += 1 - goes_left;
+  }
+  return l;
+}
+
+int split_rows(int n, const int* records, const std::uint16_t* codes, std::uint16_t shift, std::uint16_t last_left, int* left, int* right) {
+  return split_to_sides(n, records, codes, shift, last_left, left, right, [](int i) { return i; });
+}
+
+int split_values(int n, const int* records, const double* r, const std::uint16_t* codes, std::uint16_t shift, std::uint16_t last_left, double* left, double* right) {
+  return split_to_sides(n, records, codes, shift, last_left, left, right, [r](int i) { return r[i]; });
+}
+
 void add_fit(int n, double* total, const LeafFit& fit) {
   for (int i = 0; i < n; i++) {
     total[i] += fit.value[fit.leaf[i]];
@@ -218,7 +239,7 @@ int keep_between(const double* x, int n, double low, double high, double* kept, 
   return nans == 0 ? in : -1;
 }
 
-const Kernels KERNELS = {"scalar", sum, sum_at, sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, add_fit, split_block, add_block, label_records, normal_cdfs, normal_cdfs_unclamped, exps, logs, count_highest, add_vectors, at_most, keep_between};
+const Kernels KERNELS = {"scalar", sum, sum_at, sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, split_rows, split_values, add_fit, split_block, add_block, label_records, normal_cdfs, normal_cdfs_unclamped, exps, logs, count_highest, add_vectors, at_most, keep_between};
 
 }  // namespace scalar
 
@@ -356,7 +377,7 @@ using scalar::at_most;
 
 using scalar::keep_between;
 
-const Kernels KERNELS = {"vector", sum, sum_at, scalar::sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, add_fit, split_block, add_block, label_records, normal_cdfs, normal_cdfs_unclamped, exps, logs, count_highest, add_vectors, at_most, keep_between};
+const Kernels KERNELS = {"vector", sum, sum_at, scalar::sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, scalar::split_rows, scalar::split_values, add_fit, split_block, add_block, label_records, normal_cdfs, normal_cdfs_unclamped, exps, logs, count_highest, add_vectors, at_most, keep_between};
 
 }  // namespace vector
 
@@ -618,9 +639,155 @@ int keep_between(const double* x, int n, double low, double high, double* kept, 
   return in + kept_of_rest;
 }
 
-const Kernels KERNELS = {"avx2", sum, sum_at, sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, add_fit, split_block, add_block, label_records, normal_cdfs, normal_cdfs_unclamped, exps, logs, count_highest, add_vectors, at_most, keep_between};
+// For each set of 8 numbers, the places of those in it, and then zeros: a permutation that moves them to the front
+struct PlacesOfSets {
+  std::uint8_t of[256][8];
+  constexpr PlacesOfSets() : of() {
+    for (int set = 0; set < 256; set++) {
+      int num = 0;
+      for (int i = 0; i < 8; i++) {
+        if (set >> i & 1) {
+          of[set][num++] = static_cast<std::uint8_t>(i);
+        }
+      }
+    }
+  }
+};
+constexpr PlacesOfSets PLACES;
+
+// Which of the 8 records go left, as bits. One load for each code: a gather would read 2 bytes beyond the last one.
+inline unsigned left_of_8(const int* records, const std::uint16_t* codes, __m128i shifts, __m128i limit) {
+  const auto code = [&](int i) { return static_cast<short>(codes[records[i]]); };
+  const __m128i shifted = _mm_add_epi16(_mm_setr_epi16(code(0), code(1), code(2), code(3), code(4), code(5), code(6), code(7)), shifts);
+  const __m128i goes_left = _mm_cmpeq_epi16(_mm_min_epu16(shifted, limit), shifted);
+  return static_cast<unsigned>(_mm_movemask_epi8(_mm_packs_epi16(goes_left, _mm_setzero_si128())));
+}
+
+int split_rows(int n, const int* records, const std::uint16_t* codes, std::uint16_t shift, std::uint16_t last_left, int* left, int* right) {
+  const __m128i shifts = _mm_set1_epi16(static_cast<short>(shift)), limit = _mm_set1_epi16(static_cast<short>(last_left));
+  int l = 0;
+  const int end = n - n % 8;
+  for (int at = 0; at < end; at += 8) {
+    const unsigned set = left_of_8(records + at, codes, shifts, limit);
+    const __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(records + at));
+    const auto to_front = [&](unsigned which) {
+      return _mm256_permutevar8x32_epi32(v, _mm256_cvtepu8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(PLACES.of[which]))));
+    };
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(left + l), to_front(set));
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(right + (at - l)), to_front(set ^ 0xFF));
+    l += __builtin_popcount(set);
+  }
+  return l + scalar::split_rows(n - end, records + end, codes, shift, last_left, left + l, right + (end - l));
+}
+
+const Kernels KERNELS = {"avx2", sum, sum_at, sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, split_rows, scalar::split_values, add_fit, split_block, add_block, label_records, normal_cdfs, normal_cdfs_unclamped, exps, logs, count_highest, add_vectors, at_most, keep_between};
 
 }  // namespace avx2
+
+#if defined(__clang__)
+#pragma clang attribute pop
+#else
+#pragma GCC pop_options
+#endif
+
+// The few loops that registers of 8 numbers make faster (cpp_tests/bench_candidates.cpp, metadata/compiled_code/DECISIONS.md); the others are those of AVX2. No
+// number is added to its neighbours here, so the width does not change the results.
+#if defined(__clang__)
+#pragma clang attribute push(__attribute__((target("avx2,fma,popcnt,avx512f,avx512vl,avx512bw,avx512dq"))), apply_to = function)
+#else
+#pragma GCC push_options
+#pragma GCC target("avx2,fma,popcnt,avx512f,avx512vl,avx512bw,avx512dq")
+#endif
+
+namespace avx512 {
+
+constexpr int MOST_LEAVES = 16;
+
+// The values of up to 8 or 16 leaves in registers, from which a permutation takes those of 8 records
+struct LookupIn8 {
+  __m512d value;
+  explicit LookupIn8(const LeafFit& fit) : value(_mm512_maskz_loadu_pd(static_cast<__mmask8>((1U << fit.num_values) - 1), fit.value)) {}
+  __m512d get(__m512i leaf) const { return _mm512_permutexvar_pd(leaf, value); }
+};
+struct LookupIn16 {
+  __m512d low, high;
+  explicit LookupIn16(const LeafFit& fit)
+      : low(_mm512_loadu_pd(fit.value)), high(_mm512_maskz_loadu_pd(static_cast<__mmask8>((1U << (fit.num_values - 8)) - 1), fit.value + 8)) {}
+  __m512d get(__m512i leaf) const { return _mm512_permutex2var_pd(low, leaf, high); }
+};
+
+template <class F>
+void with_lookup(const LeafFit& fit, F f) {
+  if (fit.num_values <= 8) {
+    f(LookupIn8(fit));
+  } else {
+    f(LookupIn16(fit));
+  }
+}
+
+// y[i] = f(y[i], i, records) for 8 records at a time, the last ones with a mask
+template <class F>
+void by_8(int n, double* y, const F& f) {
+  int i = 0;
+  for (; i + 8 <= n; i += 8) {
+    _mm512_storeu_pd(y + i, f(_mm512_loadu_pd(y + i), i, static_cast<__mmask8>(0xFF)));
+  }
+  if (i < n) {
+    const __mmask8 rest = static_cast<__mmask8>((1U << (n - i)) - 1);
+    _mm512_mask_storeu_pd(y + i, rest, f(_mm512_maskz_loadu_pd(rest, y + i), i, rest));
+  }
+}
+
+inline __m512i leaves_of(const std::uint16_t* leaf, __mmask8 records) { return _mm512_cvtepu16_epi64(_mm_maskz_loadu_epi16(records, leaf)); }
+
+void next_residuals(int n, double* r, const LeafFit& in, const LeafFit& out) {
+  if (out.num_values > MOST_LEAVES || (in.leaf && in.num_values > MOST_LEAVES)) {
+    avx2::next_residuals(n, r, in, out);
+    return;
+  }
+  with_lookup(out, [&](const auto& added) {
+    if (in.leaf) {
+      with_lookup(in, [&](const auto& taken) {
+        by_8(n, r, [&](__m512d v, int i, __mmask8 m) {
+          return _mm512_add_pd(_mm512_sub_pd(v, taken.get(leaves_of(in.leaf + i, m))), added.get(leaves_of(out.leaf + i, m)));
+        });
+      });
+    } else {
+      by_8(n, r, [&](__m512d v, int i, __mmask8 m) { return _mm512_add_pd(v, added.get(leaves_of(out.leaf + i, m))); });
+    }
+  });
+}
+
+void add_fit(int n, double* total, const LeafFit& fit) {
+  if (fit.num_values > MOST_LEAVES) {
+    avx2::add_fit(n, total, fit);
+    return;
+  }
+  with_lookup(fit, [&](const auto& added) {
+    by_8(n, total, [&](__m512d v, int i, __mmask8 m) { return _mm512_add_pd(v, added.get(leaves_of(fit.leaf + i, m))); });
+  });
+}
+
+// Compressed in a register and stored whole, as compressing into memory is slow on Zen 4
+int split_values(int n, const int* records, const double* r, const std::uint16_t* codes, std::uint16_t shift, std::uint16_t last_left, double* left, double* right) {
+  const __m128i shifts = _mm_set1_epi16(static_cast<short>(shift)), limit = _mm_set1_epi16(static_cast<short>(last_left));
+  int l = 0;
+  const int end = n - n % 8;
+  for (int at = 0; at < end; at += 8) {
+    const int* i = records + at;
+    const unsigned set = avx2::left_of_8(i, codes, shifts, limit);
+    const __m512d v = _mm512_insertf64x4(_mm512_castpd256_pd512(_mm256_setr_pd(r[i[0]], r[i[1]], r[i[2]], r[i[3]])), _mm256_setr_pd(r[i[4]], r[i[5]], r[i[6]], r[i[7]]), 1);
+    _mm512_storeu_pd(left + l, _mm512_maskz_compress_pd(static_cast<__mmask8>(set), v));
+    _mm512_storeu_pd(right + (at - l), _mm512_maskz_compress_pd(static_cast<__mmask8>(set ^ 0xFF), v));
+    l += __builtin_popcount(set);
+  }
+  return l + scalar::split_values(n - end, records + end, r, codes, shift, last_left, left + l, right + (end - l));
+}
+
+// A constant, like the others: code that filled it in when the library is loaded would be compiled for AVX-512 too, and end the process on other processors
+constexpr Kernels KERNELS = {"avx512", avx2::sum, avx2::sum_at, avx2::sum_of_squares, avx2::dot, avx2::subtract_multiple, avx2::dot_4, avx2::subtract_multiples_4, next_residuals, avx2::split_sums, avx2::split_rows, split_values, add_fit, avx2::split_block, avx2::add_block, avx2::label_records, avx2::normal_cdfs, avx2::normal_cdfs_unclamped, avx2::exps, avx2::logs, avx2::count_highest, avx2::add_vectors, avx2::at_most, avx2::keep_between};
+
+}  // namespace avx512
 
 #if defined(__clang__)
 #pragma clang attribute pop
@@ -641,6 +808,11 @@ std::vector<const Kernels*> available() {
   __builtin_cpu_init();
   if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma")) {
     out.push_back(&avx2::KERNELS);
+    // VBMI2 is not used: it tells the processors (Ice Lake, Zen 4 and later) that do not run much slower for a while after wide registers were used
+    if (__builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512vl") && __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512dq") &&
+        __builtin_cpu_supports("avx512vbmi2")) {
+      out.push_back(&avx512::KERNELS);
+    }
   }
 #endif
   return out;

@@ -45,6 +45,11 @@ struct Kernels {
   // Splits records 0, ..., n - 1 by the codes of a predictor: those whose code + shift (which may wrap around) is at most last_left go left. Returns their
   // number, and in sums the sums of r of both sides, each with four running totals by i % 4.
   int (*split_sums)(int n, const double* r, const std::uint16_t* codes, std::uint16_t shift, std::uint16_t last_left, double sums[2]);
+  // Splits the n records whose numbers are given by their codes, as split_sums does, and returns how many go left: split_rows writes the numbers of the records of either
+  // side to left and right, split_values their r, in their order. Both have room for MAX_OVERRUN more than n.
+  int (*split_rows)(int n, const int* records, const std::uint16_t* codes, std::uint16_t shift, std::uint16_t last_left, int* left, int* right);
+  int (*split_values)(int n, const int* records, const double* r, const std::uint16_t* codes, std::uint16_t shift, std::uint16_t last_left, double* left, double* right);
+  static constexpr int MAX_OVERRUN = 8;
   // total += value[leaf]
   void (*add_fit)(int n, double* total, const LeafFit& fit);
 
@@ -81,7 +86,8 @@ constexpr int BLOCK = 64;
 // The version in use
 const Kernels& kernels();
 // The names of the versions that this processor can run, the best one last ("scalar" and "vector" always, "avx2" where the processor has
-// AVX2 and FMA, except in builds by GCC on 64-bit Windows: GCC bug 54412, see bart_kernels.cpp)
+// AVX2 and FMA, "avx512" where it also has AVX-512 with VBMI2 (Ice Lake, Zen 4 and later), except in builds by GCC on 64-bit Windows: GCC bug 54412,
+// see bart_kernels.cpp)
 std::vector<std::string> kernel_names();
 // Uses the version of that name from now on (for tests and benchmarks); false if this processor cannot run it
 bool use_kernels(const std::string& name);

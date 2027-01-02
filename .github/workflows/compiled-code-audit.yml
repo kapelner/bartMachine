@@ -54,7 +54,10 @@ jobs:
       - name: Build
         run: |
           cmake -S cpp_tests -B build
-          cmake --build build -j 4 --target bench bench_kernels bench_candidates
+          cmake --build build -j 4 --target bench bench_kernels bench_candidates test_kernels test_chain
+      # cpp-checks.yaml runs them too, but not always on a machine with AVX-512
+      - name: The kernels and the sampler are right on this processor
+        run: build/test_kernels && build/test_chain
       - name: Kernels
         run: |
           set -o pipefail

@@ -258,6 +258,8 @@ class Chain {
   double response_sum(Node* node);
   template <class Write>
   void for_split_records(const Node* node, Write write) const;
+  template <class T, class Of, class Kernel>
+  int split_records(const Node* node, T* left, T* right, const Of& of, const Kernel& kernel) const;
   void partition(Node* node);
   void fill_daughter_records(Node* node);
 

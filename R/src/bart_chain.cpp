@@ -175,10 +175,10 @@ Chain::Chain(std::shared_ptr<const Predictors> x, std::shared_ptr<const Response
 
   trees_.resize(s_.num_trees);
   residuals_ = y_trans_;
-  scratch_left_.resize(n_);
-  scratch_right_.resize(n_);
-  scratch_y_left_.resize(n_);
-  scratch_y_right_.resize(n_);
+  scratch_left_.resize(static_cast<std::size_t>(n_) + Kernels::MAX_OVERRUN);
+  scratch_right_.resize(static_cast<std::size_t>(n_) + Kernels::MAX_OVERRUN);
+  scratch_y_left_.resize(static_cast<std::size_t>(n_) + Kernels::MAX_OVERRUN);
+  scratch_y_right_.resize(static_cast<std::size_t>(n_) + Kernels::MAX_OVERRUN);
   sigsqs_.assign(static_cast<std::size_t>(num_iterations_) + 1, 1.0);
   num_leaves_.assign(static_cast<std::size_t>(num_iterations_) + 1, 0);
   if (s_.sample_k) {
@@ -1252,6 +1252,26 @@ void Chain::for_split_records(const Node* node, Write write) const {
   });
 }
 
+// Writes of(i) of the node's records to left or right, in their order, and returns how many go left: with the kernel for codes of 2 bytes, which nearly all are
+template <class T, class Of, class Kernel>
+int Chain::split_records(const Node* node, T* __restrict left, T* __restrict right, const Of& of, const Kernel& kernel) const {
+  return x_->with_codes(node->split_attribute, [&](const auto* codes) {
+    if constexpr (std::is_same<decltype(codes), const std::uint16_t*>::value) {
+      const std::uint16_t shift = node->missing_right ? 0 : 1;  // see for_split_records
+      return kernel(codes, shift, static_cast<std::uint16_t>(node->split_rank + shift));
+    } else {
+      int l = 0, k = 0;
+      // without a branch, which the processor could not predict: every record is written to both sides, and only the right one moves on
+      for_split_records(node, [&](int i, int goes_left) {
+        left[l] = right[k] = of(i);
+        l += goes_left;
+        k += 1 - goes_left;
+      });
+      return l;
+    }
+  });
+}
+
 // Gives the daughters of a node their numbers of records and their sums of responses. Their records follow with
 // fill_daughter_records, as most proposals are rejected without needing them.
 void Chain::partition(Node* node) {
@@ -1337,14 +1357,12 @@ void Chain::partition(Node* node) {
   const double* __restrict r = residuals_.data();
   double* __restrict y_left = scratch_y_left_.data();
   double* __restrict y_right = scratch_y_right_.data();
-  int l = 0, k = 0;
-  // without a branch, which the processor could not predict: every record is written to both sides, and only the right
-  // one moves on
-  for_split_records(node, [&](int i, int goes_left) {
-    y_left[l] = y_right[k] = r[i];
-    l += goes_left;
-    k += 1 - goes_left;
-  });
+  const int l = split_records(
+      node, y_left, y_right, [r](int i) { return r[i]; },
+      [&](const std::uint16_t* codes, std::uint16_t shift, std::uint16_t last_left) {
+        return kernels().split_values(node->n, node->records().data(), r, codes, shift, last_left, y_left, y_right);
+      });
+  const int k = node->n - l;
   node->left->n = l;
   node->left->sum = kernels().sum(y_left, l);
   node->right->n = k;
@@ -1354,12 +1372,11 @@ void Chain::partition(Node* node) {
 void Chain::fill_daughter_records(Node* node) {
   int* __restrict left = scratch_left_.data();
   int* __restrict right = scratch_right_.data();
-  int l = 0, k = 0;
-  for_split_records(node, [&](int i, int goes_left) {
-    left[l] = right[k] = i;
-    l += goes_left;
-    k += 1 - goes_left;
-  });
+  split_records(
+      node, left, right, [](int i) { return i; },
+      [&](const std::uint16_t* codes, std::uint16_t shift, std::uint16_t last_left) {
+        return kernels().split_rows(node->n, node->records().data(), codes, shift, last_left, left, right);
+      });
   const auto fill = [](Node* d, const std::vector<int>& from) {
     // a reused node may have far more memory than this leaf needs
     if (d->own_records.capacity() > 2 * static_cast<std::size_t>(d->n) + 64) {

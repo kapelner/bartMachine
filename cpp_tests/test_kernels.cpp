@@ -362,3 +362,85 @@ TEST_CASE("the numbers between two bounds, and how many are below them") {
   }
   bart::use_kernels(in_use);
 }
+
+TEST_CASE("all versions split the records of a node alike, and write no further than they may") {
+  const std::string in_use = bart::kernels().name;
+  bart::Rng rng(2);
+  for (int n = 0; n <= 70; n++) {
+    for (const int shift : {0, 1}) {
+      std::vector<std::uint16_t> codes(3 * n + 1);  // no room after the last code, so that the address sanitizer sees a load beyond it
+      std::vector<double> r(codes.size());
+      for (std::size_t i = 0; i < codes.size(); i++) {
+        codes[i] = static_cast<std::uint16_t>(rng.uniform() < 0.1 ? 65535 : rng.uniform() * 65536);
+        r[i] = rng.uniform() < 0.1 ? -0.0 : rng.gaussian();
+      }
+      std::vector<int> records(n);
+      for (int i = 0; i < n; i++) {
+        records[i] = 3 * i + static_cast<int>(rng.uniform() * 4);
+      }
+      for (const int last_left : {0, 1, 32767, 32768, 50000, 65534, 65535}) {
+        int expected = 0;
+        std::vector<int> rows_left, rows_right;
+        std::vector<double> r_left, r_right;
+        for (const int i : records) {
+          const bool goes_left = static_cast<std::uint16_t>(codes[i] + shift) <= last_left;
+          expected += goes_left;
+          (goes_left ? rows_left : rows_right).push_back(i);
+          (goes_left ? r_left : r_right).push_back(r[i]);
+        }
+        for (const std::string& name : bart::kernel_names()) {
+          REQUIRE(bart::use_kernels(name));
+          INFO("version " << name << ", n " << n << ", shift " << shift << ", last_left " << last_left);
+          const std::size_t room = static_cast<std::size_t>(n) + bart::Kernels::MAX_OVERRUN;
+          std::vector<int> a(room), b(room);
+          std::vector<double> c(room), d(room);
+          const auto last = static_cast<std::uint16_t>(last_left), by = static_cast<std::uint16_t>(shift);
+          CHECK(bart::kernels().split_rows(n, records.data(), codes.data(), by, last, a.data(), b.data()) == expected);
+          CHECK(bart::kernels().split_values(n, records.data(), r.data(), codes.data(), by, last, c.data(), d.data()) == expected);
+          CHECK(std::equal(rows_left.begin(), rows_left.end(), a.begin()));
+          CHECK(std::equal(rows_right.begin(), rows_right.end(), b.begin()));
+          CHECK(same(r_left.data(), c.data(), r_left.size()));
+          CHECK(same(r_right.data(), d.data(), r_right.size()));
+        }
+      }
+    }
+  }
+  REQUIRE(bart::use_kernels(in_use));
+}
+
+TEST_CASE("all versions look up the values of any number of leaves alike, and read no value beyond the last") {
+  const std::string in_use = bart::kernels().name;
+  bart::Rng rng(3);
+  for (int leaves = 1; leaves <= 20; leaves++) {
+    for (int n = 0; n <= 40; n++) {
+      const int room = std::max(leaves, bart::LeafFit::MIN_VALUES);
+      std::vector<double> in_value(room), out_value(room), r(n);
+      std::vector<std::uint16_t> in_leaf(n), out_leaf(n);
+      for (int i = 0; i < room; i++) {
+        in_value[i] = rng.gaussian(), out_value[i] = rng.gaussian();
+      }
+      for (int i = 0; i < n; i++) {
+        r[i] = rng.gaussian();
+        in_leaf[i] = static_cast<std::uint16_t>(rng.uniform() * leaves), out_leaf[i] = static_cast<std::uint16_t>(rng.uniform() * leaves);
+      }
+      const bart::LeafFit in{in_leaf.data(), in_value.data(), room}, out{out_leaf.data(), out_value.data(), room}, none{nullptr, nullptr, 0};
+      std::vector<double> moved = r, first = r, added = r;
+      for (int i = 0; i < n; i++) {
+        moved[i] = (r[i] - in_value[in_leaf[i]]) + out_value[out_leaf[i]];
+        first[i] = added[i] = r[i] + out_value[out_leaf[i]];
+      }
+      for (const std::string& name : bart::kernel_names()) {
+        REQUIRE(bart::use_kernels(name));
+        INFO("version " << name << ", leaves " << leaves << ", n " << n);
+        std::vector<double> a = r, b = r, c = r;
+        bart::kernels().next_residuals(n, a.data(), in, out);
+        bart::kernels().next_residuals(n, b.data(), none, out);
+        bart::kernels().add_fit(n, c.data(), out);
+        CHECK(same(a.data(), moved.data(), n));
+        CHECK(same(b.data(), first.data(), n));
+        CHECK(same(c.data(), added.data(), n));
+      }
+    }
+  }
+  REQUIRE(bart::use_kernels(in_use));
+}
