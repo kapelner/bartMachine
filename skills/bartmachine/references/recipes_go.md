@@ -485,7 +485,7 @@ fmt.Println(linear.PValue) // small: y depends on x in a way that a linear model
 check(linear.PValue > 0 && linear.PValue <= 1)
 ```
 
-## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+## 20. Posterior draws and the training rows behind a prediction
 
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
@@ -502,12 +502,10 @@ slices.Sort(difference)
 size := len(difference)
 fmt.Println(difference[size/40], difference[size-1-size/40]) // a 95% credible interval of f(row 0) - f(row 1)
 fmt.Println(float64(positive) / float64(size))               // the posterior probability that f(row 0) is the larger
-several := must(bartmachine.BartMachineArr(ctx, train, yTrain, opts, 3)) // 3 models of the same data: predictions that depend less on the seed
-averaged := must(bartmachine.PredictBartMachineArr(ctx, several, test)) // for intervals use NumChains = 4 instead: more draws of one model
 weights := must(fitChains.GetProjectionWeights(ctx, train, nil, table(150, 153))) // new rows x training rows: how much each training row counts in a prediction
 ofFirst := weights.Row(0)
 fmt.Println("row", slices.Index(ofFirst, slices.Max(ofFirst)), "is the training row that the first prediction leans on most")
-check(draws.Rows == 50 && len(averaged) == 50 && weights.Rows == 3 && weights.Cols == 150)
+check(draws.Rows == 50 && weights.Rows == 3 && weights.Cols == 150)
 ```
 
 ## 21. Predicting on a GPU

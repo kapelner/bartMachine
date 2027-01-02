@@ -99,21 +99,6 @@ impl Reference {
         assert_eq!(loaded.num_rows(), 0);
         assert_eq!(mask(&loaded.summary().unwrap()), expected("summary_loaded.txt"));
     }
-    /// R's bartMachineArr(fit, R = 3), averaged as R's predict() of it does
-    fn test_array(&self) {
-        let table = self.table();
-        let expected = numbers(&read(self.name, "array_predictions.csv")[0].1);
-        for num_threads in [1, 4] {
-            let arr = self.options(num_threads).bart_machine_arr(&table, self.response(), 3).unwrap();
-            assert_eq!(arr.len(), 3);
-            assert!(arr[0].to_bytes().unwrap() == fs::read(folder(self.name).join("model.bart")).unwrap());
-            let average = bartmachine::predict_bart_machine_arr(&arr.iter().collect::<Vec<_>>(), &table).unwrap();
-            assert!(average == expected, "the average of the array differs from R's");
-            let replicates = self.options(num_threads).replicates(&table, self.response(), 2).unwrap();
-            assert!(replicates.iter().zip(&arr[1..]).all(|(a, b)| a.to_bytes().unwrap() == b.to_bytes().unwrap()));
-        }
-        assert!(self.options(1).replicates(&table, self.response(), 0).is_err());
-    }
     /// Compares what the model predicts with the files, exactly
     fn check(&self, model: &Model) {
         let table = self.table();
@@ -206,16 +191,6 @@ fn classification_fitted() {
 #[test]
 fn classification_loaded() {
     Reference::new("classification").test_loaded();
-}
-
-#[test]
-fn regression_array() {
-    Reference::new("regression").test_array();
-}
-
-#[test]
-fn classification_array() {
-    Reference::new("classification").test_array();
 }
 
 #[test]

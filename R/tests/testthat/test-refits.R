@@ -48,7 +48,6 @@ test_that("a model's seed makes everything built from it reproducible", {
   twice(function() as.numeric(rmse_by_num_trees(m, num_trees = c(2, 5), num_replicates = 2, plot = FALSE, verbose = FALSE)))
   twice(function() cov_importance_test(m, covariates = "f", num_permutations = 4, plot = FALSE, verbose = FALSE)$permutation_samples_of_error)
   twice(function() pd_plot(m, "x1", prop_data = 0.3, verbose = FALSE)$bart_avg_predictions_by_quantile)
-  twice(function() predict_bartMachineArr(bartMachineArr(m, R = 3), d$X))
   # the folds too; without a seed they follow set.seed()
   twice(function() k_fold_cv(d$X, d$y, k_folds = 4, num_trees = 5, num_burn_in = 10, num_samples = 20, seed = 3))
   folds <- function() { set.seed(5); k_fold_cv(d$X, d$y, k_folds = 4, num_trees = 5, num_burn_in = 10, num_samples = 20)$folds }
@@ -104,32 +103,6 @@ test_that("intervals are the same when the draws are too many to keep", {
     bartMachine:::bart_credible_intervals_cpp(NULL, m$fit$forest, x, 0.95, 2L),
     bartMachine:::bart_prediction_intervals_cpp(NULL, m$fit$forest, x, m$fit$kept_sigsqs, 0.95, 0L, 2L, 2L))
   expect_equal(without, with_draws, ignore_attr = TRUE, tolerance = 0)
-})
-
-test_that("bartMachineArr refuses models whose other parts its replicates would not have", {
-  d <- data.frame(a = runif(60), g = factor(rep(1:4, 15)))
-  y <- d$a + as.integer(d$g) + rnorm(60) / 10
-  fit <- function(y, ...) bartMachine(d, y, num_trees = 5, num_burn_in = 20, num_samples = 20, verbose = FALSE, seed = 1, ...)
-  with_parts <- list(fit(y, heteroskedastic = TRUE), fit(exp(y), heteroskedastic = TRUE, response_transform = "log"), fit(y, linear_covariates = "a"), fit(y, random_intercepts = "g"),
-    fit(pmin(y, 3), censored = y > 3), fit(y, nonparametric_errors = TRUE), fit(cut(y, c(-Inf, 2, 3, Inf), ordered_result = TRUE)))
-  for (m in with_parts) {
-    expect_error(bartMachineArr(m, R = 2), "bartMachineArr() does not support models with", fixed = TRUE)
-    expect_error(predict_bartMachineArr(structure(list(m, m), class = "bartMachineArr"), d), "predict_bartMachineArr() does not support models with", fixed = TRUE)
-  }
-})
-
-test_that("bartMachineArr gives models like the one it is given", {
-  d <- refit_data()
-  m <- refit_model(d, seed = 2)
-  arr <- bartMachineArr(m, R = 3)
-  expect_length(arr, 3)
-  expect_s3_class(arr[[3]], "bartMachine")
-  expect_false(identical(arr[[2]]$fit$forest, arr[[3]]$fit$forest))
-  expect_gt(cor(predict(arr[[2]], d$X), predict(m, d$X)), 0.95)
-  expect_output(print(arr[[2]]), "no in-sample information")
-  expect_length(bartMachineArr(m, R = 1), 1)
-  one_by_one <- rowMeans(vapply(arr, function(a) predict(a, d$X), numeric(100)))
-  expect_equal(predict_bartMachineArr(arr, d$X), one_by_one, tolerance = 1e-12)
 })
 
 test_that("a factor and the dummies of its missing values each have the prior weight of one predictor", {
@@ -221,12 +194,11 @@ test_that("Ctrl+C stops every long call soon, and the session goes on", {
     "stopped('importance', investigate_var_importance(m, num_replicates = 1e5, plot = FALSE, verbose = FALSE))",
     "stopped('interactions', interaction_investigator(m, num_replicates = 1e5, plot = FALSE, verbose = FALSE))",
     "stopped('trees', rmse_by_num_trees(m, num_replicates = 1e5, plot = FALSE, verbose = FALSE))",
-    "stopped('array', bartMachineArr(m, R = 1e5))",
     "stopped('partial dependence', pd_plot(m, 'a', levs = seq(0, 1, length.out = 5000), prop_data = 0.99, verbose = FALSE))",
     "cat('still works:', length(predict(quick(X, y, num_trees = 5), X)), '\\n')"), script)
   out <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"), shQuote(script), stdout = TRUE, stderr = FALSE, timeout = 200))
   calls <- strsplit(grep("|", out, fixed = TRUE, value = TRUE), "|", fixed = TRUE)
-  expect_length(calls, 14)
+  expect_length(calls, 13)
   # seconds, of which 1 before the signal; loaded machines are slow, and covr compiles the engine without optimization
   limit <- if (identical(Sys.getenv("R_COVR"), "true")) 15 else 4
   for (call in calls) {

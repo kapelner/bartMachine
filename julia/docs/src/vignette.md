@@ -895,7 +895,8 @@ the next section.
 The argument `num_chains` sets the number of chains. Each has its own burn-in of `num_burn_in` iterations and draws `num_samples / num_chains`
 (rounded up) samples, which are pooled. With `dispersed_starts = true`, each chain starts from trees drawn from the tree prior instead of from stumps,
 so that the chains start in different places. When the training set is large, several chains with fewer draws each are better than one long chain
-(Tan and Roy 2024).
+(Tan and Roy 2024). The sampler can spend a long time near one mode of the posterior, so models built on the same data can differ somewhat; a model
+with a larger `num_chains` averages over such modes.
 
 We illustrate with the Friedman function (equation (6) below) with $n = 500$ and $p = 10$ predictors, five of which are noise. `convergence` gives the
 rank-normalized split $\hat{R}$ and the bulk and tail effective sample sizes (Vehtari et al. 2021) of the draws of $\sigma^2$:
@@ -1736,7 +1737,7 @@ cuts where the values are dense and many among the extreme values.
 # Extensions of the model
 
 This section extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses, noise whose variance
-depends on the predictors, a transformed response, quantiles, errors of any shape and counts; and several models can be averaged.
+depends on the predictors, a transformed response, quantiles, errors of any shape and counts.
 
 ## A linear part and random intercepts
 
@@ -2064,23 +2065,6 @@ r_check(3349, text) # hide
 interval of a new count, and `prob_zero` is the probability of a zero. The last line has the 0.025, 0.5 and 0.975 quantiles of the draws of
 $\kappa$. *Calibration* above shows how to find out whether a Poisson model is enough. The same log-linear trees are a method for more than two
 classes too (`logit`, in *More than two classes*).
-
-## Averaging several models
-
-The Gibbs sampler can spend a long time near one mode of the posterior, so models of the same data differ somewhat; averaging the predictions of
-several models averages over such modes. R's `bartMachineArr` builds 9 more models with the settings of a model, whose seeds it derives from the
-model's seed, and `predict_bartMachineArr` averages the predictions of the 10. [`replicates`](@ref) builds R's 9 models with the options of the
-model, and [`predict_bart_machine_arr`](@ref) averages the predictions as R does ([`bart_machine_arr`](@ref) builds all 10 at once):
-
-```@example vignette
-arr = [bm; replicates(X, y, 9; seed = 1, num_chains = 4, num_threads)]
-y_hat_arr = predict_bart_machine_arr(arr, Xtest)
-text = string(r7(rmse(y_hat_arr, ytest)))
-println(text)
-r_check(3376, text) # hide
-```
-
-The RMSE is lower than the 1.218 of the single model, at ten times the cost.
 
 # Saving and reproducing
 

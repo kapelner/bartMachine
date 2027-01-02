@@ -1362,11 +1362,6 @@ func vignette() {
 	fmt.Println(strings.Join(RColumn(kappa, 2, false), " "))
 	endBlock(3349)
 
-	replicates := Must(bartmachine.Replicates(ctx, x, bartmachine.Values(y), options(1, 4), 9))
-	yHatArr := Must(bartmachine.PredictBartMachineArr(ctx, append([]*bartmachine.Model{bartMachine}, replicates...), xTest))
-	fmt.Println(R7(RMSE(yHatArr, yTest)))
-	endBlock(3376)
-
 	bartMachine = Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), options(1, 4)))
 	demo := filepath.Join(os.TempDir(), "bart_demo.bart")
 	if err := bartMachine.BartMachineSave(demo); err != nil {

@@ -359,22 +359,6 @@ Model fit(VALUE columns, VALUE y, bool classification, VALUE given, int num_thre
   return *model;
 }
 
-// num_models more models with the same options (R's bartMachineArr: the fit and these), bit for bit: an Array of Model
-VALUE replicates(VALUE columns, VALUE y, bool classification, VALUE given, int num_models, int num_threads, VALUE progress) {
-  const std::vector<double> response = unpacked<double>(y);
-  const Data data(columns, static_cast<int>(response.size()));
-  const bart::FitOptions o = options(given, classification);
-  std::vector<Model> models;
-  run_with_progress(progress, [&](const bart::ShareDone& report) {
-    models = Model::replicates(data.table, response.data(), o, num_models, num_threads, report);
-  });
-  Rice::Array out;
-  for (Model& m : models) {
-    out.push(std::move(m));
-  }
-  return out.value();
-}
-
 Model deserialize(VALUE given) {
   const std::string bytes = bytes_of(given);
   return Model::deserialize(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size());
@@ -404,18 +388,6 @@ VALUE predict(const Model& model, VALUE columns, int num_rows, int num_threads, 
   const Data data(columns, num_rows);
   std::vector<double> out(num_rows);
   run([&] { model.predict(data.table, num_threads, out.data(), static_cast<bart::SummarizePosteriorVia>(summarize_posterior_via)); });
-  return packed(out);
-}
-
-// The average of the predictions of an Array of models at the rows (R's predict() of a bartMachineArr, the engine's average_prediction)
-VALUE average_prediction(VALUE models, VALUE columns, int num_rows, int num_threads) {
-  std::vector<const Model*> given;
-  for (long i = 0; i < length(models); i++) {
-    given.push_back(Rice::Data_Object<Model>(rb_ary_entry(models, i)).get());
-  }
-  const Data data(columns, num_rows);
-  std::vector<double> out(num_rows);
-  run([&] { Model::average_prediction(given, data.table, num_threads, out.data()); });
   return packed(out);
 }
 
@@ -2118,8 +2090,6 @@ void Init_bartmachine() {
         .define_method("png", &figure_png, value, Rice::Arg("width"), Rice::Arg("height"), Rice::Arg("scale"));
     core.define_singleton_function("reduce", &reduce, value, given("x"), Rice::Arg("n"), Rice::Arg("m"), Rice::Arg("of_rows"), Rice::Arg("mean"),
                                    Rice::Arg("skip_nan"));
-    core.define_singleton_function("average_prediction", &average_prediction, value, given("models"), given("columns"), Rice::Arg("num_rows"),
-                                   Rice::Arg("num_threads"));
     core.define_singleton_function("regression_errors", &regression_errors, value, given("y"), given("prediction"));
     core.define_singleton_function("quantile_errors", &quantile_errors, value, given("y"), given("prediction"), given("quantile"));
     core.define_singleton_function("classification_errors", &classification_errors, value, given("y"), given("prob"), Rice::Arg("prob_rule"));
@@ -2344,8 +2314,6 @@ void Init_bartmachine() {
     Rice::define_class_under<Model>(core, "Model")
         .define_method("check", &check_model<Model>, value, Rice::Arg("name"), given("training"), given("options"), Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("fit", &fit, given("columns"), given("y"), Rice::Arg("classification"), given("options"), Rice::Arg("num_threads"), given("progress"))
-        .define_singleton_function("replicates", &replicates, value, given("columns"), given("y"), Rice::Arg("classification"), given("options"),
-                                   Rice::Arg("num_models"), Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("deserialize", &deserialize, given("bytes"))
         .define_method("classification?", &Model::classification)
         .define_method("num_samples", &Model::num_samples)

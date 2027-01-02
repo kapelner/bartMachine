@@ -1037,12 +1037,6 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", column(&quantiles(&visit_model.summary_values()?["dispersion"].values, &[0.025, 0.5, 0.975]), 2, false).join(" "));
     end_block(&[3349]);
 
-    let replicates = options.clone().seed(1).num_chains(4).replicates(&x, &y, 9)?;
-    let arr: Vec<&Model> = std::iter::once(&bart_machine).chain(&replicates).collect();
-    let y_hat_arr = bartmachine::predict_bart_machine_arr(&arr, &x_test)?;
-    println!("{}", r7(rmse(&y_hat_arr, &y_test)));
-    end_block(&[3376]);
-
     let bart_machine = options.clone().seed(1).num_chains(4).bart_machine(&x, &y)?;
     let demo = std::env::temp_dir().join("bart_demo.bart");
     bart_machine.bart_machine_save(&demo)?;

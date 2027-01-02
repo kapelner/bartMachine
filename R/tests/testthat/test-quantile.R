@@ -245,7 +245,6 @@ test_that("what a quantile model cannot do is refused", {
 	expect_error(check_assumption_error_normality(small, plot = FALSE), message)
 	expect_error(check_assumption_homoskedasticity(small), message)
 	expect_error(check_assumption_independence(small), message)
-	expect_error(bartMachineArr(small, R = 2), message)
 	expect_error(get_projection_weights(small), message)
 	expect_error(investigate_var_importance(small, num_replicates = 2), message)
 	expect_error(interaction_investigator(small, num_replicates = 2), message)

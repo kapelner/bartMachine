@@ -505,7 +505,7 @@ illustrations_test_() ->
                     {error, {invalid, Message}} = Call(),
                     ?assertMatch({_, _}, binary:match(Message, <<"print_tree_illustrations">>))
                 end || Call <- [fun() -> bartmachine:bart_machine(X, Thirds, Few) end, fun() -> bartmachine:bart_machine_cv(X, Thirds, maps:remove(num_trees, Few)) end,
-                                fun() -> bartmachine:bart_machine_hurdle(X, Y, Few) end, fun() -> bartmachine:bart_machine_arr(X, Y, 2, Few) end]],
+                                fun() -> bartmachine:bart_machine_hurdle(X, Y, Few) end]],
                ?assertEqual([], Files())
            after
                Clear(),

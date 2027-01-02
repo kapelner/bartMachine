@@ -198,8 +198,6 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_regression_errors(double* y, double* prediction, int n, double* result);
     [LibraryImport(Library)] internal static partial int bart_quantile_errors(double* y, double* prediction, int n, double quantile, double* result);
     [LibraryImport(Library)] internal static partial int bart_classification_errors(double* y, double* prob, int n, double probRule, int* counts, double* result);
-    [LibraryImport(Library)] internal static partial int bart_replicates(TableHandle data, double* y, Options* options, int numModels, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* models);
-    [LibraryImport(Library)] internal static partial int bart_average_prediction(nint* models, int numModels, TableHandle data, int numThreads, double* result);
     [LibraryImport(Library)] internal static partial int bart_reduce(double* x, int n, int m, int ofRows, int mean, int skipNan, double* result);
 
     /// <summary>

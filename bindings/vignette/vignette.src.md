@@ -4659,6 +4659,8 @@ be burned in. Numerical diagnostics that compare several chains follow.
 instead of from stumps, so that the chains start in different places. When the training set is large, several chains with fewer draws each are better
 than one long chain: Tan et al. (2024) show that the number of iterations the BART sampler needs to reach the region of high posterior probability
 grows with $n$, and that splitting a fixed budget of draws among several chains lowers the RMSE and improves the coverage of credible intervals.
+The sampler can spend a long time near one mode of the posterior, so models built on the same data can differ somewhat; a model with a larger
+{{num_chains_2}} averages over such modes.
 
 We illustrate with the Friedman function (equation {{go rust erlang ruby javascript python matlab stata: (6)}} {{java csharp php swift: (8)}} below)
 with $n = 500$ and $p = 10$ predictors, five of which are {{go: noise. `Convergence`}} {{rust: noise. [`Model::convergence`]}} {{java php javascript
@@ -11140,7 +11142,7 @@ The grid lowered the average RMSE of these 20 data sets by 23%. Many other imple
 # Extensions of the model
 <!-- end only -->
 
-This section extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses, noise whose variance depends on the predictors, a transformed response, quantiles, errors of any shape and counts; and several models can be averaged.
+This section extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses, noise whose variance depends on the predictors, a transformed response, quantiles, errors of any shape and counts.
 
 <!-- only swift -->
 ### A linear part and random intercepts
@@ -14314,150 +14316,6 @@ display "0.975 quantile: " %4.2f dispersion[975] + 0.025 * (dispersion[976] - di
 `y_hat` is the expected count at the given exposure, with its credible interval; `pi_lower` and `pi_upper` are the ends of the prediction interval of a new count, and `prob_zero` is the probability of a zero. The last line has the 0.025, 0.5 and 0.975 quantiles of the draws of $\kappa$. *Calibration* above shows how to find out whether a Poisson model is enough. The same log-linear trees are a method for more than two classes too (`logit`, in *More than two classes*).
 
 <!-- only swift -->
-### Averaging several models
-<!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
-## Averaging several models
-<!-- end only -->
-
-The Gibbs sampler can spend a long time near one mode of the posterior, so models of the same data differ somewhat; averaging the predictions of
-several models averages over such modes. R's `bartMachineArr` builds 9 more models with the settings of a model, whose seeds it derives from the
-model's seed, and `predict_bartMachineArr` averages the predictions of the 10. {{go: `Replicates`}} {{rust: [`Options::replicates`]}} {{java swift: `Bart.replicates`}} {{csharp: `Bart.Replicates`}} {{php: `Bart::replicates()`}} {{erlang: `bartmachine:replicates/4`}} {{ruby: `BartMachine.bart_machine_arr`}} {{javascript: `bm.bartMachineArr`}} {{python: `bm.bart_machine_arr`}} {{matlab: `bartmachine.bartMachineArr`}} {{stata: `bart_machine_arr 10`}} builds {{go: R's 9 models with the options of the model, and `PredictBartMachineArr`}} {{rust: R's 9 models with the options of the model,
-and [`predict_bart_machine_arr`]}} {{java swift: R's 9 models with the options of the model, and `Bart.predictBartMachineArr`}} {{csharp: R's 9 models with the
-options of the model, and `Bart.PredictBartMachineArr`}} {{php: R's 9 models with the options of the model, and `Bart::predictBartMachineArr()`}} {{erlang: R's 9 models with the options of the model, and `bartmachine:predict_bart_machine_arr/2`}} {{ruby: all 10 from the data and the options, the first being the
-model of `BartMachine.bart_machine`, and `BartMachine.predict_bart_machine_arr`}} {{javascript: the 10 models from the data and the options, the first being the
-model of `bm.bartMachine`, and `bm.predictBartMachineArr`}} {{python: the 10 models from the data and the options, the first being the model of `bm.bart_machine`, and
-`bm.predict_bart_machine_arr`}} {{matlab: all 10 from the data and the options, the first being the model of `bartmachine.bartMachine`, and
-`bartmachine.predictBartMachineArr`}} {{stata: R's 9 more, bit for bit (the names of the 10 are in `r(arr)`), and `predict, average()`}} averages
-the predictions as R {{go: does (`BartMachineArr` builds all 10 at once):}} {{rust: does ([`Options::bart_machine_arr`] builds all 10 at once):}} {{java csharp php
-ruby swift: does:}} {{erlang: does (`bartmachine:bart_machine_arr/4` builds all 10 at once):}} {{javascript: does. On the Friedman data with 10 covariates
-and the 1,000 test observations of "Interaction constraints":}} {{python matlab: does. On the Friedman data with 10 covariates and the 1,000 test
-observations of *Interaction constraints*:}} {{stata: does, here at the 1,000 test observations of the interaction constraints:}}
-
-<!-- only stata -->
-```stata
-import delimited using "`data'/friedman_interactions_train.csv", clear
-bart_machine y x1-x10, seed(1) num_chains(4) threads(`threads') name(arr) nolog
-bart_machine_arr 10, nolog
-local arr `r(arr)'
-import delimited using "`data'/friedman_interactions_test.csv", clear
-predict yhat_arr, average(`arr')
-bart_predict_for_test_data y yhat_arr
-display "RMSE of the average of the 10 models: " %9.6f r(rmse)
-```
-<!-- end only -->
-<!-- only matlab -->
-```matlab
-[Xarr, yarr] = withoutField(readCsv(fullfile(DATA, 'friedman_interactions_train.csv')), 'y');
-[Xarr_test, yarr_test] = withoutField(readCsv(fullfile(DATA, 'friedman_interactions_test.csv')), 'y');
-bart_machine_arr = bartmachine.bartMachineArr(Xarr, yarr, 10, 'Seed', 1, 'NumChains', 4);   % R's bartMachineArr(bart_machine, R = 10)
-y_hat_arr = bartmachine.predictBartMachineArr(bart_machine_arr, Xarr_test);
-rmseArr = sqrt(mean((y_hat_arr - yarr_test) .^ 2));
-fprintf('%.6f\n', rmseArr);
-check(3376, 'rmse', rmseArr);
-```
-
-<!-- end only -->
-<!-- only python -->
-```python
-train = pd.read_csv(DATA / "friedman_interactions_train.csv")
-y, X = train["y"].to_numpy(), train.drop(columns="y")
-bart_machine_arr = bm.bart_machine_arr(X, y, 10, seed=1, num_chains=4)   # R's bartMachineArr(bart_machine, R = 10)
-y_hat_arr = bm.predict_bart_machine_arr(bart_machine_arr, Xtest)
-check(3376, rmse=np.sqrt(np.mean((y_hat_arr - ytest) ** 2)))
-np.sqrt(np.mean((y_hat_arr - ytest) ** 2))
-```
-<!-- end only -->
-<!-- only javascript -->
-```js
-const arrTrain = readCsv(`${DATA}/friedman_interactions_train.csv`), arrTest = readCsv(`${DATA}/friedman_interactions_test.csv`);
-const bartMachineArr = await bm.bartMachineArr(without(arrTrain, "y"), arrTrain.y, 10, { seed: 1, numChains: 4 }); // R's bartMachineArr(bart_machine, R = 10)
-const yHatArr = await bm.predictBartMachineArr(bartMachineArr, without(arrTest, "y"));
-const rmseArr = Math.sqrt(mean(Array.from(yHatArr, (v, i) => (v - arrTest.y[i]) ** 2)));
-check(3376, { rmse: rmseArr });
-console.log(rmseArr);
-```
-<!-- end only -->
-<!-- only ruby -->
-```ruby
-train = read("friedman_interactions_train.csv")
-y, x = train["y"], without(train, "y")
-test = read("friedman_interactions_test.csv")
-ytest, xtest = test["y"], without(test, "y")
-bart_machine_arr = BartMachine.bart_machine_arr(x, y, 10, seed: 1, num_chains: 4, num_threads: THREADS) # R's bartMachineArr(bart_machine, R = 10)
-y_hat_arr = BartMachine.predict_bart_machine_arr(bart_machine_arr, xtest, num_threads: THREADS)
-rmse_arr = Math.sqrt(mean(y_hat_arr.zip(ytest).map { |a, b| (a - b)**2 }))
-check(3376, rmse: rmse_arr)
-p rmse_arr
-```
-<!-- end only -->
-<!-- only erlang -->
-```erlang
-{ok, Replicates} = bartmachine:replicates(XInt, YInt, 9, Options(1, 4, #{})),
-{ok, YHatArr} = bartmachine:predict_bart_machine_arr([BartMachineInt | Replicates], XIntTest),
-io:format("~s~n", [Show(R7(RMSE(YHatArr, YIntTest)))]).
-```
-<!-- end only -->
-<!-- only rust -->
-```rust
-let replicates = options.clone().seed(1).num_chains(4).replicates(&x, &y, 9)?;
-let arr: Vec<&Model> = std::iter::once(&bart_machine).chain(&replicates).collect();
-let y_hat_arr = bartmachine::predict_bart_machine_arr(&arr, &x_test)?;
-println!("{}", r7(rmse(&y_hat_arr, &y_test)));
-```
-<!-- end only -->
-<!-- only go -->
-```go
-replicates := Must(bartmachine.Replicates(ctx, x, bartmachine.Values(y), options(1, 4), 9))
-yHatArr := Must(bartmachine.PredictBartMachineArr(ctx, append([]*bartmachine.Model{bartMachine}, replicates...), xTest))
-fmt.Println(R7(RMSE(yHatArr, yTest)))
-```
-<!-- end only -->
-<!-- only go rust erlang -->
-<!-- output -->
-<!-- end only -->
-<!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 3376 -->
-<!-- end only -->
-<!-- only swift -->
-```swift
-let bartMachineArr = [bartMachineIt] + (try Bart.replicates(xIt, .numeric(yIt), options: options, numModels: 9, run: run))
-let yHatArr = try Bart.predictBartMachineArr(bartMachineArr, xItTest, threads: run.threads)
-print(Report.signif(Report.errors(yItTest, yHatArr)[2], 7))
-```
-<!-- end only -->
-<!-- only php -->
-```php
-$bartMachineArr = [$bartMachineIt, ...Bart::replicates($xIt, $yIt, $itOptions, 9, $threads)];
-$yHatArr = Bart::predictBartMachineArr($bartMachineArr, $xItTest, $threads);
-echo Report::signif(Report::errors($yItTest, $yHatArr)[2], 7), "\n";
-```
-<!-- end only -->
-<!-- only csharp -->
-```csharp
-List<BartModel> bartMachineArr = [bartMachineIt, .. Bart.Replicates(xIt, yIt, itOptions, 9, threads)];
-double[] yHatArr = Bart.PredictBartMachineArr(bartMachineArr, xItTest, threads);
-Console.WriteLine(Report.Signif(Report.Errors(yItTest, yHatArr)[2], 7));
-```
-<!-- end only -->
-<!-- only java -->
-```java
-List<BartModel> bartMachineArr = new ArrayList<>(List.of(bartMachineIt));
-bartMachineArr.addAll(Bart.replicates(xIt, Response.numeric(yIt), itOptions, 9, run));
-double[] yHatArr = Bart.predictBartMachineArr(bartMachineArr, xItTest, run.numThreads());
-System.out.println(Report.signif(Report.errors(yItTest, yHatArr)[2], 7));
-```
-<!-- end only -->
-<!-- only go rust erlang ruby javascript python matlab stata -->
-
-<!-- end only -->
-<!-- only java csharp php swift -->
-<!-- output -->
-
-<!-- end only -->
-The RMSE is lower than the 1.218 of the single model, at ten times the cost.
-
-<!-- only swift -->
 ## Saving and reproducing
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
@@ -14527,6 +14385,8 @@ check(3414, 'y_hat', yHat'); check(3491, 'size', fileInfo.bytes / 1e6); check(34
 <!-- end only -->
 <!-- only python -->
 ```python
+train = pd.read_csv(DATA / "friedman_interactions_train.csv")
+y, X = train["y"].to_numpy(), train.drop(columns="y")
 bart_machine = bm.bart_machine(X, y, seed=1, num_chains=4)   # R's bartMachine(X, y, seed = 1), on the Friedman data above
 import tempfile
 path = Path(tempfile.mkdtemp()) / "bart_demo.bart"
@@ -14610,6 +14470,8 @@ the training data, and the plots of the sampler's record, need the model to be f
 <!-- end only -->
 <!-- only ruby -->
 ```ruby
+train = read("friedman_interactions_train.csv")
+y, x = train["y"], without(train, "y")
 bart_machine = BartMachine.bart_machine(x, y, seed: 1, num_chains: 4, num_threads: THREADS) # R's bartMachine(X, y, seed = 1), on the Friedman data above
 path = File.join(Dir.mktmpdir, "bart_demo.bart")
 bart_machine.bart_machine_save(path)                # R's bart_machine_save(bart_machine, "bart_demo.bart")

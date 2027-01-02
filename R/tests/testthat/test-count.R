@@ -119,7 +119,7 @@ test_that("the functions for models of bartMachine() refuse count models", {
 		quote(bart_predict_for_test_data(fit, X_count, y_poisson)), quote(investigate_var_importance(fit)), quote(interaction_investigator(fit)),
 		quote(cov_importance_test(fit)), quote(pd_plot(fit, "x1")), quote(plot_y_vs_yhat(fit)), quote(plot_convergence_diagnostics(fit)),
 		quote(bart_machine_convergence_diagnostics(fit)), quote(check_assumption_error_normality(fit)), quote(check_assumption_homoskedasticity(fit)), quote(check_assumption_independence(fit)),
-		quote(bart_machine_upgrade(fit)), quote(bartMachineArr(fit)), quote(get_cutpoints(fit)), quote(bcf_effects(fit)), quote(bart_machine_aft_survival(fit, new_count)), quote(var_selection_by_permute(fit)),
+		quote(bart_machine_upgrade(fit)), quote(get_cutpoints(fit)), quote(bcf_effects(fit)), quote(bart_machine_aft_survival(fit, new_count)), quote(var_selection_by_permute(fit)),
 		quote(var_selection_by_permute_cv(fit)), quote(get_sigsqs(fit)), quote(get_var_counts_over_chain(fit)), quote(get_var_props_over_chain(fit)),
 		quote(get_projection_weights(fit)), quote(extract_raw_node_data(fit)), quote(node_prediction_training_data_indices(fit)),
 		quote(rmse_by_num_trees(fit)), quote(bart_machine_export(fit, tempfile())), quote(bart_machine_get_sd_posterior(fit, new_count)),

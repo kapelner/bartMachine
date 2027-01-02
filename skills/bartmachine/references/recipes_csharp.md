@@ -369,7 +369,7 @@ Console.WriteLine(linear.PValue);                                       // small
 Check(linear.PValue is > 0 and <= 1);
 ```
 
-## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+## 20. Posterior draws and the training rows behind a prediction
 
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
@@ -378,12 +378,9 @@ double[,] draws = model.BartMachineGetPosterior(test);                  // rows 
 double[] difference = Enumerable.Range(0, draws.GetLength(1)).Select(d => draws[0, d] - draws[1, d]).Order().ToArray();
 Console.WriteLine($"{difference[(int)(0.025 * difference.Length)]} {difference[(int)(0.975 * difference.Length)]}");   // a credible interval of f(row 0) - f(row 1)
 Console.WriteLine(difference.Count(v => v > 0) / (double)difference.Length);                                          // the probability that it is positive
-BartModel[] several = Bart.BartMachineArr(train, yTrain, options, numModels: 3, numThreads: 2);   // 3 models of the same data: predictions that depend less on the seed
-double[] averaged = Bart.PredictBartMachineArr(several, test);          // for intervals use NumChains = 4 instead: more draws of one model
-foreach (BartModel m in several) { m.Dispose(); }
 double[,] weights = model.GetProjectionWeights(train, newData: Rows(150..153));    // new rows x training rows: how much each training row counts in a prediction
 Console.WriteLine(string.Join(", ", Enumerable.Range(0, 150).OrderByDescending(i => weights[0, i]).Take(5)));          // those of the first row
-Check(draws.GetLength(0) == test.Rows && averaged.Length == test.Rows && weights.GetLength(0) == 3 && weights.GetLength(1) == 150);
+Check(draws.GetLength(0) == test.Rows && weights.GetLength(0) == 3 && weights.GetLength(1) == 150);
 ```
 
 ## 21. Predicting on a GPU

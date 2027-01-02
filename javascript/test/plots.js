@@ -83,22 +83,6 @@ export function plotSuite(name, bart, { files }) {
       assert.ok(Math.abs(e.rmse - Math.sqrt(Array.from(oof, (p, i) => (p - Y[i]) ** 2).reduce((a, b) => a + b) / Y.length)) < 1e-12);
     });
 
-    test("predictBartMachineArr is the engine's average of the models' predictions (R's predict() of a bartMachineArr)", async () => {
-      const second = await bart.bartMachine(X, Y, { ...SMALL, seed: 99 });
-      const one = await model.predict(X);
-      assert.deepEqual(await bart.predictBartMachineArr([model, model], X), one);
-      assert.deepEqual(await bart.predictBartMachineArr([model], X), one);
-      const both = await bart.predictBartMachineArr([model, second], X, { numThreads: 1 });
-      assert.notDeepEqual(both, one);
-      const two = await second.predict(X);
-      both.forEach((m, i) => assert.ok(Math.abs(m - (one[i] + two[i]) / 2) < 1e-12));
-      assert.deepEqual(await bart.predictBartMachineArr([second, model], X), await bart.predictBartMachineArr([second, model], X, { numThreads: 2 }));
-      const other = await bart.bartMachine(X.map((r) => r.slice(0, 2)), Y, SMALL); // other columns
-      await assert.rejects(bart.predictBartMachineArr([model, other], X));
-      await assert.rejects(bart.predictBartMachineArr([model, classifier], X));
-      await assert.rejects(bart.predictBartMachineArr([], X), /one or more models/);
-    });
-
     test("every figure has a description and pixels", async () => {
       const { plots } = bart;
       figures = {

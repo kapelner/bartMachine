@@ -330,7 +330,7 @@ print(linear.p_value)                                                      # sma
 assert 0 < linear.p_value <= 1
 ```
 
-## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+## 20. Posterior draws and the training rows behind a prediction
 
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
@@ -338,11 +338,9 @@ The draws answer what the intervals do not: an interval for a difference, or the
 draws = fit.bart_machine_get_posterior(X.iloc[test])                       # rows x draws of f(x)
 difference = draws[0] - draws[1]
 print(np.quantile(difference, [0.025, 0.975]), (difference > 0).mean())    # a credible interval of f(row 0) - f(row 1), and the posterior probability that it is positive
-several = bartmachine.bart_machine_arr(X.iloc[train], y[train], 3, seed=1, num_trees=50)     # 3 models of the same data: predictions that depend less on the seed
-averaged = bartmachine.predict_bart_machine_arr(several, X.iloc[test])     # for intervals use num_chains=4 instead: more draws of one model
 weights = fit.get_projection_weights(X.iloc[train], X.iloc[test[:3]])      # new rows x training rows: how much each training row counts in a prediction
 print(np.argsort(-weights[0])[:5])                                         # the training rows that the prediction of the first row leans on most
-assert draws.shape[0] == len(averaged) == len(test) and weights.shape == (3, len(train))
+assert draws.shape[0] == len(test) and weights.shape == (3, len(train))
 ```
 
 ## 21. Predicting on a GPU

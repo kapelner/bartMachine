@@ -99,77 +99,6 @@ func BartMachine(ctx context.Context, x *Table, y Response, opts *Options) (*Mod
 	return m, err
 }
 
-// Replicates builds numModels more models of y at the rows of x with the options opts, with other trees: with the model of BartMachine first, they are
-// R's bartMachineArr(model, R = numModels + 1), bit for bit, as their seeds follow from opts.Seed. PredictBartMachineArr averages their predictions.
-func Replicates(ctx context.Context, x *Table, y Response, opts *Options, numModels int) ([]*Model, error) {
-	if opts == nil {
-		opts = DefaultOptions()
-	}
-	count, err := int32Of("the number of models", numModels)
-	if err != nil {
-		return nil, err
-	}
-	if count < 1 {
-		return nil, invalid("there must be at least one replicate")
-	}
-	var models []*Model
-	err = problem(ctx, x, y, opts, func(s *session, p *data) error {
-		out := C.malloc(C.size_t(count) * C.size_t(unsafe.Sizeof(uintptr(0))))
-		if out == nil {
-			return &Error{Message: "out of memory"}
-		}
-		defer C.free(out)
-		list := unsafe.Slice((**C.bart_model)(out), int(count))
-		err := s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
-			return C.bart_replicates(p.table, p.y, p.options, count, p.numThreads, progress, user, (**C.bart_model)(out))
-		})
-		if err != nil {
-			return err // the engine gives all the models or none
-		}
-		for i, model := range list {
-			m, err := s.fitted(model, y, opts)
-			if err != nil {
-				for _, m := range models {
-					m.Close()
-				}
-				for _, model := range list[i+1:] {
-					C.bart_free(model)
-				}
-				models = nil
-				return err
-			}
-			models = append(models, m)
-		}
-		return nil
-	})
-	return models, err
-}
-
-// BartMachineArr builds R's bartMachineArr(model, R = numModels): the model of BartMachine and numModels - 1 Replicates, whose predictions PredictBartMachineArr
-// averages as R's predict() does. R's default is 10 models.
-func BartMachineArr(ctx context.Context, x *Table, y Response, opts *Options, numModels int) ([]*Model, error) {
-	if numModels < 1 {
-		return nil, invalid("there must be at least one model")
-	}
-	if err := opts.noIllustrations("arrays of models"); err != nil {
-		return nil, err
-	}
-	first, err := BartMachine(ctx, x, y, opts)
-	if err != nil {
-		return nil, err
-	}
-	models := []*Model{first}
-	if numModels > 1 {
-		more, err := Replicates(ctx, x, y, opts, numModels-1)
-		if err != nil {
-			first.Close()
-			return nil, err
-		}
-		models = append(models, more...)
-	}
-	return models, nil
-}
-
 // Close frees the memory of the model, after the calls that use it have returned. Later calls return ErrClosed. Closing twice is fine.
 func (m *Model) Close() error {
 	m.mu.Lock()
@@ -822,50 +751,6 @@ func (m *Model) Convergence() (Convergence, error) {
 		return s.check(C.bart_convergence(m.model, s.numbers(out)))
 	})
 	return Convergence{out[0], out[1], out[2]}, err
-}
-
-// PredictBartMachineArr returns the average of the predictions of several models at the rows of x, as R's predict() of a bartMachineArr (bit for
-// bit): models of the same data with different seeds, which must have the same columns and be all for regression or all for classification. It
-// uses the threads of the first model.
-func PredictBartMachineArr(ctx context.Context, models []*Model, x *Table) ([]float64, error) {
-	if len(models) == 0 {
-		return nil, invalid("there are no models to average")
-	}
-	// every model stays open, and in memory, until the engine has returned
-	for _, m := range models {
-		m.mu.RLock()
-		defer m.mu.RUnlock()
-		if m.model == nil {
-			return nil, ErrClosed
-		}
-	}
-	count, err := int32Of("the number of models", len(models))
-	if err != nil {
-		return nil, err
-	}
-	threads, err := int32Of("the number of threads", models[0].numThreads)
-	if err != nil {
-		return nil, err
-	}
-	var out []float64
-	err = run(ctx, func(s *session) error {
-		table, err := models[0].newTable(s, x)
-		if err != nil {
-			return err
-		}
-		pointers := C.malloc(C.size_t(len(models)) * C.size_t(unsafe.Sizeof(uintptr(0))))
-		if pointers == nil {
-			return &Error{Message: "out of memory"}
-		}
-		defer C.free(pointers)
-		list := unsafe.Slice((**C.bart_model)(pointers), len(models))
-		for i, m := range models {
-			list[i] = m.model
-		}
-		out = make([]float64, x.numRows)
-		return s.check(C.bart_average_prediction((**C.bart_model)(pointers), count, table, threads, s.numbers(out)))
-	})
-	return out, err
 }
 
 // Summary returns R's summary() (and print()) of the model: the text of R's summary.bartMachine, line for line. A classification model names its

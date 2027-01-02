@@ -14,7 +14,7 @@ labels). Also statistics that are lambdas, models that were loaded, refusals, st
 
 **The trees drawn to files** (`print_tree_illustrations`, 2026-12-23), `scripts/dev/run test-lang ruby` (all tests passed): `test_checks.rb` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
 the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes, models built
-on the fits, arrays of models). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
+on the fits). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
 
 ## Many ordinal models, 2026-12-23
 
@@ -96,13 +96,12 @@ engine has new source files; one build job), against the reference files regener
   R's subsections on the additions to the sampler, which the bindings do not wrap yet.
 - Not repeated in this round: `gem build` and the install from the gem file.
 
-## Final R outputs of 2.3.0, the engine's reductions and errors, and arrays of models (2026-12-18)
+## Final R outputs of 2.3.0, the engine's reductions and errors (2026-12-18)
 
-- Suites after the engine's reductions, errors (`BartMachine.regression_errors`, `classification_errors`), `average_prediction` and `fit_array`
-  were added: `rake test`: **66 runs, 1126 assertions, 0 failures, 0 errors, 0 skips**. Among them: `fit_array` of the reference fit with 2 more
-  models, averaged, equals `bindings/reference/{regression,classification}/array_predictions.csv` exactly.
+- Suites after the engine's reductions, errors (`BartMachine.regression_errors`, `classification_errors`)
+  were added: `rake test`: **66 runs, 1126 assertions, 0 failures, 0 errors, 0 skips**.
 - **The vignette** against the final `bindings/vignette/r_outputs.txt` of 2.3.0 (97 blocks): `python3 guide/check_vignette.py` built
-  `guide/vignette.md` and compared **95 numbers in 56 blocks: every number equals R's**, with R's "Averaging Several Models" (line 2285), the saved
+  `guide/vignette.md` and compared **95 numbers in 56 blocks: every number equals R's**, with the saved
   model of "Model persistence" (lines 2319 and 2396) and "Interoperability with Other Languages" (line 3373) new. `guide/build.rb` made
   `guide/guide.md` again.
 
@@ -161,7 +160,7 @@ of five given rows with other thresholds and of three loaded files, every number
 ## Not run
 
 - In the vignette: R's `rmse_by_num_trees` with 200 replicates and up to 5,000 trees (the vignette runs the gem's defaults and compares no number),
-  and what the gem does not have: R's `bart_machine_convergence_diagnostics` beyond sigma^2, `var_selection_by_permute_cv`, `bartMachineArr`, the
+  and what the gem does not have: R's `bart_machine_convergence_diagnostics` beyond sigma^2, `var_selection_by_permute_cv`, the
   split probabilities of the sparse prior, the searches of `bartMachineCV` other than a grid; the vignette says so where they would be.
 
 - macOS and Windows; Ruby 3.2 to 3.4; clang; a build without OpenMP (written in `extconf.rb`, with the same results by the engine's design, but not built here).

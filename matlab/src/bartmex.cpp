@@ -1026,20 +1026,6 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       out[0] = waits ? keep(bart::BartModel::fit(p.data.table, p.y.data(), p.call.options, p.call.num_threads, report))
                      : keep_build(bart::ModelBuild::fit(p.data.table, p.y.data(), p.call.options, p.call.num_threads));
     });
-  } else if (command == "replicates") {  // (data, y, options, number of models): the numbers of so many more models (R's bartMachineArr)
-    arguments(4);
-    const Problem p(in[1], in[2], in[3]);
-    const int num_models = integer_of(in[4], "the number of models");
-    std::vector<bart::BartModel> more;
-    watched(p.call.progress, [&](const bart::ShareDone& report) {
-      more = bart::BartModel::replicates(p.data.table, p.y.data(), p.call.options, num_models, p.call.num_threads, report);
-    });
-    out[0] = mxCreateDoubleMatrix(1, more.size(), mxREAL);
-    for (std::size_t i = 0; i < more.size(); i++) {
-      mxArray* number = keep(std::move(more[i]));
-      mxGetPr(out[0])[i] = mxGetScalar(number);
-      mxDestroyArray(number);
-    }
   } else if (command == "deserialize") {
     arguments(1);
     require(mxIsUint8(in[1]), "the bytes of a model must be uint8");
@@ -1364,26 +1350,6 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
         out[0] = mxCreateDoubleMatrix(values.size(), m.num_samples(), mxREAL);
         m.partial_dependence(data.table, integer_of(in[4], "the feature") - 1, values, threads, mxGetPr(out[0]));
       }
-    });
-  } else if (command == "average") {  // (numbers of the models, data, threads): the average of their predictions (R's predict() of a bartMachineArr)
-    arguments(3);
-    std::vector<bart::BartModel> given;  // copies, which share the trees
-    for (const double id : numbers_of(in[1])) {
-      const auto found = models().find(id);
-      if (found == models().end()) {
-        throw Failure("bartmachine:closed", "the model was closed, or it is of another session");
-      }
-      given.push_back(found->second);
-    }
-    std::vector<const bart::BartModel*> pointers;
-    for (const bart::BartModel& m : given) {
-      pointers.push_back(&m);
-    }
-    const Data data(in[2]);
-    const int threads = integer_of(in[3], "num_threads");
-    watched(nullptr, [&](const bart::ShareDone&) {
-      out[0] = mxCreateDoubleMatrix(data.table.num_rows, 1, mxREAL);
-      bart::BartModel::average_prediction(pointers, data.table, threads, mxGetPr(out[0]));
     });
   } else if (command == "fit_messages") {  // (data, y, options, target level, whether y is of an integer type): what R prints before it fits
     arguments(5);

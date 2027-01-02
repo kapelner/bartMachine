@@ -90,7 +90,6 @@ class TestQuantile < Minitest::Test
     refused.call(/must be numeric/, Y.map { |v| v > 1 ? "a" : "b" })
     refused.call(/check loss/, how: :bart_machine_cv, k_folds: 2)
     refused.call(/quantile models/, how: :cov_importance_test, num_permutations: 2)
-    refused.call(/quantile models/, how: :bart_machine_arr)
     plain = BartMachine.bart_machine_extended(X, Y, linear_covariates: ["x2"], **OPTIONS)
     assert_nil plain.quantile
     assert_match(/for quantile models/, assert_raises(ArgumentError) { plain.bart_predict_for_test_data(X, Y) }.message)

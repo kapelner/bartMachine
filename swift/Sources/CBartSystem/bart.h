@@ -145,11 +145,6 @@ typedef struct bart_model bart_model;
 BART_API bart_status bart_fit(const bart_table* data, const double* y, const bart_options* options, int32_t num_threads,
                               bart_progress progress, void* user, bart_model** out);
 BART_API void bart_free(bart_model* model);
-/* num_models more models of the same data with the same options, with other trees, into out[0], ..., out[num_models - 1] (each freed with
- * bart_free()). With the model of bart_fit() for these data and options first, they are R's bartMachineArr(model, R = num_models + 1), bit for
- * bit: their seeds follow from options->seed. Average their predictions with bart_average_prediction(). */
-BART_API bart_status bart_replicates(const bart_table* data, const double* y, const bart_options* options, int32_t num_models,
-                                     int32_t num_threads, bart_progress progress, void* user, bart_model** out);
 
 /* A model in a model file (R/inst/model_file_format.md), which every later version of the engine reads, as does R's
  * bart_machine_load(). The training data are not kept. bart_save() writes the version that holds all of the model: 3 for a classification with
@@ -197,10 +192,6 @@ BART_API bart_status bart_predict(const bart_model* model, const bart_table* dat
  * there infinite draws make the median infinite only if they are half of them, and the mode leaves them out otherwise. out: num_rows numbers */
 enum { BART_SUMMARIZE_VIA_MEAN = 0, BART_SUMMARIZE_VIA_MEDIAN = 1, BART_SUMMARIZE_VIA_MODE = 2 };
 BART_API bart_status bart_predict_via(const bart_model* model, const bart_table* data, int32_t summarize_posterior_via, int32_t num_threads, double* out);
-/* The average over num_models models of their predictions at the rows of data (num_rows numbers), as R's predict() of a bartMachineArr, bit for
- * bit. The models must be fitted to the same columns (fits of one data set with different seeds, as a bartMachineArr holds). */
-BART_API bart_status bart_average_prediction(const bart_model* const* models, int32_t num_models, const bart_table* data, int32_t num_threads,
-                                             double* out);
 /* out: num_rows x num_samples */
 BART_API bart_status bart_posterior(const bart_model* model, const bart_table* data, int32_t num_threads, double* out);
 /* out: num_rows x 2, the ends of central intervals for f(x) */

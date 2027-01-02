@@ -205,30 +205,6 @@ impl Options {
         self.run().bart_machine(data, response)
     }
 
-    /// `num_models` more models of the data with these options, with other trees: with the model of [`Options::bart_machine`] first, they are R's
-    /// `bartMachineArr(model, R = num_models + 1)`, bit for bit, as their seeds follow from the seed of the options. See [`Options::bart_machine_arr`].
-    pub fn replicates<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<Vec<Model>> {
-        self.run().replicates(data, response, num_models)
-    }
-
-    /// R's `bartMachineArr(model, R = num_models)`: the model of [`Options::bart_machine`] and `num_models - 1` [replicates](Options::replicates), whose
-    /// predictions [`predict_bart_machine_arr`](crate::predict_bart_machine_arr) averages as R's `predict()` does. R's default is 10 models.
-    ///
-    /// ```
-    /// use bartmachine::{predict_bart_machine_arr, Options, Table};
-    /// let x: Vec<f64> = (0..50).map(|i| f64::from(i) / 50.0).collect();
-    /// let table = Table::new().numbers("x", &x)?;
-    /// let options = Options::new().num_trees(10).num_samples(100).num_chains(1).num_threads(1).seed(1);
-    /// let arr = options.bart_machine_arr(&table, &x, 3)?;
-    /// assert!(arr[0].to_bytes()? == options.bart_machine(&table, &x)?.to_bytes()?);
-    /// let y_hat = predict_bart_machine_arr(&arr.iter().collect::<Vec<_>>(), &table)?;
-    /// # assert_eq!(y_hat.len(), 50);
-    /// # Ok::<(), bartmachine::Error>(())
-    /// ```
-    pub fn bart_machine_arr<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<Vec<Model>> {
-        self.run().bart_machine_arr(data, response, num_models)
-    }
-
     /// R's `cov_importance_test()`: tests whether the `covariates`, columns of the data, help to explain the response: their rows are permuted together, and the model fitted again, `num_permutations`
     /// times. With no covariates, the test is of all of them, by permuting the response.
     ///
@@ -308,40 +284,6 @@ impl Run<'_> {
             say(&text_of(|buffer, size| unsafe { ffi::bart_tree_illustrations_message(model.raw(), buffer, size) })?);
         }
         with_progress(&mut self.progress, |progress, user| unsafe { ffi::bart_print_tree_illustrations(model.raw(), std::ptr::null(), progress, user) })
-    }
-
-    pub fn replicates<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<Vec<Model>> {
-        let response = checked(data, response)?;
-        if num_models == 0 {
-            return invalid("there must be at least one replicate");
-        }
-        let table = RawTable::new(data)?;
-        let o = RawOptions::new(self.options, data, response.classes.is_some())?;
-        let count = int("num_models", num_models)?;
-        let mut out = vec![std::ptr::null_mut(); num_models];
-        // the engine gives all the models or none
-        with_progress(&mut self.progress, |progress, user| unsafe {
-            ffi::bart_replicates(table.as_ptr(), response.y.as_ptr(), &o.options, count, o.num_threads, progress, user, out.as_mut_ptr())
-        })?;
-        let mut models = out
-            .into_iter()
-            .map(|pointer| Model::from_raw(pointer, response.classes.clone(), self.options.num_threads))
-            .collect::<Result<Vec<Model>>>()?;
-        models.iter_mut().for_each(|m| m.set_verbose(self.options.verbose));
-        Ok(models)
-    }
-
-    pub fn bart_machine_arr<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<Vec<Model>> {
-        let response = checked(data, response)?;
-        if num_models == 0 {
-            return invalid("there must be at least one model");
-        }
-        self.options.refuse_illustrations("arrays of models")?;
-        let mut models = vec![self.bart_machine(data, response.clone())?];
-        if num_models > 1 {
-            models.extend(self.replicates(data, response, num_models - 1)?);
-        }
-        Ok(models)
     }
 
     pub fn var_selection_by_permute<'y>(

@@ -37,7 +37,8 @@ foreach how in "clear all" "discard" "program drop _all" {
         * clear all and discard forget e(), not the model
         quietly bart_machine y x i.g s long_s, use_missing_data `small' name(other)
     }
-    predict again, average(kept)
+    mata: st_global("e(model_name)", "kept")
+    predict again
     assert again == yhat
 }
 

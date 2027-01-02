@@ -66,22 +66,17 @@ TEST_CASE("random folds have equal sizes and depend on the seed only") {
   }
 }
 
-TEST_CASE("replicates") {
+TEST_CASE("inclusion and interactions of replicates") {
   for (const bool classes : {false, true}) {
     const bart::TrainingData d = data(80, 3, classes);
     const bart::ModelSpec s = spec(d, classes, 2);
     const std::vector<double> one = bart::replicate_inclusion(s, d, 3, false, 1, SILENT), four = bart::replicate_inclusion(s, d, 3, false, 4, SILENT);
     CHECK(one == four);
     CHECK(bart::replicate_interactions(s, d, 3, 1, SILENT) == bart::replicate_interactions(s, d, 3, 4, SILENT));
-    const std::vector<bart::ModelResult> models = bart::replicates(s, d, 3, 4, SILENT);
-    CHECK(models[0].forest.value != models[1].forest.value);
     for (int m = 0; m < 3; m++) {
       CHECK(one[m] + one[3 + m] + one[6 + m] == Catch::Approx(1));
-      std::vector<int> counts(100 * 3);
-      bart::count_splits(models[m].view(s, 3), false, counts.data());
-      const double all = std::accumulate(counts.begin(), counts.end(), 0.0), first = std::accumulate(counts.begin(), counts.begin() + 100, 0.0);
-      CHECK(one[m] == Catch::Approx(first / all));  // the same models
     }
+    CHECK(one[0] != one[1]);  // models with other trees
   }
 }
 

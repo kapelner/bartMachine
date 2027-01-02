@@ -52,24 +52,3 @@ errors_test() ->
     ?assert(LogLoss > 0),
     ?assertMatch({error, {invalid, _}}, bartmachine:regression_errors(Y, [1.0])).
 
-%% R's average of the predictions of a bartMachineArr (checked against the engine's formula: the predictions added in the order of the models,
-%% from 0, divided once by their number; R/src/bart_summaries.cpp)
-average_prediction_test_() ->
-    {timeout, 300, fun() ->
-        Is = lists:seq(0, 59),
-        X = [{x, [I / 60 || I <- Is]}, {z, [((I * 7) rem 11) / 11 || I <- Is]}],
-        Y = [3 * I / 60 + ((I * 7) rem 11) / 11 || I <- Is],
-        Small = #{num_trees => 10, num_burn_in => 20, num_samples => 50, num_chains => 1, num_threads => 1},
-        {ok, A} = bartmachine:bart_machine(X, Y, Small#{seed => 1}),
-        {ok, B} = bartmachine:bart_machine(X, Y, Small#{seed => 2}),
-        {ok, PA} = bartmachine:predict(A, X),
-        {ok, PB} = bartmachine:predict(B, X),
-        ?assert(bartmachine:predict_bart_machine_arr([A, A], X) =:= {ok, PA}),
-        ?assert(bartmachine:predict_bart_machine_arr([A, B], X) =:= {ok, [(0.0 + P + Q) / 2 || {P, Q} <- lists:zip(PA, PB)]}),
-        %% mismatched models: other columns, or a classification beside a regression; and no models
-        {ok, Other} = bartmachine:bart_machine([hd(X)], Y, Small#{seed => 1}),
-        ?assertMatch({error, {invalid, _}}, bartmachine:predict_bart_machine_arr([A, Other], X)),
-        {ok, Classifier} = bartmachine:bart_machine(X, [case V > 2 of true -> high; false -> low end || V <- Y], Small#{seed => 1}),
-        ?assertMatch({error, {invalid, _}}, bartmachine:predict_bart_machine_arr([A, Classifier], X)),
-        ?assertMatch({error, {invalid, _}}, bartmachine:predict_bart_machine_arr([], X))
-    end}.

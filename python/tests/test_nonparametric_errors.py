@@ -110,7 +110,7 @@ def test_what_is_refused():
     refused("wrong type", error=TypeError, error_prior=3)
     refused("only used with", nonparametric_errors=False, error_prior={"nu": 5})
     for fit in (bartmachine.k_fold_cv, bartmachine.cov_importance_test, bartmachine.investigate_var_importance,
-                bartmachine.interaction_investigator, bartmachine.bart_machine_arr):
+                bartmachine.interaction_investigator):
         refused("nonparametric_errors", fit=fit)
     with pytest.raises(ValueError, match="nonparametric_errors"):  # num_trees of OPTIONS is what the cross-validation chooses
         bartmachine.bart_machine_cv(X, Y, nonparametric_errors=True, num_trees_cvs=[10], num_burn_in=50, num_samples=100, seed=7)

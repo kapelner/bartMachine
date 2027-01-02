@@ -388,7 +388,7 @@ System.out.println(linear.pValue());                                            
 assert linear.pValue() > 0 && linear.pValue() <= 1;
 ```
 
-## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+## 20. Posterior draws and the training rows behind a prediction
 
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
@@ -397,12 +397,9 @@ Matrix draws = model.bartMachineGetPosterior(test);                             
 double[] difference = IntStream.range(0, draws.columns()).mapToDouble(d -> draws.get(0, d) - draws.get(1, d)).sorted().toArray();
 System.out.println(difference[(int) (0.025 * difference.length)] + " " + difference[(int) (0.975 * difference.length)]      // a credible interval of f(row 0) - f(row 1)
         + " " + Arrays.stream(difference).filter(v -> v > 0).count() / (double) difference.length);                        // the probability that it is positive
-List<BartModel> several = Bart.bartMachineArr(train, yTrain, options, 3, run);   // 3 models of the same data: predictions that depend less on the seed
-double[] averaged = Bart.predictBartMachineArr(several, test, 2);               // for intervals use numChains(4) instead: more draws of one model
-several.forEach(BartModel::close);
 Matrix weights = model.getProjectionWeights(train, rows.apply(150, 153), 2);    // new rows x training rows: how much each training row counts in a prediction
 System.out.println(IntStream.range(0, 150).boxed().sorted(Comparator.comparingDouble(i -> -weights.get(0, i))).limit(5).toList());   // those of the first row
-assert draws.rows() == test.rows() && averaged.length == test.rows() && weights.rows() == 3 && weights.columns() == 150;
+assert draws.rows() == test.rows() && weights.rows() == 3 && weights.columns() == 150;
 ```
 
 ## 21. Predicting on a GPU

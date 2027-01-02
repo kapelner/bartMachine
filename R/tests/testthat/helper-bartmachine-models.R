@@ -25,7 +25,6 @@ if (!exists("BART_TESTS")) {
     small_model_burn_in = 5,
     small_model_iter = 10,
     dummify_b_values = c(1, 2),
-    arr_r = 2,
     posterior_subset_n = 5,
     credible_interval_cols = 2,
     prediction_samples_per_point = 20,

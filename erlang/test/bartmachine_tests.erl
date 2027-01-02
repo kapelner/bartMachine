@@ -129,24 +129,6 @@ reference_summary_test_() ->
         ?assertMatch({error, {invalid, _}}, bartmachine:summary(Model, #{prob_rule_class => high}))
     end)} || Name <- ["regression", "classification"]].
 
-%% R's bartMachineArr(fit, R = 3), averaged as R's predict() of it does
-reference_array_test_() ->
-    [{Name, ?T(begin
-        {X, Y} = reference_data(Name),
-        {_, Expected} = read(Name, "array_predictions.csv"),
-        {ok, Bytes} = file:read_file(filename:join([?REFERENCE, Name, "model.bart"])),
-        [begin
-             Options = reference_options(Name, Threads),
-             {ok, [First | _] = Arr} = bartmachine:bart_machine_arr(X, Y, 3, Options),
-             ?assertEqual(3, length(Arr)),
-             ?assert(bartmachine:to_binary(First) =:= {ok, Bytes}),
-             ?assert(bartmachine:predict_bart_machine_arr(Arr, X) =:= {ok, numbers(maps:get(<<"mean">>, Expected))}),
-             {ok, Replicates} = bartmachine:replicates(X, Y, 2, Options),
-             ?assert([bartmachine:to_binary(M) || M <- Replicates] =:= [bartmachine:to_binary(M) || M <- tl(Arr)])
-         end || Threads <- [1, 4]],
-        ?assertMatch({error, {invalid, _}}, bartmachine:replicates(X, Y, 0, reference_options(Name, 1)))
-    end)} || Name <- ["regression", "classification"]].
-
 %% ---- every function at least once, and what must be an error
 
 part(I, By) -> X = I * By, X - trunc(X).

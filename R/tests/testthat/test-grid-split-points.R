@@ -152,7 +152,6 @@ test_that("the grid works with missing data, with mem_cache_for_speed off and wi
 test_that("num_cuts survives refits, saving and export", {
   m <- grid_fit(num_cuts = 30L)
   expect_identical(bartMachine:::refit_settings(m)$num_cuts, 30L)
-  expect_identical(bartMachineArr(m, R = 2)[[2]]$num_cuts, 30L)
   tmp <- tempfile(fileext = ".rds")
   on.exit(unlink(tmp), add = TRUE)
   saveRDS(m, tmp)

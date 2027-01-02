@@ -582,17 +582,6 @@ display "0.025 quantile: " %4.2f dispersion[25] + 0.975 * (dispersion[26] - disp
 display "median:         " %4.2f (dispersion[500] + dispersion[501]) / 2
 display "0.975 quantile: " %4.2f dispersion[975] + 0.025 * (dispersion[976] - dispersion[975])
 
-* ==> 3376 Averaging several models: R's bartMachineArr(bart_machine, R = 10), the fit and 9 more models of the same data and options (bit for
-* bit as R's), and the average of their predictions at the 1,000 test observations, as R's predict_bartMachineArr
-import delimited using "`data'/friedman_interactions_train.csv", clear
-bart_machine y x1-x10, seed(1) num_chains(4) threads(`threads') name(arr) nolog
-bart_machine_arr 10, nolog
-local arr `r(arr)'
-import delimited using "`data'/friedman_interactions_test.csv", clear
-predict yhat_arr, average(`arr')
-bart_predict_for_test_data y yhat_arr
-display "RMSE of the average of the 10 models: " %9.6f r(rmse)
-
 * ==> 3414 Saving a model in the file that every language reads, and using it again: R's bartMachine(X, y, seed = 1) on the Friedman data,
 * bart_machine_save() and bart_machine_load() (the file is R's, byte for byte)
 import delimited using "`data'/friedman_interactions_train.csv", clear

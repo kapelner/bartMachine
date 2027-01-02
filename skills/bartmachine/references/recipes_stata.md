@@ -342,7 +342,7 @@ display "p-value " r(p)                                                     // s
 assert r(p) > 0 & r(p) <= 1
 ```
 
-## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+## 20. Posterior draws and the training rows behind a prediction
 
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
@@ -357,9 +357,6 @@ display "probability that f(151) > f(152): " `above' / e(num_samples)
 drop fdraw*
 get_projection_weights in 151/153                                           // r(weights), new observations x training observations: how much each counts in a prediction
 assert rowsof(r(weights)) == 3 & colsof(r(weights)) == 150
-bart_machine_arr 3, nolog                                                   // the model in memory and 2 more of the same data: predictions that depend less on the seed
-predict double averaged if !train, average(`r(arr)')                        // for intervals use num_chains(4) instead: more draws of one model
-assert !missing(averaged) if !train
 ```
 
 ## 21. Predicting on a GPU

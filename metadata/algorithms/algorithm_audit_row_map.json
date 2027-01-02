@@ -54,7 +54,6 @@
   "R/src/bart_preprocess.h": "declarations",
   "R/R/bartMachine.R": "interface and documentation of the main functions",
   "R/R/bartMachine-package.R": "package documentation",
-  "R/R/bart_arrays.R": "interface to replicate models",
   "R/R/bart_node_related_methods.R": "interface to nodes and weights",
   "R/R/bart_package_export.R": "writes and reads models",
   "R/R/bart_package_inits.R": "settings, checks and accessors",

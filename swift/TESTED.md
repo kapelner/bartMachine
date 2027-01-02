@@ -26,7 +26,7 @@ order of R's factor. The guide's blocks ran, and its outputs are what they print
 
 **The trees drawn to files (2026-12-23).** `RunOptions.printTreeIllustrations`, `scripts/dev/run test-lang swift` (all tests passed): `PlotsTests` checks the names of the files in the working directory and that the header of each has the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
 the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes, models built
-on the fits, arrays of models). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
+on the fits). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
 
 **Models of the logarithm of the response (2026-12-23).** `scripts/dev/run test-lang swift` on branch `log-response`: **70 tests, 0 failures**. New in `ExtendedTests`: the files (kind 36),
 numbers and texts of `of_log` and `of_log_mixed` of `bindings/reference/extended` with `==`, `of_log_cv.txt` (`kFoldCv` and `bartMachineExtendedCV`), and what is refused.
@@ -172,7 +172,7 @@ compute slot gave one):
   ten cores; here R's defaults: up to 200 trees, 4 replicates; a figure only), and the inclusion proportions counted by trees (R's first model is
   the model itself, whose counts by trees the C interface does not give; the other four models are R's).
 - **Left out, as the package lacks them:** `linearity_test` (no linear model), the diagnostics of `bart_machine_convergence_diagnostics` beyond
-  those of sigma^2, `var_selection_by_permute_cv`, `bartMachineArr`, the posterior split probabilities of the sparse prior, R's estimate of
+  those of sigma^2, `var_selection_by_permute_cv`, the posterior split probabilities of the sparse prior, R's estimate of
   sigma^2 by least squares and its t-test of zero-mean residuals.
 - **No stored outputs:** every block runs at every build; none takes more than about two minutes on one thread (the four permutation tests of
   the automobile model about one minute each).

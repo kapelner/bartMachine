@@ -3,7 +3,6 @@ package bartmachine
 // The engine's reduction, which gives R's sums and means bit for bit, and the averages of the package that use it
 
 import (
-	"errors"
 	"math"
 	"slices"
 	"testing"
@@ -79,55 +78,5 @@ func TestErrorsAreTheEngines(t *testing.T) {
 	}
 	if _, err := ErrorsOfRegression(y, prob[:2]); err == nil {
 		t.Error("different lengths")
-	}
-}
-
-func TestAveragePrediction(t *testing.T) {
-	x, z, y := make([]float64, 60), make([]float64, 60), make([]float64, 60)
-	labels := make([]string, 60)
-	for i := range x {
-		x[i], z[i] = float64(i)/60, float64((i*7)%11)/11
-		y[i] = 3*x[i] + z[i]
-		labels[i] = map[bool]string{true: "high", false: "low"}[y[i] > 2]
-	}
-	table := NewTable().Numbers("x", x).Numbers("z", z)
-	opts := func(seed int32) *Options {
-		o := DefaultOptions()
-		o.NumTrees, o.NumBurnIn, o.NumSamples, o.NumChains, o.Seed, o.NumThreads = 10, 20, 50, 1, Seed(seed), 1
-		return o
-	}
-	a := must(BartMachine(background, table, Values(y), opts(1)))(t)
-	b := must(BartMachine(background, table, Values(y), opts(2)))(t)
-	pa, pb := must(a.Predict(background, table))(t), must(b.Predict(background, table))(t)
-	if !slices.Equal(must(PredictBartMachineArr(background, []*Model{a, a}, table))(t), pa) {
-		t.Error("the average of [m, m] is not predict(m)")
-	}
-	// the engine's average (bart_summaries.cpp): the predictions added in the order of the models, from 0, divided once by their number
-	want := make([]float64, len(pa))
-	for i := range pa {
-		zero := 0.0
-		want[i] = (zero + pa[i] + pb[i]) / 2
-	}
-	if !slices.Equal(must(PredictBartMachineArr(background, []*Model{a, b}, table))(t), want) {
-		t.Error("the average of two models is not the engine's")
-	}
-	isInvalid := func(what string, err error) {
-		t.Helper()
-		var e *Error
-		if !errors.As(err, &e) || !e.Invalid {
-			t.Errorf("%s: %v", what, err)
-		}
-	}
-	other := must(BartMachine(background, NewTable().Numbers("x", x), Values(y), opts(1)))(t)
-	_, err := PredictBartMachineArr(background, []*Model{a, other}, table)
-	isInvalid("other columns", err)
-	classifier := must(BartMachine(background, table, Classes(labels), opts(1)))(t)
-	_, err = PredictBartMachineArr(background, []*Model{a, classifier}, table)
-	isInvalid("a classification beside a regression", err)
-	_, err = PredictBartMachineArr(background, nil, table)
-	isInvalid("no models", err)
-	b.Close()
-	if _, err := PredictBartMachineArr(background, []*Model{a, b}, table); !errors.Is(err, ErrClosed) {
-		t.Errorf("a closed model: %v", err)
 	}
 }

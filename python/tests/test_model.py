@@ -399,27 +399,3 @@ def test_cross_validated_errors_are_the_engines(data):
     errors = bartmachine.regression_errors(y, cv.predictions[:, 0])
     assert list(errors.values()) == _core.regression_errors(y.tolist(), cv.predictions[:, 0].tolist())
     assert np.isclose(errors["rmse"], np.sqrt(np.mean((cv.predictions[:, 0] - y) ** 2)), rtol=1e-12)
-
-
-def test_average_prediction_is_the_engines(data):
-    """predict_bart_machine_arr: R's predict() of a bartMachineArr, by the engine"""
-    from bartmachine import _core
-
-    X, y = data
-    first = bartmachine.bart_machine(X, y, **SMALL)
-    second = bartmachine.bart_machine(X, y, **{**SMALL, "seed": SMALL.get("seed", 1) + 1})
-    assert np.array_equal(bartmachine.predict_bart_machine_arr([first, first], X), first.predict(X))
-    assert np.array_equal(bartmachine.predict_bart_machine_arr([first], X), first.predict(X))
-    table, rows = first._table(X)
-    both = bartmachine.predict_bart_machine_arr([first, second], X, num_threads=THREADS)
-    assert np.array_equal(both, _core.average_prediction([first._core, second._core], table, rows, 1))
-    assert not np.array_equal(both, first.predict(X)) and np.allclose(both, (first.predict(X) + second.predict(X)) / 2, rtol=1e-12)
-    # models of other columns, or a regression with a classification, are refused
-    other = bartmachine.bart_machine(X[:, :2], y, **SMALL)
-    with pytest.raises(ValueError):
-        bartmachine.predict_bart_machine_arr([first, other], X)
-    classifier = bartmachine.bart_machine(X, y > np.median(y), **SMALL)
-    with pytest.raises(ValueError):
-        bartmachine.predict_bart_machine_arr([first, classifier], X)
-    with pytest.raises(ValueError):
-        bartmachine.predict_bart_machine_arr([], X)

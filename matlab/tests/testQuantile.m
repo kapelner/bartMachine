@@ -147,7 +147,6 @@ expectError(@() fit('ResponseTransform', 'log'), 'of the predictions', 'bartmach
 expectError(@() fit('NumWarmStart', 2), 'num_warm_start', 'bartmachine:invalid');
 expectError(@() bartmachine.bartMachine(d.X, d.y > 1, 'Quantile', 0.5, o{:}), 'must be numeric', 'bartmachine:invalid');
 expectError(@() bartmachine.bartMachineCV(d.X, d.y, 'KFolds', 2, 'Quantile', 0.5, o{:}), 'check loss', 'bartmachine:invalid');
-expectError(@() bartmachine.bartMachineArr(d.X, d.y, 2, 'Quantile', 0.5, o{:}), 'quantile models', 'bartmachine:value');
 expectError(@() bartmachine.covImportanceTest(d.X, d.y, 'NumPermutations', 2, 'Quantile', 0.5, o{:}), 'quantile models', 'bartmachine:invalid');
 plain = bartmachine.bartMachineExtended(d.X, d.y, 'LinearCovariates', 'x2', o{:});
 assert(isempty(plain.Quantile));

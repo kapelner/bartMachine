@@ -43,7 +43,6 @@ FUNCTIONS <- list(
   bart_predict_for_test_data = function(m, X, y, rows) bart_predict_for_test_data(m, X[rows, , drop = FALSE], y[rows], verbose = FALSE),
   predict_class = function(m, X, y, rows) predict(m, X[rows, , drop = FALSE], type = "class", verbose = FALSE),
   summary_held_out = function(m, X, y, rows) summary(m, new_data = X[rows, , drop = FALSE], new_y = y[rows]),
-  bartMachineArr = function(m, X, y, rows) predict_bartMachineArr(bartMachineArr(m, R = 2), X[rows, , drop = FALSE]),
   bart_machine_aft_survival = function(m, X, y, rows) bart_machine_aft_survival(m, X[rows, , drop = FALSE], times = c(0.5, 1, 2)),
   bart_machine_hazard_ratio = function(m, X, y, rows) bart_machine_hazard_ratio(m, X[rows, , drop = FALSE], X[rev(rows), , drop = FALSE]),
   check_survival_predictions = function(m, X, y, rows) print(check_survival_predictions(m, k_folds = 2, seed = 1)),

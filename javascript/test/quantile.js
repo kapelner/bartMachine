@@ -78,7 +78,6 @@ export function quantileSuite(name, bart, { threaded }) {
       await no(/num_warm_start/, { numWarmStart: 2 });
       await no(/must be numeric/, {}, bart.bartMachine, Y.map((v) => (v > 1 ? "a" : "b")));
       await no(/check loss/, { kFolds: 2, numTrees: null }, bart.bartMachineCV); // the grid has the numbers of trees
-      await no(/quantile models/, {}, (x, y, o) => bart.bartMachineArr(x, y, 2, o));
       await no(/quantile models/, { numPermutations: 2 }, bart.covImportanceTest);
       const plain = await bart.bartMachineExtended(X, Y, { ...OPTIONS, linearCovariates: "x2" });
       assert.equal(plain.quantile, null);

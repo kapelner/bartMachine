@@ -70,7 +70,7 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
 - `responseTransform: "log"` of `bartMachine`, `bartMachineExtended`, `bartMachineCV` and `kFoldCv`, as in R: a model of log(y) for a response above 0 that predicts on the scale
   of y. It is an `ExtendedModel` (`logResponse`).
 - `bartMachineCV` with `verbose` also prints R's lines about the model that it builds, after the chosen setting.
-- R's messages and warnings: `verbose: true` (off by default) of `bartMachine`, `bartMachineMulticlass`, `bartMachineArr` and `bartMachineCV` prints R's lines before a model is built; of
+- R's messages and warnings: `verbose: true` (off by default) of `bartMachine`, `bartMachineMulticlass` and `bartMachineCV` prints R's lines before a model is built; of
   the predictions of every kind of model it warns (`console.warn`) of columns and levels that the training data did not have; of `varSelectionByPermute` and
   `varSelectionByPermuteCv` of too few permutations. `bartMachineCausal` and the other models built on the fits take it and print nothing, as R.
 - `bartMachineCV` (R's `bartMachineCV()`): the model with the setting that cross-validates best, with `cvStats`, the folds and, for `search: "random"`,
@@ -103,9 +103,6 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
   `keepLeafYAvg` for the posterior means of the leaves (it changes neither a draw nor the model's bytes).
 - `covImportanceTest`'s `stopAlpha` (R's `stop_alpha`): the sequential early stop; `linearityTest(x, y, options)` (R's `linearity_test()`),
   `olsResiduals(x, y)` and `dummifyData(x, options)` (R's `dummify_data()`), all R's numbers bit for bit.
-- `bartMachineArr(x, y, numModels = 10, options)`: R's `bartMachineArr(bartMachine(x, y, ...), R = numModels)`, the fit and the engine's replicates,
-  bit for bit; with `predictBartMachineArr` R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
-- `predictBartMachineArr(models, x)`: the average of the predictions of several models, by the engine (R's `predict()` of a `bartMachineArr`).
 - `regressionErrors` and `classificationErrors`: the errors of predictions as R computes them (L1, L2, RMSE, pseudo R^2; the counts,
   misclassification, Brier score and log loss, with `probRuleClass`), by the engine, so they have R's bits. The vignette and README use them.
 - The averages that R also shows are the engine's (`bart_reduce`), so they have R's bits: the mean shares of `investigateVarImportance` (an internal

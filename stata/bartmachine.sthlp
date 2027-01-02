@@ -85,7 +85,6 @@ commands say so if it is not of their version.
 {synopt:{helpb extract_raw_node_data##get_projection_weights:get_projection_weights}}projection weights of the training observations{p_end}
 {synopt:{helpb k_fold_cv}}cross-validation over a grid of hyperparameters{p_end}
 {synopt:{helpb bart_machine_cv}}a new model whose hyperparameters cross-validation chooses, over a grid or by a search{p_end}
-{synopt:{helpb bart_machine_arr}}more models of the same data and options, whose predictions {cmd:predict} averages{p_end}
 {synopt:{helpb dummify_data}}the model matrix of predictors (needs no model){p_end}
 {synopt:{helpb rmse_by_num_trees}}out-of-sample RMSE by number of trees{p_end}
 {synopt:{helpb bart_predict_for_test_data}}predictions of test data and their errors, or the errors of given predictions (L1, L2, RMSE, pseudo R-squared; misclassification, Brier score, log loss){p_end}

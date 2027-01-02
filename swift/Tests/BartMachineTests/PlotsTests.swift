@@ -238,7 +238,6 @@ final class PlotsTests: XCTestCase {
         try clear()
         XCTAssertThrowsError(try Bart.bartMachineClasses(data, Response.classes(thirds), options: few, run: drawing))
         XCTAssertThrowsError(try Bart.bartMachineHurdle(data, y: y.map { abs($0) }, options: few, run: drawing))
-        XCTAssertThrowsError(try Bart.bartMachineArr(data, response, options: few, numModels: 2, run: drawing))
         XCTAssertEqual(try names(), [])
     }
 }

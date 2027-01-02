@@ -348,7 +348,7 @@ linear <- linearity_test(X = X[train, ], y = y[train], num_permutations = 20, pl
 linear$pval                                               # small: y depends on X in a way that a linear model misses. Large: a linear model may do
 ```
 
-## 21. Posterior draws, averages of several models, and the training rows behind a prediction
+## 21. Posterior draws and the training rows behind a prediction
 
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
@@ -357,11 +357,9 @@ draws <- bart_machine_get_posterior(fit, X[test, ])$y_hat_posterior_samples     
 difference <- draws[1, ] - draws[2, ]
 quantile(difference, c(0.025, 0.975))                     # a credible interval of f(row 1) - f(row 2)
 mean(difference > 0)                                      # the posterior probability that f(row 1) is the larger
-several <- bartMachineArr(fit, R = 3)                     # fit and 2 more models of the same data: predictions that depend less on the seed
-averaged <- predict_bartMachineArr(several, X[test, ])    # for intervals use num_chains = 4 instead: more draws of one model
 weights <- get_projection_weights(fit, X[test[1:3], ])    # new rows x training rows: how much each training row counts in a prediction
 order(weights[1, ], decreasing = TRUE)[1:5]               # the training rows that the prediction of the first row leans on most
-stopifnot(dim(draws)[1] == length(test), length(averaged) == length(test), dim(weights) == c(3, length(train)))
+stopifnot(dim(draws)[1] == length(test), dim(weights) == c(3, length(train)))
 ```
 
 ## 22. Predicting on a GPU

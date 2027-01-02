@@ -221,10 +221,9 @@ test_that("every function that predicts forgets large data, unless predict() was
   m <- cache_fit()
   three <- large_fit(response = function(y) cut(y, 3, labels = c("a", "b", "c")))
   sd_model <- large_fit(heteroskedastic = TRUE)
-  arr <- bartMachineArr(m, R = 2)
   calls <- list(
     credible = function() calc_credible_intervals(m, X), prediction = function() calc_prediction_intervals(m, X), posterior = function() bart_machine_get_posterior(m, X),
-    multiclass = function() calc_credible_intervals(three, X), sd = function() bart_machine_get_sd_posterior(sd_model, X), array = function() predict_bartMachineArr(arr, X),
+    multiclass = function() calc_credible_intervals(three, X), sd = function() bart_machine_get_sd_posterior(sd_model, X),
     nodes = function() node_prediction_training_data_indices(m, X), weights = function() get_projection_weights(m, X)
   )
   results <- list()

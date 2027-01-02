@@ -68,7 +68,6 @@ The commands have the names of R's functions, without a prefix; the one that fit
 | `get_var_props_over_chain`, `investigate_var_importance` | inclusion proportions of the features: in the model, and over several models |
 | `interaction_investigator` | interaction counts, of the model or over several models |
 | `pd_plot` | partial dependence on a feature, with its plot (`noplot`: without) |
-| `bart_machine_arr #` | more models of the same data and options (R's `bartMachineArr()`): `r(arr)`, which `predict, average()` averages |
 | `var_selection_by_permute`, `var_selection_by_permute_cv` | variable selection by permutation; with the rule chosen by cross-validation (R's `var_selection_by_permute_cv()`) |
 | `cov_importance_test` | permutation test of predictors (`stop_alpha()`: R's early stop) |
 | `linearity_test` | whether the response is linear in the predictors (R's `linearity_test()`) |

@@ -183,59 +183,6 @@ public enum Bart {
     /// The version of the engine, which is not that of this package.
     public static var engineVersion: String { String(cString: bart_version()) }
 
-    /// A call of a function that builds models.
-    /// More models of the same data with the same settings, with other trees: with the model that ``Bart/bartMachine(_:_:options:run:)`` builds from
-    /// these data and settings first, they are R's `bartMachineArr(model, R = numModels + 1)`, to the last bit (their seeds follow from the
-    /// settings' seed). Average their predictions with ``predictBartMachineArr(_:_:threads:stop:)``.
-    /// - Parameters:
-    ///   - data: the predictors of the model
-    ///   - response: its response
-    ///   - options: its settings
-    ///   - numModels: how many more models: 9 by default, which with the model itself are R's default of 10
-    ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func replicates(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numModels: Int = 9,
-                                  run: RunOptions = RunOptions()) throws -> [BartModel] {
-        guard numModels >= 1, let count = Int32(exactly: numModels) else { throw BartError.invalidArgument("numModels must be at least 1") }
-        if let classes = response.allClasses {
-            throw BartError.invalidArgument("replicates are of regression and classification models, not of \(classes.count) classes")
-        }
-        var out = [OpaquePointer?](repeating: nil, count: numModels)
-        try build(data, response, options, run) { table, y, o, progress, user in
-            try check(bart_replicates(table, y, o, count, try run.threadCount(), progress, user, &out))
-        }
-        return try out.map { try BartModel($0!, classLabels: response.classLabels) }
-    }
-
-    /// R's `bartMachineArr`: the model of these data and settings and `numModels - 1` more with other trees, to the last bit R's
-    /// `bartMachineArr(bartMachine(...), R = numModels)`. Average their predictions with ``predictBartMachineArr(_:_:threads:stop:)``. With a model
-    /// already built, ``replicates(_:_:options:numModels:run:)`` gives the others.
-    public static func bartMachineArr(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numModels: Int = 10,
-                                  run: RunOptions = RunOptions()) throws -> [BartModel] {
-        try run.refuseTreeIllustrations("arrays of models")
-        return [try Bart.bartMachine(data, response, options: options, run: run)] + (try replicates(data, response, options: options, numModels: numModels - 1, run: run))
-    }
-
-    /// The average of the posterior means of several models at every row, as R's `predict()` of a `bartMachineArr` computes it (by the engine): for
-    /// example of models of the same data built with different seeds, which average over the modes of the posterior that each sampler visits.
-    /// - Parameters:
-    ///   - models: models with the same columns, all for regression or all for classification
-    ///   - data: new data
-    ///   - threads: the most threads the engine uses; `nil`: one per processor
-    ///   - stop: stops the call from elsewhere
-    public static func predictBartMachineArr(_ models: [BartModel], _ data: DataTable, threads: Int? = nil, stop: StopFlag? = nil) throws -> [Double] {
-        guard !models.isEmpty else { throw BartError.invalidArgument("there are no models to average") }
-        let n = try RunOptions(threads: threads).threadCount()
-        let handles: [OpaquePointer?] = models.map { $0.model }
-        var out = [Double](repeating: 0, count: max(1, data.rowCount))
-        try data.withTable { table in
-            try RunOptions(threads: 1, stop: stop).run { _, _ in
-                try check(bart_average_prediction(handles, Int32(models.count), table, n, &out))
-            }
-        }
-        withExtendedLifetime(models) {}
-        return Array(out.prefix(data.rowCount))
-    }
-
     /// The errors of predictions of a numeric response, computed by the engine as R's `summary()` (in sample) and `k_fold_cv()` (out of fold)
     /// compute them.
     /// - Parameters:

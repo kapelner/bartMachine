@@ -109,7 +109,6 @@ SPEC = {
     "3304": {"misses": ("re", r"(?:any_shape|normal)\s+([\d.]+)\s+([\d.]+)")},
     "3333": {"table": ("rows_drop_first", r"^\d+\s")},
     "3349": {"kappa": ("all", [-3, None])},
-    "3376": {"rmse": ("all", [-1, None])},
     "3414": {"y_hat": ("all", [0, None])},
     "3491": {"size": ("all", [0, 1]), "same": ("logical", None)},
     "3575": {"same": ("logical", None)},

@@ -273,7 +273,7 @@ export function studiesSuite(name, bart, { threaded }) {
         const fresh = { ...first(ref.x, 3), extra: [1, 2, 3], group: ["violet", "blue", "red"] };
         const calls = [
           (x, o) => model.predict(x, o), (x, o) => model.bartMachineGetPosterior(x, o), (x, o) => model.calcCredibleIntervals(x, o),
-          (x, o) => model.pdPlot(x, "x1", [0.2, 0.4], o), (x, o) => bart.predictBartMachineArr([model], x, o),
+          (x, o) => model.pdPlot(x, "x1", [0.2, 0.4], o),
         ];
         if (regression) calls.push((x, o) => model.calcPredictionIntervals(x, o));
         else {

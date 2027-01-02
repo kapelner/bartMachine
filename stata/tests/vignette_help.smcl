@@ -1410,17 +1410,6 @@ predictions are for 1, 1 and 4 hours:{p_end}
 a new count, and {cmd:prob_zero} is the probability of a zero. The last line has the 0.025, 0.5 and 0.975 quantiles of the draws of κ. {it:Calibration} above
 shows how to find out whether a Poisson model is enough. The same log-linear trees are a method for more than two classes too ({cmd:logit}, in {it:More than two classes}).{p_end}
 
-{pstd}
-{bf:Averaging several models.} The Gibbs sampler can spend a long time near one mode of the posterior, so models of the same data differ somewhat; averaging the predictions of
-several models averages over such modes. R's {cmd:bartMachineArr} builds 9 more models with the settings of a model, whose seeds it derives from the
-model's seed, and {cmd:predict_bartMachineArr} averages the predictions of the 10. {cmd:bart_machine_arr 10} builds R's 9 more, bit for bit (the names of the
-10 are in {cmd:r(arr)}), and {cmd:predict, average()} averages the predictions as R does, here at the 1,000 test observations of the interaction constraints:{p_end}
-
-{* block 3376}
-
-{pstd}
-The RMSE is lower than the 1.218 of the single model, at ten times the cost.{p_end}
-
 {title:Saving and reproducing}
 
 {pstd}

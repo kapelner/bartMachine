@@ -319,7 +319,7 @@ console.log(linear.pValue);                                // small: y depends o
 assert(linear.pValue > 0 && linear.pValue <= 1);
 ```
 
-## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+## 20. Posterior draws and the training rows behind a prediction
 
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
@@ -328,11 +328,9 @@ const draws = await model.bartMachineGetPosterior(xTest);   // rows x draws of f
 const difference = Float64Array.from(draws.row(0), (v, i) => v - draws.get(1, i)).sort();
 const at = (p) => difference[Math.round(p * (difference.length - 1))];
 console.log(at(0.025), at(0.975), difference.filter((v) => v > 0).length / difference.length);   // a credible interval of f(row 0) - f(row 1), and P(it is positive)
-const several = await bart.bartMachineArr(xTrain, yTrain, 3, { seed: 1, numTrees: 50 });         // 3 models of the same data: predictions that depend less on the seed
-const averaged = await bart.predictBartMachineArr(several, xTest);          // for intervals use numChains: 4 instead: more draws of one model
 const weights = await model.getProjectionWeights(xTrain, xTest.slice(0, 3));    // new rows x training rows: how much each training row counts in a prediction
 console.log(weights.row(0).map((w, i) => [w, i]).sort((a, b) => b[0] - a[0]).slice(0, 5));      // the training rows that the first prediction leans on most
-assert(draws.rows === xTest.length && averaged.length === xTest.length && weights.rows === 3 && weights.columns === xTrain.length);
+assert(draws.rows === xTest.length && weights.rows === 3 && weights.columns === xTrain.length);
 ```
 
 ## 21. Predicting on a GPU

@@ -161,10 +161,6 @@ SummarizePosteriorVia summarize_posterior_via_of(const std::string& name);  // "
 class BartModel {
  public:
   static BartModel fit(const Table& data, const double* y, const FitOptions& options, int num_threads, const ShareDone& progress = nullptr);
-  // num_models more models of the same data with the same options, with other trees: R's bartMachineArr(model, R = num_models + 1) holds the model
-  // fitted with these options and these, bit for bit (the engine's replicates, whose seeds follow from options.seed).
-  static std::vector<BartModel> replicates(const Table& data, const double* y, const FitOptions& options, int num_models, int num_threads,
-                                           const ShareDone& progress = nullptr);
 
   // A model as the bytes of a model file (R/inst/model_file_format.md), on any machine. The training data are not kept.
   // version 0, the default, writes the version that holds all of the model: 3 for a classification with labels, else 2 (compact trees). Versions 2
@@ -192,9 +188,6 @@ class BartModel {
   void predict(const Table& data, int num_threads, double* mean) const;                                // num_rows
   // The same with the median or the mode of the posterior draws instead of their mean (regression)
   void predict(const Table& data, int num_threads, double* y_hat, SummarizePosteriorVia via) const;
-  // The average over models of their predictions at the rows of data, as R's predict() of a bartMachineArr (the engine's average_prediction):
-  // the models were fitted to the same data, so they have the same columns. num_rows numbers into mean.
-  static void average_prediction(const std::vector<const BartModel*>& models, const Table& data, int num_threads, double* mean);
   void posterior(const Table& data, int num_threads, double* draws) const;                             // num_rows x num_samples
   void credible_intervals(const Table& data, double conf_level, int num_threads, double* ends) const;    // num_rows x 2
   // the same shape; num_draws_per_row: 0 for the exact quantiles, else so many simulated responses per row

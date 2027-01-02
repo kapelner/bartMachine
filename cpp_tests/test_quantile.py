@@ -211,7 +211,6 @@ refused(lib.bart_fit_ordinal(data, level, labels, 3, c.byref(o), None, 1, None, 
 refused(lib.bart_fit_multiclass(data, level, labels, 3, c.byref(o), None, 1, None, None, c.byref(model)), "y must be numeric")
 refused(lib.bart_fit(data, y, c.byref(o), 1, None, None, c.byref(model)), "bart_machine_extended")
 no = "does not support quantile models"
-refused(lib.bart_replicates(data, y, c.byref(o), 1, 1, None, None, c.byref(model)), no)
 refused(lib.bart_fit_cv(data, y, c.byref(o), None, 1, None, None, c.byref(model), None), "bartMachineCV", no, "check loss")
 refused(lib.bart_fit_extended_cv(data, y, c.byref(o), None, 1, None, None, c.byref(model), None), "bartMachineCV", no, "check loss")
 value, out = f64(), (f64 * (9 * n))()

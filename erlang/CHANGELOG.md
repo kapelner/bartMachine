@@ -86,10 +86,6 @@ Added since the first draft:
   engine's too (`sparse` is now on by default).
 - The option `sparse` is `undefined` by default, which means the default of the model: the sparse prior is on, but off for
   `bart_machine_causal/4`, whose small average effects it shrinks (engine 2.3.0).
-- `predict_bart_machine_arr/2,3`: the average of the predictions of several models, as R's `predict()` of a `bartMachineArr`, bit for bit (the engine's
-  `bart_average_prediction`, on a dirty CPU scheduler); the vignette's "averaging several models" uses it.
-- `replicates/4` and `bart_machine_arr/3,4`: R's `bartMachineArr`, bit for bit (the engine's `bart_replicates`, on a dirty CPU scheduler); the vignette's
-  "averaging several models" now gives R's models.
 - `summary/1,2` of a model and `print/1`: R's `summary()` / `print()`, line for line (the engine's `bart_summary`), with the options `classes`
   and `prob_rule_class`; `num_rows/1` (and `num_rows` in `info/1`). The vignette
   prints the summaries with them.
@@ -121,7 +117,7 @@ Added since the first draft:
 - `loss_function` `rmse` (the default) and `log_density` of regressions in `k_fold_cv/3` and `bart_machine_cv/3`: the latter is minus the mean log predictive density of the held-out
   responses (`log_density`, `pointwise_log_density`). Both cross-validate heteroskedastic models (`heteroskedastic`, `num_variance_trees`), and `heteroskedastic_cvs => [false, true]` of
   `bart_machine_cv/3` compares them with the others; its model is then one of `bart_machine_extended/3` if a heteroskedastic setting is chosen.
-- The option `verbose` (`false` by default) prints R's messages (`bart_machine/3`, `bart_machine_arr/3,4`, `bart_machine_multiclass/3`, `bart_machine_cv/3`) and gives R's warnings
+- The option `verbose` (`false` by default) prints R's messages (`bart_machine/3`, `bart_machine_multiclass/3`, `bart_machine_cv/3`) and gives R's warnings
   through `logger`: features of new data that the training data did not have (every function that predicts at new data) and too few permutations
   (`var_selection_by_permute/3`, `var_selection_by_permute_cv/3`). `predict_class/3` takes options.
 - `get_var_counts_over_chain/2` and `get_var_props_over_chain/2` with `type => trees`; `split_probabilities/1` and `split_concentrations/1` of the sparse prior;

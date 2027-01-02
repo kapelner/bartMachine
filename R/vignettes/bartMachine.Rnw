@@ -1312,6 +1312,9 @@ fewer draws each are preferable to one long chain:
 needs to reach the region of high posterior probability grows with $n$,
 and that splitting a fixed budget of draws among several chains lowers
 the RMSE and improves the coverage of credible intervals.
+The sampler can spend a long time near one mode of the posterior, so
+models built on the same data can differ somewhat; a model with a larger
+\code{num\_chains} averages over such modes.
 
 We illustrate with the Friedman function of
 Section~\ref{subsec:cov_prior} (Equation~\ref{eq:friedman}) with
@@ -2896,7 +2899,7 @@ default.
 
 \section{Extensions of the Model}\label{sec:extensions}
 
-Version 2.3.0 extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses, noise whose variance depends on the predictors, quantiles, errors of any shape and counts; and several models can be averaged.
+Version 2.3.0 extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses, noise whose variance depends on the predictors, quantiles, errors of any shape and counts.
 
 \subsection{A Linear Part and Random Intercepts}\label{subsec:linear_part}
 
@@ -3360,33 +3363,6 @@ of a new count, and \code{prob\_zero} is the probability of a zero. The true $\k
 Section~\ref{subsubsec:calibration_check} shows how to find out whether a Poisson model is enough. The same
 log-linear trees are a method for more than two classes too (\code{multiclass\_method = "logit"}, Section~\ref{subsec:multiclass}).
 
-\subsection{Averaging Several Models}\label{subsec:bart_arrays}
-
-The Gibbs sampler can spend a long time near one mode of the posterior
-of the sum of trees, so models built on the same data can differ
-somewhat. Averaging the predictions of several models is a simple way
-to average over such modes (several chains, Section~\ref{subsec:chains},
-do this within one model). The function \code{bartMachineArr} builds
-\code{R} models (10 by default) with the settings of a given model, and
-\code{predict\_bartMachineArr} averages their predictions. On the
-Friedman data with 10 covariates and the 1,000 test observations of
-Section~\ref{subsec:interaction_constraints}:
-%
-\begin{CodeChunk}
-\begin{CodeInput}
-R> set.seed(1)
-R> bart_machine_arr <- bartMachineArr(bart_machine, R = 10)
-R> y_hat_arr <- predict_bartMachineArr(bart_machine_arr, Xtest)
-R> sqrt(mean((y_hat_arr - ytest)^2))
-\end{CodeInput}
-\begin{CodeOutput}
-[1] 1.187795
-\end{CodeOutput}
-\end{CodeChunk}
-%
-\noindent compared with an RMSE of 1.218 for the single model
-(Section~\ref{subsec:interaction_constraints}), at ten times the cost.
-
 \section{Saving and Reproducing}\label{sec:saving}
 
 This section shows how to save a model and read it back, also in another version or language, and how to get the same results again.
@@ -3566,8 +3542,8 @@ and \code{bartMachineCV} (which take a \code{seed} themselves), the draws of
 \code{calc\_prediction\_intervals}, and the permutations, replicates and
 models of \code{cov\_importance\_test}, \code{linearity\_test},
 \code{var\_selection\_by\_permute}, \code{var\_selection\_by\_permute\_cv},
-\code{investigate\_var\_importance}, \code{interaction\_investigator},
-\code{rmse\_by\_num\_trees} and \code{bartMachineArr}. Calling one of them
+\code{investigate\_var\_importance}, \code{interaction\_investigator}
+and \code{rmse\_by\_num\_trees}. Calling one of them
 twice therefore gives the same result twice; to see how much a result varies,
 build the model with another \code{seed}. For instance, using the Friedman data from above,
 %

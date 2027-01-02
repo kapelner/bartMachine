@@ -359,8 +359,7 @@ in_a_model(Kind) ->
          same_text(<<K/binary, ".new_data">>, Warning),
          ?assertEqual({[], Result}, warned(fun() -> Use(Model, New, #{}) end)),
          {[], {ok, _}} = warned(fun() -> Use(Model, Nine, #{verbose => true}) end)
-     end || Use <- [fun bartmachine:predict/3, fun bartmachine:bart_machine_get_posterior/3, fun bartmachine:calc_credible_intervals/3,
-                    fun(M, A, Opts) -> bartmachine:predict_bart_machine_arr([M, M], A, Opts) end, Last]].
+     end || Use <- [fun bartmachine:predict/3, fun bartmachine:bart_machine_get_posterior/3, fun bartmachine:calc_credible_intervals/3, Last]].
 
 too_few_permutations_test_() ->
     ?T(begin

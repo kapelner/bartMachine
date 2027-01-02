@@ -1,6 +1,6 @@
 //! `print_tree_illustrations`: the trees drawn to files in the working directory, which this program, with one test, changes
 
-use bartmachine::{CvOptions, ExtendedOptions, MulticlassOptions, Options, Response, ResponseTransform, Table, WrapperOptions};
+use bartmachine::{CvOptions, ExtendedOptions, MulticlassOptions, Options, ResponseTransform, Table, WrapperOptions};
 use std::fs;
 use std::ops::ControlFlow;
 use std::path::Path;
@@ -104,7 +104,6 @@ fn trees_are_drawn_to_files() {
         few.bart_machine_multiclass(&table, &thirds, &MulticlassOptions::new()).err(),
         few.bart_machine_multiclass_cv(&table, &thirds, &MulticlassOptions::new(), &cv).err(),
         few.bart_machine_hurdle(&table, &y, &WrapperOptions::new()).err(),
-        few.bart_machine_arr(&table, Response::from(&y), 2).err(),
     ];
     assert!(refused.iter().all(|e| e.as_ref().unwrap().to_string().contains("print_tree_illustrations")), "{refused:?}");
     assert!(names().is_empty());

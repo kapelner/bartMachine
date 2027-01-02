@@ -30,7 +30,7 @@ don't yet".
 All that R's bartMachine exports but what the next section lists:
 
 - regression; binary classification (any two labels); multiclass classification (more than two labels); predictions, credible and prediction intervals, posterior draws, partial dependence;
-- arrays of models (`bartMachineArr`), cross-validation with R's errors, `bartMachineCV` with its grid and its searches (random, halving, Bayesian optimization);
+- cross-validation with R's errors, `bartMachineCV` with its grid and its searches (random, halving, Bayesian optimization);
 - variable importance, interactions, variable selection by permutation and by cross-validation, the permutation test of covariates, the linearity test;
 - causal effects (S-learner and Bayesian causal forests), survival with the hazard ratio, competing risks, recurrent events, hurdle models;
 - the additions to the sampler: a linear part, random intercepts, censored and interval-censored responses with the survival curves of the accelerated failure time model, ordinal responses,
@@ -42,6 +42,10 @@ All that R's bartMachine exports but what the next section lists:
 ## What only R has
 
 <!-- generated from parity.csv by scripts/check_parity.py --write: only-r -->
+- `bartMachineArr`: it was removed in 2.4.0 and only stops with a message that names num_chains.
+- `predict_bartMachineArr`: it was removed in 2.4.0 and only stops with a message that names num_chains.
+- `predict.bartMachineArr`: for an array that an earlier version saved: it only stops with a message that names num_chains.
+- `predict.bartMarchineArr`: for an array that a version before 1.4.5 saved: it only stops with a message that names num_chains.
 - `bart_machine_num_cores`: The caller gives the number of threads with the call, the options or the model, so there is no setting of a session to ask for; the number that a fit used is num_cores of summary_values.
 - `bart_machine_upgrade`: It returns the model as it is and exists only so that R scripts written for bartMachine 1.x still run.
 - `predict.bartMachine (keep_in_memory)`: The other languages keep nothing of the data between predictions, so there is nothing to choose.
@@ -98,8 +102,6 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `build_bart_machine` | `bart_machine`, `bart_machine_multiclass`, `bart_machine_extended`, `bart_machine_ordinal` | `bart_machine`, `bart_machine_multiclass`, `bart_machine_extended`, `bart_machine_ordinal` | `bart_machine`, `bart_machine_multiclass`, `bart_machine_extended`, `bart_machine_ordinal` | `Options::bart_machine`, `Options::bart_machine_multiclass`, `Options::bart_machine_extended`, `Options::bart_machine_ordinal` | `bart_machine`, `bart_machine_multiclass`, `bart_machine_extended`, `bart_machine_ordinal` |
 | `bartMachineCV` | `bart_machine_cv` | `bart_machine_cv` | `bart_machine_cv` | `Options::bart_machine_cv`, `Options::bart_machine_multiclass_cv` | `bart_machine_cv` |
 | `build_bart_machine_cv` | `bart_machine_cv` | `bart_machine_cv` | `bart_machine_cv` | `Options::bart_machine_cv`, `Options::bart_machine_multiclass_cv` | `bart_machine_cv` |
-| `bartMachineArr` | `bart_machine_arr` | `bart_machine_arr` | `bart_machine_arr` | `Options::bart_machine_arr` | `bart_machine_arr` |
-| `predict_bartMachineArr` | `predict_bart_machine_arr` | `predict_bart_machine_arr` | `predict_bart_machine_arr` | `predict_bart_machine_arr` | `predict_bart_machine_arr` |
 | `k_fold_cv` | `k_fold_cv` | `k_fold_cv` | `k_fold_cv` | `Options::k_fold_cv` | `k_fold_cv` |
 | `var_selection_by_permute` | `var_selection_by_permute` | `var_selection_by_permute` | `var_selection_by_permute` | `Options::var_selection_by_permute` | `var_selection_by_permute` |
 | `var_selection_by_permute_cv` | `var_selection_by_permute_cv` | `var_selection_by_permute_cv` | `var_selection_by_permute_cv` | `Options::var_selection_by_permute_cv` | `var_selection_by_permute_cv` |
@@ -244,8 +246,6 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `build_bart_machine` | `bartMachine`, `bartMachineMulticlass`, `bartMachineExtended`, `bartMachineOrdinal` | `bartmachine.bartMachine`, `bartmachine.bartMachineMulticlass`, `bartmachine.bartMachineExtended`, `bartmachine.bartMachineOrdinal` | `Bart.bartMachine`, `Bart.bartMachineMulticlass`, `Bart.bartMachineExtended`, `Bart.bartMachineOrdinal` | `Bart::bartMachine`, `Bart::bartMachineMulticlass`, `Bart::bartMachineExtended`, `Bart::bartMachineOrdinal` | `Bart.bartMachine`, `Bart.bartMachineMulticlass`, `Bart.bartMachineExtended`, `Bart.bartMachineOrdinal` |
 | `bartMachineCV` | `bartMachineCV` | `bartmachine.bartMachineCV` | `Bart.bartMachineCV`, `Bart.bartMachineMulticlassCV` | `Bart::bartMachineCV`, `Bart::bartMachineMulticlassCV` | `Bart.bartMachineCV`, `Bart.bartMachineMulticlassCV` |
 | `build_bart_machine_cv` | `bartMachineCV` | `bartmachine.bartMachineCV` | `Bart.bartMachineCV`, `Bart.bartMachineMulticlassCV` | `Bart::bartMachineCV`, `Bart::bartMachineMulticlassCV` | `Bart.bartMachineCV`, `Bart.bartMachineMulticlassCV` |
-| `bartMachineArr` | `bartMachineArr` | `bartmachine.bartMachineArr` | `Bart.bartMachineArr` | `Bart::bartMachineArr` | `Bart.bartMachineArr` |
-| `predict_bartMachineArr` | `predictBartMachineArr` | `bartmachine.predictBartMachineArr` | `Bart.predictBartMachineArr` | `Bart::predictBartMachineArr` | `Bart.predictBartMachineArr` |
 | `k_fold_cv` | `kFoldCv` | `bartmachine.kFoldCv` | `Bart.kFoldCv` | `Bart::kFoldCv` | `Bart.kFoldCv` |
 | `var_selection_by_permute` | `varSelectionByPermute` | `bartmachine.varSelectionByPermute` | `Bart.varSelectionByPermute` | `Bart::varSelectionByPermute` | `Bart.varSelectionByPermute` |
 | `var_selection_by_permute_cv` | `varSelectionByPermuteCv` | `bartmachine.varSelectionByPermuteCv` | `Bart.varSelectionByPermuteCv` | `Bart::varSelectionByPermuteCv` | `Bart.varSelectionByPermuteCv` |
@@ -390,8 +390,6 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `build_bart_machine` | `Bart.BartMachine`, `Bart.BartMachineMulticlass`, `Bart.BartMachineExtended`, `Bart.BartMachineOrdinal` | `BartMachine`, `BartMachineMulticlass`, `BartMachineExtended`, `BartMachineOrdinal` | `bart_machine` |
 | `bartMachineCV` | `Bart.BartMachineCV`, `Bart.BartMachineMulticlassCV` | `BartMachineCV`, `BartMachineMulticlassCV` | `bart_machine_cv` |
 | `build_bart_machine_cv` | `Bart.BartMachineCV`, `Bart.BartMachineMulticlassCV` | `BartMachineCV`, `BartMachineMulticlassCV` | `bart_machine_cv` |
-| `bartMachineArr` | `Bart.BartMachineArr` | `BartMachineArr` | `bart_machine_arr` |
-| `predict_bartMachineArr` | `Bart.PredictBartMachineArr` | `PredictBartMachineArr` | `predict, average` |
 | `k_fold_cv` | `Bart.KFoldCv` | `KFoldCv` | `k_fold_cv` |
 | `var_selection_by_permute` | `Bart.VarSelectionByPermute` | `VarSelectionByPermute` | `var_selection_by_permute` |
 | `var_selection_by_permute_cv` | `Bart.VarSelectionByPermuteCv` | `VarSelectionByPermuteCv` | `var_selection_by_permute_cv` |

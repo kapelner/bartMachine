@@ -126,7 +126,7 @@ checks, so they match the current version:
 | Groups, linear terms, censored and ordinal responses, noise that varies | 18 | `random_intercepts`, `linear_covariates`, `censored`, an ordered factor `y`, `heteroskedastic`, `bart_machine_aft_survival` (2.3.0) |
 | A positive response with multiplicative effects | 19 | `response_transform = "log"` (2.3.0) |
 | Interactions, constraints on them, is a linear model enough | 20 | `interaction_investigator`, `interaction_constraints`, `cov_prior_vec`, `linearity_test` |
-| Posterior draws, averaged models, the training rows behind a prediction | 21 | `bart_machine_get_posterior`, `bartMachineArr`, `get_projection_weights` |
+| Posterior draws, the training rows behind a prediction | 21 | `bart_machine_get_posterior`, `get_projection_weights` |
 | Predict many rows on a GPU | 22 | `set_bart_machine_gpu`, `bart_machine_gpu_status`, `bart_machine_gpu_devices` (2.3.0) |
 
 Without a recipe, but with a help page: the error by the number of trees (`rmse_by_num_trees`), the plots `plot_y_vs_yhat`, `plot_convergence_diagnostics` and

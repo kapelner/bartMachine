@@ -108,19 +108,6 @@ module BartMachine
       end
     end
 
-    # The average of the predictions of several models at the rows of x, by the engine (R's predict() of a bartMachineArr): of the response or, for
-    # classification, of the probability of the last of their classes. The models must have the same columns (as models of the same data do) and be
-    # all regressions or all classifications.
-    # @param models [Array<Model>]
-    # @return [Array<Float>]
-    def predict_bart_machine_arr(models, x, num_threads: nil, verbose: false)
-      models = models.to_a
-      raise ArgumentError, "give one or more models (BartMachine::Model)" if models.empty? || !models.all?(Model)
-
-      data, rows = models.first.send(:table, x, verbose)
-      Core.average_prediction(models.map(&:core), data, rows, threads(num_threads)).unpack("d*")
-    end
-
     # The errors of predictions of y, by the engine, with the bits of R's (the in-sample errors of a model, k_fold_cv).
     # @return [Hash{String => Float}] "L1_err" (the sum of the absolute errors), "L2_err" (the sum of their squares), "rmse" and "PseudoRsq"
     #   (1 - L2 / the sum of squares of y around its mean)
@@ -189,26 +176,6 @@ module BartMachine
       return BartMachineBuild.new(Core::Build.fit(*arguments, threads(num_threads)), &complete) unless wait
 
       complete.call(Core::Model.fit(*arguments, threads(num_threads), progress))
-    end
-
-    # R's bartMachineArr(bartMachine(x, y, ...), R = num_models): the model that {bart_machine} gives and num_models - 1 more of the same data and options with
-    # other trees (the engine's replicates, whose seeds follow from seed:), bit for bit. {predict_bart_machine_arr} averages their predictions as R's
-    # predict() of a bartMachineArr. progress is called for the first model, then for the others.
-    # @return [Array<Model>]
-    def bart_machine_arr(x, y, num_models = 10, classification: nil, positive_class: nil, num_threads: nil, progress: nil,
-                  verbose: false, **options)
-      raise ArgumentError, "num_models must be at least 1" if num_models < 1
-      raise ArgumentError, "an array of models is for regressions and classifications of two classes" if multiclass?(y, classification, positive_class)
-      raise ArgumentError, "response_transform is not for an array of models: give the logarithm of y" if of_log?(options)
-      raise ArgumentError, "bart_machine_arr does not support quantile models" unless options[:quantile].nil?
-      raise ArgumentError, "nonparametric_errors is not for an array of models" if options[:nonparametric_errors]
-
-      arguments, classes = problem(x, y, classification, positive_class, options.except(*MULTICLASS_OPTIONS))
-      first = bart_machine(x, y, classification: classification, positive_class: positive_class, num_threads: num_threads, progress: progress,
-                                 verbose: verbose, **options)
-      return [first] if num_models == 1
-
-      [first] + Core::Model.replicates(*arguments, num_models - 1, threads(num_threads), progress).map { |core| Model.new(core, classes) }
     end
 
     # A model from a file that {Model#bart_machine_save} (or that of a model of another kind), this engine in another language or R's bart_machine_save()

@@ -405,35 +405,6 @@ void forest_prediction_intervals(const ForestView& forest, const ResponseScale& 
   }
 }
 
-std::vector<double> average_prediction(const std::vector<ForestView>& forests, const std::vector<ResponseScale>& scales, const double* x, int n,
-                                       int num_threads) {
-  std::vector<double> sum(n, 0.0);
-  std::vector<ForestArrays> means(forests.size());  // see forest_of_mean
-  std::vector<ForestEvaluator> evaluators;
-  for (std::size_t m = 0; m < forests.size(); m++) {
-    if (!scales[m].classification) {
-      means[m] = forest_of_mean(forests[m]);
-    }
-    evaluators.emplace_back(scales[m].classification ? forests[m] : view_of_mean(means[m], forests[m].p), scales[m], n);
-  }
-  // a block is some rows for all models, so that the order of the sums does not depend on the threads
-  parallel_blocks(num_blocks(n), num_threads, [&]() {
-    return [&, buffers = ForestEvaluator::Buffers(), mean = std::vector<double>(ROWS_PER_BLOCK)](int b) mutable {
-      const int first = b * ROWS_PER_BLOCK, count = std::min(n - first, ROWS_PER_BLOCK);
-      for (const ForestEvaluator& evaluator : evaluators) {
-        evaluator.evaluate(x + first, n, count, buffers, nullptr, 0, mean.data());
-        for (int i = 0; i < count; i++) {
-          sum[first + i] += mean[i];
-        }
-      }
-    };
-  });
-  for (double& v : sum) {
-    v /= static_cast<double>(forests.size());
-  }
-  return sum;
-}
-
 std::vector<double> partial_dependence(const ForestView& forest, const ResponseScale& scale, const double* x, int n, int column,
                                        const std::vector<int>& zeroed, const std::vector<double>& values,
                                        const std::vector<std::vector<int>>& rows, int num_threads) {

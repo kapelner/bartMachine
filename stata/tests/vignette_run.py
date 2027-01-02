@@ -939,11 +939,6 @@ class Interpreter:
             self.list_matrix(self.r["hazard_ratio"], "%9.4f")
         self.model_command("hazard_ratio", words, lambda head: {"m_results": "__hazard_ratio"}, returned)
 
-    def cmd_bart_machine_arr(self, words):
-        def returned(macros):
-            self.r = {"num_models": float(macros["num_models"]), "arr": macros["arr"]}
-        self.model_command("arr", words, lambda head: {"names": head}, returned)
-
     def cmd_bartmachine_graph(self, words):
         text = " ".join(words)
         kind = text.split(",")[0].split()[0]
@@ -1251,7 +1246,7 @@ def record_all(interp, block, numbers, data=None):
         check(block, best_method=[interp.r["best_method"]], names=interp.r["important_vars"].split())
     elif block == "2714":  # the variables that the block lists: R's names are X1, X2, ...
         check(block, weights=data["w2"][:7], names=[str(name).upper() for name in data["feature"][:7]])
-    elif block in ("2680", "2689", "2707", "2829", "2840", "2866", "2882", "3376"):
+    elif block in ("2680", "2689", "2707", "2829", "2840", "2866", "2882"):
         check(block, rmse=interp.last_rmse)
     elif block == "3414":
         check(block, y_hat=data["yhat_demo"][:4])
@@ -1558,7 +1553,6 @@ SPEC = {
     "3304": {"misses": ("re", r"(?:any_shape|normal)\s+([\d.]+)\s+([\d.]+)")},
     "3333": {"table": ("rows_named", r"^\d+\s")},
     "3349": {"kappa": ("all", [-3, None])},
-    "3376": {"rmse": ("all", [-1, None])},
     "3414": {"y_hat": ("all", [0, None])},
     "5307": {"y_hat": ("all", [0, None])},
     "3491": {"size": ("all", [0, 1]), "same": ("logical", None)},

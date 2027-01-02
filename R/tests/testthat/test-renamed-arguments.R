@@ -68,3 +68,13 @@ test_that("arguments that do not exist, and extra ones without a name, are error
   expect_error(rmse_by_num_trees(m, c(5, 10)), "Write its name")
   expect_error(bartMachineCV(d$X, d$y, NULL, c(5, 10)), "Write its name")
 })
+
+test_that("bartMachineArr() and predict_bartMachineArr() are gone, and say what to use instead", {
+	told = "was removed in 2.4.0: use num_chains in bartMachine() instead, for example num_chains = 10."
+	expect_error(bartMachineArr(), paste("bartMachineArr()", told), fixed = TRUE)
+	expect_error(bartMachineArr(no_such_model, R = stop("evaluated"), no_such_argument = 1), paste("bartMachineArr()", told), fixed = TRUE)
+	expect_error(predict_bartMachineArr(no_such_array, no_such_argument = 1), paste("predict_bartMachineArr()", told), fixed = TRUE)
+	expect_error(predict_bartMachineArr(), "predict() of that model gives the average", fixed = TRUE)
+	#arrays that an earlier version saved
+	for (old in c("bartMachineArr", "bartMarchineArr")) expect_error(predict(structure(list(), class = old), data.frame(x = 1)), "num_chains", fixed = TRUE)
+})

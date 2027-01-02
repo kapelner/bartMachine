@@ -2869,57 +2869,6 @@ predictions are for 1, 1 and 4 hours:{p_end}
 a new count, and {cmd:prob_zero} is the probability of a zero. The last line has the 0.025, 0.5 and 0.975 quantiles of the draws of κ. {it:Calibration} above
 shows how to find out whether a Poisson model is enough. The same log-linear trees are a method for more than two classes too ({cmd:logit}, in {it:More than two classes}).{p_end}
 
-{pstd}
-{bf:Averaging several models.} The Gibbs sampler can spend a long time near one mode of the posterior, so models of the same data differ somewhat; averaging the predictions of
-several models averages over such modes. R's {cmd:bartMachineArr} builds 9 more models with the settings of a model, whose seeds it derives from the
-model's seed, and {cmd:predict_bartMachineArr} averages the predictions of the 10. {cmd:bart_machine_arr 10} builds R's 9 more, bit for bit (the names of the
-10 are in {cmd:r(arr)}), and {cmd:predict, average()} averages the predictions as R does, here at the 1,000 test observations of the interaction constraints:{p_end}
-
-{p 8 12 2}{cmd:. import delimited using "`data'/friedman_interactions_train.csv", clear}{p_end}
-{p 8 12 2}{cmd:. bart_machine y x1-x10, seed(1) num_chains(4) threads(`threads') name(arr) nolog}{p_end}
-{p 8 12 2}{cmd:. bart_machine_arr 10, nolog}{p_end}
-{p 8 12 2}{cmd:. local arr `r(arr)'}{p_end}
-{p 8 12 2}{cmd:. import delimited using "`data'/friedman_interactions_test.csv", clear}{p_end}
-{p 8 12 2}{cmd:. predict yhat_arr, average(`arr')}{p_end}
-{p 8 12 2}{cmd:. bart_predict_for_test_data y yhat_arr}{p_end}
-{p 8 12 2}{cmd:. display "RMSE of the average of the 10 models: " %9.6f r(rmse)}{p_end}
-
-    Bayesian additive regression trees: regression            Number of obs =      500
-    Response: y
-    Predictors: x1 x2 x3 x4 x5 x6 x7 x8 x9 x10
-    Trees = 50   draws = 1000   chains = 4   burn-in = 250
-    Convergence (sigma^2):  R-hat =  1.253   ESS bulk =     12   ESS tail =     50
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
-    Model arr is in memory (engine 2.4.0); see help bartmachine for what can be done with it.
-    
-    bartMachine v2.4.0 for regression
-    
-    training data size: n = 500 and p = 10 
-    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
-    
-    sigsq est for y beforehand: 5.488 
-    avg sigsq estimate after burn-in: 1.09211 
-    split R-hat for f(x), largest of 50 training rows: 1.723 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
-    sampling error of the mean prediction: 0.002 of the variance of y (4 chains) 
-    
-    in-sample statistics:
-     L1 = 326.83 
-     L2 = 322.38 
-     rmse = 0.8 
-     Pseudo-Rsq = 0.9731
-    p-val for shapiro-wilk test of normality of residuals: 0.73737 
-    p-val for zero-mean noise: 0.9665 
-    
-    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
-    (an array of 10 models, as R's bartMachineArr: arr arr_2 arr_3 arr_4 arr_5 arr_6 arr_7 arr_8 arr_9 arr_10; predict newvar, average(`r(arr)') averages them)
-    Errors of yhat_arr for y (1000 observations), as R's:
-      L1_err = 940.7044   L2_err = 1410.857   rmse = 1.187795   PseudoRsq = 0.942947
-    RMSE of the average of the 10 models: 1.187795
-
-
-{pstd}
-The RMSE is lower than the 1.218 of the single model, at ten times the cost.{p_end}
-
 {title:Saving and reproducing}
 
 {pstd}

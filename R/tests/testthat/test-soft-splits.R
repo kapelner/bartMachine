@@ -93,7 +93,7 @@ test_that("every other function that takes a model stops for a soft one", {
   message <- "does not support models with soft_splits = TRUE"
   file <- tempfile()
   calls <- list(
-    function() bart_machine_export(m, file), function() bart_machine_save(m, file), function() bartMachineArr(m, R = 2),
+    function() bart_machine_export(m, file), function() bart_machine_save(m, file),
     function() get_var_counts_over_chain(m), function() get_var_props_over_chain(m), function() investigate_var_importance(m, num_replicates = 1, plot = FALSE),
     function() interaction_investigator(m, num_replicates = 1, plot = FALSE), function() var_selection_by_permute(m, num_reps_for_avg = 1),
     function() cov_importance_test(m, "x1", num_permutations = 1), function() linearity_test(X = d$X[, 1:2], y = d$y, soft_splits = TRUE, num_permutations = 1, plot = FALSE, verbose = FALSE), function() pd_plot(m, "x1"),

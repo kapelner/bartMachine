@@ -337,9 +337,9 @@ for kind = {'regression', 'classification'}
     new.group = {'violet'; 'blue'; 'red'};
     new.extra = [1; 2; 3];
     calls = {@(X, varargin) model.predict(X, varargin{:}), @(X, varargin) model.bartMachineGetPosterior(X, varargin{:}), ...
-             @(X, varargin) model.calcCredibleIntervals(X, varargin{:}), @(X, varargin) bartmachine.predictBartMachineArr({model, model}, X, varargin{:}), ...
+             @(X, varargin) model.calcCredibleIntervals(X, varargin{:}), ...
              @(X, varargin) model.calcPredictionIntervals(X, varargin{:})};
-    if ref.classification, calls{5} = @(X, varargin) model.predictClass(X, varargin{:}); end
+    if ref.classification, calls{4} = @(X, varargin) model.predictClass(X, varargin{:}); end
     for i = 1:numel(calls)
         sameText([kind{1} '.new_data'], warningOf(@() calls{i}(new, 'Verbose', true)));
         assert(isempty(warningOf(@() calls{i}(new))) && isempty(warningOf(@() calls{i}(known, 'Verbose', true))));

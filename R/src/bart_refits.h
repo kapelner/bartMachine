@@ -17,9 +17,6 @@ using Progress = std::function<void(int)>;
 // The fold (1, ..., num_folds) of every record, at random and of sizes that differ by at most 1
 std::vector<int> random_folds(int n, int num_folds, std::int32_t seed);
 
-// num_models models of the data itself
-std::vector<ModelResult> replicates(const ModelSpec& spec, const TrainingData& data, int num_models, int num_threads,
-                                    const Progress& between_slices);
 // num_models x p: the share of every predictor among the splits (or among the uses by trees) of each
 std::vector<double> replicate_inclusion(const ModelSpec& spec, const TrainingData& data, int num_models, bool count_trees,
                                         int num_threads, const Progress& between_slices);
