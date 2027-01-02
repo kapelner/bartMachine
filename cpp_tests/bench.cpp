@@ -1,4 +1,5 @@
-// Times one fit of the engine without R, for profiling: bench <n> <p> <trees> <iterations> [class] [ties]
+// Times one fit of the engine without R, for profiling: bench <n> <p> <trees> <iterations> [class] [ties] [default]
+// default: the sparse prior and, for classes, k drawn, as bartMachine() has them by default
 #include "bart_core.h"
 
 #include "bart_model.h"
@@ -10,10 +11,11 @@
 
 int main(int argc, char** argv) {
   const int n = std::atoi(argv[1]), p = std::atoi(argv[2]), trees = std::atoi(argv[3]), iterations = std::atoi(argv[4]);
-  bool classes = false, ties = false;
+  bool classes = false, ties = false, defaults = false;
   for (int i = 5; i < argc; i++) {
     classes = classes || !std::strcmp(argv[i], "class");
     ties = ties || !std::strcmp(argv[i], "ties");
+    defaults = defaults || !std::strcmp(argv[i], "default");
   }
   bart::Rng rng(1);
   std::vector<double> x(static_cast<std::size_t>(n) * p), y(n);
@@ -29,6 +31,8 @@ int main(int argc, char** argv) {
   }
   bart::ModelSpec spec;
   spec.settings.classification = classes;
+  spec.settings.sparse = defaults;
+  spec.settings.sample_k = defaults && classes;
   spec.settings.num_trees = trees;
   spec.settings.num_burn_in = iterations / 5;
   spec.num_samples = iterations - iterations / 5;

@@ -2,17 +2,79 @@
 # loops, and keeps metadata/compiled_code/REPORT.md current by a pull request. If hot functions are new or changed and there is a Claude key (as for algorithm-audit-drift.yml), an agent reads
 # these, after the report and the decisions so far (metadata/compiled_code/DECISIONS.md), and its proposals are in the text of the pull request. It only proposes: timings on these
 # machines are too noisy to decide anything, so a change is timed on a quiet machine and kept by the keep rule of FINISHED.md. Nothing is pushed to the default branch.
+#
+# The job "hardware" times the kernels on processors that no machine at hand has: AVX-512 (some of GitHub's x86-64 machines have it, by chance, so several are asked for) and arm64.
+#   cpp_tests/bench_kernels.cpp       every kernel in the versions that the processor can run
+#   cpp_tests/bench_candidates.cpp    loops that the engine might get, against what it has (fails if their results differ)
+#   scripts/bench_before_after.py     whole fits, in turns: this commit against the input "before"
+# By hand on a branch: gh workflow run compiled-code-audit.yml --ref BRANCH -f before=COMMIT -f agent=false
 name: compiled-code-audit
 
 on:
   schedule:
     - cron: "37 6 25 * *"
   workflow_dispatch:
+    inputs:
+      before:
+        description: "hardware: also time whole fits of this commit against those of the branch (empty: no)"
+        default: ""
+        type: string
+      agent:
+        description: "audit: let the agent read new and changed functions"
+        default: true
+        type: boolean
 
 permissions:
   contents: read
 
 jobs:
+  hardware:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, name: x86-64 1}
+          - {os: ubuntu-latest, name: x86-64 2}
+          - {os: ubuntu-latest, name: x86-64 3}
+          - {os: ubuntu-latest, name: x86-64 4}
+          - {os: ubuntu-24.04-arm, name: arm64}
+          - {os: macos-latest, name: macos-arm64}
+    runs-on: ${{ matrix.os }}
+    name: hardware (${{ matrix.name }})
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: The processor
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then cpu=$(sysctl -n machdep.cpu.brand_string); else
+            cpu=$(lscpu | sed -n 's/^Model name: *//p' | head -1); lscpu; fi
+          echo "## ${{ matrix.name }}: $cpu" >> "$GITHUB_STEP_SUMMARY"
+      - name: Build
+        run: |
+          cmake -S cpp_tests -B build
+          cmake --build build -j 4 --target bench bench_kernels bench_candidates
+      - name: Kernels
+        run: |
+          set -o pipefail
+          { echo '```'; build/bench_kernels 200 2000 20000; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Candidates
+        run: |
+          set -o pipefail
+          { echo '```'; build/bench_candidates && echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Whole fits, before and after
+        if: ${{ !cancelled() && inputs.before != '' }}
+        env:
+          BEFORE: ${{ inputs.before }}
+        run: |
+          set -o pipefail
+          git worktree add --detach "$RUNNER_TEMP/before" "$BEFORE"
+          cp cpp_tests/bench.cpp cpp_tests/CMakeLists.txt cpp_tests/bench_candidates.cpp "$RUNNER_TEMP/before/cpp_tests/"
+          cmake -S "$RUNNER_TEMP/before/cpp_tests" -B build-before
+          cmake --build build-before -j 4 --target bench
+          python3 scripts/bench_before_after.py build-before/bench build/bench | tee -a "$GITHUB_STEP_SUMMARY"
+
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -42,10 +104,15 @@ jobs:
           python3 scripts/compiled_code_audit.py | tee "$RUNNER_TEMP/summary.txt" >> "$GITHUB_STEP_SUMMARY"
           if grep -q " 0 new or changed" "$RUNNER_TEMP/summary.txt"; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: compiled-code-report
+          path: metadata/compiled_code/REPORT.md
+
       # The agent can only read files of the repository
       - name: Read the new and changed functions
         id: claude
-        if: ${{ env.HAS_KEY == 'true' && steps.audit.outputs.changed == 'true' }}
+        if: ${{ env.HAS_KEY == 'true' && steps.audit.outputs.changed == 'true' && (github.event_name == 'schedule' || inputs.agent) }}
         continue-on-error: true
         uses: anthropics/claude-code-action@v1
         with:
