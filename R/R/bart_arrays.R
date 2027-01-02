@@ -5,7 +5,8 @@
 #' If BART creates models that are variable,
 #' running many on the same dataset and averaging is a good strategy.
 #' This function is a convenience method for this procedure.
-#' @param bart_machine An object of class ``bartMachine''.
+#' @param bart_machine An object of class ``bartMachine''. Not one with parts besides the trees of the mean (\code{linear_covariates}, \code{random_intercepts}, censoring,
+#'   \code{heteroskedastic}, \code{nonparametric_errors}, an ordinal response), a quantile model or one with more than two classes: for these use more chains (\code{num_chains}).
 #' @param R The number of replicated BART models in the array.
 #'
 #' @return
@@ -42,6 +43,7 @@ bartMachineArr = function(bart_machine, R = 10){
 	check_model(bart_machine)
 	need_training_data(bart_machine, "bartMachineArr()")
 	stop_if_quantile(bart_machine, "bartMachineArr()")
+	stop_if_sampler_additions(bart_machine, "bartMachineArr()") #the engine's replicates are plain models
 
 	t0 = Sys.time()
 	settings = refit_settings(bart_machine)
@@ -85,6 +87,7 @@ bartMachineArr = function(bart_machine, R = 10){
 #' If regression, a numeric vector of \code{y_hat}, the best guess as to the response. If classification and \code{type = ``prob''},
 #' a numeric vector of \code{p_hat}, the best guess as to the probability of the response class being  the ''positive'' class. If classification and
 #' \code{type = ''class''}, a character vector of the best guess of the response's class labels.
+#' For models of \code{log(y)} a warning says, as that of \code{\link{predict.bartMachine}}, if a few extreme draws rule some of the averages.
 #'
 #' @seealso
 #' \code{\link{predict.bartMachine}}
@@ -127,12 +130,32 @@ predict_bartMachineArr = function(object, new_data, ...){
 
 	for (bart_machine in object){
 		check_model(bart_machine)
+		stop_if_sampler_additions(bart_machine, "predict_bartMachineArr()") #an array made before 2.4.0
 	}
 	on.exit(forget_large_prediction_data())
 	#the models were built from the same data, so they take new data in the same form
 	new_data = prepare_prediction_data(object[[1]], new_data)
 	if (models_log_response(object[[1]])){ #the average of the models' E(y | x)
-		return(bart_draws_mean_cpp(vapply(object, posterior_mean, double(nrow(new_data)), new_data = new_data) |> matrix(nrow(new_data))))
+		predicted = average_response_means(object, new_data)
+		warn_of_unreliable_means(predicted$num_unreliable, nrow(new_data))
+		return(predicted$y_hat)
 	}
 	bart_average_prediction_cpp(lapply(object, function(bart_machine) bart_machine$fit$forest), new_data, as.integer(bart_machine_num_cores()))
+}
+
+##private: the average of several models' posterior means of E(y | x) at prepared rows, for models of log(y), and how many of them a few draws rule, counted over the draws of
+##all the models. For a few rows at a time, as the draws of all the models are held together
+average_response_means = function(models, processed_data){
+	n = nrow(processed_data)
+	num_draws = sum(vapply(models, function(bart_machine) forest_num_samples(bart_machine$fit$forest), 0))
+	rows_at_once = max(1, floor(MAX_CACHED_DRAWS / num_draws))
+	y_hat = double(n)
+	num_unreliable = 0L
+	for (s in if (n > 0) seq(1, n, by = rows_at_once)){
+		rows = s : min(s + rows_at_once - 1, n)
+		draws = lapply(models, response_mean_draws, processed_data = processed_data[rows, , drop = FALSE])
+		y_hat[rows] = bart_draws_mean_cpp(matrix(vapply(draws, bart_draws_mean_cpp, double(length(rows))), length(rows)))
+		num_unreliable = num_unreliable + bart_unreliable_means_cpp(do.call(cbind, draws), as.integer(bart_machine_num_cores()))
+	}
+	list(y_hat = y_hat, num_unreliable = num_unreliable)
 }

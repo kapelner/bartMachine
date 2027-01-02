@@ -171,8 +171,31 @@ test_that("a mean that a few extreme draws rule gives one warning, for models of
 	#not for a model of y, nor for a model of log(y) whose draws behave
 	expect_silent(predict(wild(y_sp), X_sp))
 	expect_silent(predict(models_sp$log, X_sp))
-	#other functions that use the means say nothing
-	expect_silent(bart_machine_get_posterior(model, new_sp))
+	#the means that come with the draws are the same
+	post = told(bart_machine_get_posterior(model, X_sp))
+	expect_identical(post$texts, mean$texts)
+	expect_identical(post$value$y_hat, mean$value)
+	expect_silent(bart_machine_get_posterior(models_sp$log, new_sp))
+	#functions that do not use them say nothing
+	expect_silent(calc_credible_intervals(model, new_sp))
+})
+
+test_that("the average of several models of log(y) gives the warning too, once", {
+	#a constant noise so large that exp(sigma^2 / 2) varies by many orders of magnitude between the draws
+	set.seed(2)
+	y = exp(60 * rnorm(n_sp))
+	arr = bartMachineArr(fit_sp(y, response_transform = "log"), R = 3)
+	texts = character(0)
+	average = withCallingHandlers(predict_bartMachineArr(arr, X_sp), warning = function(w){
+		texts <<- c(texts, conditionMessage(w))
+		invokeRestart("muffleWarning")
+	})
+	expect_length(texts, 1)
+	expect_match(texts, paste("of the", n_sp, "rows are posterior means that a few extreme draws rule"), fixed = TRUE)
+	expect_identical(average, rowMeans(vapply(arr, function(m) suppressWarnings(predict(m, X_sp)), double(n_sp))))
+	#a few rows at a time
+	expect_identical(testthat::with_mocked_bindings(suppressWarnings(predict_bartMachineArr(arr, X_sp)), MAX_CACHED_DRAWS = 1000, .package = "bartMachine"), average)
+	expect_silent(predict_bartMachineArr(bartMachineArr(models_sp$log, R = 2), new_sp))
 })
 
 test_that("medians and modes survive draws that are huge or infinite", {

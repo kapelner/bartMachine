@@ -19,6 +19,7 @@ should be the same as the column names of the training data.}
 If regression, a numeric vector of \code{y_hat}, the best guess as to the response. If classification and \code{type = ``prob''},
 a numeric vector of \code{p_hat}, the best guess as to the probability of the response class being  the ''positive'' class. If classification and
 \code{type = ''class''}, a character vector of the best guess of the response's class labels.
+For models of \code{log(y)} a warning says, as that of \code{\link{predict.bartMachine}}, if a few extreme draws rule some of the averages.
 }
 \description{
 Makes a prediction on new data given an array of fitted BART model for

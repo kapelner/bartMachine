@@ -106,6 +106,18 @@ test_that("intervals are the same when the draws are too many to keep", {
   expect_equal(without, with_draws, ignore_attr = TRUE, tolerance = 0)
 })
 
+test_that("bartMachineArr refuses models whose other parts its replicates would not have", {
+  d <- data.frame(a = runif(60), g = factor(rep(1:4, 15)))
+  y <- d$a + as.integer(d$g) + rnorm(60) / 10
+  fit <- function(y, ...) bartMachine(d, y, num_trees = 5, num_burn_in = 20, num_samples = 20, verbose = FALSE, seed = 1, ...)
+  with_parts <- list(fit(y, heteroskedastic = TRUE), fit(exp(y), heteroskedastic = TRUE, response_transform = "log"), fit(y, linear_covariates = "a"), fit(y, random_intercepts = "g"),
+    fit(pmin(y, 3), censored = y > 3), fit(y, nonparametric_errors = TRUE), fit(cut(y, c(-Inf, 2, 3, Inf), ordered_result = TRUE)))
+  for (m in with_parts) {
+    expect_error(bartMachineArr(m, R = 2), "bartMachineArr() does not support models with", fixed = TRUE)
+    expect_error(predict_bartMachineArr(structure(list(m, m), class = "bartMachineArr"), d), "predict_bartMachineArr() does not support models with", fixed = TRUE)
+  }
+})
+
 test_that("bartMachineArr gives models like the one it is given", {
   d <- refit_data()
   m <- refit_model(d, seed = 2)

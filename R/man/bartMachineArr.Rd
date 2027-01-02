@@ -7,7 +7,8 @@
 bartMachineArr(bart_machine, R = 10)
 }
 \arguments{
-\item{bart_machine}{An object of class ``bartMachine''.}
+\item{bart_machine}{An object of class ``bartMachine''. Not one with parts besides the trees of the mean (\code{linear_covariates}, \code{random_intercepts}, censoring,
+\code{heteroskedastic}, \code{nonparametric_errors}, an ordinal response), a quantile model or one with more than two classes: for these use more chains (\code{num_chains}).}
 
 \item{R}{The number of replicated BART models in the array.}
 }
