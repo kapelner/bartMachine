@@ -7,7 +7,9 @@
 #include "bart_math.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <numeric>
+#include <string>
 #include <type_traits>
 
 namespace bart {
@@ -2075,13 +2077,77 @@ void Chain::draw_scored_split_value(Node* node) {
   }
 }
 
+void Chain::read_warm_subset() {
+  const auto given = [](const char* name) {
+    const char* value = std::getenv(name);
+    return std::string(value == nullptr ? "" : value);
+  };
+  const std::string per = given("BARTMACHINE_WARM_PER"), until = given("BARTMACHINE_WARM_ALL_UNTIL");
+  warm_subset_ = WarmSubset();
+  warm_subset_.per = per == "node" ? WarmSubset::Per::node : per == "tree" ? WarmSubset::Per::tree : WarmSubset::Per::off;
+  warm_subset_.third = given("BARTMACHINE_WARM_M") == "third";
+  warm_subset_.weighted = given("BARTMACHINE_WARM_WEIGHTED") == "1";
+  warm_subset_.all_until = until.empty() ? 0 : std::stoi(until);
+  warm_counts_.assign(x_->p(), 0);
+  for (const Tree& tree : trees_) {
+    count_warm_splits(tree.root, 1);
+  }
+}
+
+void Chain::count_warm_splits(const Node* node, int by) {
+  if (!node->is_leaf) {
+    warm_counts_[node->split_attribute] += by;
+    count_warm_splits(node->left, by);
+    count_warm_splits(node->right, by);
+  }
+}
+
+// Keeps m of the predictors, drawn without replacement with the smallest of exponential variables divided by the weights (Efraimidis & Spirakis 2006), in
+// their old order.
+void Chain::draw_warm_subset(std::vector<int>& predictors) {
+  const double p = x_->p();
+  const std::size_t m = static_cast<std::size_t>(std::max(1.0, std::ceil(warm_subset_.third ? p / 3 : std::sqrt(p))));
+  if (m >= predictors.size()) {
+    return;
+  }
+  std::vector<std::pair<double, int>> keys(predictors.size());
+  for (std::size_t k = 0; k < predictors.size(); k++) {
+    const int j = predictors[k];
+    keys[k] = {rng_.exponential() / (warm_subset_.weighted ? 1.0 + warm_counts_[j] : 1.0), static_cast<int>(k)};
+  }
+  std::nth_element(keys.begin(), keys.begin() + static_cast<std::ptrdiff_t>(m), keys.end());
+  std::vector<int> kept(m);
+  for (std::size_t k = 0; k < m; k++) {
+    kept[k] = keys[k].second;
+  }
+  std::sort(kept.begin(), kept.end());
+  for (int& k : kept) {
+    k = predictors[k];
+  }
+  predictors = std::move(kept);
+}
+
 // Draws a tree from the root down (He & Hahn 2023): a node becomes a leaf with the weight of a leaf in the tree prior, or is split with the weight of a
 // split times the mean likelihood ratio of the split values of a predictor. Only for the start of a chain, as it is not a step of a Markov chain with the
 // posterior as its stationary distribution.
 void Chain::grow_from_root(Tree& tree) {
   Node* root = tree.root;
+  if (warm_counts_.empty()) {
+    read_warm_subset();
+  }
+  const bool some = warm_subset_.per != WarmSubset::Per::off && iteration_ > warm_subset_.all_until;
+  count_warm_splits(root, -1);
   if (!root->is_leaf) {
     release_daughters(root);
+  }
+  std::vector<char> in_subset;
+  if (some && warm_subset_.per == WarmSubset::Per::tree && is_growable(root)) {
+    std::vector<int> drawn = split_predictors(root);
+    draw_warm_subset(drawn);
+    in_subset.assign(x_->p(), 0);
+    for (int j : drawn) {
+      in_subset[j] = 1;
+    }
   }
   tree.value.assign(LeafFit::MIN_VALUES, 0.0);
   tree.free_slots = {3, 2, 1, 0};
@@ -2094,7 +2160,12 @@ void Chain::grow_from_root(Tree& tree) {
       continue;
     }
     const double split_prob = s_.alpha / portable_pow(1.0 + node->depth, s_.beta);
-    const std::vector<int> predictors = split_predictors(node);
+    std::vector<int> predictors = split_predictors(node);
+    if (!in_subset.empty()) {
+      predictors.erase(std::remove_if(predictors.begin(), predictors.end(), [&](int j) { return !in_subset[j]; }), predictors.end());
+    } else if (some) {
+      draw_warm_subset(predictors);
+    }
     if (!split_prior_.empty()) {
       split_prior_weights(predictors);
       weights = scratch_weights_;
@@ -2142,6 +2213,7 @@ void Chain::grow_from_root(Tree& tree) {
     to_visit.push_back(node->left);
     to_visit.push_back(node->right);
   }
+  count_warm_splits(root, 1);
   number_leaves(tree, root);
 }
 
