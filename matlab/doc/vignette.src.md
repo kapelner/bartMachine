@@ -1144,10 +1144,10 @@ negativeBinomial = bartmachine.bartMachineCount(X_count, y_count, 'Family', 'neg
 calibration = checkCalibration(poisson, X_count, 'Seed', 1);
 disp(calibration)
 t = calibration.Table;
-check(1860, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+check(1868, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
 checkCalibration(negativeBinomial, X_count, 'Seed', 1);
 ```
-<!-- R: 1860 -->
+<!-- R: 1868 -->
 
 The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
 the 95% intervals contain only 67% of the counts. For the negative binomial model the omnibus test has $p = 0.90$, and the 95% intervals contain 94%.
@@ -1171,9 +1171,9 @@ statistic of them with that of the data. It says in which respect a model fails.
 predictive = checkPosteriorPredictive(poisson, X_count, 'Seed', 1, 'Plot', false);
 disp(predictive)
 t = predictive.Table;
-check(1918, 'table', [t.observed, t.mean, t.lower, t.upper, t.p_value, t.num_draws]');
+check(1934, 'table', [t.observed, t.mean, t.lower, t.upper, t.p_value, t.num_draws]');
 ```
-<!-- R: 1918 -->
+<!-- R: 1934 -->
 
 The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
 (smallest $p$-value 0.79). `'Statistics'` takes other choices, also a function of yours. By default the simulated responses are in sample, since
@@ -1186,9 +1186,9 @@ give to each held-out response; higher is better. The Poisson model comes first,
 densities = {logPredictiveDensity(poisson, X_count, 'Seed', 1), logPredictiveDensity(negativeBinomial, X_count, 'Seed', 1)};
 for i = 1:2, disp(densities{i}), end
 densityRow = @(t) [t.log_density, t.se, t.mean, t.n];
-check(1938, 'table', [densityRow(densities{1}.Table), densityRow(densities{2}.Table)]);
+check(1954, 'table', [densityRow(densities{1}.Table), densityRow(densities{2}.Table)]);
 ```
-<!-- R: 1938 -->
+<!-- R: 1954 -->
 
 The same seed gives both models the same folds, so the two can be compared row by row: `Pointwise` of a result has the log density of every one. The
 negative binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling
@@ -1210,9 +1210,9 @@ regions = checkSystematicErrorRegions(withoutX2X3, x1Only, 'SearchIn', X_region,
 t = regions.Table;
 fprintf('%29s %3s %10s %7s\n', 'region', 'n', 'mean_error', 'p_value');
 for i = 1:numel(t.n), fprintf('%29s %3d %10.7f %7.3f\n', t.region{i}, t.n(i), t.mean_error(i), t.p_value(i)); end
-check(1960, 'table', [t.n, t.mean_error, t.p_value]');
+check(1976, 'table', [t.n, t.mean_error, t.p_value]');
 ```
-<!-- R: 1960 -->
+<!-- R: 1976 -->
 
 The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. `checkCalibration` finds nothing wrong with
 this model (omnibus $p = 0.33$): its $\sigma^2$ takes in what the mean leaves out. `'SearchIn'` is what finds the region, as the errors do not depend
@@ -1235,9 +1235,9 @@ newCars.width = [66; 66; 90];
 extrapolation = checkExtrapolation(bart_machine_cv, X, newCars, 'Plot', false);
 disp(extrapolation)
 t = extrapolation.Table;
-check(1991, 'table', [t.dissimilarity, t.nearest]');
+check(2007, 'table', [t.dissimilarity, t.nearest]');
 ```
-<!-- R: 1991 -->
+<!-- R: 2007 -->
 
 The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however
 narrow its interval.
@@ -1270,10 +1270,10 @@ vi = bartmachine.investigateVarImportance(X, y, 'Type', 'trees', 'NumReplicates'
 for i = 1:5
     fprintf('%-12s %.3f\n', vi.Features{order(i)}, shares(i));
 end
-check(2053, 'props', shares(1:5)); check(2053, 'names', vi.Features(order(1:5)));
+check(2069, 'props', shares(1:5)); check(2069, 'names', vi.Features(order(1:5)));
 ```
 
-<!-- R: 2053 -->
+<!-- R: 2069 -->
 
 `getVarCountsOverChain` gives the number of splits on each feature in each posterior draw, and `getVarPropsOverChain` their shares.
 
@@ -1308,10 +1308,10 @@ for i = 1:4
     pvals(i) = tests{i}.PValue;
     fprintf('%-22s p = %.3f\n', names{i}, pvals(i));
 end
-check(2163, 'pvals', pvals);
+check(2179, 'pvals', pvals);
 ```
 
-<!-- R: 2163 -->
+<!-- R: 2179 -->
 
 `body_style` is a factor: its indicators are permuted together. Neither `width` ($p = 0.98$) nor `body_style` ($p = 0.53$) has a significant effect at
 the 5% level, and the ten most split-on variables together have an effect ($p = 0.03$), but not a strong one, although they clearly matter. Permuting
@@ -1352,10 +1352,10 @@ that the draws had, and the test was conservative.
 ```matlab
 linearity = bartmachine.linearityTest(X, y, 'NumPermutations', 100, 'Seed', 1, 'NumChains', 4);
 fprintf('p value: %.8f\n', linearity.PValue);
-check(2239, 'pval', linearity.PValue);
+check(2255, 'pval', linearity.PValue);
 ```
 
-<!-- R: 2239 -->
+<!-- R: 2255 -->
 
 None of the 100 models of null draws predicted them as well as the model of the actual residuals ($p = 1/101$, the smallest $p$ value possible with
 100 draws): a linear model misses part of the relationship.
@@ -1378,10 +1378,10 @@ pdPlot(bart_machine_cv, X, 'stroke', unique(quantile7(X.stroke, levels)));
 pd = pdPlot(bart_machine_cv, X, 'horsepower', quantile7(X.horsepower, [0.05 0.95]), 'Plot', false);
 prices = exp(bartmachine.internal.reduce(pd.Averages, 2, true))';
 fprintf('price at the 5%% and 95%% quantiles of horsepower: %.0f and %.0f\n', round(prices / 10) * 10);
-check(2296, 'prices', prices);
+check(2312, 'prices', prices);
 ```
 
-<!-- R: 2296 -->
+<!-- R: 2312 -->
 
 Over most of the range of `horsepower`, the price is predicted to increase by about \$2,180 (from \$9,390 to \$11,580, the exponentials of the partial
 dependence at the 5th and 95th percentiles), holding all else constant. `stroke` seemed relatively unimportant, and its partial dependence is small,
@@ -1432,10 +1432,10 @@ With `'MissingIndicators', true`, indicators of the missing values are added to 
 automobileAll = readCsv(fullfile(DATA, 'automobile.csv'));
 [X, y] = withoutField(automobileAll, 'log_price');
 bart_machine = bartmachine.bartMachine(X, y, 'UseMissingData', true, 'MissingIndicators', true, 'Seed', 1, 'NumThreads', 4);
-showSummary(bart_machine, 2419);
+showSummary(bart_machine, 2435);
 ```
 
-<!-- R: 2419 -->
+<!-- R: 2435 -->
 
 The model has the 41 rows with missing values, and $p$ rose from 41 to 50. (For the least-squares estimate of $\sigma^2$ in the summary, a missing
 value is replaced by the mean of its column.) The nine new predictors are a level of `engine_location`, a level of `engine_type` and two levels of
@@ -1447,10 +1447,10 @@ completeModel = bartmachine.bartMachine(Xc, yc, 'NumSamples', 10, 'NumBurnIn', 1
 completeFeatures = completeModel.Features;
 newFeatures = bart_machine.Features(~ismember(bart_machine.Features, completeFeatures));
 disp(newFeatures)
-check(2453, 'names', newFeatures);
+check(2469, 'names', newFeatures);
 ```
 
-<!-- R: 2453 -->
+<!-- R: 2469 -->
 
 Missing values in new data are handled the same way, and they widen the credible intervals. For the rest of this section we use a model without the
 indicators, and suppose that `curb_weight` and `symboling` of the 20th automobile were unknown:
@@ -1463,10 +1463,10 @@ x_star.curb_weight = NaN;
 x_star.symboling = NaN;
 after = calcCredibleIntervals(bart_machine, x_star);
 fprintf('%.2f %.2f\n', before, after);
-check(2486, 'ci', before); check(2494, 'ci', after);
+check(2502, 'ci', before); check(2510, 'ci', after);
 ```
 
-<!-- R: 2486 2494 -->
+<!-- R: 2502 2510 -->
 
 To impute missing values instead, do so before fitting.
 
@@ -1483,7 +1483,7 @@ predictors, which raises the cutoffs until hardly anything is selected. The mode
 ```matlab
 vs = bartmachine.varSelectionByPermute(X, y, 'Model', {'UseMissingData', true, 'Seed', 1, 'NumChains', 1});
 rules = {'Local', 'GlobalMax', 'GlobalSe'};
-ruleLines = [2524 2534 2540];
+ruleLines = [2540 2550 2556];
 for r = 1:3
     chosen = vs.(rules{r});
     [~, which] = ismember(chosen, vs.Features);
@@ -1494,7 +1494,7 @@ for r = 1:3
 end
 ```
 
-<!-- R: 2524 2534 2540 -->
+<!-- R: 2540 2550 2556 -->
 
 The names are sorted by inclusion proportion, as R lists them. The figure shows the proportions and the cutoffs of the three rules:
 
@@ -1524,9 +1524,9 @@ best rule then selects from all rows:
 ```matlab
 vsCv = bartmachine.varSelectionByPermuteCv(X, y, 'Model', {'UseMissingData', true, 'Seed', 1, 'NumChains', 4});
 fprintf('best method: %s\nimportant variables: %s\n', vsCv.BestMethod, strjoin(vsCv.ImportantVars, ' '));
-check(2587, 'best_method', {vsCv.BestMethod}); check(2587, 'names', vsCv.ImportantVars);
+check(2603, 'best_method', {vsCv.BestMethod}); check(2603, 'names', vsCv.ImportantVars);
 ```
-<!-- R: 2587 -->
+<!-- R: 2603 -->
 
 On these data the best approach, as defined by the out-of-sample error, is the local rule. The models on permuted responses are built in parallel and
 use the settings of the model and its prior on $\sigma^2$; with a seed, the selection is reproducible.
@@ -1555,10 +1555,10 @@ rmseOf = @(model, X, y) getfield(bartmachine.regressionErrors(y, predict(model, 
 bart_machine = bartmachine.bartMachine(X, y, 'Sparse', false, 'Seed', 1, 'NumChains', 4);
 bart_machine_informed = bartmachine.bartMachine(X, y, 'CovPriorVec', prior, 'Sparse', false, 'Seed', 1, 'NumChains', 4);
 fprintf('%.6f\n%.6f\n', rmseOf(bart_machine, Xtest, ytest), rmseOf(bart_machine_informed, Xtest, ytest));
-check(2680, 'rmse', rmseOf(bart_machine, Xtest, ytest)); check(2689, 'rmse', rmseOf(bart_machine_informed, Xtest, ytest));
+check(2696, 'rmse', rmseOf(bart_machine, Xtest, ytest)); check(2705, 'rmse', rmseOf(bart_machine_informed, Xtest, ytest));
 ```
 
-<!-- R: 2680 2689 -->
+<!-- R: 2696 2705 -->
 
 Both models turn off the sparse prior (`'Sparse', false`), which is on by default since bartMachine 2.3.0, so that the weights are the only prior
 information. A correctly informed prior improves the predictions substantially. Which predictors matter is often unknown; with `'Sparse', true` the
@@ -1568,10 +1568,10 @@ weights given as above are then their prior means:
 ```matlab
 bart_machine_sparse = bartmachine.bartMachine(X, y, 'Sparse', true, 'Seed', 1, 'NumChains', 4);
 fprintf('%.6f\n', rmseOf(bart_machine_sparse, Xtest, ytest));
-check(2707, 'rmse', rmseOf(bart_machine_sparse, Xtest, ytest));
+check(2723, 'rmse', rmseOf(bart_machine_sparse, Xtest, ytest));
 ```
 
-<!-- R: 2707 -->
+<!-- R: 2723 -->
 
 The posterior means of the weights, which `splitProbabilities` gives (R's `bart_machine_sparse$fit$split_probs`), single out the five predictors that
 matter:
@@ -1582,9 +1582,9 @@ names = bart_machine_sparse.Features(order(1:7));
 for i = 1:7
     fprintf('%-4s %.3f\n', names{i}, weights(i));
 end
-check(2714, 'weights', weights(1:7)); check(2714, 'names', names);
+check(2730, 'weights', weights(1:7)); check(2730, 'names', names);
 ```
-<!-- R: 2714 -->
+<!-- R: 2730 -->
 
 By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric
 column. With `'FactorOrders', 30`, every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a
@@ -1626,10 +1626,10 @@ compare with the default model on 1,000 test observations:
 [Xtest, ytest] = withoutField(readCsv(fullfile(DATA, 'friedman_interactions_test.csv')), 'y');
 bart_machine_constrained = bartmachine.bartMachine(X, y, 'InteractionConstraints', {{'X1', 'X2'}, {'X3'}, {'X4'}, {'X5'}}, 'Seed', 1, 'NumChains', 4);
 fprintf('%.6f\n%.6f\n', rmseOf(bart_machine, Xtest, ytest), rmseOf(bart_machine_constrained, Xtest, ytest));
-check(2829, 'rmse', rmseOf(bart_machine, Xtest, ytest)); check(2840, 'rmse', rmseOf(bart_machine_constrained, Xtest, ytest));
+check(2845, 'rmse', rmseOf(bart_machine, Xtest, ytest)); check(2856, 'rmse', rmseOf(bart_machine_constrained, Xtest, ytest));
 ```
 
-<!-- R: 2829 2840 -->
+<!-- R: 2845 2856 -->
 
 The noise predictors $x_6, \ldots, x_{10}$ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed
 prior does.
@@ -1649,10 +1649,10 @@ linear effect (drawn by R with `set.seed(2)`):
 bart_machine_default = bartmachine.bartMachine(Xh, yh, 'Seed', 2, 'NumChains', 4);
 bart_machine_grid = bartmachine.bartMachine(Xh, yh, 'NumCuts', 100, 'Seed', 2, 'NumChains', 4);
 fprintf('%.5f\n%.5f\n', rmseOf(bart_machine_default, Xh_test, yh_test), rmseOf(bart_machine_grid, Xh_test, yh_test));
-check(2866, 'rmse', rmseOf(bart_machine_default, Xh_test, yh_test)); check(2882, 'rmse', rmseOf(bart_machine_grid, Xh_test, yh_test));
+check(2882, 'rmse', rmseOf(bart_machine_default, Xh_test, yh_test)); check(2898, 'rmse', rmseOf(bart_machine_grid, Xh_test, yh_test));
 ```
 
-<!-- R: 2866 2882 -->
+<!-- R: 2882 2898 -->
 
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was
 4% *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
@@ -1685,17 +1685,17 @@ mixed = bartmachine.bartMachineExtended(X_clinics, y_clinics, 'LinearCovariates'
 linearPart = getLinearPart(mixed);
 slope = quantile7(linearPart.beta, [0.025 0.5 0.975]);
 fprintf('%.6f ', slope); fprintf('\n');
-check(2919, 'beta', slope);
+check(2935, 'beta', slope);
 ```
-<!-- R: 2919 -->
+<!-- R: 2935 -->
 
 ```matlab
 groups = readCsv(fullfile(DATA, 'random_intercepts_groups.csv'));
 withTruth = corrcoef(groups.intercept, mean(linearPart.random_intercepts, 1)');
 fprintf('%.3f\n', withTruth(1, 2));
-check(2936, 'correlation', withTruth(1, 2));
+check(2952, 'correlation', withTruth(1, 2));
 ```
-<!-- R: 2936 -->
+<!-- R: 2952 -->
 
 The true slope is 3, and the second number is the correlation of the estimated with the true intercepts. The same works for classification, where the
 linear part is on the probit scale and the latent variables of the probit model carry it.
@@ -1717,9 +1717,9 @@ ofAft = predict(aft, threeRows);
 ofNaive = predict(naive, threeRows);
 fprintf('aft   %.2f %.2f %.2f\n', ofAft.mean);
 fprintf('naive %.2f %.2f %.2f\n', ofNaive);
-check(2959, 'table', [ofAft.mean(:); ofNaive(:)]);
+check(2975, 'table', [ofAft.mean(:); ofNaive(:)]);
 ```
-<!-- R: 2959 -->
+<!-- R: 2975 -->
 
 `bartMachineAftSurvival` gives the survival curves of such a model with the summaries of *Survival times*. In every posterior draw the log-time is
 normal with the draw's mean $f(\mathbf{x})$ and standard deviation $\sigma$, so $S(t \mid \mathbf{x})$ is the mean over the draws of
@@ -1729,18 +1729,18 @@ area under $S$ (computed by the trapezoid rule on the given times). The probabil
 ```matlab
 aftCurves = bartMachineAftSurvival(aft, threeRows, [5 10 20 40]);
 fprintf('%.3f %.3f %.3f %.3f\n', aftCurves.survival_mean);   % times x rows: a line per row
-check(2991, 'survival', aftCurves.survival_mean);
+check(3007, 'survival', aftCurves.survival_mean);
 ```
-<!-- R: 2991 -->
+<!-- R: 3007 -->
 
 and the median survival times with their intervals:
 
 ```matlab
 medians = [aftCurves.median_estimate(:), aftCurves.median_lower(:), aftCurves.median_upper(:)]';
 fprintf('%9.6f %9.6f %9.6f\n', medians);
-check(3001, 'median', medians);
+check(3017, 'median', medians);
 ```
-<!-- R: 3001 -->
+<!-- R: 3017 -->
 
 The true median survival times are $\exp(1.2) = 3.3$, $\exp(2) = 7.4$ and $\exp(2.8) = 16.4$.
 
@@ -1761,9 +1761,9 @@ noisyModel = bartmachine.bartMachineExtended(X_noisy, y_noisy, 'Heteroskedastic'
 noisyRows = struct('x1', [0.5; 0.5; 0.5], 'x2', [0.1; 0.5; 0.9]);
 sdHat = mean(bartMachineGetSdPosterior(noisyModel, noisyRows), 2);
 fprintf('%.2f ', sdHat); fprintf('\n');
-check(3031, 'sd', sdHat);
+check(3047, 'sd', sdHat);
 ```
-<!-- R: 3031 -->
+<!-- R: 3047 -->
 
 and the prediction intervals there:
 
@@ -1771,9 +1771,9 @@ and the prediction intervals there:
 ofNoisy = predict(noisyModel, noisyRows);
 noisyIntervals = [ofNoisy.prediction_lower(:), ofNoisy.prediction_upper(:)]';
 fprintf('%.2f %.2f\n', noisyIntervals);
-check(3044, 'pi', noisyIntervals);
+check(3060, 'pi', noisyIntervals);
 ```
-<!-- R: 3044 -->
+<!-- R: 3060 -->
 
 The true standard deviations are 0.2, 0.6 and 1.0. The printed summary of such a model gives the smallest, the largest and the median of these
 estimates over the training rows in place of an average $\sigma^2$; the noise of any row is what `bartMachineGetSdPosterior` gives.
@@ -1807,9 +1807,9 @@ errorOfMean = @(yHat) sqrt(mean((5 * growingTest.x1 + 3 * growingTest.x2 - yHat(
 hetTest = predict(het, X_growingTest);
 meanErrors = [errorOfMean(predict(plain, X_growingTest)), errorOfMean(hetTest.mean)];
 fprintf('plain %.3f, heteroskedastic %.3f\n', meanErrors);
-check(3106, 'errors', meanErrors);
+check(3122, 'errors', meanErrors);
 ```
-<!-- R: 3106 -->
+<!-- R: 3122 -->
 
 and its 95% prediction intervals hold near 95% of new responses wherever they are, while those of the model with one $\sigma^2$ hold all of them where
 the noise is low and 0.711 where it is high (the three groups of new rows have the lowest, the middle and the highest third of the standard
@@ -1824,9 +1824,9 @@ insidePlain = plainEnds(:, 1) <= growingTest.y & growingTest.y <= plainEnds(:, 2
 insideHet = hetTest.prediction_lower(:) <= growingTest.y & growingTest.y <= hetTest.prediction_upper(:);
 coverages = [accumarray(third, insidePlain, [3 1], @mean), accumarray(third, insideHet, [3 1], @mean)];
 fprintf('                  low middle  high\nplain           %5.3f  %5.3f %5.3f\nheteroskedastic %5.3f  %5.3f %5.3f\n', coverages);
-check(3121, 'coverage', coverages);
+check(3137, 'coverage', coverages);
 ```
-<!-- R: 3121 -->
+<!-- R: 3137 -->
 
 **The tests on these data.** The three tests of `checkAssumptionHomoskedasticity` are described, with their error rates, in *Constant variance*. On
 the data of the example, all three reject constant variance, the BART test with the smallest $p$-value that 50 permutations allow:
@@ -1835,9 +1835,9 @@ the data of the example, all three reject constant variance, the BART test with 
 fanTests = checkAssumptionHomoskedasticity(plain, X_growing, 'Seed', 6, 'Plot', false);
 t = fanTests.Table;
 disp(t);
-check(3144, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+check(3160, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
 ```
-<!-- R: 3144 -->
+<!-- R: 3160 -->
 
 and with the same predictors and constant noise none does:
 
@@ -1846,9 +1846,9 @@ plainFlat = bartmachine.bartMachine(X_growing, growing.y_flat, 'Seed', 6, 'NumCh
 flatTests = checkAssumptionHomoskedasticity(plainFlat, X_growing, 'Seed', 6, 'Plot', false);
 t = flatTests.Table;
 disp(t);
-check(3158, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+check(3174, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
 ```
-<!-- R: 3158 -->
+<!-- R: 3174 -->
 
 ## Transforming the response
 
@@ -1905,9 +1905,9 @@ truth = @(p) 4 * threeRows.x1 - (0.5 + threeRows.x1) * log(1 - p);
 quantiles = [meanOf(q05, threeRows), truth(0.05), meanOf(q95, threeRows), truth(0.95)]';
 fprintf('   q05 true_q05    q95 true_q95\n');
 fprintf('%6.2f %8.2f %6.2f %8.2f\n', quantiles);
-check(3236, 'table', quantiles);
+check(3252, 'table', quantiles);
 ```
-<!-- R: 3236 -->
+<!-- R: 3252 -->
 
 The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the lower
 and above the upper one:
@@ -1915,9 +1915,9 @@ and above the upper one:
 ```matlab
 beyond = [mean(fresh.y_skew < meanOf(q05, X_fresh)), mean(fresh.y_skew > meanOf(q95, X_fresh))];
 fprintf('below %.3f, above %.3f\n', beyond);
-check(3260, 'beyond', beyond);
+check(3276, 'beyond', beyond);
 ```
-<!-- R: 3260 -->
+<!-- R: 3276 -->
 
 About 8.7% of the responses are below the lower end and 7.9% above the upper one instead of 5%, so the interval contains 83% of them, not 90%. With
 500 rows, two quantiles this far out leave the trees only about 25 responses each beyond them. The estimate of a quantile with few responses beyond
@@ -1941,9 +1941,9 @@ density = getErrorDensity(anyShape, 'Grid', errorsAt);
 shape = [errorsAt, (errorsAt >= -1) .* exp(-(errorsAt + 1)), density.density(:), density.intervals]';
 fprintf(' error truth estimate ci_lower ci_upper\n');
 fprintf('%6.2f %5.3f %8.3f %8.3f %8.3f\n', shape);
-check(3286, 'table', shape);
+check(3302, 'table', shape);
 ```
-<!-- R: 3286 -->
+<!-- R: 3302 -->
 
 We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
 intervals:
@@ -1955,9 +1955,9 @@ normalEnds = calcPredictionIntervals(normalErrors, X_fresh);
 misses = [mean(fresh.y_exp < ofShape.prediction_lower(:)), mean(fresh.y_exp > ofShape.prediction_upper(:)), ...
           mean(fresh.y_exp < normalEnds(:, 1)), mean(fresh.y_exp > normalEnds(:, 2))];
 fprintf('           below above\nany shape  %.3f %.3f\nnormal     %.3f %.3f\n', misses);
-check(3304, 'misses', misses);
+check(3320, 'misses', misses);
 ```
-<!-- R: 3304 -->
+<!-- R: 3320 -->
 
 The estimate follows the skewed density, smoothed where the true one jumps from 0 to its peak at $-1$. The 95% prediction intervals of both models
 contain about 95 to 97% of new responses, but those of the model with normal errors miss on one side only: they reach down to values that never occur
@@ -1980,16 +1980,16 @@ counts = [[1; 1; 4] .* exp(1 + threeRows.x1), expected.mean(:), expected.lower(:
           expected.prob_zero(:)]';
 fprintf(' truth  y_hat ci_lower ci_upper pi_lower pi_upper prob_zero\n');
 fprintf('%6.2f %6.2f %8.2f %8.2f %8d %8d %9.2f\n', counts);
-check(3333, 'table', counts);
+check(3349, 'table', counts);
 ```
-<!-- R: 3333 -->
+<!-- R: 3349 -->
 
 ```matlab
 kappa = quantile7(getfield(summaryValues(visitModel), 'dispersion'), [0.025 0.5 0.975]);
 fprintf('%.2f ', kappa); fprintf('\n');
-check(3349, 'kappa', kappa);
+check(3365, 'kappa', kappa);
 ```
-<!-- R: 3349 -->
+<!-- R: 3365 -->
 
 `y_hat` is the expected count at the given exposure, with its credible interval; `pi_lower` and `pi_upper` are the ends of the prediction interval of
 a new count, and `prob_zero` is the probability of a zero. The last line has the 0.025, 0.5 and 0.975 quantiles of the draws of $\kappa$.
@@ -2011,10 +2011,10 @@ bart_machine_arr = bartmachine.bartMachineArr(Xarr, yarr, 10, 'Seed', 1, 'NumCha
 y_hat_arr = bartmachine.predictBartMachineArr(bart_machine_arr, Xarr_test);
 rmseArr = sqrt(mean((y_hat_arr - yarr_test) .^ 2));
 fprintf('%.6f\n', rmseArr);
-check(3376, 'rmse', rmseArr);
+check(3392, 'rmse', rmseArr);
 ```
 
-<!-- R: 3376 -->
+<!-- R: 3392 -->
 
 The RMSE is lower than the 1.218 of the single model, at ten times the cost.
 
@@ -2039,10 +2039,10 @@ yHat = predict(loaded, rowsOf(X, 1:4));
 fileInfo = dir(modelFile);
 sameBits = isequal(yHat, predict(bart_machine, rowsOf(X, 1:4)));
 fprintf('%.6f ', yHat); fprintf('\n%.5f %d\n', fileInfo.bytes / 1e6, sameBits);
-check(3414, 'y_hat', yHat'); check(3491, 'size', fileInfo.bytes / 1e6); check(3491, 'same', double(sameBits));
+check(3430, 'y_hat', yHat'); check(3507, 'size', fileInfo.bytes / 1e6); check(3507, 'same', double(sameBits));
 ```
 
-<!-- R: 3414 3491 -->
+<!-- R: 3430 3507 -->
 
 The training data are the Friedman data above ($n = 500$, $p = 10$); the file is that of R, byte for byte, and its size is R's. A loaded model
 predicts and gives intervals, and has its draws of $\sigma^2$ and its trees; what it does not have is the record of its sampler (the burn-in and the
@@ -2079,10 +2079,10 @@ bm4 = bartmachine.bartMachine(X, y, 'NumChains', 4, 'Seed', 1, 'NumThreads', 4);
 bm1 = bartmachine.bartMachine(X, y, 'NumChains', 4, 'Seed', 1, 'NumThreads', 1);
 same = isequal(predict(bm4, X), predict(bm1, X));
 disp(same)
-check(3575, 'same', same);
+check(3591, 'same', same);
 ```
 
-<!-- R: 3575 -->
+<!-- R: 3591 -->
 
 The seed also decides every random step of the functions that use it: the folds of `bartmachine.kFoldCv`, the permutations of
 `bartmachine.covImportanceTest` and `bartmachine.varSelectionByPermute`, and the models of `bartmachine.investigateVarImportance` and
@@ -2118,28 +2118,28 @@ tries only $k = 2$, the start of every chain; the models of the folds have four 
 ```matlab
 [bart_machine_cv, best, cvStats] = cvModelClassification(X, y, 'No');
 fprintf('the winner: k = %g, m = %d\n', best.K, best.NumTrees);
-check(3627, 'k', best.K); check(3627, 'num_trees', best.NumTrees);
+check(3643, 'k', best.K); check(3643, 'num_trees', best.NumTrees);
 ```
 
-<!-- R: 3627 -->
+<!-- R: 3643 -->
 
 R's summary of a classification model gives the largest split $\hat{R}$ of $f(x)$ at 50 training rows and the confusion matrix of the training data,
 with the error rates of the rows and of the columns:
 
 ```matlab
-showSummary(bart_machine_cv, 3638);
+showSummary(bart_machine_cv, 3654);
 ```
 
-<!-- R: 3638 -->
+<!-- R: 3654 -->
 
 The out-of-fold Brier score of each grid point, from the lowest:
 
 ```matlab
 fprintf('k = %.1f, m = %3d: %.4f\n', cvStats');
-check(3667, 'table', reshape(cvStats', 1, []));
+check(3683, 'table', reshape(cvStats', 1, []));
 ```
 
-<!-- R: 3667 -->
+<!-- R: 3683 -->
 
 With $k$ drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little. A numeric response is a
 regression unless `'Classification', true` is given; cellstr, string, categorical and logical responses are classes.
@@ -2150,10 +2150,10 @@ predicts more "Yes" (`'ProbRuleClass'` of `predictClass`, R's `prob_rule_class`)
 
 ```matlab
 bart_machine_07 = bartmachine.bartMachine(X, y, 'PositiveClass', 'No', 'Seed', 1, 'NumThreads', 4);
-showSummary(bart_machine_07, 3707, 0.7);
+showSummary(bart_machine_07, 3723, 0.7);
 ```
 
-<!-- R: 3707 -->
+<!-- R: 3723 -->
 
 This lowers the error for "Yes" to 11%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
 problem. Out-of-sample statistics, from 10-fold cross-validation:
@@ -2166,10 +2166,10 @@ confusion = confusionTable(oos.counts, {'No', 'Yes'});
 brier = oos.brier_score;
 logLoss = oos.log_loss;
 fprintf('\nbrier_score %.7f, log_loss %.7f\n', brier, logLoss);
-check(3739, 'table', reshape(confusion', 1, [])); check(3749, 'brier_score', brier); check(3749, 'log_loss', logLoss);
+check(3755, 'table', reshape(confusion', 1, [])); check(3765, 'brier_score', brier); check(3765, 'log_loss', logLoss);
 ```
 
-<!-- R: 3739 3749 -->
+<!-- R: 3755 3765 -->
 
 Probabilities of "No" and class labels:
 
@@ -2178,10 +2178,10 @@ prob = predict(bart_machine_cv, rowsOf(X, 1:2));
 labels = predictClass(bart_machine_cv, rowsOf(X, 1:2));
 fprintf('%.3f %.3f\n', prob);
 fprintf('%s %s\n', labels{:});
-check(3770, 'prob', prob); check(3776, 'labels', labels);
+check(3786, 'prob', prob); check(3792, 'labels', labels);
 ```
 
-<!-- R: 3770 3776 -->
+<!-- R: 3786 3792 -->
 
 In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the
 share of samples, again counting the model itself, with a *lower or equal* error. For `age`:
@@ -2190,11 +2190,11 @@ share of samples, again counting the model itself, with a *lower or equal* error
 ageTest = bartmachine.covImportanceTest(X, y, 'Covariates', 'age', 'PositiveClass', 'No', 'K', best.K, 'NumTrees', best.NumTrees, 'Seed', 1, ...
     'NumChains', 4);
 fprintf('p = %.3f\n', ageTest.PValue);
-check(3799, 'pval', ageTest.PValue);
+check(3815, 'pval', ageTest.PValue);
 bartmachine.plot(ageTest);
 ```
 
-<!-- R: 3799 -->
+<!-- R: 3815 -->
 
 Its effect, controlling for the other predictors, is not significant at the 5% level ($p = 8/101 \approx 0.079$): 7 of the 100 null samples, built
 without the information in `age`, classify at least as well as the model. (R compares the errors after rounding them to three decimals, the toolbox
@@ -2209,10 +2209,10 @@ Credible intervals are on the probability scale; prediction intervals do not exi
 ```matlab
 ci = calcCredibleIntervals(bart_machine_cv, rowsOf(X, 1:2));
 fprintf('%.3f %.3f\n', ci');
-check(3847, 'ci', ci');
+check(3863, 'ci', ci');
 ```
 
-<!-- R: 3847 -->
+<!-- R: 3863 -->
 
 `bartMachineGetPosterior` returns the draws of the probabilities.
 
@@ -2223,9 +2223,9 @@ probability of the target level with its observed share:
 calibration = checkCalibration(bart_machine_cv, X, 'Seed', 1);
 disp(calibration)
 t = calibration.Table;
-check(3866, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+check(3882, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
 ```
-<!-- R: 3866 -->
+<!-- R: 3882 -->
 
 `location` compares the number of subjects with "No" with the sum of their probabilities, and `spread` is the test of Spiegelhalter (1986), which is
 positive if the probabilities are too close to 0 and 1. Neither rejects, and in the figure the observed shares follow the dashed line. For multiclass
@@ -2262,18 +2262,18 @@ mcSequential = bartmachine.bartMachine(X_iris, species, 'MulticlassMethod', 'seq
 probabilities = predict(mcSequential, rowsOf(X_irisTest, [1 20 40]));
 fprintf('%10s', mcSequential.Classes{:}); fprintf('\n');
 fprintf('%10.3f%10.3f%10.3f\n', probabilities');
-check(3915, 'probabilities', probabilities');
+check(3931, 'probabilities', probabilities');
 ```
-<!-- R: 3915 -->
+<!-- R: 3931 -->
 
 and the share of misclassified test rows, the multiclass Brier score and the log loss:
 
 ```matlab
 e = bartPredictForTestData(mcSequential, X_irisTest, speciesTest);
 fprintf('misclassified %.3f, Brier score %.3f, log loss %.3f\n', e.misclassified, e.brier, e.log_loss);
-check(3929, 'errors', [e.misclassified, e.brier, e.log_loss]);
+check(3945, 'errors', [e.misclassified, e.brier, e.log_loss]);
 ```
-<!-- R: 3929 -->
+<!-- R: 3945 -->
 
 With `probit_independent` the same split gives misclassification 0.040, Brier score 0.068 and log loss 0.166, and with `probit` 0.040, 0.058 and
 0.131. The calibration study compares the methods in five simulations and on seven real data sets with 3 to 26 classes. In the simulations they are
@@ -2292,9 +2292,9 @@ alike and needs no integration. On the same split:
 mcLogit = bartmachine.bartMachine(X_iris, species, 'MulticlassMethod', 'logit', 'Seed', 1, 'NumChains', 1);
 e = bartPredictForTestData(mcLogit, X_irisTest, speciesTest);
 fprintf('misclassified %.3f, Brier score %.3f, log loss %.3f\n', e.misclassified, e.brier, e.log_loss);
-check(3964, 'errors', [e.misclassified, e.brier, e.log_loss]);
+check(3980, 'errors', [e.misclassified, e.brier, e.log_loss]);
 ```
-<!-- R: 3964 -->
+<!-- R: 3980 -->
 
 In the calibration study it had a lower log loss than the default on five of the seven real data sets, but was slightly worse in six of seven
 simulations, took longer, and with 26 classes its 95% credible intervals held the true probability only 90% of the time. So consider it when good
@@ -2314,9 +2314,9 @@ irisStats = irisCv.CvStats;
 irisStats = [irisStats.k, irisStats.num_trees, irisStats.brier_score, irisStats.log_loss]';
 fprintf('k num_trees brier_score log_loss\n');
 fprintf('%d %9d %11.3f %8.3f\n', irisStats);
-check(3995, 'cv_stats', irisStats);
+check(4011, 'cv_stats', irisStats);
 ```
-<!-- R: 3995 -->
+<!-- R: 4011 -->
 
 The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
 
@@ -2327,18 +2327,18 @@ pd = pdPlot(mcDefault, X_iris, measures{3}, quantile7(X_iris.(measures{3}), [0.1
 average = squeeze(mean(pd.Averages, 2));   % values x classes
 fprintf('%10s', mcDefault.Classes{:}); fprintf('\n');
 fprintf('%10.3f%10.3f%10.3f\n', average');
-check(4008, 'pd', average');
+check(4024, 'pd', average');
 ```
-<!-- R: 4008 -->
+<!-- R: 4024 -->
 
 And the $p$-value of the test of the petal width:
 
 ```matlab
 widthTest = bartmachine.covImportanceTest(X_iris, species, 'Covariates', measures(4), 'NumPermutations', 20, 'Seed', 1, 'NumChains', 1);
 fprintf('%.8f\n', widthTest.PValue);
-check(4021, 'p_value', widthTest.PValue);
+check(4037, 'p_value', widthTest.PValue);
 ```
-<!-- R: 4021 -->
+<!-- R: 4037 -->
 
 All 20 models with the petal width permuted fit the training data worse than the model (the smallest possible p-value with 20 permutations, 1/21).
 
@@ -2365,18 +2365,18 @@ ordinal = bartmachine.bartMachineOrdinal(X_grades, grade, 'Levels', gradeLevels,
 ofLevels = predict(ordinal, struct('x1', [0.1; 0.9], 'x2', [0.5; 0.5]));
 fprintf('%10s', gradeLevels{:}); fprintf('\n');
 fprintf('%10.3f%10.3f%10.3f%10.3f\n', ofLevels.class_probs');
-check(4060, 'probabilities', ofLevels.class_probs');
+check(4076, 'probabilities', ofLevels.class_probs');
 ```
-<!-- R: 4060 -->
+<!-- R: 4076 -->
 
 The posterior means of the cutpoints, which `getCutpoints` gives:
 
 ```matlab
 cutpoints = mean(getCutpoints(ordinal), 1);
 fprintf('%.2f ', cutpoints); fprintf('\n');
-check(4075, 'cutpoints', cutpoints);
+check(4091, 'cutpoints', cutpoints);
 ```
-<!-- R: 4075 -->
+<!-- R: 4091 -->
 
 
 # Models built on the fits
@@ -2412,10 +2412,10 @@ fprintf('overlap rule "sd" flags %d units\n', s.num_flagged);
 estimates = [s.estimates, s.num_averaged(:)];   % ATE, ATT, ATC: estimate, sd, lower, upper, n
 names = {'ATE', 'ATT', 'ATC'};
 for i = 1:3, fprintf('%s %8.3f %8.4f %8.3f %8.3f %4d\n', names{i}, estimates(i, :)); end
-check(4120, 'estimates', reshape(estimates', 1, [])); check(4120, 'treated', s.num_treated); check(4120, 'flagged', s.num_flagged);
+check(4136, 'estimates', reshape(estimates', 1, [])); check(4136, 'treated', s.num_treated); check(4136, 'flagged', s.num_flagged);
 ```
 
-<!-- R: 4120 -->
+<!-- R: 4136 -->
 
 The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits;
 `estimates(causal)` gives them as a table (a struct in Octave), here printed with broom's names:
@@ -2423,10 +2423,10 @@ The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy
 ```matlab
 fprintf('%-4s %10s %10s %10s %10s %4s\n', 'term', 'estimate', 'std.error', 'conf.low', 'conf.high', 'n');
 for i = 1:3, fprintf('%-4s %10.7g %10.7g %10.7g %10.7g %4d\n', names{i}, estimates(i, :)); end
-check(4153, 'tidy', reshape(estimates', 1, []));
+check(4169, 'tidy', reshape(estimates', 1, []));
 ```
 
-<!-- R: 4153 -->
+<!-- R: 4169 -->
 
 `predict(causal, X)` gives the individual effects at new rows, and `fitResults(causal)` those at the training rows (`cate_mean`, `cate_lower`, ...)
 and their draws (`cate_draws`).
@@ -2474,21 +2474,21 @@ assumptions = checkCausalAssumptions(causal, struct('x1', causalData.x1, 'x2', c
 b = assumptions.Balance;
 fprintf('%9s %12s %19s\n', 'covariate', 'difference', 'weighted_difference');
 for i = 1:2, fprintf('%9s %12.9f %19.9f\n', b.covariate{i}, b.difference(i), b.weighted_difference(i)); end
-check(4199, 'balance', [b.difference, b.weighted_difference]');
+check(4215, 'balance', [b.difference, b.weighted_difference]');
 
 s = assumptions.Sensitivity;
 ate = [s.estimate(1), s.lower(1), s.strength_estimate(1), s.strength_interval(1)];   % the first row: ATE
 fprintf('\n%8s %8s %17s %17s\n', 'estimate', 'lower', 'strength_estimate', 'strength_interval');
 fprintf('%8.7g %8.7g %17.7g %17.7g\n', ate);
-check(4208, 'sensitivity', ate);
+check(4224, 'sensitivity', ate);
 
 b = assumptions.Benchmarks;
 fprintf('\n%9s %11s %9s %11s\n', 'covariate', 'difference', 'effect', 'bias');
 for i = 1:2, fprintf('%9s %11.8f %9.7f %11.8f\n', b.covariate{i}, b.difference(i), b.effect(i), b.bias(i)); end
-check(4216, 'benchmarks', [b.difference, b.effect, b.bias]');
+check(4232, 'benchmarks', [b.difference, b.effect, b.bias]');
 plot(assumptions, 'sensitivity');
 ```
-<!-- R: 4199 4208 4216 -->
+<!-- R: 4215 4224 4232 -->
 
 The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than
 it is. Before weighting, the means of $x_1$ differ by 0.64 standard deviations between the arms; weighting by the inverse propensity scores leaves
@@ -2517,10 +2517,10 @@ causalAgain = readCsv(fullfile(DATA, 'causal.csv'));
 bcf = bartmachine.bartMachineBcf(rmfield(causalAgain, {'z', 'y'}), causalAgain.z, causalAgain.y, 'Seed', 1, 'NumChains', 4);
 disp(bcf);
 bcfValues = summaryValues(bcf);
-check(4252, 'estimates', [bcfValues.estimates, bcfValues.num_averaged(:)]'); check(4252, 'treated', bcfValues.num_treated);
-check(4252, 'flagged', bcfValues.num_flagged);
+check(4268, 'estimates', [bcfValues.estimates, bcfValues.num_averaged(:)]'); check(4268, 'treated', bcfValues.num_treated);
+check(4268, 'flagged', bcfValues.num_flagged);
 ```
-<!-- R: 4252 -->
+<!-- R: 4268 -->
 
 The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the
 average effect:
@@ -2530,18 +2530,18 @@ bcfData = readCsv(fullfile(DATA, 'bcf.csv'));
 forest = bartmachine.bartMachineBcf(rmfield(bcfData, {'propensity', 'z', 'y'}), bcfData.z, bcfData.y, 'Propensity', bcfData.propensity, 'Seed', 5, 'NumChains', 1);
 ate = quantile7(getfield(summaryValues(forest), 'ate_draws'), [0.025 0.5 0.975]);
 fprintf('%.2f ', ate); fprintf('\n');
-check(4284, 'ate', ate);
+check(4300, 'ate', ate);
 ```
-<!-- R: 4284 -->
+<!-- R: 4300 -->
 
 `bcfEffects` gives the effects at new rows:
 
 ```matlab
 effects = bcfEffects(forest, struct('x1', [0.5; 0.5], 'x2', [0.1; 0.9]), 'Propensity', [0.5; 0.5]);
 fprintf('%.2f ', effects.cate_mean); fprintf('\n');
-check(4299, 'effects', effects.cate_mean);
+check(4315, 'effects', effects.cate_mean);
 ```
-<!-- R: 4299 -->
+<!-- R: 4315 -->
 
 The true average effect over the rows is about 2, and the true effects at the two new rows are 1.2 and 2.8.
 
@@ -2565,10 +2565,10 @@ surv = bartmachine.bartMachineSurvival(lungX, lung.time(keep), double(lung.statu
 curves = predict(surv, struct('age', [62; 62], 'sex', [1; 2], 'ph_ecog', [1; 1]), 'RmstHorizon', 365);
 fprintf('%7g', curves.times(1:6)); fprintf('\n');
 fprintf('%7.3f%7.3f%7.3f%7.3f%7.3f%7.3f\n', curves.survival_mean(1:6, :));
-check(4325, 'times', curves.times(1:6)); check(4325, 'survival', reshape(curves.survival_mean(1:6, :), 1, []));
+check(4341, 'times', curves.times(1:6)); check(4341, 'survival', reshape(curves.survival_mean(1:6, :), 1, []));
 ```
 
-<!-- R: 4325 -->
+<!-- R: 4341 -->
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
 grid:
@@ -2576,20 +2576,20 @@ grid:
 ```matlab
 medianSurvival = [curves.median_estimate, curves.median_lower, curves.median_upper];
 disp(medianSurvival)
-check(4340, 'median', reshape(medianSurvival', 1, []));
+check(4356, 'median', reshape(medianSurvival', 1, []));
 ```
 
-<!-- R: 4340 -->
+<!-- R: 4356 -->
 
 The restricted mean survival time up to 365 days, the expected days alive in the first year:
 
 ```matlab
 rmst = [curves.rmst_mean, curves.rmst_sd, curves.rmst_lower, curves.rmst_upper];
 disp(round(10 * rmst) / 10)
-check(4348, 'rmst', reshape(rmst', 1, []));
+check(4364, 'rmst', reshape(rmst', 1, []));
 ```
 
-<!-- R: 4348 -->
+<!-- R: 4364 -->
 
 The hazard ratio of women to men (`bartMachineHazardRatio`) compares the average hazard over all patients as women with that over all patients as men,
 at every time of the grid and over the whole grid (the last row, R's row "average", shown here):
@@ -2600,10 +2600,10 @@ men = lungX; men.sex(:) = 1;
 hr = bartMachineHazardRatio(surv, women, men);
 average = [hr.mean(end), hr.median(end), hr.lower(end), hr.upper(end)];
 disp(average)
-check(4367, 'average', average);
+check(4383, 'average', average);
 ```
 
-<!-- R: 4367 -->
+<!-- R: 4383 -->
 
 Women die at about two thirds of the rate of men.
 
@@ -2613,11 +2613,11 @@ Women die at about two thirds of the rate of men.
 survivalCheck = checkSurvivalPredictions(surv, lungX, 'Seed', 1, 'Plot', false);
 disp(survivalCheck)
 s = survivalCheck.Summary;   % the concordance, the Brier score, that of the Kaplan-Meier curve, and the scaled one
-check(4380, 'concordance', [s.estimate(1), s.lower(1), s.upper(1)]); check(4380, 'brier', s.estimate(2:4));
+check(4396, 'concordance', [s.estimate(1), s.lower(1), s.upper(1)]); check(4396, 'brier', s.estimate(2:4));
 g = survivalCheck.RiskGroups;
-check(4380, 'risk_groups', [g.n, g.observed, g.expected, g.statistic, g.p_value]');
+check(4396, 'risk_groups', [g.n, g.observed, g.expected, g.statistic, g.p_value]');
 ```
-<!-- R: 4380 -->
+<!-- R: 4396 -->
 
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
 Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's
@@ -2651,10 +2651,10 @@ event1 = pred.incidence_mean(at, 1:2)';   % rows of the new data x grid times
 event2 = pred.incidence_mean(at, 3:4)';
 fprintf('event_1\n'); disp(round(1000 * event1) / 1000)
 fprintf('event_2\n'); disp(round(1000 * event2) / 1000)
-check(4419, 'times', pred.times(at)); check(4419, 'event_1', reshape(event1', 1, [])); check(4419, 'event_2', reshape(event2', 1, []));
+check(4435, 'times', pred.times(at)); check(4435, 'event_1', reshape(event1', 1, [])); check(4435, 'event_2', reshape(event2', 1, []));
 ```
 
-<!-- R: 4419 -->
+<!-- R: 4435 -->
 
 ### Recurrent events
 
@@ -2676,10 +2676,10 @@ observed = cellfun(@numel, eventTimes);
 recurrentTable = [subjects.x(1:3), subjects.end_time(1:3), observed(1:3), expected.expected_mean(1:3), expected.expected_sd(1:3), ...
     expected.expected_lower(1:3), expected.expected_upper(1:3)];
 disp(round(1000 * recurrentTable) / 1000)
-check(4456, 'table', reshape(recurrentTable', 1, []));
+check(4472, 'table', reshape(recurrentTable', 1, []));
 ```
 
-<!-- R: 4456 -->
+<!-- R: 4472 -->
 
 ## Responses with many zeros
 
@@ -2699,12 +2699,12 @@ h = predict(hurdle, struct('x1', [0.1; 0.9], 'x2', [0.5; 0.5]));
 hurdleTable = [h.mean, h.lower, h.upper, h.pi_lower, h.pi_upper, h.prob_zero, h.positive_mean];
 fprintf('y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean\n');
 disp(round(1000 * hurdleTable) / 1000)
-check(4490, 'summary', reshape(hurdleTable', 1, []));
+check(4506, 'summary', reshape(hurdleTable', 1, []));
 fprintf(['y_hat is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for ' ...
          'both rows, which have a zero with probability %.3f and %.3f.\n'], h.prob_zero);
 ```
 
-<!-- R: 4490 -->
+<!-- R: 4506 -->
 
 The prediction interval of a new response starts at zero for both rows, which have a zero with probability 0.745 and 0.192.
 
@@ -2729,13 +2729,13 @@ causal = bartmachine.bartMachineCausal(struct('x1', optionsData.x1, 'x2', option
 s = summaryValues(causal);
 estimates = [s.estimates, s.num_averaged(:)];
 disp(estimates)
-check(4533, 'estimates', reshape(estimates', 1, []));
+check(4549, 'estimates', reshape(estimates', 1, []));
 f = fitResults(causal);
 fprintf('%.7g %.7g\n', min(f.cate_mean), max(f.cate_mean));
-check(4551, 'range', [min(f.cate_mean), max(f.cate_mean)]);
+check(4567, 'range', [min(f.cate_mean), max(f.cate_mean)]);
 ```
 
-<!-- R: 4533 4551 -->
+<!-- R: 4549 4567 -->
 
 # Calibration and other packages
 
@@ -3527,11 +3527,11 @@ fclose(out);
 demo = bartmachine.bartMachineLoad(modelFile);   % the file of bart_machine_save, from R or any other language
 yNew = predict(demo, readCsv(csvFile));
 fprintf('%.6f ', yNew); fprintf('\n');
-check(5307, 'y_hat', yNew');
+check(5323, 'y_hat', yNew');
 delete(csvFile); delete(modelFile);
 ```
 
-<!-- R: 5307 -->
+<!-- R: 5323 -->
 
 
 The predictions agree bit for bit when the data agree bit for bit. The file `x_new.csv` has 15 significant digits, so the four numbers differ a little

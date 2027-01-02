@@ -1486,7 +1486,7 @@ test of normal residuals does not apply, and for counts. Models of a quantile ha
 model that fails. `Bart.BartMachineCount` fits Poisson and negative binomial models with the log-linear BART of Murray (2021). The data below, 400
 counts drawn by R with `set.seed(1)` (in `data/counts.csv`), vary more than a Poisson distribution allows:
 
-<!-- R: 1860 -->
+<!-- R: 1868 -->
 ```csharp
 Frame countData = Frame.Read(Path.Combine(data, "counts.csv"));
 BartData xCount = countData.Without("y").Table();
@@ -1529,7 +1529,7 @@ overdispersed counts always.
 A posterior predictive check (Gelman, Meng and Stern 1996) simulates new responses for the rows of the data from every posterior draw, and compares a
 statistic of them with that of the data. It says in which respect a model fails. For the Poisson model, `CheckPosteriorPredictive` gives:
 
-<!-- R: 1918 -->
+<!-- R: 1934 -->
 ```csharp
 Console.Write(poisson.CheckPosteriorPredictive(xCount, checking, threads));
 ```
@@ -1549,7 +1549,7 @@ out-of-fold ones, which need `KFolds` fits, found the same faults about equally 
 To choose between models that differ in their noise, `LogPredictiveDensity` adds up the logarithms of the densities that the models of the other folds
 give to each held-out response; higher is better. The Poisson model comes first, the negative binomial model second:
 
-<!-- R: 1938 -->
+<!-- R: 1954 -->
 ```csharp
 Console.WriteLine($"{"",17} {"log_density",11} {"se",8} {"mean",9} {"n",3}");
 foreach ((string family, WrapperModel countModel) in new[] { ("poisson", poisson), ("negative_binomial", negativeBinomial) })
@@ -1578,7 +1578,7 @@ same tree is fitted to the errors with random signs. For the automobile data no 
 is given only one of three predictors. The response, in `data/error_regions.csv` (500 rows drawn by R with `set.seed(1)`), is $2 x_1$ plus 3 where
 $x_2 > 0.8$ and $x_3 > 0.7$, plus standard normal noise:
 
-<!-- R: 1960 -->
+<!-- R: 1976 -->
 ```csharp
 Frame regionData = Frame.Read(Path.Combine(data, "error_regions.csv"));
 BartData xRegion = regionData.Without("x2", "x3", "y").Table(); // x1 alone
@@ -1615,7 +1615,7 @@ training row relative to the average distance between training rows, in which ea
 index is higher than those of the training rows among themselves (outliers aside), and names the predictors that are outside of their range. Three new
 cars are the first three of the training data, but with 100, 200 and 600 horsepower and a width of 66, 66 and 90 inches:
 
-<!-- R: 1991 -->
+<!-- R: 2007 -->
 ```csharp
 Frame newCars = xFrame.SelectRows(0..3);
 new[] { "100", "200", "600" }.CopyTo(newCars.Texts("horsepower"), 0);
@@ -1656,7 +1656,7 @@ The predictors whose inclusion proportions are zero have a single value after th
 predictor, the trees that use it in at least one splitting rule (`CountType.Trees`), a predictor that a tree splits on many times (to fit a nonlinear
 effect, say) counts once:
 
-<!-- R: 2053 -->
+<!-- R: 2069 -->
 ```csharp
 VariableImportance byTrees = Bart.InvestigateVarImportance(x, y, cvOptions, 5, 20, CountType.Trees, threads);
 double[] meanByTrees = byTrees.Mean();
@@ -1687,7 +1687,7 @@ permuted instead. The models of the null samples have the settings of the model,
 
 `Bart.CovImportanceTest` takes the names of the columns to permute, none for the test of all covariates:
 
-<!-- R: 2163 -->
+<!-- R: 2179 -->
 ```csharp
 string[][] covariateSets = [["width"], ["body_style"], ["width", "curb_weight", "city_mpg", "length", "horsepower", "body_style", "engine_size",
     "highway_mpg", "peak_rpm", "wheel_base"], []];
@@ -1735,7 +1735,7 @@ The package can also check an assumption of the *linear* model: that the respons
 `linearity_test`, fits a linear model, builds a model of its residuals and runs the test of all covariates of *Does a variable matter?* on that model:
 if the residuals can be predicted from the predictors, the relationship is not linear.
 
-<!-- R: 2239 -->
+<!-- R: 2255 -->
 ```csharp
 PermutationTestResult linearity = Bart.LinearityTest(x, y, new BartOptions { NumChains = 4, Seed = 1 }, 100, double.NaN, threads);
 Console.WriteLine($"p_val = {Report.Signif(linearity.PValue, 7)}");
@@ -1840,7 +1840,7 @@ BartModel bartMachineMissing = Bart.BartMachine(xAll, yAll, new BartOptions { Se
     threads);
 ```
 
-<!-- R: 2419 -->
+<!-- R: 2435 -->
 ```csharp
 Console.Write(bartMachineMissing.Summary());
 ```
@@ -1884,7 +1884,7 @@ engine_location_rear, engine_type_rotor, fuel_system_4bbl, fuel_system_spfi, M_n
 Missing values in new data are handled the same way, and they widen the credible intervals. For the rest of this section we use a model without the
 indicators, and suppose that `curb_weight` and `symboling` of the 20th automobile were unknown:
 
-<!-- R: 2486 -->
+<!-- R: 2502 -->
 ```csharp
 BartModel bartMachineMissing2 = Bart.BartMachine(xAll, yAll, new BartOptions { NumChains = 4, Seed = 1, UseMissingData = true }, threads);
 Frame xStar = xAllFrame.SelectRows(19);
@@ -1897,7 +1897,7 @@ ci_lower ci_upper
 8.62 8.9
 ```
 
-<!-- R: 2494 -->
+<!-- R: 2510 -->
 ```csharp
 Intervals after = bartMachineMissing2.CalcCredibleIntervals(xStar.WithMissing("curb_weight", "symboling").Table(), 0.95);
 Console.WriteLine($"ci_lower ci_upper\n{Report.Round(after.Lower[0], 2)} {Report.Round(after.Upper[0], 2)}");
@@ -1920,7 +1920,7 @@ predictors. The local rule is the least strict and the global max rule the stric
 prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
 predictors, which raises the cutoffs until hardly anything is selected. The models on permuted responses have one chain, as in R:
 
-<!-- R: 2524 2534 2540 -->
+<!-- R: 2540 2550 2556 -->
 ```csharp
 VariableSelection vs = Bart.VarSelectionByPermute(xAll, yAll, new BartOptions { NumChains = 1, Seed = 1, UseMissingData = true }, 10, 100, 20, 0.05, threads);
 Plots.VarSelectionByPermute(vs).SavePng(Path.Combine(figures, "variable_selection.png"), 1000, 800);
@@ -1959,7 +1959,7 @@ chooses the rule by cross-validation on the out-of-sample RMSE (for classificati
 selects predictors without the rows of the fold, and a model of 50 trees of those predictors predicts these rows. The best rule then selects from all
 rows:
 
-<!-- R: 2587 -->
+<!-- R: 2603 -->
 ```csharp
 VariableSelectionCv vsCv = Bart.VarSelectionByPermuteCv(xAll, yAll, new BartOptions { NumChains = 4, Seed = 1, UseMissingData = true }, numThreads: threads);
 Console.WriteLine($"best method: {vsCv.BestMethod.ToString().ToLowerInvariant()}");
@@ -1988,7 +1988,7 @@ $$y = 10 \sin(\pi x_1 x_2) + 20 (x_3 - 0.5)^2 + 10 x_4 + 5 x_5 + \varepsilon, \q
 with 5 predictors that matter and 95 that do not, and $\sigma = 1$: 500 observations for training and 500 for testing (drawn by R with
 `set.seed(11)`). We give the five true covariates ten times the weight of the others and compare the RMSE on the test data:
 
-<!-- R: 2680 -->
+<!-- R: 2696 -->
 ```csharp
 Frame informedTrain = Frame.Read(Path.Combine(data, "friedman_informed_train.csv"));
 Frame informedTest = Frame.Read(Path.Combine(data, "friedman_informed_test.csv"));
@@ -2004,7 +2004,7 @@ Console.WriteLine(Report.Signif(Report.Errors(yInfTest, bartMachineDefault.Predi
 1.570589
 ```
 
-<!-- R: 2689 -->
+<!-- R: 2705 -->
 ```csharp
 Console.WriteLine(Report.Signif(Report.Errors(yInfTest, bartMachineInformed.Predict(xInfTest))[2], 7));
 ```
@@ -2018,7 +2018,7 @@ informed prior improves the predictions substantially. Which predictors matter i
 sparse Dirichlet prior of Linero (2018), drawn in every Gibbs iteration from the second half of the burn-in on; weights given as above are then their
 prior means:
 
-<!-- R: 2707 -->
+<!-- R: 2723 -->
 ```csharp
 BartModel bartMachineSparse = Bart.BartMachine(xInf, yInf, new BartOptions { NumChains = 4, Seed = 1, Sparse = true }, threads);
 Console.WriteLine(Report.Signif(Report.Errors(yInfTest, bartMachineSparse.Predict(xInfTest))[2], 7));
@@ -2031,7 +2031,7 @@ Console.WriteLine(Report.Signif(Report.Errors(yInfTest, bartMachineSparse.Predic
 The posterior means of the weights, which `SplitProbabilities` gives (R's `bart_machine_sparse$fit$split_probs`), single out the five predictors that
 matter:
 
-<!-- R: 2714 -->
+<!-- R: 2730 -->
 ```csharp
 double[] splitWeights = bartMachineSparse.SplitProbabilities();
 int[] byWeight = Enumerable.Range(0, splitWeights.Length).OrderByDescending(j => splitWeights[j]).Take(7).ToArray();
@@ -2085,7 +2085,7 @@ splits on predictors of the groups, a node may only split on a predictor that sh
 unconstrained. A group of one predictor makes its effect additive. In the Friedman function only $x_1$ and $x_2$ interact, so we allow that
 interaction alone, and compare with the default model on 1,000 test observations:
 
-<!-- R: 2829 -->
+<!-- R: 2845 -->
 ```csharp
 Frame interTest = Frame.Read(Path.Combine(data, "friedman_interactions_test.csv"));
 BartData xItTest = interTest.Without("y").Table();
@@ -2098,7 +2098,7 @@ Console.WriteLine(Report.Signif(Report.Errors(yItTest, bartMachineIt.Predict(xIt
 1.218388
 ```
 
-<!-- R: 2840 -->
+<!-- R: 2856 -->
 ```csharp
 Console.WriteLine(Report.Signif(Report.Errors(yItTest, bartMachineConstrained.Predict(xItTest))[2], 7));
 ```
@@ -2119,7 +2119,7 @@ By default the value of a splitting rule is drawn from the distinct values of th
 that many evenly spaced cuts over the range of the predictor, which can help when predictors are heavy-tailed. Three log-normal predictors, two with a
 linear effect (drawn by R with `set.seed(2)`):
 
-<!-- R: 2866 -->
+<!-- R: 2882 -->
 ```csharp
 Frame heavyTrain = Frame.Read(Path.Combine(data, "heavy_tailed_train.csv")), heavyTest = Frame.Read(Path.Combine(data, "heavy_tailed_test.csv"));
 BartData xHeavy = heavyTrain.Without("y").Table(), xHeavyTest = heavyTest.Without("y").Table();
@@ -2133,7 +2133,7 @@ Console.WriteLine(Report.Signif(Report.Errors(yHeavyTest, bartMachineHeavy.Predi
 42.26121
 ```
 
-<!-- R: 2882 -->
+<!-- R: 2898 -->
 ```csharp
 Console.WriteLine(Report.Signif(Report.Errors(yHeavyTest, bartMachineGrid.Predict(xHeavyTest))[2], 7));
 ```
@@ -2193,7 +2193,7 @@ static class Rounded
 }
 ```
 
-<!-- R: 2919 -->
+<!-- R: 2935 -->
 ```csharp
 BartOptions OneChain(int seed) => new() { NumChains = 1, Seed = seed };
 Frame clinics = Frame.Read(Path.Combine(data, "random_intercepts.csv"));
@@ -2207,7 +2207,7 @@ Console.WriteLine(Rounded.Vector(6, Report.Quantiles(linearPart.Vector("beta"), 
 2.82231 2.975146 3.119302
 ```
 
-<!-- R: 2936 -->
+<!-- R: 2952 -->
 ```csharp
 double[] trueIntercepts = Frame.Read(Path.Combine(data, "random_intercepts_groups.csv")).Numbers("intercept");
 double[] intercepts = Enumerable.Range(0, 8).Select(g => Report.Column(linearPart.Matrix("random_intercepts"), g).Average()).ToArray();
@@ -2228,7 +2228,7 @@ For an accelerated failure time model, give the logarithms of the survival or ce
 truncated to the interval in which it is known to lie, before the trees are updated, as classification draws its latent variables. Predictions are of
 the uncensored response. Ignoring the censoring biases the fit downward (35% of the 400 rows here are censored; the true values are 1.2, 2.0 and 2.8):
 
-<!-- R: 2959 -->
+<!-- R: 2975 -->
 ```csharp
 Frame timesData = Frame.Read(Path.Combine(data, "censored.csv"));
 BartData xTimes = timesData.Without("y", "censored").Table();
@@ -2251,7 +2251,7 @@ normal with the draw's mean $f(\mathbf{x})$ and standard deviation $\sigma$, so 
 $1 - \Phi((\log t - f(\mathbf{x}))/\sigma)$, the median survival time of a draw is $\exp(f(\mathbf{x}))$, and the restricted mean survival time is the
 area under $S$ (computed by the trapezoid rule on the given times). The probabilities of surviving 5, 10, 20 and 40 units of time, a row per new row:
 
-<!-- R: 2991 -->
+<!-- R: 3007 -->
 ```csharp
 NamedArrays aftCurves = aft.BartMachineAftSurvival(threeRows, [5, 10, 20, 40]);
 double[,] survivalAt = aftCurves.Matrix("survival_mean");   // a row per time, a column per new row
@@ -2269,7 +2269,7 @@ for (int i = 0; i < 3; i++)
 
 and the median survival times with their intervals:
 
-<!-- R: 3001 -->
+<!-- R: 3017 -->
 ```csharp
 Rounded.Print(6, ["estimate", "lower", "upper"], aftCurves.Vector("median_estimate"), aftCurves.Vector("median_lower"), aftCurves.Vector("median_upper"));
 ```
@@ -2294,7 +2294,7 @@ variance forest is updated in the same iteration from the squared residuals, on 
 vary a priori. Prediction intervals use the $s^2(\mathbf{x})$ of each row, and `BartMachineGetSdPosterior` gives the posterior of $s(\mathbf{x})$. The
 mean of its draws at three new rows:
 
-<!-- R: 3031 -->
+<!-- R: 3047 -->
 ```csharp
 Frame noisy = Frame.Read(Path.Combine(data, "heteroskedastic.csv"));
 var growingNoise = new ExtendedOptions { Heteroskedastic = true };
@@ -2310,7 +2310,7 @@ Console.WriteLine(Rounded.Vector(2, Enumerable.Range(0, 3).Select(i => Enumerabl
 
 and the prediction intervals there:
 
-<!-- R: 3044 -->
+<!-- R: 3060 -->
 ```csharp
 NamedArrays ofNoisy = noisyModel.Predict(noisyRows);
 Rounded.Print(2, ["pi_lower", "pi_upper"], ofNoisy.Vector("prediction_lower"), ofNoisy.Vector("prediction_upper"));
@@ -2351,7 +2351,7 @@ The spread of the residuals grows with the fitted values, the sign that `Heteros
 estimates the mean better, since it weights each row by $1/s^2(\mathbf{x})$ (the error is that of the posterior mean against the true mean, which a
 simulation knows):
 
-<!-- R: 3106 -->
+<!-- R: 3122 -->
 ```csharp
 double[] x1Test = growingTest.Numbers("x1"), yGrowingTest = growingTest.Numbers("y");
 double[] trueMean = x1Test.Zip(growingTest.Numbers("x2"), (x1, x2) => 5 * x1 + 3 * x2).ToArray();
@@ -2368,7 +2368,7 @@ and its 95% prediction intervals hold near 95% of new responses wherever they ar
 the noise is low and 0.711 where it is high (the three groups of new rows have the lowest, the middle and the highest third of the standard
 deviations):
 
-<!-- R: 3121 -->
+<!-- R: 3137 -->
 ```csharp
 double[] noise = x1Test.Select(v => 0.05 + 2.5 * v * v).ToArray();
 double[] cuts = Report.Quantiles(noise, [1 / 3.0, 2 / 3.0]);
@@ -2390,7 +2390,7 @@ heteroskedastic  0.946 0.973 0.906
 **The tests on these data.** The three tests of `CheckAssumptionHomoskedasticity` are described, with their error rates, in *Constant variance*. On
 the data of the example, all three reject constant variance, the BART test with the smallest $p$-value that 50 permutations allow:
 
-<!-- R: 3144 -->
+<!-- R: 3160 -->
 ```csharp
 Tests.Print(plain.CheckAssumptionHomoskedasticity(xGrowing, new HomoskedasticityOptions { Seed = 6 }, threads));
 ```
@@ -2404,7 +2404,7 @@ Tests.Print(plain.CheckAssumptionHomoskedasticity(xGrowing, new Homoskedasticity
 
 and with the same predictors and constant noise none does:
 
-<!-- R: 3158 -->
+<!-- R: 3174 -->
 ```csharp
 BartModel plainFlat = Bart.BartMachine(xGrowing, growing.Numbers("y_flat"), OneChain(6), threads);
 Tests.Print(plainFlat.CheckAssumptionHomoskedasticity(xGrowing, new HomoskedasticityOptions { Seed = 6 }, threads));
@@ -2473,7 +2473,7 @@ Laplace distribution whose $p$ quantile is 0, which makes the fit minimize the c
 $y = 4x_1 + (0.5 + x_1)E$ with $E$ exponential (500 rows drawn by R with `set.seed(11)`). The 0.05 and the 0.95 quantile at three new rows, each
 beside the true one:
 
-<!-- R: 3236 -->
+<!-- R: 3252 -->
 ```csharp
 Frame skewed = Frame.Read(Path.Combine(data, "skewed_train.csv")), fresh = Frame.Read(Path.Combine(data, "skewed_test.csv"));
 BartData xSkew = skewed.Without("y_skew", "y_exp").Table(), xFresh = fresh.Without("y_skew", "y_exp").Table();
@@ -2493,7 +2493,7 @@ Rounded.Print(2, ["q05", "true_q05", "q95", "true_q95"], q05.Predict(threeRows).
 The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the lower
 and above the upper one:
 
-<!-- R: 3260 -->
+<!-- R: 3276 -->
 ```csharp
 double[] ySkewFresh = fresh.Numbers("y_skew"), lowEnd = q05.Predict(xFresh).Vector("mean"), highEnd = q95.Predict(xFresh).Vector("mean");
 int[] freshRows = Enumerable.Range(0, fresh.Rows).ToArray();
@@ -2519,7 +2519,7 @@ mixture of normals (George et al. 2019). The noise may then be skewed, heavy-tai
 density, for errors whose mean is 0. In this example the errors are exponential; the table has the true density at five errors, its estimate and a 95%
 credible interval:
 
-<!-- R: 3286 -->
+<!-- R: 3302 -->
 ```csharp
 double[] yExp = skewed.Numbers("y_exp");
 ExtendedModel anyShape = Bart.BartMachineExtended(xSkew, yExp, OneChain(12) with { NonparametricErrors = true }, new ExtendedOptions(), threads);
@@ -2542,7 +2542,7 @@ Rounded.Print(3, ["error", "truth", "estimate", "ci_lower", "ci_upper"], errorsA
 We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
 intervals:
 
-<!-- R: 3304 -->
+<!-- R: 3320 -->
 ```csharp
 BartModel normalErrors = Bart.BartMachine(xSkew, yExp, OneChain(12), threads);
 NamedArrays ofShape = anyShape.Predict(xFresh);
@@ -2570,7 +2570,7 @@ and are too short above. Prediction intervals are the quantiles of the mixture. 
 counts were made over different times or populations, give these as `Exposure`. Here 500 counts of visits over 1 to 5 hours have the rate
 $\exp(1 + x_1)$ per hour and $\kappa = 2$; the predictions are for 1, 1 and 4 hours:
 
-<!-- R: 3333 -->
+<!-- R: 3349 -->
 ```csharp
 Frame visits = Frame.Read(Path.Combine(data, "visits.csv"));
 var perHour = new WrapperOptions { Family = CountFamily.NegativeBinomial, Exposure = visits.Numbers("hours") };
@@ -2588,7 +2588,7 @@ Rounded.Print(2, ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_uppe
       26.74      37.74      24.28      54.91          4        109          0
 ```
 
-<!-- R: 3349 -->
+<!-- R: 3365 -->
 ```csharp
 Console.WriteLine(Rounded.Vector(2, Report.Quantiles(visitModel.SummaryValues().Vector("dispersion"), [0.025, 0.5, 0.975])));
 ```
@@ -2609,7 +2609,7 @@ several models averages over such modes. R's `bartMachineArr` builds 9 more mode
 model's seed, and `predict_bartMachineArr` averages the predictions of the 10. `Bart.Replicates` builds R's 9 models with the options of the model,
 and `Bart.PredictBartMachineArr` averages the predictions as R does:
 
-<!-- R: 3376 -->
+<!-- R: 3392 -->
 ```csharp
 List<BartModel> bartMachineArr = [bartMachineIt, .. Bart.Replicates(xIt, yIt, itOptions, 9, threads)];
 double[] yHatArr = Bart.PredictBartMachineArr(bartMachineArr, xItTest, threads);
@@ -2635,7 +2635,7 @@ classes of a classification model (give them with `(BartModel)Bart.BartMachineLo
 As in R's example, the model of the interaction data above (R's `bartMachine(X, y, seed = 1)`) is saved, loaded again and asked for the first four
 rows:
 
-<!-- R: 3414 -->
+<!-- R: 3430 -->
 ```csharp
 string saved = Path.GetTempFileName();
 bartMachineIt.BartMachineSave(saved);
@@ -2654,7 +2654,7 @@ File.Delete(saved);
 The file is the engine's model file, which R's `bart_machine_save` writes too, with the same bytes for the same model. Its size in megabytes, and
 whether the loaded model predicts the same:
 
-<!-- R: 3491 -->
+<!-- R: 3507 -->
 ```csharp
 string demo = Path.GetTempFileName();
 bartMachineIt.BartMachineSave(demo);
@@ -2701,7 +2701,7 @@ on CRAN: `remotes::install_github("kapelner/bartMachine", ref = "v1.4.5", subdir
 The `Seed` makes a model reproducible. Each chain has its own stream of the xoshiro256++ random number generator (Blackman and Vigna 2021), started
 from the seed, so that with `NumChains` a seeded model is the same for any number of threads, and on every platform:
 
-<!-- R: 3575 -->
+<!-- R: 3591 -->
 ```csharp
 BartModel bm4 = Bart.BartMachine(xIt, yIt, itOptions, numThreads: 4);
 BartModel bm1 = Bart.BartMachine(xIt, yIt, itOptions, numThreads: 1);
@@ -2765,7 +2765,7 @@ R's `bartMachineCV` chooses the hyperparameters by the out-of-fold Brier score (
 so such a model keeps 1,500 posterior samples by default instead of 1,000, about as many effective draws as 1,000 with a fixed $k$. As $k$ is sampled,
 R tries only $k = 2$, the start of every chain; the models of the folds have four chains here:
 
-<!-- R: 3627 -->
+<!-- R: 3643 -->
 ```csharp
 Response diabetesResponse = Response.Classes(diabetes.Select(v => v!), positive: "No");
 var classificationGrid = new Grid { K = [2], NumTrees = [50, 200] };
@@ -2789,7 +2789,7 @@ Console.WriteLine($"  bartMachine CV win: k: {pimaOptions.K} m: {pimaOptions.Num
 R's summary of a classification model gives the largest split $\hat{R}$ of $f(x)$ at 50 training rows and the confusion matrix of the training data,
 with the error rates of the rows and of the columns. `Report.Confusion` makes the same table of other predictions (the out-of-fold ones below):
 
-<!-- R: 3638 -->
+<!-- R: 3654 -->
 ```csharp
 Console.Write(bartMachinePima.Summary());
 ```
@@ -2817,7 +2817,7 @@ held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 The out-of-fold Brier score of each grid point, from the lowest:
 
-<!-- R: 3667 -->
+<!-- R: 3683 -->
 ```csharp
 Console.WriteLine("  k num_trees oos_error");
 foreach (int g in Enumerable.Range(0, brier.Length).OrderBy(g => brier[g]))
@@ -2840,7 +2840,7 @@ predicts more "Yes". As R's vignette, we do so with a model of the default setti
 threshold does not change the model, only its labels. The threshold (R's `prob_rule_class`) is the argument `probRuleClass` of `PredictClass` (and of
 `Summary`), not a setting of the model:
 
-<!-- R: 3707 -->
+<!-- R: 3723 -->
 ```csharp
 BartModel bartMachinePimaDefault = Bart.BartMachine(xPima, diabetesResponse, new BartOptions { Seed = 1 }, threads);
 Console.Write(bartMachinePimaDefault.Summary(probRuleClass: 0.7));
@@ -2870,7 +2870,7 @@ held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 This lowers the error for "Yes" to 11%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
 problem. Out-of-sample statistics, from 10-fold cross-validation:
 
-<!-- R: 3739 -->
+<!-- R: 3755 -->
 ```csharp
 CrossValidation pimaTenFold = Bart.KFoldCv(xPima, diabetesResponse, new BartOptions { NumChains = 4, Seed = 1 }, new Grid { K = [2] }, 10, threads);
 double[] oosProbabilities = Report.Column(pimaTenFold.Predictions, 0);
@@ -2884,7 +2884,7 @@ actual Yes       49.000        60.000        0.450
 use errors        0.199         0.302        0.226
 ```
 
-<!-- R: 3749 -->
+<!-- R: 3765 -->
 ```csharp
 ClassificationErrors oosErrors = Bart.ClassificationErrors(isNo, oosProbabilities);
 Console.WriteLine($"brier_score {Report.Signif(oosErrors.Brier, 7)}\nlog_loss {Report.Signif(oosErrors.LogLoss, 7)}");
@@ -2897,7 +2897,7 @@ log_loss 0.4595751
 
 Probabilities of "No" and class labels:
 
-<!-- R: 3770 -->
+<!-- R: 3786 -->
 ```csharp
 BartData firstTwo = pima.Without("type").SelectRows(0, 1).Table();
 Console.WriteLine(string.Join(" ", bartMachinePima.Predict(firstTwo).Select(v => Report.Round(v, 3))));
@@ -2907,7 +2907,7 @@ Console.WriteLine(string.Join(" ", bartMachinePima.Predict(firstTwo).Select(v =>
 0.363 0.902
 ```
 
-<!-- R: 3776 -->
+<!-- R: 3792 -->
 ```csharp
 Console.WriteLine(string.Join(" ", bartMachinePima.PredictClass(firstTwo, 0.5)));
 ```
@@ -2919,7 +2919,7 @@ Yes No
 In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the
 share of samples, again counting the model itself, with a *lower or equal* error. For `age`:
 
-<!-- R: 3799 -->
+<!-- R: 3815 -->
 ```csharp
 PermutationTestResult ageTest = Bart.CovImportanceTest(xPima, diabetesResponse, pimaOptions, ["age"], 100, threads);
 Console.WriteLine($"p = {Report.Signif(ageTest.PValue, 7)}");
@@ -2945,7 +2945,7 @@ bartMachinePima.PdPlot(xPima, "glu", gluAt).Figure!.SavePng(Path.Combine(figures
 
 Credible intervals are on the probability scale; prediction intervals do not exist for classification, as the probit model has no noise:
 
-<!-- R: 3847 -->
+<!-- R: 3863 -->
 ```csharp
 Intervals pimaIntervals = bartMachinePima.CalcCredibleIntervals(firstTwo, 0.95);
 Console.WriteLine("ci_lower ci_upper");
@@ -2966,7 +2966,7 @@ ci_lower ci_upper
 Whether the probabilities mean what they say is checked by `CheckCalibration` (see *Calibration* above). For classification it compares the predicted
 probability of the target level with its observed share:
 
-<!-- R: 3866 -->
+<!-- R: 3882 -->
 ```csharp
 ModelCheck pimaCalibration = bartMachinePima.CheckCalibration(xPima, checking, threads);
 Console.Write(pimaCalibration);
@@ -3009,7 +3009,7 @@ class.
 The example is the `iris` data (Fisher 1936), split by R into 100 training and 50 test rows. The probabilities of the classes setosa, versicolor and
 virginica at three test rows:
 
-<!-- R: 3915 -->
+<!-- R: 3931 -->
 ```csharp
 Frame irisTrain = Frame.Read(Path.Combine(data, "iris_train.csv")), irisTest = Frame.Read(Path.Combine(data, "iris_test.csv"));
 BartData xIris = irisTrain.Without("Species").Table(), xIrisTest = irisTest.Without("Species").Table();
@@ -3029,7 +3029,7 @@ Rounded.Print(3, mcSequential.ClassLabels, Report.Column(ofThree, 0), Report.Col
 
 and the share of misclassified test rows, the multiclass Brier score and the log loss:
 
-<!-- R: 3929 -->
+<!-- R: 3945 -->
 ```csharp
 void PrintTestErrors(MulticlassModel model)
 {
@@ -3057,7 +3057,7 @@ A fourth method, `logit`, is multinomial logistic regression with log-linear tre
 $P(Y = k \mid \mathbf{x}) = f_k(\mathbf{x}) / \sum_l f_l(\mathbf{x})$, with a sum of trees for the logarithm of each $f_k$. It treats all classes
 alike and needs no integration. On the same split:
 
-<!-- R: 3964 -->
+<!-- R: 3980 -->
 ```csharp
 var logLinear = new MulticlassOptions { MulticlassMethod = MulticlassMethod.Logit };
 PrintTestErrors(Bart.BartMachineMulticlass(xIris, species, OneChain(1), logLinear, threads));
@@ -3080,7 +3080,7 @@ size of the number of leaves of every forest and of every class probability at t
 
 The grid, with $k$, the number of trees, the Brier score and the log loss, the best setting first:
 
-<!-- R: 3995 -->
+<!-- R: 4011 -->
 ```csharp
 var irisGrid = new CvOptions { NumTreesCvs = [20, 50], KCvs = [1, 2], KFolds = 3 };
 NamedArrays irisStats = Bart.BartMachineMulticlassCV(xIris, species, OneChain(1), null, irisGrid, threads).CvStats;
@@ -3098,7 +3098,7 @@ Rounded.Print(3, ["k", "num_trees", "brier", "log_loss"], irisStats.Vector("k"),
 
 The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
 
-<!-- R: 4008 -->
+<!-- R: 4024 -->
 ```csharp
 MulticlassModel mcDefault = Bart.BartMachineMulticlass(xIris, species, OneChain(1), null, threads);
 double[] petalLengths = Report.Quantiles(irisTrain.Numbers("Petal.Length"), [0.1, 0.5, 0.9]);
@@ -3116,7 +3116,7 @@ Rounded.Print(3, mcDefault.ClassLabels, AverageOf(0), AverageOf(1), AverageOf(2)
 
 And the $p$-value of the test of the petal width:
 
-<!-- R: 4021 -->
+<!-- R: 4037 -->
 ```csharp
 PermutationTestResult width = MulticlassModel.CovImportanceTest(xIris, species, OneChain(1), null, ["Petal.Width"], 20, threads);
 Console.WriteLine(Report.Round(width.PValue, 8));
@@ -3144,7 +3144,7 @@ probabilities differs more, and increasingly with $n$.
 `Bart.BartMachineOrdinal` fits these models. Here a grade from poor to excellent rises with `x1` (500 rows drawn by R with `set.seed(3)`). The
 probabilities of the four levels at a low and a high `x1`:
 
-<!-- R: 4060 -->
+<!-- R: 4076 -->
 ```csharp
 Frame grades = Frame.Read(Path.Combine(data, "ordinal.csv"));
 string[] gradeLevels = ["poor", "fair", "good", "excellent"];
@@ -3162,7 +3162,7 @@ Rounded.Print(3, gradeLevels, Enumerable.Range(0, 4).Select(k => Report.Column(l
 
 The posterior means of the cutpoints, which `GetCutpoints` gives:
 
-<!-- R: 4075 -->
+<!-- R: 4091 -->
 ```csharp
 double[,] cutpoints = ordinal.GetCutpoints();   // a row per draw
 Console.WriteLine(Rounded.Vector(2, Enumerable.Range(0, 3).Select(j => Report.Column(cutpoints, j).Average())));
@@ -3194,7 +3194,7 @@ A binary treatment $z$ whose effect grows with $x_2$, and a confounder $x_1$ tha
 and one for the propensity score; the effects are differences of the outcome's posterior draws with the treatment set to 1 and to 0. Rows whose
 propensity score is far from those of the other group are flagged (the rule "sd"):
 
-<!-- R: 4120 -->
+<!-- R: 4136 -->
 ```csharp
 Frame causalData = Frame.Read(Path.Combine(data, "causal.csv"));
 var wrapperFits = new BartOptions { NumChains = 4, Seed = 1 };
@@ -3230,7 +3230,7 @@ overlap rule "sd" flags 14 units
 The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here the
 same table:
 
-<!-- R: 4153 -->
+<!-- R: 4169 -->
 ```csharp
 Console.WriteLine("term  estimate  std.error  conf.low conf.high   n");
 for (int i = 0; i < 3; i++)
@@ -3285,7 +3285,7 @@ covariates that the adjustment balances, and no unmeasured confounder. `CheckCau
 no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of the average effect
 (ATE), and the observed covariates as benchmarks:
 
-<!-- R: 4199 -->
+<!-- R: 4215 -->
 ```csharp
 ModelCheck assumptions = causal.CheckCausalAssumptions(causalData.Without("z", "y").Table(), checking, threads);
 CheckTable balance = assumptions.Balance!;
@@ -3302,7 +3302,7 @@ covariate   difference weighted_difference
        x2  0.007213029        -0.002564045
 ```
 
-<!-- R: 4208 -->
+<!-- R: 4224 -->
 ```csharp
 CheckTable sensitivity = assumptions.Sensitivity!; // its first row is the ATE
 foreach (string column in new[] { "estimate", "lower", "strength_estimate", "strength_interval" })
@@ -3318,7 +3318,7 @@ strength_estimate 0.8171452
 strength_interval 0.754996
 ```
 
-<!-- R: 4216 -->
+<!-- R: 4232 -->
 ```csharp
 CheckTable benchmarks = assumptions.Benchmarks!;
 Console.WriteLine($"{"covariate",9} {"difference",11} {"effect",9} {"bias",11}");
@@ -3360,7 +3360,7 @@ effects offers it too, as `method = "bcf"`; here it is this function that gives 
 On the data of *Causal effects*, $f(\mathbf{x}, 0) = \mu(\mathbf{x})$ and $f(\mathbf{x}, 1) = \mu(\mathbf{x}) + b(\mathbf{x})$, whose second forest
 shrinks the effect toward homogeneity. The averages and the overlap flags are as there:
 
-<!-- R: 4252 -->
+<!-- R: 4268 -->
 ```csharp
 Frame causalAgain = Frame.Read(Path.Combine(data, "causal.csv"));
 BcfModel bcf = Bart.BartMachineBcf(causalAgain.Without("z", "y").Table(), causalAgain.Numbers("z"), causalAgain.Numbers("y"),
@@ -3389,7 +3389,7 @@ n = 500 (263 treated), overlap rule "sd" flags 33 units
 The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of the
 average effect:
 
-<!-- R: 4284 -->
+<!-- R: 4300 -->
 ```csharp
 Frame bcfData = Frame.Read(Path.Combine(data, "bcf.csv"));
 BcfModel forest = Bart.BartMachineBcf(bcfData.Without("propensity", "z", "y").Table(), bcfData.Numbers("z"), bcfData.Numbers("y"),
@@ -3403,7 +3403,7 @@ Console.WriteLine(Rounded.Vector(2, Report.Quantiles(forest.SummaryValues().Vect
 
 `BcfEffects` gives the effects at new rows:
 
-<!-- R: 4299 -->
+<!-- R: 4315 -->
 ```csharp
 BartData bcfRows = new() { { "x1", [0.5, 0.5] }, { "x2", [0.1, 0.9] } };
 Console.WriteLine(Rounded.Vector(2, forest.BcfEffects(bcfRows, [0.5, 0.5]).Vector("cate_mean")));
@@ -3448,7 +3448,7 @@ string[] lungColumns = ["time", "status", "age", "sex", "ph.ecog"];
 Frame lung = new Frame(lungColumns.ToList(), lungColumns.Select(lungAll.Texts).ToList()).CompleteRows(); // R's na.omit() of these columns
 ```
 
-<!-- R: 4325 -->
+<!-- R: 4341 -->
 ```csharp
 BartData lungX = lung.Without("time", "status").Table();
 int[] died = lung.Numbers("status").Select(s => s == 2 ? 1 : 0).ToArray();
@@ -3473,7 +3473,7 @@ for (int i = 0; i < 2; i++)
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
 grid:
 
-<!-- R: 4340 -->
+<!-- R: 4356 -->
 ```csharp
 Console.WriteLine("estimate lower upper");
 for (int i = 0; i < 2; i++)
@@ -3491,7 +3491,7 @@ estimate lower upper
 
 The restricted mean survival time up to 365 days, the expected days alive in the first year:
 
-<!-- R: 4348 -->
+<!-- R: 4364 -->
 ```csharp
 Console.WriteLine("estimate   sd lower upper");
 for (int i = 0; i < 2; i++)
@@ -3510,7 +3510,7 @@ estimate   sd lower upper
 The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the grid
 and over the whole grid (the last row):
 
-<!-- R: 4367 -->
+<!-- R: 4383 -->
 ```csharp
 Frame women = lung.WithMissing("sex"), men = lung.WithMissing("sex");
 Array.Fill(women.Texts("sex"), "2");
@@ -3530,7 +3530,7 @@ Women die at about two thirds of the rate of men.
 
 **Checking the predictions.** `CheckSurvivalPredictions` predicts every patient out of fold and compares with what happened:
 
-<!-- R: 4380 -->
+<!-- R: 4396 -->
 ```csharp
 Console.Write(surv.CheckSurvivalPredictions(lungX, checking, threads));
 ```
@@ -3574,7 +3574,7 @@ With causes 1, ..., C of the event (and 0 for censoring), a forest per cause $c$
 subjects at risk who had none of the events of causes $1, \ldots, c - 1$ there (as R's `bart_machine_competing_risks`); the cumulative incidence of
 each cause follows. 400 subjects with two causes whose hazards grow with $x_1$ and $x_2$ (drawn by R with `set.seed(2)`):
 
-<!-- R: 4419 -->
+<!-- R: 4435 -->
 ```csharp
 Frame risksData = Frame.Read(Path.Combine(data, "competing_risks.csv"));
 WrapperModel risks = Bart.BartMachineCompetingRisks(risksData.Without("time", "cause").Table(), risksData.Numbers("time"),
@@ -3621,7 +3621,7 @@ can depend on the history. Its running sum over the records of a subject is the 
 in `data/recurrent_events.csv`). The model is a probit model of the intensity on the person-days, with the time, the number of earlier events and the
 time since the last as covariates; the expected numbers of events per subject follow:
 
-<!-- R: 4456 -->
+<!-- R: 4472 -->
 ```csharp
 Frame subjects = Frame.Read(Path.Combine(data, "recurrent.csv")), events = Frame.Read(Path.Combine(data, "recurrent_events.csv"));
 double[] endTime = subjects.Numbers("end_time");
@@ -3662,7 +3662,7 @@ $1 - p(\mathbf{x})$ and log-normal otherwise.
 
 500 rows whose response is 0 with a probability that falls with $x_1$ (drawn by R with `set.seed(4)`):
 
-<!-- R: 4490 -->
+<!-- R: 4506 -->
 ```csharp
 Frame hurdleData = Frame.Read(Path.Combine(data, "hurdle.csv"));
 WrapperModel hurdle = Bart.BartMachineHurdle(hurdleData.Without("y").Table(), hurdleData.Numbers("y"), wrapperFits, numThreads: threads);
@@ -3699,7 +3699,7 @@ The options of the forests apply to every forest of a model: missing values in t
 name the columns that the model adds (here `propensity_score` and `treatment`, by name). 500 rows with a constant effect of 1.5, of which a quarter
 miss $x_2$ (drawn by R with `set.seed(5)`); with the treatment in a group of its own, the effect cannot depend on the covariates:
 
-<!-- R: 4533 -->
+<!-- R: 4549 -->
 ```csharp
 Frame optionsData = Frame.Read(Path.Combine(data, "wrapper_options.csv"));
 WrapperModel constrained = Bart.BartMachineCausal(optionsData.Without("z", "y").Table(), optionsData.Numbers("z"), optionsData.Numbers("y"),
@@ -3725,7 +3725,7 @@ for (int i = 0; i < 3; i++)
 
 The individual effects are all the same:
 
-<!-- R: 4551 -->
+<!-- R: 4567 -->
 ```csharp
 double[] cate = constrained.FitResults().Vector("cate_mean");
 Console.WriteLine($"{Report.Signif(cate.Min(), 7)} {Report.Signif(cate.Max(), 7)}");
@@ -4393,7 +4393,7 @@ For instance, the model of *Model persistence across sessions and languages*, wh
 data from a file `x_new.csv`. R's `write.csv` writes 15 significant digits, and so does this code. Every language predicts the same four numbers from
 that file. Here the rows are written and read back, and the saved model predicts them:
 
-<!-- R: 5307 -->
+<!-- R: 5323 -->
 ```csharp
 string shared = Path.GetTempFileName(), xNew = Path.GetTempFileName();
 bartMachineIt.BartMachineSave(shared);

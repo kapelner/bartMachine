@@ -121,7 +121,7 @@ def after_line(block, encoded):
         STATE["brier"], STATE["logloss"] = STATE["errors"]["brier_score"], STATE["errors"]["log_loss"]
     if line.startswith("log_predictive_density"):
         STATE["log_densities"] = STATE.get("log_densities", []) + [[returned("r", value) for value in ("log_density", "se", "mean", "N")]]
-    if line.startswith("cov_importance_test") and block == "2163":
+    if line.startswith("cov_importance_test") and block == "2179":
         STATE["permtest_p"] = STATE.get("permtest_p", []) + [returned("r", "p")]
     if line.startswith("predict lo_m hi_m"):
         lo, hi = variable("lo_m"), variable("hi_m")

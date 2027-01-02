@@ -1163,7 +1163,7 @@ def record_all(interp, block, numbers, data=None):
         data = {name: column(name) for name in visible()} if state().obs else {}
     out = "\n".join(interp.block_out)
 
-    if block in ("638", "2419", "3638", "3707"):
+    if block in ("638", "2435", "3654", "3723"):
         # R's print(model): the summary that the output of the fit, or of its replay, ends with
         lines = list(interp.last_summary)
         while lines and not lines[0].strip():
@@ -1174,7 +1174,7 @@ def record_all(interp, block, numbers, data=None):
         if block == "694":
             values["y_hat"] = data["oof1"]
         check(block, **values)
-    elif block in ("780", "3627"):
+    elif block in ("780", "3643"):
         best = dict(re.findall(r"(\w+)\(([^)]*)\)", interp.locals["best"]))
         if block == "780":
             check(block, k=float(best["k"]), nu=float(best["nu"]), q=float(best["q"]), num_trees=float(best["num_trees"]))
@@ -1182,7 +1182,7 @@ def record_all(interp, block, numbers, data=None):
             check(block, k=float(best["k"]), num_trees=float(best["num_trees"]))
             cv = interp.cv_classification
             order = sorted(range(len(cv["values"])), key=lambda j: cv["values"][j][-1])
-            check(3667, table=[[cv["values"][j][0], cv["values"][j][1], cv["values"][j][2]] for j in order])
+            check(3683, table=[[cv["values"][j][0], cv["values"][j][1], cv["values"][j][2]] for j in order])
     elif block == "819":
         check(block, min_oos_error=interp.alpha_losses)
     elif block == "890":
@@ -1192,27 +1192,27 @@ def record_all(interp, block, numbers, data=None):
         check(block, table=[v for row in interp.r["tests"]["values"] for v in row if v is not None])
     elif block == "1155":
         check(block, rmse=interp.held_out_rmse)
-    elif block in ("1839", "1860", "3866"):
+    elif block in ("1839", "1868", "3882"):
         check(block, table=[v for row in rows_of("table", "statistic", "df", "p_value", "n") for v in row if v is not None])
-    elif block == "1918":
+    elif block == "1934":
         check(block, table=rows_of("table", "observed", "mean", "lower", "upper", "p_value", "num_draws"))
-    elif block == "1938":
+    elif block == "1954":
         check(block, table=interp.log_densities)
-    elif block == "1960":
+    elif block == "1976":
         check(block, table=rows_of("table", "n", "mean_error", "p_value"))
-    elif block == "1991":
+    elif block == "2007":
         check(block, table=rows_of("table", "dissimilarity", "nearest"))
-    elif block == "4199":
+    elif block == "4215":
         check(block, balance=rows_of("balance", "difference", "weighted_difference"))
-    elif block == "4208":
+    elif block == "4224":
         check(block, sensitivity=rows_of("sensitivity", "estimate", "lower", "strength_estimate", "strength_interval")[0])
-    elif block == "4216":
+    elif block == "4232":
         check(block, benchmarks=rows_of("benchmarks", "difference", "effect", "bias"))
-    elif block == "4380":
+    elif block == "4396":
         summary = rows_of("summary", "estimate", "lower", "upper")
         check(block, concordance=summary[0], brier=[row[0] for row in summary[1:]],
               risk_groups=rows_of("risk_groups", "n", "observed", "expected", "statistic", "p_value"))
-    elif block == "2239":
+    elif block == "2255":
         check(block, pval=interp.r["p"])
     elif block == "1321":
         check(block, sigsq_rhat=interp.stored["fr"][0]["rhat"], sigsq_ess_bulk=interp.stored["fr"][0]["ess_bulk"], sigsq_ess_tail=interp.stored["fr"][0]["ess_tail"])
@@ -1226,42 +1226,42 @@ def record_all(interp, block, numbers, data=None):
         check(block, coverage=np.mean(data["covered"]))
     elif block == "1743":
         check(block, coverage=np.mean(data["covered_y"]))
-    elif block == "2053":
+    elif block == "2069":
         m = interp.r["importance"]
         order = sorted(range(len(m["rows"])), key=lambda j: -m["values"][j][0])[:5]
         check(block, props=[m["values"][j][0] for j in order], names=[m["rows"][j] for j in order])
-    elif block == "2163":
+    elif block == "2179":
         check(block, pvals=interp.permtest_p)
-    elif block == "2296":
+    elif block == "2312":
         pd = interp.matrices["PD"]["values"]
         check(block, prices=[np.exp(pd[0][1]), np.exp(pd[-1][1])])
-    elif block == "2453":
+    elif block == "2469":
         check(block, names=interp.locals["new"].split())
-    elif block == "2486":
+    elif block == "2502":
         check(block, ci=[data["lo"][19], data["hi"][19]])
-    elif block == "2494":
+    elif block == "2510":
         check(block, ci=interp.lo_m)
-    elif block == "2524":
+    elif block == "2540":
         m = interp.r["selection"]
         by_share = lambda column: [m["rows"][j] for j in sorted(range(len(m["rows"])), key=lambda j: -m["values"][j][0]) if m["values"][j][column] == 1]  # noqa: E731
-        check(2524, names=by_share(4))
-        check(2534, names=by_share(5))
-        check(2540, names=by_share(6))
-    elif block == "2587":
+        check(2540, names=by_share(4))
+        check(2550, names=by_share(5))
+        check(2556, names=by_share(6))
+    elif block == "2603":
         check(block, best_method=[interp.r["best_method"]], names=interp.r["important_vars"].split())
-    elif block == "2714":  # the variables that the block lists: R's names are X1, X2, ...
+    elif block == "2730":  # the variables that the block lists: R's names are X1, X2, ...
         check(block, weights=data["w2"][:7], names=[str(name).upper() for name in data["feature"][:7]])
-    elif block in ("2680", "2689", "2707", "2829", "2840", "2866", "2882", "3376"):
+    elif block in ("2696", "2705", "2723", "2845", "2856", "2882", "2898", "3392"):
         check(block, rmse=interp.last_rmse)
-    elif block == "3414":
+    elif block == "3430":
         check(block, y_hat=data["yhat_demo"][:4])
-    elif block == "5307":
+    elif block == "5323":
         check(block, y_hat=data["yhat"][:4])
-    elif block == "3491":
+    elif block == "3507":
         check(block, size=interp.filelen / 1e6, same=float(interp.r["N"] == 0))
-    elif block == "3575":
+    elif block == "3591":
         check(block, same=float(interp.r["N"] == 0))
-    elif block == "3739":
+    elif block == "3755":
         # R's table from the counts of the engine (r(counts) of bart_predict_for_test_data), its errors computed as R does
         counts = np.array(interp.errors["counts"]["values"], dtype=float)
         table = np.zeros((3, 3))
@@ -1271,36 +1271,36 @@ def record_all(interp, block, numbers, data=None):
         table[2, 2] = (counts[0, 1] + counts[1, 0]) / counts.sum()
         table = table.round(3)
         check(block, table=table)
-    elif block == "3749":
+    elif block == "3765":
         check(block, brier_score=interp.brier, log_loss=interp.logloss)
-    elif block == "3770":
+    elif block == "3786":
         labels = {1.0: "No", 2.0: "Yes"}
         check(block, prob=data["pr"][:2])
-        check(3776, labels=[labels[v] for v in data["c"][:2]])
-    elif block == "3799":
+        check(3792, labels=[labels[v] for v in data["c"][:2]])
+    elif block == "3815":
         check(block, pval=interp.r["p"])
-    elif block == "3847":
+    elif block == "3863":
         check(block, ci=[data["lo"][0], data["hi"][0], data["lo"][1], data["hi"][1]])
-    elif block in ("4120", "4533"):
+    elif block in ("4136", "4549"):
         m = interp.e["estimates"]["values"]
         check(block, estimates=m)
-        if block == "4120":
+        if block == "4136":
             check(block, treated=interp.e["num_treated"], flagged=interp.e["num_flagged"])
-            check(4153, tidy=m)
-    elif block == "4325":
+            check(4169, tidy=m)
+    elif block == "4341":
         check(block, times=interp.e["times"]["values"][0][:6], survival=[data[f"s{j}"][i] for i in range(2) for j in range(1, 7)])
-    elif block == "4340":
+    elif block == "4356":
         check(block, median=np.column_stack([data[f"c_median_{what}"] for what in ("estimate", "lower", "upper")]))
-    elif block == "4348":
+    elif block == "4364":
         check(block, rmst=np.column_stack([data[f"c_rmst_{what}"] for what in ("mean", "sd", "lower", "upper")]))
-    elif block == "4367":
+    elif block == "4383":
         check(block, average=[interp.r[name] for name in ("estimate", "median", "lower", "upper")])
-    elif block == "4419":
+    elif block == "4435":
         times = interp.e["times"]["values"][0]
         check(block, times=[times[4], times[9], times[14]], incidence=[data[f"r_i{cause}_{j}"][i] for cause in (1, 2) for i in range(2) for j in (5, 10, 15)])
-    elif block == "4456":
+    elif block == "4472":
         check(block, table=[data[name][i] for i in range(3) for name in ("x", "end_time", "observed", "expected", "lower", "upper")])
-    elif block == "4490":
+    elif block == "4506":
         names = ("yhat", "ci_lo", "ci_hi", "pi_lo", "pi_hi", "pzero", "pmean")
         check(block, summary=[data[n][i] for i in range(2) for n in names])
     elif block == "1553":
@@ -1309,14 +1309,14 @@ def record_all(interp, block, numbers, data=None):
         check(block, natural=[interp.e["num_samples"], interp.e["rhat"], interp.e["ess_bulk"], interp.r["rmse"]])
     elif block == "1646":
         check(block, same=float(interp.r["N"] == 0))
-    elif block in ("2919", "3349", "4284"):  # R's quantiles of the draws
+    elif block in ("2935", "3365", "4300"):  # R's quantiles of the draws
         name, variable = {"2919": ("beta", "beta_x1"), "3349": ("kappa", "dispersion"), "4284": ("ate", "ate")}[block]
         check(block, **{name: np.quantile(data[variable], [0.025, 0.5, 0.975])})
-    elif block == "2936":
+    elif block == "2952":
         check(block, correlation=interp.r["rho"])
-    elif block == "2959":
+    elif block == "2975":
         check(block, table=[data["aft"], data["naive"]])
-    elif block in ("2991", "3001", "3044", "3236", "3286", "3333", "4060"):  # the variables that the block lists, observation by observation
+    elif block in ("3007", "3017", "3060", "3252", "3302", "3349", "4076"):  # the variables that the block lists, observation by observation
         name, variables = {"2991": ("survival", ["c_s1", "c_s2", "c_s3", "c_s4"]),
                            "3001": ("median", ["c_median_estimate", "c_median_lower", "c_median_upper"]),
                            "3044": ("pi", ["pi_lower", "pi_upper"]), "3236": ("table", ["q05", "true_q05", "q95", "true_q95"]),
@@ -1324,38 +1324,38 @@ def record_all(interp, block, numbers, data=None):
                            "3333": ("table", ["truth", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero"]),
                            "4060": ("probabilities", ["poor", "fair", "good", "excellent"])}[block]
         check(block, **{name: np.column_stack([data[v] for v in variables])})
-    elif block == "3031":
+    elif block == "3047":
         check(block, sd=data["sd_hat"])
-    elif block == "3106":
+    elif block == "3122":
         check(block, errors=[np.sqrt(np.mean((data["f"] - data[f"yhat_{model}"]) ** 2)) for model in ("plain", "het")])
-    elif block == "3121":
+    elif block == "3137":
         check(block, coverage=[np.mean(data[f"inside_{model}"][data["third"] == t]) for model in ("plain", "het") for t in (1, 2, 3)])
-    elif block in ("3144", "3158"):
+    elif block in ("3160", "3174"):
         check(block, table=[v for row in interp.r["tests"]["values"] for v in row if v is not None])
-    elif block == "3260":
+    elif block == "3276":
         check(block, beyond=[np.mean(data["below"]), np.mean(data["above"])])
-    elif block == "3304":
+    elif block == "3320":
         check(block, misses=[np.mean(data[f"{side}_{model}"]) for model in ("any_shape", "normal") for side in ("below", "above")])
-    elif block == "3915":
+    elif block == "3931":
         check(block, probabilities=[[data[v][i] for v in ("setosa", "versicolor", "virginica")] for i in (0, 19, 39)])
-    elif block in ("3929", "3964"):
+    elif block in ("3945", "3980"):
         check(block, errors=[interp.r[name] for name in ("misclassification_error", "brier_score", "log_loss")])
-    elif block == "3995":
+    elif block == "4011":
         m = interp.matrices["S"]
         check(block, cv_stats=[[row[m["cols"].index(name)] for name in ("k", "num_trees", "brier_score", "log_loss")] for row in m["values"]])
-    elif block == "4008":
+    elif block == "4024":
         m = interp.r["pd"]
         value, of, mean = (m["cols"].index(name) for name in ("value", "class", "mean"))
         check(block, pd=[row[mean] for row in sorted(m["values"], key=lambda row: (row[value], row[of]))])
-    elif block == "4021":
+    elif block == "4037":
         check(block, p_value=interp.r["p"])
-    elif block == "4075":
+    elif block == "4091":
         check(block, cutpoints=[np.mean(data[f"cutpoint{j}"]) for j in (1, 2, 3)])
-    elif block == "4252":
+    elif block == "4268":
         check(block, estimates=interp.e["estimates"]["values"], treated=interp.e["num_treated"], flagged=interp.e["num_flagged"])
-    elif block == "4299":
+    elif block == "4315":
         check(block, effects=data["effect"])
-    elif block == "4551":
+    elif block == "4567":
         check(block, range=[np.nanmin(data["cate"]), np.nanmax(data["cate"])])
 
 
@@ -1380,7 +1380,7 @@ def run_do_file():
             break
         interp.out = []
         interp.block_out = interp.out
-        if name == "3627":
+        if name == "3643":
             interp.cv_classification = None
         for line, body in lines:
             run_block(interp, [(line, body)])
@@ -1405,7 +1405,7 @@ def run_do_file():
                 interp.brier, interp.logloss = interp.r.get("brier_score"), interp.r.get("log_loss")
             if line.startswith("log_predictive_density"):
                 interp.log_densities = getattr(interp, "log_densities", []) + [[interp.r[value] for value in ("log_density", "se", "mean", "N")]]
-            if line.startswith("cov_importance_test") and name == "2163":
+            if line.startswith("cov_importance_test") and name == "2179":
                 interp.permtest_p = getattr(interp, "permtest_p", []) + [interp.r["p"]]
             if line.startswith("predict lo_m hi_m"):
                 interp.lo_m = [column("lo_m")[19], column("hi_m")[19]]
@@ -1502,7 +1502,7 @@ SPEC = {
     },
     "819": {"min_oos_error": ("all", [2, None])},
     "890": {"y_hat": ("all", [0, None])},
-    "2239": {"pval": ("re", r"\[1\] ([\d.]+)")},
+    "2255": {"pval": ("re", r"\[1\] ([\d.]+)")},
     "1321": {"sigsq_rhat": ("re", r"sigsq\s+R-hat\s+([\d.]+)"), "sigsq_ess_bulk": ("re", r"sigsq\s+R-hat\s+[\d.]+\s+ESS bulk\s+(\d+)"),
             "sigsq_ess_tail": ("re", r"sigsq\s+R-hat\s+[\d.]+\s+ESS bulk\s+\d+\s+ESS tail\s+(\d+)")},
     "1436": {"sigsq": ("re", r"\n1\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)")},
@@ -1515,98 +1515,98 @@ SPEC = {
     "1736": {"coverage": ("all", [0, None])},
     "1743": {"coverage": ("all", [0, None])},
     "1839": {"table": ("rows_named", r"^\d+\s")},
-    "1860": {"table": ("rows_named", r"^\d+\s")},
-    "1918": {"table": ("rows_named", r"^\d+\s")},
-    "1938": {"table": ("re", r"(?:poisson|nb)\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+(\d+)")},
-    "1960": {"table": ("re", r"[<>]=? [\d.]+\s+(\d+)\s+([-\d.]+)\s+([\d.]+)")},
-    "1991": {"table": ("re", r"([\d.]+)\s+(?:TRUE|FALSE)\s+(\d+)")},
-    "2053": {"props": ("all", [0, None]), "names": ("names_row", None)},
-    "2163": {"pvals": ("re", r"p_val =\s+([\d.e-]+)")},
-    "2296": {"prices": ("text_tens", ["9390", "11580"])},
-    "2419": {"summary": ("summary", None)},
-    "2453": {"names": ("text_words", ["engine_location_rear", "engine_type_rotor", "fuel_system_4bbl", "fuel_system_spfi", "M_normalized_losses",
+    "1868": {"table": ("rows_named", r"^\d+\s")},
+    "1934": {"table": ("rows_named", r"^\d+\s")},
+    "1954": {"table": ("re", r"(?:poisson|nb)\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+(\d+)")},
+    "1976": {"table": ("re", r"[<>]=? [\d.]+\s+(\d+)\s+([-\d.]+)\s+([\d.]+)")},
+    "2007": {"table": ("re", r"([\d.]+)\s+(?:TRUE|FALSE)\s+(\d+)")},
+    "2069": {"props": ("all", [0, None]), "names": ("names_row", None)},
+    "2179": {"pvals": ("re", r"p_val =\s+([\d.e-]+)")},
+    "2312": {"prices": ("text_tens", ["9390", "11580"])},
+    "2435": {"summary": ("summary", None)},
+    "2469": {"names": ("text_words", ["engine_location_rear", "engine_type_rotor", "fuel_system_4bbl", "fuel_system_spfi", "M_normalized_losses",
                                       "M_bore", "M_stroke", "M_horsepower", "M_peak_rpm"])},
-    "2486": {"ci": ("all", [0, None])},
-    "2494": {"ci": ("all", [0, None])},
-    "2524": {"names": ("words", None)},
-    "2534": {"names": ("words", None)},
+    "2502": {"ci": ("all", [0, None])},
+    "2510": {"ci": ("all", [0, None])},
     "2540": {"names": ("words", None)},
-    "2587": {"best_method": ("words", r"\$best_method\n(.*?)\n\n"), "names": ("words", r"\$important_vars_cv\n(.*?)\n\n")},
-    "2680": {"rmse": ("all", [-1, None])},
-    "2689": {"rmse": ("all", [0, None])},
-    "2707": {"rmse": ("all", [-1, None])},
-    "2714": {"weights": ("rows", r"^\d\."), "names": ("names_row", None)},
-    "2829": {"rmse": ("all", [-1, None])},
-    "2840": {"rmse": ("all", [0, None])},
-    "2866": {"rmse": ("all", [-1, None])},
-    "2882": {"rmse": ("all", [0, None])},
+    "2550": {"names": ("words", None)},
+    "2556": {"names": ("words", None)},
+    "2603": {"best_method": ("words", r"\$best_method\n(.*?)\n\n"), "names": ("words", r"\$important_vars_cv\n(.*?)\n\n")},
+    "2696": {"rmse": ("all", [-1, None])},
+    "2705": {"rmse": ("all", [0, None])},
+    "2723": {"rmse": ("all", [-1, None])},
+    "2730": {"weights": ("rows", r"^\d\."), "names": ("names_row", None)},
+    "2845": {"rmse": ("all", [-1, None])},
+    "2856": {"rmse": ("all", [0, None])},
+    "2882": {"rmse": ("all", [-1, None])},
+    "2898": {"rmse": ("all", [0, None])},
     # Extensions of the model
-    "2919": {"beta": ("all", [-3, None])},
-    "2936": {"correlation": ("all", [0, None])},
-    "2959": {"table": ("re", r"(?:aft|naive)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)")},
-    "2991": {"survival": ("rows", r"^\[\d+,\]")},
-    "3001": {"median": ("rows_named", r"^\d+\s")},
-    "3031": {"sd": ("all", [0, None])},
-    "3044": {"pi": ("rows", r"^\[\d+,\]")},
-    "3106": {"errors": ("all", [0, None])},
-    "3121": {"coverage": ("re", r"(?:plain|heteroskedastic)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)")},
-    "3144": {"table": ("rows_named", r"^\d+\s")},
-    "3158": {"table": ("rows_named", r"^\d+\s")},
-    "3236": {"table": ("rows_named", r"^\d+\s")},
-    "3260": {"beyond": ("all", [0, None])},
-    "3286": {"table": ("rows_named", r"^\d+\s")},
-    "3304": {"misses": ("re", r"(?:any_shape|normal)\s+([\d.]+)\s+([\d.]+)")},
-    "3333": {"table": ("rows_named", r"^\d+\s")},
-    "3349": {"kappa": ("all", [-3, None])},
-    "3376": {"rmse": ("all", [-1, None])},
-    "3414": {"y_hat": ("all", [0, None])},
-    "5307": {"y_hat": ("all", [0, None])},
-    "3491": {"size": ("all", [0, 1]), "same": ("logical", None)},
+    "2935": {"beta": ("all", [-3, None])},
+    "2952": {"correlation": ("all", [0, None])},
+    "2975": {"table": ("re", r"(?:aft|naive)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)")},
+    "3007": {"survival": ("rows", r"^\[\d+,\]")},
+    "3017": {"median": ("rows_named", r"^\d+\s")},
+    "3047": {"sd": ("all", [0, None])},
+    "3060": {"pi": ("rows", r"^\[\d+,\]")},
+    "3122": {"errors": ("all", [0, None])},
+    "3137": {"coverage": ("re", r"(?:plain|heteroskedastic)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)")},
+    "3160": {"table": ("rows_named", r"^\d+\s")},
+    "3174": {"table": ("rows_named", r"^\d+\s")},
+    "3252": {"table": ("rows_named", r"^\d+\s")},
+    "3276": {"beyond": ("all", [0, None])},
+    "3302": {"table": ("rows_named", r"^\d+\s")},
+    "3320": {"misses": ("re", r"(?:any_shape|normal)\s+([\d.]+)\s+([\d.]+)")},
+    "3349": {"table": ("rows_named", r"^\d+\s")},
+    "3365": {"kappa": ("all", [-3, None])},
+    "3392": {"rmse": ("all", [-1, None])},
+    "3430": {"y_hat": ("all", [0, None])},
+    "5323": {"y_hat": ("all", [0, None])},
+    "3507": {"size": ("all", [0, 1]), "same": ("logical", None)},
     # repository does not hold: not compared
-    "3575": {"same": ("logical", None)},
-    "3627": {"k": ("re", r"CV win: k: ([\d.]+)"), "num_trees": ("re", r"CV win: .* m: (\d+)")},
-    "3638": {"summary": ("summary", None)},
-    "3667": {"table": ("table", None)},
-    "3707": {"summary": ("summary", None)},
-    "3739": {"table": ("table", None)},
-    "3749": {"brier_score": ("re", r"\$brier_score\n\[1\] ([\d.]+)"), "log_loss": ("re", r"\$log_loss\n\[1\] ([\d.]+)")},
-    "3770": {"prob": ("all", [0, None])},
-    "3776": {"labels": ("labels", None)},
-    "3799": {"pval": ("re", r"p_val =\s+([\d.e-]+)")},
-    "3847": {"ci": ("all", [0, None])},
-    "3866": {"table": ("rows_named", r"^\d+\s")},
+    "3591": {"same": ("logical", None)},
+    "3643": {"k": ("re", r"CV win: k: ([\d.]+)"), "num_trees": ("re", r"CV win: .* m: (\d+)")},
+    "3654": {"summary": ("summary", None)},
+    "3683": {"table": ("table", None)},
+    "3723": {"summary": ("summary", None)},
+    "3755": {"table": ("table", None)},
+    "3765": {"brier_score": ("re", r"\$brier_score\n\[1\] ([\d.]+)"), "log_loss": ("re", r"\$log_loss\n\[1\] ([\d.]+)")},
+    "3786": {"prob": ("all", [0, None])},
+    "3792": {"labels": ("labels", None)},
+    "3815": {"pval": ("re", r"p_val =\s+([\d.e-]+)")},
+    "3863": {"ci": ("all", [0, None])},
+    "3882": {"table": ("rows_named", r"^\d+\s")},
     # More than two classes, ordinal responses
-    "3915": {"probabilities": ("rows", r"^\[\d+,\]")},
-    "3929": {"errors": ("all", [0, None])},
-    "3964": {"errors": ("all", [0, None])},
-    "3995": {"cv_stats": ("rows", r"^\[\d+,\]")},
-    "4008": {"pd": ("rows", r"^\[\d+,\]")},
-    "4021": {"p_value": ("all", [0, None])},
-    "4060": {"probabilities": ("rows", r"^\[\d+,\]")},
-    "4075": {"cutpoints": ("all", [-3, None])},
+    "3931": {"probabilities": ("rows", r"^\[\d+,\]")},
+    "3945": {"errors": ("all", [0, None])},
+    "3980": {"errors": ("all", [0, None])},
+    "4011": {"cv_stats": ("rows", r"^\[\d+,\]")},
+    "4024": {"pd": ("rows", r"^\[\d+,\]")},
+    "4037": {"p_value": ("all", [0, None])},
+    "4076": {"probabilities": ("rows", r"^\[\d+,\]")},
+    "4091": {"cutpoints": ("all", [-3, None])},
     # Models built on the fits (4456: predict has no standard deviation of the expected number of events)
-    "4120": {"estimates": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)"), "treated": ("re", r"\((\d+) treated\)"),
+    "4136": {"estimates": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)"), "treated": ("re", r"\((\d+) treated\)"),
              "flagged": ("re", r"flags (\d+) units")},
-    "4153": {"tidy": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)")},
-    "4199": {"balance": ("re", r"x\d\s+([-\d.]+)\s+([-\d.]+)")},
-    "4208": {"sensitivity": ("all", [1, None])},
-    "4216": {"benchmarks": ("re", r"x\d\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)")},
-    "4252": {"estimates": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)"), "treated": ("re", r"\((\d+) treated\)"),
+    "4169": {"tidy": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)")},
+    "4215": {"balance": ("re", r"x\d\s+([-\d.]+)\s+([-\d.]+)")},
+    "4224": {"sensitivity": ("all", [1, None])},
+    "4232": {"benchmarks": ("re", r"x\d\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)")},
+    "4268": {"estimates": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)"), "treated": ("re", r"\((\d+) treated\)"),
              "flagged": ("re", r"flags (\d+) units")},
-    "4284": {"ate": ("all", [-3, None])},
-    "4299": {"effects": ("all", [0, None])},
-    "4325": {"times": ("re_block", r"^([^\n]*)\n"), "survival": ("rows", r"^\[\d+,\]")},
-    "4340": {"median": ("rows_cols", (r"^\d+\s", [1, 2, 3]))},
-    "4348": {"rmst": ("rows_cols", (r"^\d+\s", [1, 2, 3, 4]))},
-    "4367": {"average": ("re", r"average\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)")},
-    "4380": {"concordance": ("re", r"concordance\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)"),
+    "4300": {"ate": ("all", [-3, None])},
+    "4315": {"effects": ("all", [0, None])},
+    "4341": {"times": ("re_block", r"^([^\n]*)\n"), "survival": ("rows", r"^\[\d+,\]")},
+    "4356": {"median": ("rows_cols", (r"^\d+\s", [1, 2, 3]))},
+    "4364": {"rmst": ("rows_cols", (r"^\d+\s", [1, 2, 3, 4]))},
+    "4383": {"average": ("re", r"average\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)")},
+    "4396": {"concordance": ("re", r"concordance\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)"),
              "brier": ("re", r"(?:integrated_brier|integrated_brier_km|scaled_brier)\s+([\d.]+)"),
              "risk_groups": ("re", r"(?:risk\)|\n\s+2|\n\s+all)\s+(\d+)\s+(\d+)\s+([\d.]+)\s+([-\d.]+)\s+([\d.]+)")},
-    "4419": {"times": ("re_block", r", , event_1\n\n([^\n]*)\n"), "incidence": ("rows", r"^\[\d+,\]")},
-    "4456": {"table": ("rows_cols", (r"^\d+\s", [1, 2, 3, 4, 6, 7]))},
-    "4490": {"summary": ("rows_cols", (r"^\d+\s", [1, 2, 3, 4, 5, 6, 7]))},
-    "4533": {"estimates": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)")},
-    "4551": {"range": ("all", [0, None])},
+    "4435": {"times": ("re_block", r", , event_1\n\n([^\n]*)\n"), "incidence": ("rows", r"^\[\d+,\]")},
+    "4472": {"table": ("rows_cols", (r"^\d+\s", [1, 2, 3, 4, 6, 7]))},
+    "4506": {"summary": ("rows_cols", (r"^\d+\s", [1, 2, 3, 4, 5, 6, 7]))},
+    "4549": {"estimates": ("re", r"AT[ETC]\s+([-\d.]+)\s+([\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+(\d+)")},
+    "4567": {"range": ("all", [0, None])},
 }
 NUMBER = r"-?\d+(?:\.\d+)?(?:e[-+]?\d+)?"
 
