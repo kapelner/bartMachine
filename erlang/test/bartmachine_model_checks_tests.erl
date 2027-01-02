@@ -159,11 +159,12 @@ calibration(Want, Name, {ok, #{table := #{test := Tests, statistic := S, df := D
     maps:is_key(folds, Check) andalso Of([{<<"folds">>, maps:get(folds, Check)}]),
     drawn(maps:get(figure, Check)),
     case Check of
-        #{pit := Pit, histogram := H, coverage := C} ->
-            ?assertEqual([<<"location">>, <<"spread">>, <<"skewness">>, <<"omnibus">>], Tests),
+        #{pit := Pit, histogram := H, coverage := C, coverage_by_prediction := G} ->
+            ?assertEqual([<<"location">>, <<"spread">>, <<"skewness">>, <<"omnibus">>, <<"coverage">>], Tests),
             Some = fun(Key) -> [lists:nth(I + 1, maps:get(Key, C)) || I <- [9, 24, 49, 74, 89, 94, 98]] end,
             Of([{<<"pit">>, Pit}, {<<"density">>, maps:get(density, H)}, {<<"density_lower">>, hd(maps:get(lower, H))}, {<<"density_upper">>, hd(maps:get(upper, H))},
                 {<<"coverage">>, Some(coverage)}, {<<"coverage_lower">>, Some(lower)}, {<<"coverage_upper">>, Some(upper)}]),
+            Of([{iolist_to_binary(["group_", atom_to_list(Column)]), maps:get(Column, G)} || Column <- [from, to, n, coverage, lower, upper]]),
             ?assertEqual({99, false}, {length(maps:get(level, C)), maps:is_key(bins, Check)});
         #{bins := B, levels := Levels, p_hat := PHat, calibration_error := E} ->
             Code = maps:from_list(lists:enumerate(0, Levels)),
@@ -190,6 +191,9 @@ calibration_test_() ->
                 Kind =:= <<"settings">> andalso density(Want, Kind, bartmachine:log_predictive_density(Model, X, #{k_folds => infinity, seed => 3})),
                 Kind =:= <<"regression">> andalso
                     calibration(Want, <<"given_folds">>, bartmachine:check_calibration(Model, X, #{num_bins => 5, folds_vec => folds(), seed => 3})),
+                Kind =:= <<"regression">> andalso
+                    calibration(Want, <<"given_groups">>,
+                                bartmachine:check_calibration(Model, X, #{num_bins => 5, num_groups => 3, coverage_level => 0.8, k_folds => 3, seed => 3})),
                 Kind =/= <<"settings">> andalso lists:member(Kind, Names) andalso begin
                     calibration(Want, Kind, bartmachine:check_calibration(Model, X, #{k_folds => 3, num_bins => 5, seed => 3})),
                     density(Want, Kind, bartmachine:log_predictive_density(Model, X, #{k_folds => 3, seed => 3}))

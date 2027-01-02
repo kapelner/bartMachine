@@ -11,7 +11,6 @@ below is run, in order, by `scripts/dev/run test-lang go`, as one program: the f
 package main
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"log"
@@ -341,8 +340,8 @@ check(ofTen.Values("mean")[0] <= ofTen.Values("pi_upper")[0])
 
 ## 15. Checking a model before its numbers are reported
 
-A passed `CheckCalibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
-coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`Heteroskedastic = true`, recipe 12).
+The tests of `CheckCalibration` but `coverage` are averages over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. The test
+`coverage` and the table below the tests show the share of `y` in the 90% intervals by quarter of the prediction. If it is uneven, compare with a model of noise that varies (`Heteroskedastic = true`, recipe 12).
 
 ```go
 ofNew := bartmachine.DefaultCalibrationOptions() // without new data: cross-validation
@@ -359,21 +358,6 @@ where := bartmachine.DefaultSystematicErrorRegionsOptions()
 where.NewData, where.NewY = test, yTest
 regions := must(fitChains.CheckSystematicErrorRegions(ctx, train, where))
 fmt.Println(regions)
-lowestFirst := make([]int, len(yTest)) // by the prediction
-for i := range lowestFirst {
-	lowestFirst[i] = i
-}
-slices.SortFunc(lowestFirst, func(i, j int) int { return cmp.Compare(yTest[i]-regions.Errors[i], yTest[j]-regions.Errors[j]) })
-for quarter := range slices.Chunk(lowestFirst, 13) { // the share of y inside its 90% interval, by quarter of the prediction, from the lowest
-	inside := 0.
-	for _, i := range quarter {
-		if math.Abs(calibration.Pit[i]-0.5) <= 0.45 {
-			inside++
-		}
-	}
-	fmt.Printf("%.2f ", inside/float64(len(quarter)))
-}
-fmt.Println()
 fmt.Println(must(fitChains.CheckExtrapolation(ctx, train, test, nil)).Table.Dissimilarity) // Flagged: rows unlike the training data
 events := bartmachine.DefaultSurvivalPredictionsOptions()
 events.NewData, events.NewTime, events.NewEvent = all, obsTime, event // better: data not used for the fit

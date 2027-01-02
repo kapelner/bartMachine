@@ -223,7 +223,7 @@ class ModelChecksTest {
         }
         if (c.pit() != null) {
             assertEquals(List.of("table", "histogram", "coverage"), c.tableNames());
-            assertEquals(List.of("location", "spread", "skewness", "omnibus"), c.table().texts("test"));
+            assertEquals(List.of("location", "spread", "skewness", "omnibus", "coverage"), c.table().texts("test"));
             same(at + ".pit", c.pit());
             sameColumns(at, c.histogram(), "density", "density");
             int bins = c.histogram().rows();
@@ -235,6 +235,9 @@ class ModelChecksTest {
                 double[] v = c.histogram().numbers(end);
                 same(at + ".density_" + end, v[0]);
                 assertEquals(1, Arrays.stream(v).distinct().count());
+            }
+            for (String column : List.of("from", "to", "n", "coverage", "lower", "upper")) {
+                same(at + ".group_" + column, c.coverageByPrediction().numbers(column));
             }
             for (String[] pair : new String[][] {{"coverage", "coverage"}, {"coverage_lower", "lower"}, {"coverage_upper", "upper"}}) {
                 double[] v = c.coverage().numbers(pair[1]);
@@ -300,6 +303,7 @@ class ModelChecksTest {
         CheckOptions leaveOneOut = CheckOptions.builder().seed(3).kFolds(Double.POSITIVE_INFINITY).build();
         sameDensity("settings", MODELS.get("settings").logPredictiveDensity(data, leaveOneOut, TWO));
         sameCalibration("given_folds", MODELS.get("regression").checkCalibration(data, seeded().numBins(5).foldsVec(FOLDS).build(), TWO));
+        sameCalibration("given_groups", MODELS.get("regression").checkCalibration(data, seeded().kFolds(3).numBins(5).numGroups(3).coverageLevel(0.8).build(), TWO));
     }
 
     private static void samePredictive(String name, ModelCheck c) {

@@ -218,7 +218,7 @@ final class ModelChecksTest extends TestCase
             self::equal("$name.folds", $check->folds);
         }
         if (isset($check->pit)) {
-            self::assertSame(['location', 'spread', 'skewness', 'omnibus'], array_column($check->table, 'test'));
+            self::assertSame(['location', 'spread', 'skewness', 'omnibus', 'coverage'], array_column($check->table, 'test'));
             self::equal("$name.pit", $check->pit);
             self::equalColumns($name, $check->histogram, ['density']);
             $bins = count($check->histogram);
@@ -229,6 +229,9 @@ final class ModelChecksTest extends TestCase
                 $ends = array_column($check->histogram, $end);
                 self::assertSame(array_fill(0, $bins, $ends[0]), $ends);
                 self::equal("$name.density_$end", [$ends[0]]);
+            }
+            foreach (['from', 'to', 'n', 'coverage', 'lower', 'upper'] as $column) {
+                self::equal("$name.group_$column", array_column($check->coverageByPrediction, $column));
             }
             $some = array_map(static fn (int $i): array => $check->coverage[$i], self::SOME);
             self::equalColumns($name, $some, ['coverage', 'coverage_lower' => 'lower', 'coverage_upper' => 'upper']);
@@ -294,6 +297,7 @@ final class ModelChecksTest extends TestCase
     public function testGivenFolds(): void
     {
         self::sameCalibration('given_folds', self::model('regression')->checkCalibration(self::$x, ...self::CALL, foldsVec: self::$of['folds'], numBins: 5));
+        self::sameCalibration('given_groups', self::model('regression')->checkCalibration(self::$x, ...[...self::CALL, 'kFolds' => 3], numBins: 5, numGroups: 3, coverageLevel: 0.8));
     }
 
     private static function samePredictive(string $name, ModelCheck $check): void

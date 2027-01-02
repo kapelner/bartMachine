@@ -28,6 +28,8 @@ Added since the first draft:
   `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`, methods of the kinds of model that each is for, with a
   struct of options each (`CalibrationOptions`, ...). The results have R's tables, print as R prints them (`text(digits)` for other digits) and have R's figures, which
   `plot::check_calibration` and its relatives draw again. The training data are `&table`, or `None` where the options have new data.
+- The check of the calibration also shows whether the 90% prediction intervals (`coverage_level`) hold for small and for large predictions: `coverage_by_prediction`, their coverage in
+  4 groups (`num_groups`) by the size of the held-out prediction, below the tests in the text and in the plot, and a test, `coverage`, of whether it differs between them.
 - `WrapperOptions::sparse_covariates_only` for `bart_machine_causal`, as in R: the sparse prior for the covariates, but not for the treatment and the propensity score, whose small effects it would shrink. For observational studies
   with a numeric response and many covariates of which few matter; off by default.
 - Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear

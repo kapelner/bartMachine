@@ -19,6 +19,8 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
 - R's checks of fitted models, as methods of every class of models: `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive` (its `statistics` may be functions),
   `checkSurvivalPredictions`, `checkCausalAssumptions`, `checkSystematicErrorRegions` and `checkExtrapolation`. A `ModelCheck` has R's tables as arrays of records, R's text (`text(digits)`,
   `String()`) and R's plots (`figure` or `figures`, and `plot()`).
+- The check of the calibration also shows whether the 90% prediction intervals (`coverageLevel`) hold for small and for large predictions: `coverageByPrediction`, their coverage in
+  4 groups (`numGroups`) by the size of the held-out prediction, below the tests in the text and in the plot, and a test, `coverage`, of whether it differs between them.
 - `sparseCovariatesOnly: true` for `bartMachineCausal`, as in R: the sparse prior for the covariates, but not for the treatment and the propensity score, whose small effects it would shrink. For observational studies
   with a numeric response and many covariates of which few matter; off by default.
 - Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear

@@ -20,6 +20,8 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
   `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`, all in `help check_calibration`. Without an outcome they check the estimation sample out of fold, with one
   (`check_calibration y if !train`) new data. The tables are matrices in `r()`, and `generate(stub)` keeps what there is per observation. `check_posterior_predictive` has the statistics that R
   names; functions of the user's have no natural form in Stata.
+- The check of the calibration also shows whether the 90% prediction intervals (`coverage_level()`) hold for small and for large predictions: `r(coverage_by_prediction)`, their coverage in
+  4 groups (`num_groups()`) by the size of the held-out prediction, below the tests in the text and in the plot, and a test, `coverage`, of whether it differs between them.
 - Commands that belong together share a help file (survival models; saving, loading and dropping; selection by permutation; the nodes of the trees; numbers of splits; importance and
   interactions; convergence), as Stata installs at most 100 files of a package. `help bartmachine` links every command to its place.
 - `sparse_covariates_only` for `bart_machine_causal`, as in R: the sparse prior for the covariates, but not for the treatment and the propensity score, whose small effects it would shrink. For observational studies

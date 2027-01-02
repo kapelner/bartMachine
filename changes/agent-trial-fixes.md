@@ -26,5 +26,3 @@
 - "(2.4.0) Let agents without any knowledge of bartMachine try it ...": remove, done.
 - New item, no version planned, not decided: "- [ ] (not decided) What the summary of a heteroskedastic model prints instead of 'avg sigsq estimate after burn-in', which is a constant there (the squared range of the response) and made three
   of three agents think that the fit had failed: for example 'noise sd s(x) over the training rows: from 16.5 to 62.2', and nothing under sigsq in the diagnostics. It changes R, 13 languages and the reference results."
-- New item, no version planned, not decided: "- [ ] (not decided) `check_calibration()`: the coverage of the intervals by quarters of the prediction (or by a given column), as a table and a plot, with a test. Three of three agents wrote that
-  loop themselves, and a model with constant noise passed the check with 75% coverage of its 90% intervals in the dearest quarter."

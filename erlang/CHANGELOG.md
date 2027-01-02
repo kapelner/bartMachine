@@ -25,6 +25,8 @@ Added since the first draft:
   `check_survival_predictions/2,3`, `check_causal_assumptions/2,3`, `check_systematic_error_regions/2,3` and `check_extrapolation/3,4`, of every kind of model that R
   has them for. The maps they return have R's tables, `text` (what R prints: `print/1`, or `check_text/2` with other digits) and R's plots, which
   `plot_check_calibration/1` and its relatives draw again.
+- The check of the calibration also shows whether the 90% prediction intervals (`coverage_level`) hold for small and for large predictions: `coverage_by_prediction`, their coverage in
+  4 groups (`num_groups`) by the size of the held-out prediction, below the tests in the text and in the plot, and a test, `coverage`, of whether it differs between them.
 - `bart_machine_bcf/4` takes missing values of the covariates: with `impute => true` (the default) each covariate that has some is predicted from the other covariates, never from the treatment or
   the response, by a model of its own, also in new data. With `impute => false` they are an error.
 - A covariate of numbers with the name of a column that the model adds (`time`, `num_previous`, `time_since`, `treatment`, `propensity_score`, `propensity`) is called `x_<name>` in the trees, with a

@@ -44,6 +44,8 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
 - The checks of a fitted model, R's functions of 2.4.0 with R's numbers and texts, as methods of every model: `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive` (also with
   function handles of your own as statistics), `checkSurvivalPredictions`, `checkCausalAssumptions`, `checkSystematicErrorRegions` and `checkExtrapolation`. They return a `bartmachine.ModelCheck` with R's
   tables, whose `disp` and `text(check, 'Digits', n)` are what R prints, and draw R's figures (`'Plot', false`: none; `plot(check)` later).
+- The check of the calibration also shows whether the 90% prediction intervals (`'CoverageLevel'`) hold for small and for large predictions: `CoverageByPrediction`, their coverage in
+  4 groups (`'NumGroups'`) by the size of the held-out prediction, below the tests in the text and in the plot, and a test, `coverage`, of whether it differs between them.
 - In Octave with gnuplot, titles and labels of several lines are drawn whole, and the names of variables keep their underscores.
 - The assumptions about the noise: `checkAssumptionHomoskedasticity(model, X)`, `checkAssumptionIndependence(model, 'Order', ..., 'Groups', ..., 'Coordinates', ...)` and
   `checkAssumptionErrorNormality(model)` of a fitted regression (R's `check_assumption_*()`). The checks of the variance and of normality

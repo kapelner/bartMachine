@@ -237,8 +237,8 @@ assert np.all((cp["pi_lower"] <= cp["mean"]) & (cp["mean"] <= cp["pi_upper"]))
 
 ## 15. Checking a model before its numbers are reported
 
-A passed `check_calibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
-coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic=True`, recipe 12).
+The tests of `check_calibration` but `coverage` are averages over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. The test
+`coverage` and the table below the tests show the share of `y` in the 90% intervals by quarter of the prediction. If it is uneven, compare with a model of noise that varies (`heteroskedastic=True`, recipe 12).
 
 ```python
 fit = bartmachine.bart_machine(X.iloc[train], y[train], seed=1, num_trees=50)
@@ -248,9 +248,6 @@ print(pd.DataFrame(calibration.coverage).query("level in (0.5, 0.8, 0.95)"))
 fit.check_calibration(new_data=X.iloc[test], new_y=y[test], plot=False)    # with held-out rows nothing is refitted
 regions = fit.check_systematic_error_regions(X.iloc[train], seed=1, plot=False)
 print(regions)                                                             # where the predictions are too low (mean_error > 0) or too high
-lowest_first = np.argsort(y[train] - regions.errors)                       # by the predictions of the folds, which are those of the calibration (the same seed)
-inside = np.abs(calibration.pit - 0.5) <= 0.45                             # the share of y inside its 90% interval, by quarter of the prediction, from the lowest:
-print([round(inside[quarter].mean(), 2) for quarter in np.array_split(lowest_first, 4)])
 beyond = fit.check_extrapolation(X.iloc[train], X.iloc[test].assign(x1=2.0), plot=False)   # which new rows are unlike the training data
 assert all("x1" in names for names in beyond.table["outside"])
 poisson = bartmachine.bart_machine_count(X.iloc[train], claims[train], exposure=years[train], seed=1, num_trees=50)

@@ -182,7 +182,7 @@ public class ModelChecksTests
         if (c.Pit != null)
         {
             Assert.Equal(["table", "histogram", "coverage"], c.TableNames);
-            Assert.Equal(["location", "spread", "skewness", "omnibus"], c.Table.Texts("test"));
+            Assert.Equal(["location", "spread", "skewness", "omnibus", "coverage"], c.Table.Texts("test"));
             Same(at + ".pit", c.Pit);
             SameColumns(at, c.Histogram!, "density");
             int bins = c.Histogram!.Rows;
@@ -191,6 +191,10 @@ public class ModelChecksTests
             foreach (string end in new[] { "lower", "upper" })
             {
                 Same($"{at}.density_{end}", c.Histogram.Numbers(end).Distinct().ToArray());
+            }
+            foreach (string column in new[] { "from", "to", "n", "coverage", "lower", "upper" })
+            {
+                Same($"{at}.group_{column}", c.CoverageByPrediction!.Numbers(column));
             }
             foreach ((string to, string of) in new[] { ("coverage", "coverage"), ("coverage_lower", "lower"), ("coverage_upper", "upper") })
             {
@@ -240,6 +244,7 @@ public class ModelChecksTests
         }
         SameDensity("settings", Model("settings").LogPredictiveDensity(Data, new CheckOptions { Seed = 3, KFolds = double.PositiveInfinity }, 2));
         SameCalibration("given_folds", Model("regression").CheckCalibration(Data, Seeded with { NumBins = 5, FoldsVec = FoldsVec }, 2));
+        SameCalibration("given_groups", Model("regression").CheckCalibration(Data, Seeded with { KFolds = 3, NumBins = 5, NumGroups = 3, CoverageLevel = 0.8 }, 2));
     }
 
     private static void SamePredictive(string name, ModelCheck c)
