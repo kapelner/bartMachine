@@ -18,5 +18,4 @@
 
 ## ROADMAP
 - New item, for 2.4.0 or later: what the vignettes of the other languages say and R's does not (see the report of `vignette-responses-languages`), into `R/vignettes/bartMachine.Rnw`.
-- New item, for 2.4.0 or later: `vignette("burn-in")` of R in the other languages' documentation, or as one page of the website for all: 1,500 words of text that hold for every language, and one example of 20 lines (a few values of `num_burn_in` compared by cross-validation) to write in 13 languages.
 - New item, for 2.4.0 or later: Stata's `predict` after `bart_machine_recurrent` has no option for the posterior standard deviation of the expected number of events (`expected_sd` of the other packages).
