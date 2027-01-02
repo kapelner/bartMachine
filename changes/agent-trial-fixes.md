@@ -5,7 +5,7 @@
   writes the curves of survival models and censored regressions to the file, as the servers in Python and JavaScript do; it was ignored. All three return the average curves beside the file.
 * Help: the probabilities of `k_fold_cv()` are in `phat` (not `p_hat`), `L2_err` is the L2 error, and what it refuses is listed; `bart_machine_convergence_diagnostics()` said that `k_fold_cv()` refuses heteroskedastic models, which it does not.
 * Help of `var_selection_by_permute()`, `investigate_var_importance()` and `cov_importance_test()`, in all languages: which question each answers, and that a variable that is not selected can matter, above all beside a few strong predictors.
-* Help of `summary()`, `get_sigsqs()` and `bart_machine_convergence_diagnostics()`, in all languages: the "avg sigsq estimate" of a heteroskedastic model is a constant, the squared range of the response, and not its noise, which
+* Help of `summary()`, `get_sigsqs()` and `bart_machine_convergence_diagnostics()`, in all languages: the sigma^2 of a heteroskedastic model is a constant, the squared range of the response, and not its noise, which
   `bart_machine_get_sd_posterior()` gives. Which values of R-hat are usual, and when to worry.
 * Help of `check_calibration()`, in all languages: a check that is passed is an average over the records; how to look at the coverage by the size of the prediction.
 * The message with which functions such as `investigate_var_importance()` and `pd_plot()` refuse a heteroskedastic model says what to do instead.
@@ -24,7 +24,5 @@
 
 ## ROADMAP
 - "(2.4.0) Let agents without any knowledge of bartMachine try it ...": remove, done.
-- New item, no version planned, not decided: "- [ ] (not decided) What the summary of a heteroskedastic model prints instead of 'avg sigsq estimate after burn-in', which is a constant there (the squared range of the response) and made three
-  of three agents think that the fit had failed: for example 'noise sd s(x) over the training rows: from 16.5 to 62.2', and nothing under sigsq in the diagnostics. It changes R, 13 languages and the reference results."
 - New item, no version planned, not decided: "- [ ] (not decided) `check_calibration()`: the coverage of the intervals by quarters of the prediction (or by a given column), as a table and a plot, with a test. Three of three agents wrote that
   loop themselves, and a model with constant noise passed the check with 75% coverage of its 90% intervals in the dearest quarter."
