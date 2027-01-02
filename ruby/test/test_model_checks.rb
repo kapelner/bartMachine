@@ -120,7 +120,7 @@ class TestModelChecks < Minitest::Test
     assert_equal WANT.key?("#{name}.folds"), !check.folds.nil?
     equal("#{name}.folds", check.folds) if check.folds
     if check.pit
-      assert_equal %w[location spread skewness omnibus], check.table["test"]
+      assert_equal %w[location spread skewness omnibus coverage], check.table["test"]
       equal("#{name}.pit", check.pit)
       equal_columns(name, check.histogram, "density")
       bins = check.histogram["from"].size
@@ -129,6 +129,7 @@ class TestModelChecks < Minitest::Test
         assert_equal 1, check.histogram[bound].uniq.size
         equal("#{name}.density_#{bound}", check.histogram[bound].first(1))
       end
+      %w[from to n coverage lower upper].each { |column| equal("#{name}.group_#{column}", check.coverage_by_prediction[column]) }
       some = check.coverage.transform_values { |values| values.values_at(*SOME) }
       equal_columns(name, some, "coverage", { "coverage_lower" => "lower", "coverage_upper" => "upper" })
       assert_equal (1..99).map { |i| i / 100.0 }, check.coverage["level"]
@@ -182,6 +183,7 @@ class TestModelChecks < Minitest::Test
       printed("density.#{kind}", density)
     end
     same_calibration("given_folds", model("regression").check_calibration(X, folds_vec: FOLDS, num_bins: 5, **CALL))
+    same_calibration("given_groups", model("regression").check_calibration(X, **CALL, k_folds: 3, num_bins: 5, num_groups: 3, coverage_level: 0.8))
   end
 
   def same_predictive(name, check)

@@ -554,6 +554,7 @@ int main(void) {
   FIELD(bart_check_options, max_depth);
   FIELD(bart_check_options, min_size);
   FIELD(bart_check_options, num_sign_flips);
+  FIELD(bart_check_options, coverage_level);
   printf("of %d %d %d %d %d\n", BART_OF_MODEL, BART_OF_EXTENDED, BART_OF_MULTICLASS, BART_OF_WRAPPER, BART_OF_BCF);
   printf("extended %d %d %d %d %d %d %d %d %d %d %d\n", BART_KIND_LINEAR_PART, BART_KIND_RANDOM_INTERCEPTS, BART_KIND_ORDINAL, BART_KIND_HETEROSKEDASTIC,
          BART_KIND_BCF, BART_KIND_CENSORED, BART_KIND_LOG_RESPONSE, BART_KIND_QUANTILE, BART_KIND_NONPARAMETRIC_ERRORS, BART_TRANSFORM_NONE, BART_TRANSFORM_LOG);

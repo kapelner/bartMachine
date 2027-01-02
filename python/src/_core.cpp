@@ -599,6 +599,7 @@ bart::CheckOptions check_options(const py::dict& given) {
   set("max_depth", o.max_depth);
   set("min_size", o.min_size);
   set("num_sign_flips", o.num_sign_flips);
+  set("coverage_level", o.coverage_level);
   if (known != given.size()) {
     throw std::invalid_argument("an unknown argument of a check of a model");
   }
@@ -1784,7 +1785,7 @@ PYBIND11_MODULE(_core, m) {
     out["k_folds"] = o.k_folds;
     out["num_bins"] = o.num_bins;
     out["num_draws"] = o.num_draws;
-    out["num_groups"] = o.num_groups;
+    out["coverage_level"] = o.coverage_level;
     out["log_scale"] = o.log_scale;
     out["max_depth"] = o.max_depth;
     out["num_sign_flips"] = o.num_sign_flips;

@@ -381,7 +381,7 @@ summary(bartMachine, 638);
 bartMachine v2.4.0 for regression
 
 training data size: n = 160 and p = 41 
-built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.014 
 avg sigsq estimate after burn-in: 0.00756 
@@ -1256,12 +1256,21 @@ console.log(calibrationCv.text().trimEnd());
 2   spread -0.6759022 NA 0.4991028 160
 3 skewness -0.9290196 NA 0.3528789 160
 4  omnibus  1.7353259  3 0.6291088 160
+5 coverage  3.6571429  3 0.3009458 160
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+ from    to  n coverage lower upper
+ 8.62  8.88 40    0.925 0.801 0.974
+ 8.88  9.12 40    0.925 0.801 0.974
+ 9.14  9.64 40    0.825 0.681 0.913
+ 9.65 10.27 40    0.825 0.681 0.913
 ```
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
-of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 53.1%, 81.2% and 91.9% of the
-prices.
+of the three squares. `coverage` tests whether the 90% intervals hold equally for small and for large predictions; the table below the tests has their
+coverage in four groups by the size of the prediction. None of the tests finds anything here: the 50%, 80% and 95% intervals of the held-out rows
+contain 53.1%, 81.2% and 91.9% of the prices.
 
 The check does not depend on the kind of noise, so it also serves for models with censored responses, unequal noise or nonparametric errors, where a
 test of normal residuals does not apply, and for counts. Models of a quantile have no predictive distribution and are refused. We use counts to show a
@@ -1275,7 +1284,7 @@ const poisson = await bm.bartMachineCount(XCount, yCount, { seed: 1, numThreads:
 const negativeBinomial = await bm.bartMachineCount(XCount, yCount, { family: "negative_binomial", seed: 1, numThreads: 4 });
 const calibrationPoisson = await poisson.checkCalibration(XCount, { seed: 1 });
 const calibrationNegativeBinomial = await negativeBinomial.checkCalibration(XCount, { seed: 1 });
-check(1860, { table: tableRows(calibrationPoisson) });
+check(1868, { table: tableRows(calibrationPoisson) });
 console.log(calibrationPoisson.text().trimEnd());
 await calibrationPoisson.figure.save("images/calibration_poisson.png", { width: 800, height: 600 });
 await calibrationNegativeBinomial.figure.save("images/calibration_negative_binomial.png", { width: 800, height: 600 });
@@ -1287,6 +1296,14 @@ await calibrationNegativeBinomial.figure.save("images/calibration_negative_binom
 2   spread  18.590045 NA 3.868561e-77 400
 3 skewness  -2.962469 NA 3.051826e-03 400
 4  omnibus 375.236431  3 5.113164e-81 400
+5 coverage  12.860390  3 4.948457e-03 400
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+ from    to   n coverage lower upper
+ 1.29  2.83 100     0.62 0.522 0.709
+ 2.84  4.13 100     0.69 0.594 0.772
+ 4.14  5.87 100     0.52 0.423 0.615
+ 5.90 26.21 100     0.46 0.366 0.557
 ```
 
 The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
@@ -1296,12 +1313,14 @@ the 95% intervals contain only 67% of the counts. For the negative binomial mode
 model](images/calibration_negative_binomial.png)
 
 In each figure, the histogram of the PITs should be flat, within the band, and the share of the responses in the central interval of each level should
-follow the dashed line. The Poisson model's intervals are too narrow at every level.
+follow the dashed line. The last panel has the share of the responses in the 90% interval for each group of predictions, which should be near 90% in
+all of them. The Poisson model's intervals are too narrow at every level.
 
 Calibration is an average over the rows. Intervals that are too wide for some rows and too narrow for others can be right on the whole, as those of a
-model with one σ² are when the noise changes with a predictor; the tests of *Constant variance* look for that. In a small simulation in R (60 data
-sets of 300 rows per model; `calibration/model_diagnostics/` in the repository) the tests rejected right models in 0 to 7% of the data sets at the 5%
-level and found overdispersed counts always.
+model with one σ² are when the noise changes with a predictor. `coverage` finds this where the noise changes with the size of the prediction; the
+tests of *Constant variance* look for it in the predictors too. In a small simulation in R (60 data sets of 300 rows per model;
+`calibration/model_diagnostics/` in the repository) the tests rejected right models in 0 to 7% of the data sets at the 5% level and found
+overdispersed counts always.
 
 ### Simulated against observed responses
 
@@ -1310,7 +1329,7 @@ statistic of them with that of the data. It says in which respect a model fails.
 
 ```js
 const predictive = await poisson.checkPosteriorPredictive(XCount, { seed: 1, plot: false });
-check(1918, { table: predictive.table.flatMap((t) => [t.observed, t.mean, t.lower, t.upper, t.p_value, t.num_draws]) });
+check(1934, { table: predictive.table.flatMap((t) => [t.observed, t.mean, t.lower, t.upper, t.p_value, t.num_draws]) });
 console.log(predictive.text().trimEnd());
 ```
 
@@ -1331,7 +1350,7 @@ give to each held-out response; higher is better. The Poisson model comes first,
 
 ```js
 const densities = [await poisson.logPredictiveDensity(XCount, { seed: 1 }), await negativeBinomial.logPredictiveDensity(XCount, { seed: 1 })];
-check(1938, { table: densities.flatMap(({ table: [t] }) => [t.log_density, t.se, t.mean, t.n]) });
+check(1954, { table: densities.flatMap(({ table: [t] }) => [t.log_density, t.se, t.mean, t.n]) });
 for (const density of densities) console.log(density.text().trimEnd());
 ```
 
@@ -1375,7 +1394,7 @@ const regionData = readCsv(`${DATA}/error_regions.csv`);
 const XRegion = { x1: regionData.x1 };
 const withoutX2X3 = await bm.bartMachine(XRegion, regionData.y, { seed: 1, numThreads: 4 });
 const regions = await withoutX2X3.checkSystematicErrorRegions(XRegion, { searchIn: without(regionData, "y"), seed: 1, plot: false });
-check(1960, { table: regions.table.flatMap((t) => [t.n, t.mean_error, t.p_value]) });
+check(1976, { table: regions.table.flatMap((t) => [t.n, t.mean_error, t.p_value]) });
 showColumns(regions.table, ["region", "n", "mean_error", "p_value"]);
 ```
 
@@ -1404,7 +1423,7 @@ cars are the first three of the training data, but with 100, 200 and 600 horsepo
 ```js
 const newCars = { ...rows(X, range(0, 3)), horsepower: [100, 200, 600], width: [66, 66, 90] };
 const extrapolation = await bartMachineCv.checkExtrapolation(X, newCars, { plot: false });
-check(1991, { table: extrapolation.table.flatMap((t) => [t.dissimilarity, t.nearest + 1]) });   // R counts rows from 1
+check(2007, { table: extrapolation.table.flatMap((t) => [t.dissimilarity, t.nearest + 1]) });   // R counts rows from 1
 console.log(extrapolation.text().trimEnd());
 ```
 
@@ -1445,7 +1464,7 @@ once (`type: "trees"`, R's `type = "trees"`):
 ```js
 const vi = await bm.investigateVarImportance(X, y, { type: "trees", numReplicates: 5, ...modelOptions });
 const top5 = Object.entries(vi.mean).sort((a, b) => b[1] - a[1]).slice(0, 5);
-check(2053, { props: top5.map(([, v]) => v), names: top5.map(([name]) => name) });
+check(2069, { props: top5.map(([, v]) => v), names: top5.map(([name]) => name) });
 console.log(Object.fromEntries(top5.map(([name, v]) => [name, round(v, 3)])));
 ```
 
@@ -1485,7 +1504,7 @@ const tests = {
   "the 10 most split-on": await bm.covImportanceTest(X, y, { covariates: top10, ...cvOptions }),
   "all covariates": await bm.covImportanceTest(X, y, cvOptions),
 };
-check(2163, { pvals: Object.values(tests).map((t) => t.pValue) });
+check(2179, { pvals: Object.values(tests).map((t) => t.pValue) });
 console.log(Object.fromEntries(Object.entries(tests).map(([name, t]) => [name, round(t.pValue, 3)])));
 for (const [i, [name, t]] of Object.entries(tests).entries()) await t.figure({ title: name }).save(`images/permutation_test_${i + 1}.png`, { width: 600, height: 450 });
 ```
@@ -1534,7 +1553,7 @@ the test was conservative.
 
 ```js
 const linearity = await bm.linearityTest(X, y, { numPermutations: 100, seed: 1, numChains: 4 });
-check(2239, { pval: linearity.pValue });
+check(2255, { pval: linearity.pValue });
 console.log(linearity.pValue);
 ```
 
@@ -1563,7 +1582,7 @@ for (const feature of ["horsepower", "stroke"]) {
 const horsepower = [0.05, 0.95].map((p) => quantile(X.horsepower, p));
 const pd = (await bartMachineCv.pdPlot(X, "horsepower", horsepower, { plot: false })).averages;
 const prices = Array.from(engineReduce(pd, { ofRows: true, mean: true }), Math.exp); // the means over the draws, as R's (by the engine)
-check(2296, { prices });
+check(2312, { prices });
 console.log(round(prices, -1));
 ```
 
@@ -1631,7 +1650,7 @@ const automobileAll = readCsv(`${DATA}/automobile.csv`);
 y = automobileAll.log_price;
 X = without(automobileAll, "log_price");
 bartMachine = await bm.bartMachine(X, y, { useMissingData: true, missingIndicators: true, seed: 1, numThreads: 4 });
-summary(bartMachine, 2419);
+summary(bartMachine, 2435);
 ```
 
 ```
@@ -1667,7 +1686,7 @@ replaced by the mean of its column.) The nine new predictors are a level of `eng
 const completeFeatures = (await bm.bartMachine(without(complete(automobileAll), "log_price"), complete(automobileAll).log_price,
   { numSamples: 10, numBurnIn: 10, seed: 1 })).features;
 const newFeatures = bartMachine.features.filter((f) => !completeFeatures.includes(f));
-check(2453, { names: newFeatures });
+check(2469, { names: newFeatures });
 console.log(newFeatures);
 ```
 
@@ -1692,12 +1711,12 @@ indicators, and suppose that `curb_weight` and `symboling` of the 20th automobil
 bartMachine = await bm.bartMachine(X, y, { useMissingData: true, seed: 1, numChains: 4 });
 const xStar = rows(X, [19]);
 let ciStar = await bartMachine.calcCredibleIntervals(xStar);
-check(2486, { ci: ciStar.row(0) });
+check(2502, { ci: ciStar.row(0) });
 console.log(round(ciStar.row(0), 2));
 xStar.curb_weight = [null];
 xStar.symboling = [null];
 ciStar = await bartMachine.calcCredibleIntervals(xStar);
-check(2494, { ci: ciStar.row(0) });
+check(2510, { ci: ciStar.row(0) });
 console.log(round(ciStar.row(0), 2));
 ```
 
@@ -1721,9 +1740,9 @@ predictors, which raises the cutoffs until hardly anything is selected. The mode
 ```js
 const vs = await bm.varSelectionByPermute(X, y, { model: { useMissingData: true, seed: 1, numChains: 1 } });
 const byShare = (names) => [...names].sort((a, b) => vs.inclusionProportions[b] - vs.inclusionProportions[a]);
-check(2524, { names: byShare(vs.local) });
-check(2534, { names: byShare(vs.globalMax) });
-check(2540, { names: byShare(vs.globalSe) });
+check(2540, { names: byShare(vs.local) });
+check(2550, { names: byShare(vs.globalMax) });
+check(2556, { names: byShare(vs.globalSe) });
 console.log(byShare(vs.local));
 console.log(byShare(vs.globalMax));
 console.log(byShare(vs.globalSe));
@@ -1770,7 +1789,7 @@ rows:
 
 ```js
 const vsCv = await bm.varSelectionByPermuteCv(X, y, { model: { useMissingData: true, seed: 1, numChains: 4 } });
-check(2587, { best_method: [vsCv.bestMethod], names: vsCv.importantVarsCv });
+check(2603, { best_method: [vsCv.bestMethod], names: vsCv.importantVarsCv });
 console.log(vsCv.bestMethod);
 console.log(vsCv.importantVarsCv);
 ```
@@ -1817,8 +1836,8 @@ let yTest2 = testData.y, XTest2 = without(testData, "y");
 bartMachine = await bm.bartMachine(X, y, { sparse: false, seed: 1, numChains: 4 });
 const bartMachineInformed = await bm.bartMachine(X, y, { covPriorVec: prior, sparse: false, seed: 1, numChains: 4 });
 const rmseDefault = rmse(await bartMachine.predict(XTest2), yTest2), rmseInformed = rmse(await bartMachineInformed.predict(XTest2), yTest2);
-check(2680, { rmse: rmseDefault });
-check(2689, { rmse: rmseInformed });
+check(2696, { rmse: rmseDefault });
+check(2705, { rmse: rmseInformed });
 console.log(rmseDefault, rmseInformed);
 ```
 
@@ -1834,7 +1853,7 @@ prior means:
 ```js
 const bartMachineSparse = await bm.bartMachine(X, y, { sparse: true, seed: 1, numChains: 4 });
 const rmseSparse = rmse(await bartMachineSparse.predict(XTest2), yTest2);
-check(2707, { rmse: rmseSparse });
+check(2723, { rmse: rmseSparse });
 console.log(rmseSparse);
 ```
 
@@ -1849,7 +1868,7 @@ matter:
 
 ```js
 const splitWeights = Object.entries(bartMachineSparse.splitProbabilities()).sort((a, b) => b[1] - a[1]).slice(0, 7);
-check(2714, { weights: splitWeights.map(([, v]) => v), names: splitWeights.map(([name]) => name) });
+check(2730, { weights: splitWeights.map(([, v]) => v), names: splitWeights.map(([name]) => name) });
 console.log(Object.fromEntries(splitWeights.map(([name, v]) => [name, round(v, 3)])));
 ```
 
@@ -1908,8 +1927,8 @@ testData = readCsv(`${DATA}/friedman_interactions_test.csv`);
 yTest2 = testData.y; XTest2 = without(testData, "y");
 const bartMachineConstrained = await bm.bartMachine(X, y, { interactionConstraints: [["X1", "X2"], ["X3"], ["X4"], ["X5"]], seed: 1, numChains: 4 });
 const rmseFree = rmse(await bartMachine.predict(XTest2), yTest2), rmseConstrained = rmse(await bartMachineConstrained.predict(XTest2), yTest2);
-check(2829, { rmse: rmseFree });
-check(2840, { rmse: rmseConstrained });
+check(2845, { rmse: rmseFree });
+check(2856, { rmse: rmseConstrained });
 console.log(rmseFree, rmseConstrained);
 ```
 
@@ -1934,8 +1953,8 @@ const bartMachineDefault = await bm.bartMachine(without(heavy, "y"), heavy.y, { 
 const bartMachineGrid = await bm.bartMachine(without(heavy, "y"), heavy.y, { numCuts: 100, seed: 2, numChains: 4 });
 const rmseNoGrid = rmse(await bartMachineDefault.predict(without(heavyTest, "y")), heavyTest.y);
 const rmseGrid = rmse(await bartMachineGrid.predict(without(heavyTest, "y")), heavyTest.y);
-check(2866, { rmse: rmseNoGrid });
-check(2882, { rmse: rmseGrid });
+check(2882, { rmse: rmseNoGrid });
+check(2898, { rmse: rmseGrid });
 console.log(rmseNoGrid, rmseGrid);
 ```
 
@@ -1972,7 +1991,7 @@ const clinics = readCsv(`${DATA}/random_intercepts.csv`);
 const mixed = await bm.bartMachineExtended(without(clinics, "y"), clinics.y, { linearCovariates: ["x1"], randomIntercepts: "g", seed: 1, numChains: 1 });
 const linearPart = mixed.getLinearPart();
 const slope = [0.025, 0.5, 0.975].map((p) => quantile([...linearPart.beta.data], p));
-check(2919, { beta: slope });
+check(2935, { beta: slope });
 console.log(round(slope, 6));
 ```
 
@@ -1988,7 +2007,7 @@ function correlation(a, b) {
 }
 const trueIntercepts = readCsv(`${DATA}/random_intercepts_groups.csv`).intercept;
 const withTruth = correlation(trueIntercepts, trueIntercepts.map((_, g) => mean(linearPart.random_intercepts.column(g))));
-check(2936, { correlation: withTruth });
+check(2952, { correlation: withTruth });
 console.log(round(withTruth, 3));
 ```
 
@@ -2013,7 +2032,7 @@ const aft = await bm.bartMachineExtended(XTimes, timesData.y, { censored: timesD
 const naive = await bm.bartMachine(XTimes, timesData.y, { seed: 2, numChains: 1 });
 const grid = { x1: [0.1, 0.5, 0.9], x2: [0.5, 0.5, 0.5] };
 const ofAft = (await aft.predict(grid)).mean, ofNaive = await naive.predict(grid);
-check(2959, { table: [...ofAft, ...ofNaive] });
+check(2975, { table: [...ofAft, ...ofNaive] });
 console.log({ aft: round(ofAft, 2), naive: round(ofNaive, 2) });
 ```
 
@@ -2029,7 +2048,7 @@ probabilities of surviving 5, 10, 20 and 40 units of time, a row per new row:
 ```js
 const aftCurves = await aft.bartMachineAftSurvival(grid, [5, 10, 20, 40]);
 const survivalByRow = [0, 1, 2].map((i) => aftCurves.survival_mean.column(i));
-check(2991, { survival: survivalByRow.flatMap((row) => [...row]) });
+check(3007, { survival: survivalByRow.flatMap((row) => [...row]) });
 console.log(survivalByRow.map((row) => round(row, 3)));
 ```
 
@@ -2045,7 +2064,7 @@ and the median survival times with their intervals:
 
 ```js
 const medianTimes = [0, 1, 2].map((i) => [aftCurves.median_estimate[i], aftCurves.median_lower[i], aftCurves.median_upper[i]]);
-check(3001, { median: medianTimes.flat() });
+check(3017, { median: medianTimes.flat() });
 console.log(medianTimes.map((row) => round(row, 6)));
 ```
 
@@ -2075,7 +2094,7 @@ const noisyModel = await bm.bartMachineExtended(without(noisy, "y"), noisy.y, { 
 const noisyRows = { x1: [0.5, 0.5, 0.5], x2: [0.1, 0.5, 0.9] };
 const sdDraws = await noisyModel.bartMachineGetSdPosterior(noisyRows);
 const sdHat = [0, 1, 2].map((i) => mean(sdDraws.row(i)));
-check(3031, { sd: sdHat });
+check(3047, { sd: sdHat });
 console.log(round(sdHat, 2));
 ```
 
@@ -2088,7 +2107,7 @@ and the prediction intervals there:
 ```js
 const ofNoisy = await noisyModel.predict(noisyRows);
 const noisyIntervals = [0, 1, 2].map((i) => [ofNoisy.prediction_lower[i], ofNoisy.prediction_upper[i]]);
-check(3044, { pi: noisyIntervals.flat() });
+check(3060, { pi: noisyIntervals.flat() });
 console.log(noisyIntervals.map((row) => round(row, 2)));
 ```
 
@@ -2096,8 +2115,8 @@ console.log(noisyIntervals.map((row) => round(row, 2)));
 [ [ 1.5, 2.73 ], [ 0.83, 3.45 ], [ 0.16, 4.13 ] ]
 ```
 
-The true standard deviations are 0.2, 0.6 and 1.0. The line on the average σ² in the printed summary is not an estimate for such a model but a
-constant, the squared range of the response; the noise of every row is what `bartMachineGetSdPosterior` gives.
+The true standard deviations are 0.2, 0.6 and 1.0. The printed summary of such a model gives the smallest, the largest and the median of these
+estimates over the training rows in place of an average σ²; the noise of any row is what `bartMachineGetSdPosterior` gives.
 
 When the noise grows with a predictor, a model with one σ² is wrong in two ways. Its prediction intervals have one width everywhere, too wide where
 the noise is small and too narrow where it is large; and the noisiest rows pull its estimate of the mean as hard as the quietest ones. Here the mean
@@ -2129,7 +2148,7 @@ const trueMean = growingTest.x1.map((x1, i) => 5 * x1 + 3 * growingTest.x2[i]);
 const errorOfMean = (yHat) => Math.sqrt(mean(trueMean.map((f, i) => (f - yHat[i]) ** 2)));
 const hetTest = await het.predict(XGrowingTest);
 const meanErrors = [errorOfMean(await plain.predict(XGrowingTest)), errorOfMean(hetTest.mean)];
-check(3106, { errors: meanErrors });
+check(3122, { errors: meanErrors });
 console.log({ plain: round(meanErrors[0], 3), heteroskedastic: round(meanErrors[1], 3) });
 ```
 
@@ -2148,7 +2167,7 @@ const coverageByThird = (lower, upper) => thirds.map((third) => mean(third.map((
 const plainEnds = await plain.calcPredictionIntervals(XGrowingTest);
 const plainCoverage = coverageByThird(plainEnds.column(0), plainEnds.column(1));
 const hetCoverage = coverageByThird(hetTest.prediction_lower, hetTest.prediction_upper);
-check(3121, { coverage: [...plainCoverage, ...hetCoverage] });
+check(3137, { coverage: [...plainCoverage, ...hetCoverage] });
 console.log({ plain: round(plainCoverage, 3), heteroskedastic: round(hetCoverage, 3) });
 ```
 
@@ -2164,7 +2183,7 @@ the data of the example, all three reject constant variance, the BART test with 
 
 ```js
 const fanTests = await plain.checkAssumptionHomoskedasticity(XGrowing, { seed: 6 });
-check(3144, { table: tableRows(fanTests) });
+check(3160, { table: tableRows(fanTests) });
 showTests(fanTests);
 ```
 
@@ -2183,7 +2202,7 @@ and with the same predictors and constant noise none does:
 ```js
 const plainFlat = await bm.bartMachine(XGrowing, growing.y_flat, { seed: 6, numChains: 1 });
 const flatTests = await plainFlat.checkAssumptionHomoskedasticity(XGrowing, { seed: 6 });
-check(3158, { table: tableRows(flatTests) });
+check(3174, { table: tableRows(flatTests) });
 showTests(flatTests);
 ```
 
@@ -2258,7 +2277,7 @@ const threeRows = { x1: [0.1, 0.5, 0.9], x2: [0.5, 0.5, 0.5] };
 const truth = (p) => threeRows.x1.map((x1) => 4 * x1 + (0.5 + x1) * -Math.log(1 - p));
 const quantileColumns = { q05: (await q05.predict(threeRows)).mean, true_q05: truth(0.05), q95: (await q95.predict(threeRows)).mean, true_q95: truth(0.95) };
 const recordsOf = (columns, digits) => [0, 1, 2].map((i) => Object.fromEntries(Object.entries(columns).map(([name, v]) => [name, digits === undefined ? v[i] : round(v[i], digits)])));
-check(3236, { table: recordsOf(quantileColumns).flatMap(Object.values) });
+check(3252, { table: recordsOf(quantileColumns).flatMap(Object.values) });
 showColumns(recordsOf(quantileColumns, 2), Object.keys(quantileColumns));
 ```
 
@@ -2275,7 +2294,7 @@ and above the upper one:
 ```js
 const lowEnd = (await q05.predict(XFresh)).mean, highEnd = (await q95.predict(XFresh)).mean;
 const beyond = [mean(fresh.y_skew.map((v, i) => Number(v < lowEnd[i]))), mean(fresh.y_skew.map((v, i) => Number(v > highEnd[i])))];
-check(3260, { beyond });
+check(3276, { beyond });
 console.log({ below: round(beyond[0], 3), above: round(beyond[1], 3) });
 ```
 
@@ -2303,7 +2322,7 @@ const errorsAt = [-1.5, -0.75, 0, 1, 3];
 const errorDensity = await anyShape.getErrorDensity({ grid: errorsAt });
 const densityRecords = errorsAt.map((e, i) => ({ error: e, truth: e >= -1 ? Math.exp(-(e + 1)) : 0, estimate: errorDensity.density[i],
   ci_lower: errorDensity.intervals.get(i, 0), ci_upper: errorDensity.intervals.get(i, 1) }));
-check(3286, { table: densityRecords.flatMap(Object.values) });
+check(3302, { table: densityRecords.flatMap(Object.values) });
 showColumns(densityRecords.map((r) => Object.fromEntries(Object.entries(r).map(([name, v]) => [name, round(v, 3)]))), Object.keys(densityRecords[0]));
 ```
 
@@ -2324,7 +2343,7 @@ const normalErrors = await bm.bartMachine(XSkew, skewed.y_exp, { seed: 12, numCh
 const misses = (lower, upper) => [mean(fresh.y_exp.map((v, i) => Number(v < lower[i]))), mean(fresh.y_exp.map((v, i) => Number(v > upper[i])))];
 const shapeEnds = await anyShape.predict(XFresh), normalEnds = await normalErrors.calcPredictionIntervals(XFresh);
 const shapeMisses = misses(shapeEnds.prediction_lower, shapeEnds.prediction_upper), normalMisses = misses(normalEnds.column(0), normalEnds.column(1));
-check(3304, { misses: [...shapeMisses, ...normalMisses] });
+check(3320, { misses: [...shapeMisses, ...normalMisses] });
 console.log({ anyShape: round(shapeMisses, 3), normal: round(normalMisses, 3) });
 ```
 
@@ -2350,7 +2369,7 @@ const visitModel = await bm.bartMachineCount(without(visits, "hours", "visits"),
 const ofVisits = await visitModel.predict(threeRows, { exposure: [1, 1, 4] });
 const visitColumns = { truth: [1, 1, 4].map((hours, i) => hours * Math.exp(1 + threeRows.x1[i])), y_hat: ofVisits.mean, ci_lower: ofVisits.lower, ci_upper: ofVisits.upper,
   pi_lower: ofVisits.pi_lower, pi_upper: ofVisits.pi_upper, prob_zero: ofVisits.prob_zero };
-check(3333, { table: recordsOf(visitColumns).flatMap(Object.values) });
+check(3349, { table: recordsOf(visitColumns).flatMap(Object.values) });
 showColumns(recordsOf(visitColumns, 2), Object.keys(visitColumns));
 ```
 
@@ -2363,7 +2382,7 @@ truth y_hat ci_lower ci_upper pi_lower pi_upper prob_zero
 
 ```js
 const kappa = [0.025, 0.5, 0.975].map((p) => quantile([...visitModel.summaryValues().dispersion], p));
-check(3349, { kappa });
+check(3365, { kappa });
 console.log(round(kappa, 2));
 ```
 
@@ -2389,7 +2408,7 @@ const arrTrain = readCsv(`${DATA}/friedman_interactions_train.csv`), arrTest = r
 const bartMachineArr = await bm.bartMachineArr(without(arrTrain, "y"), arrTrain.y, 10, { seed: 1, numChains: 4 }); // R's bartMachineArr(bart_machine, R = 10)
 const yHatArr = await bm.predictBartMachineArr(bartMachineArr, without(arrTest, "y"));
 const rmseArr = Math.sqrt(mean(Array.from(yHatArr, (v, i) => (v - arrTest.y[i]) ** 2)));
-check(3376, { rmse: rmseArr });
+check(3392, { rmse: rmseArr });
 console.log(rmseArr);
 ```
 
@@ -2418,8 +2437,8 @@ const first4 = await loaded.predict(rows(X, range(0, 4)));
 const size = statSync(path).size / 1e6;
 const original4 = await bartMachine.predict(rows(X, range(0, 4)));
 const sameBits = first4.every((v, i) => v === original4[i]);
-check(3414, { y_hat: first4 });
-check(3491, { size, same: Number(sameBits) });
+check(3430, { y_hat: first4 });
+check(3507, { size, same: Number(sameBits) });
 console.log(round(first4, 6), size, sameBits);
 ```
 
@@ -2461,7 +2480,7 @@ const bm4 = await bm.bartMachine(X, y, { numChains: 4, seed: 1, numThreads: 4 })
 const bm1 = await bm.bartMachine(X, y, { numChains: 4, seed: 1, numThreads: 1 });
 const p4 = await bm4.predict(X), p1 = await bm1.predict(X);
 const same = p4.every((v, i) => v === p1[i]);
-check(3575, { same });
+check(3591, { same });
 console.log(same);
 ```
 
@@ -2530,7 +2549,7 @@ async function cvModelClassification(X, y, { kCvs = [2], numTreesCvs = [50, 200]
 ```js
 const classification = await cvModelClassification(X, y, { positiveClass: "No" });
 bartMachineCv = classification.model;
-check(3627, { k: classification.best.k, num_trees: classification.best.numTrees });
+check(3643, { k: classification.best.k, num_trees: classification.best.numTrees });
 console.log(classification.best);
 ```
 
@@ -2559,7 +2578,7 @@ function confusionMatrix(n, classes = ["No", "Yes"]) {
 ```
 
 ```js
-summary(bartMachineCv, 3638); // R's print(bart_machine_cv): its confusion matrix in the training data
+summary(bartMachineCv, 3654); // R's print(bart_machine_cv): its confusion matrix in the training data
 ```
 
 ```
@@ -2587,7 +2606,7 @@ held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 The out-of-fold Brier score of each grid point, from the lowest:
 
 ```js
-check(3667, { table: classification.cvStats.flatMap((s) => [s.k, s.numTrees, s.oosError]) });
+check(3683, { table: classification.cvStats.flatMap((s) => [s.k, s.numTrees, s.oosError]) });
 console.log(classification.cvStats.map((s) => ({ k: s.k, numTrees: s.numTrees, oosError: round(s.oosError, 4) })));
 ```
 
@@ -2608,7 +2627,7 @@ threshold does not change the model, only its labels. The threshold (R's `prob_r
 
 ```js
 const bartMachine07 = await bm.bartMachine(X, y, { positiveClass: "No", seed: 1, numThreads: 4 });
-summary(bartMachine07, 3707, 0.7);
+summary(bartMachine07, 3723, 0.7);
 ```
 
 ```
@@ -2641,10 +2660,10 @@ cv = await bm.kFoldCv(X, y, {}, { kFolds: 10, seed: 1, numChains: 4, positiveCla
 const pNo = Array.from(cv.predictions.column(0));
 const oosErrors = bm.classificationErrors(y.map((v) => v === "No"), pNo); // the counts, Brier score and log loss, by the engine as R's
 const oosTable = confusionMatrix(oosErrors.counts);
-check(3739, { table: oosTable.table.flat() });
+check(3755, { table: oosTable.table.flat() });
 console.log(oosTable.text);
 const { brier_score: brierScore, log_loss: logLoss } = oosErrors;
-check(3749, { brier_score: brierScore, log_loss: logLoss });
+check(3765, { brier_score: brierScore, log_loss: logLoss });
 console.log({ brierScore: round(brierScore, 7), logLoss: round(logLoss, 7) });
 ```
 
@@ -2661,8 +2680,8 @@ Probabilities of "No" and class labels:
 ```js
 const first2 = rows(X, [0, 1]);
 const prob = await bartMachineCv.predict(first2), labels = await bartMachineCv.predictClass(first2);
-check(3770, { prob });
-check(3776, { labels });
+check(3786, { prob });
+check(3792, { labels });
 console.log(round(prob, 3), labels);
 ```
 
@@ -2675,7 +2694,7 @@ of samples, again counting the model itself, with a *lower or equal* error. For 
 
 ```js
 const ageTest = await bm.covImportanceTest(X, y, { covariates: "age", positiveClass: "No", ...classification.best, seed: 1, numChains: 4 });
-check(3799, { pval: ageTest.pValue });
+check(3815, { pval: ageTest.pValue });
 console.log(round(ageTest.pValue, 3));
 await ageTest.figure().save("images/permutation_test_age.png", { width: 600, height: 450 });
 ```
@@ -2701,7 +2720,7 @@ Credible intervals are on the probability scale; prediction intervals do not exi
 
 ```js
 const ciPima = await bartMachineCv.calcCredibleIntervals(first2);
-check(3847, { ci: [...ciPima.row(0), ...ciPima.row(1)] });
+check(3863, { ci: [...ciPima.row(0), ...ciPima.row(1)] });
 console.log(ciPima.toArrays().map((r) => round(r, 3)));
 ```
 
@@ -2716,7 +2735,7 @@ probability of the target level with its observed share:
 
 ```js
 const calibrationPima = await bartMachineCv.checkCalibration(X, { seed: 1 });
-check(3866, { table: tableRows(calibrationPima) });
+check(3882, { table: tableRows(calibrationPima) });
 console.log(calibrationPima.text().trimEnd());
 await calibrationPima.figure.save("images/calibration_pima.png", { width: 800, height: 600 });
 ```
@@ -2761,7 +2780,7 @@ const irisTrain = readCsv(`${DATA}/iris_train.csv`), irisTest = readCsv(`${DATA}
 const XIris = without(irisTrain, "Species"), XIrisTest = without(irisTest, "Species");
 const mcSequential = await bm.bartMachine(XIris, irisTrain.Species, { multiclassMethod: "sequential", seed: 1, numChains: 1 });
 const ofThree = (await mcSequential.predict(rows(XIrisTest, [0, 19, 39]))).toArrays();
-check(3915, { probabilities: ofThree.flatMap((row) => [...row]) });
+check(3931, { probabilities: ofThree.flatMap((row) => [...row]) });
 console.log(mcSequential.classes, ofThree.map((row) => round(row, 3)));
 ```
 
@@ -2781,7 +2800,7 @@ async function testErrors(model) {
   return [r.misclassified[0], r.brier[0], r.log_loss[0]];
 }
 const sequentialErrors = await testErrors(mcSequential);
-check(3929, { errors: sequentialErrors });
+check(3945, { errors: sequentialErrors });
 console.log(round(sequentialErrors, 3));
 ```
 
@@ -2804,7 +2823,7 @@ for the logarithm of each fₖ. It treats all classes alike and needs no integra
 ```js
 const mcLogit = await bm.bartMachine(XIris, irisTrain.Species, { multiclassMethod: "logit", seed: 1, numChains: 1 });
 const logitErrors = await testErrors(mcLogit);
-check(3964, { errors: logitErrors });
+check(3980, { errors: logitErrors });
 console.log(round(logitErrors, 3));
 ```
 
@@ -2827,7 +2846,7 @@ The grid, with k, the number of trees, the Brier score and the log loss, the bes
 ```js
 const { cvStats: irisStats } = await bm.bartMachineCV(XIris, irisTrain.Species, { numTreesCvs: [20, 50], kCvs: [1, 2], kFolds: 3, seed: 1, numChains: 1 });
 const irisSettings = range(0, 4).map((i) => ["k", "num_trees", "brier_score", "log_loss"].map((name) => irisStats[name][i]));
-check(3995, { cv_stats: irisSettings.flat() });
+check(4011, { cv_stats: irisSettings.flat() });
 console.log(irisSettings.map((row) => round(row, 3)));
 ```
 
@@ -2848,7 +2867,7 @@ const petalLengths = [0.1, 0.5, 0.9].map((p) => quantile(XIris["Petal.Length"], 
 const { averages: irisAverages } = await mcDefault.pdPlot(XIris, "Petal.Length", petalLengths, { plot: false });
 const draws3 = range(0, mcDefault.numSamples); // the averages are values x draws x classes, the first index fastest
 const averageByClass = range(0, 3).map((v) => range(0, 3).map((k) => mean(draws3.map((d) => irisAverages.data[v + 3 * (d + draws3.length * k)]))));
-check(4008, { pd: averageByClass.flat() });
+check(4024, { pd: averageByClass.flat() });
 console.log(averageByClass.map((row) => round(row, 3)));
 ```
 
@@ -2864,7 +2883,7 @@ And the p-value of the test of the petal width:
 
 ```js
 const widthTest = await bm.covImportanceTest(XIris, irisTrain.Species, { covariates: "Petal.Width", numPermutations: 20, seed: 1, numChains: 1 });
-check(4021, { p_value: widthTest.pValue });
+check(4037, { p_value: widthTest.pValue });
 console.log(round(widthTest.pValue, 8));
 ```
 
@@ -2893,7 +2912,7 @@ probabilities of the four levels at a low and a high `x1`:
 const grades = readCsv(`${DATA}/ordinal.csv`);
 const ordinal = await bm.bartMachineOrdinal(without(grades, "y"), grades.y, ["poor", "fair", "good", "excellent"], { seed: 3, numChains: 1 });
 const levelProbs = (await ordinal.predict({ x1: [0.1, 0.9], x2: [0.5, 0.5] })).class_probs.toArrays();
-check(4060, { probabilities: levelProbs.flatMap((row) => [...row]) });
+check(4076, { probabilities: levelProbs.flatMap((row) => [...row]) });
 console.log(ordinal.classes, levelProbs.map((row) => round(row, 3)));
 ```
 
@@ -2906,7 +2925,7 @@ The posterior means of the cutpoints, which `getCutpoints` gives:
 ```js
 const cutpointDraws = ordinal.getCutpoints();
 const cutpoints = range(0, cutpointDraws.columns).map((j) => mean(cutpointDraws.column(j)));
-check(4075, { cutpoints });
+check(4091, { cutpoints });
 console.log(round(cutpoints, 2));
 ```
 
@@ -2946,7 +2965,7 @@ console.log(`n = ${causalSummary.num_units[0]} (${causalSummary.num_treated[0]} 
 console.log(`overlap rule "sd" flags ${causalSummary.num_flagged[0]} units`);
 const estimateRows = (e) => e.estimand.map((_, i) => [e.estimate[i], e.sd[i], e.lower[i], e.upper[i], e.n[i]]);
 let causalEstimates = estimateRows(causal.estimates());
-check(4120, { estimates: causalEstimates.flat(), treated: causalSummary.num_treated, flagged: causalSummary.num_flagged });
+check(4136, { estimates: causalEstimates.flat(), treated: causalSummary.num_treated, flagged: causalSummary.num_flagged });
 console.table(Object.fromEntries(["ATE", "ATT", "ATC"].map((name, i) => [name,
   { estimate: round(causalEstimates[i][0], 3), sd: round(causalEstimates[i][1], 4), lower: round(causalEstimates[i][2], 3),
     upper: round(causalEstimates[i][3], 3), n: causalEstimates[i][4] }])));
@@ -2968,7 +2987,7 @@ The effect of the treatment is 1 + x₂, whose mean is 1.5. R's `generics::tidy(
 `causal.estimates()` is an object of columns, here as a table with broom's names:
 
 ```js
-check(4153, { tidy: causalEstimates.flat() });
+check(4169, { tidy: causalEstimates.flat() });
 console.table(["ATE", "ATT", "ATC"].map((term, i) => ({ term, estimate: causalEstimates[i][0], "std.error": causalEstimates[i][1],
   "conf.low": causalEstimates[i][2], "conf.high": causalEstimates[i][3], n: causalEstimates[i][4] })));
 ```
@@ -3024,9 +3043,9 @@ no data can show, how strong such a confounder would have to be. Of its results,
 ```js
 const assumptions = await causal.checkCausalAssumptions({ x1: causalData.x1, x2: causalData.x2 }, { seed: 1 });
 const ate = assumptions.sensitivity[0];
-check(4199, { balance: assumptions.balance.flatMap((t) => [t.difference, t.weighted_difference]) });
-check(4208, { sensitivity: [ate.estimate, ate.lower, ate.strength_estimate, ate.strength_interval] });
-check(4216, { benchmarks: assumptions.benchmarks.flatMap((t) => [t.difference, t.effect, t.bias]) });
+check(4215, { balance: assumptions.balance.flatMap((t) => [t.difference, t.weighted_difference]) });
+check(4224, { sensitivity: [ate.estimate, ate.lower, ate.strength_estimate, ate.strength_interval] });
+check(4232, { benchmarks: assumptions.benchmarks.flatMap((t) => [t.difference, t.effect, t.bias]) });
 showColumns(assumptions.balance, ["covariate", "difference", "weighted_difference"]);
 console.log("");
 showColumns([ate], ["estimate", "lower", "strength_estimate", "strength_interval"]);
@@ -3075,7 +3094,7 @@ the overlap flags are as there:
 const causalAgain = readCsv(`${DATA}/causal.csv`);
 const bcf = await bm.bartMachineBcf(without(causalAgain, "z", "y"), causalAgain.z, causalAgain.y, { seed: 1, numChains: 4 });
 const bcfEstimates = bcf.estimates(), { num_treated: bcfTreated, num_flagged: bcfFlagged } = bcf.summaryValues();
-check(4252, { estimates: range(0, 3).flatMap((i) => ["estimate", "sd", "lower", "upper", "n"].map((name) => bcfEstimates[name][i])), treated: bcfTreated, flagged: bcfFlagged });
+check(4268, { estimates: range(0, 3).flatMap((i) => ["estimate", "sd", "lower", "upper", "n"].map((name) => bcfEstimates[name][i])), treated: bcfTreated, flagged: bcfFlagged });
 console.log(bcf.summary().trimEnd());
 ```
 
@@ -3092,7 +3111,7 @@ average effect:
 const bcfData = readCsv(`${DATA}/bcf.csv`);
 const forest = await bm.bartMachineBcf(without(bcfData, "propensity", "z", "y"), bcfData.z, bcfData.y, { propensity: bcfData.propensity, seed: 5, numChains: 1 });
 const bcfAte = [0.025, 0.5, 0.975].map((p) => quantile([...forest.summaryValues().ate_draws], p));
-check(4284, { ate: bcfAte });
+check(4300, { ate: bcfAte });
 console.log(round(bcfAte, 2));
 ```
 
@@ -3104,7 +3123,7 @@ console.log(round(bcfAte, 2));
 
 ```js
 const bcfAtNew = await forest.bcfEffects({ x1: [0.5, 0.5], x2: [0.1, 0.9] }, { propensity: [0.5, 0.5] });
-check(4299, { effects: bcfAtNew.cate_mean });
+check(4315, { effects: bcfAtNew.cate_mean });
 console.log(round(bcfAtNew.cate_mean, 2));
 ```
 
@@ -3148,7 +3167,7 @@ const surv = await bm.bartMachineSurvival(lungX, lung.time, lung.status.map((v) 
 const curves = await surv.predict({ age: [62, 62], sex: [1, 2], "ph.ecog": [1, 1] }, { rmstHorizon: 365 });
 const firstTimes = Array.from(curves.times.slice(0, 6));
 const survivalRows = [0, 1].map((r) => range(0, 6).map((j) => curves.survival_mean.get(j, r)));
-check(4325, { times: firstTimes, survival: survivalRows.flat() });
+check(4341, { times: firstTimes, survival: survivalRows.flat() });
 console.log(firstTimes.join(" "));
 for (const row of survivalRows) console.log(round(row, 3).join(" "));
 ```
@@ -3164,7 +3183,7 @@ grid:
 
 ```js
 const medianRows = [0, 1].map((i) => [curves.median_estimate[i], curves.median_lower[i], curves.median_upper[i]]);
-check(4340, { median: medianRows.flat() });
+check(4356, { median: medianRows.flat() });
 console.log(medianRows);
 ```
 
@@ -3176,7 +3195,7 @@ The restricted mean survival time up to 365 days, the expected days alive in the
 
 ```js
 const rmstRows = [0, 1].map((i) => [curves.rmst_mean[i], curves.rmst_sd[i], curves.rmst_lower[i], curves.rmst_upper[i]]);
-check(4348, { rmst: rmstRows.flat() });
+check(4364, { rmst: rmstRows.flat() });
 console.log(rmstRows.map((r) => round(r, 1)));
 ```
 
@@ -3190,7 +3209,7 @@ and over the whole grid (the last value, R's row `"average"`), by `surv.bartMach
 ```js
 const hr = await surv.bartMachineHazardRatio({ ...lungX, sex: lungX.sex.map(() => 2) }, { ...lungX, sex: lungX.sex.map(() => 1) });
 const average = ["mean", "median", "lower", "upper"].map((name) => hr[name].at(-1));
-check(4367, { average });
+check(4383, { average });
 console.log(average);
 ```
 
@@ -3210,7 +3229,7 @@ Women die at about two thirds of the rate of men.
 ```js
 const followed = await surv.checkSurvivalPredictions(lungX, { seed: 1, plot: false });
 const [concordance, ...brier] = followed.summary;
-check(4380, {
+check(4396, {
   concordance: [concordance.estimate, concordance.lower, concordance.upper],
   brier: brier.map((t) => t.estimate),
   risk_groups: followed.riskGroups.flatMap((t) => [t.n, t.observed, t.expected, t.statistic, t.p_value]),
@@ -3265,7 +3284,7 @@ const risks = await bm.bartMachineCompetingRisks({ x1: risksData.x1, x2: risksDa
 const risksPred = await risks.predict({ x1: [0.9, 0.1], x2: [0.1, 0.9] });
 const at = [4, 9, 14];
 const incidence = [0, 1].map((c) => [0, 1].map((r) => at.map((j) => risksPred.incidence_mean.get(j, 2 * c + r))));
-check(4419, { times: at.map((j) => risksPred.times[j]), event_1: incidence[0].flat(), event_2: incidence[1].flat() });
+check(4435, { times: at.map((j) => risksPred.times[j]), event_1: incidence[0].flat(), event_2: incidence[1].flat() });
 incidence.forEach((table, c) => console.log(`event_${c + 1}`, at.map((j) => risksPred.times[j]), table.map((row) => round(row, 3))));
 ```
 
@@ -3293,7 +3312,7 @@ const recurrent = await bm.bartMachineRecurrent({ x: subjects.x }, eventTimes, s
 const expected = await recurrent.predict({ x: subjects.x }, eventTimes, subjects.end_time);
 const recurrentRows = [0, 1, 2].map((i) => [subjects.x[i], subjects.end_time[i], eventTimes[i].length, expected.expected_mean[i], expected.expected_sd[i],
   expected.expected_lower[i], expected.expected_upper[i]]);
-check(4456, { table: recurrentRows.flat() });
+check(4472, { table: recurrentRows.flat() });
 console.log(recurrentRows.map((r) => round(r, 3)));
 ```
 
@@ -3335,7 +3354,7 @@ const hurdleData = readCsv(`${DATA}/hurdle.csv`);
 const hurdle = await bm.bartMachineHurdle({ x1: hurdleData.x1, x2: hurdleData.x2 }, hurdleData.y, { seed: 1, numChains: 4 });
 const h = await hurdle.predict({ x1: [0.1, 0.9], x2: [0.5, 0.5] });
 const hurdleRows = [0, 1].map((i) => ["mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"].map((k) => h[k][i]));
-check(4490, { summary: hurdleRows.flat() });
+check(4506, { summary: hurdleRows.flat() });
 console.table(hurdleRows.map((r) => Object.fromEntries(["y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"].map((k, j) => [k, round(r[j], 3)]))));
 console.log(`y_hat is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for both rows, which have a zero with probability ${h.prob_zero[0].toFixed(3)} and ${h.prob_zero[1].toFixed(3)}.`);
 ```
@@ -3372,10 +3391,10 @@ const optionsData = readCsv(`${DATA}/wrapper_options.csv`);
 causal = await bm.bartMachineCausal({ x1: optionsData.x1, x2: optionsData.x2 }, optionsData.z, optionsData.y,
   { seed: 1, numChains: 4, useMissingData: true, interactionConstraints: [["x1", "x2", "propensity_score"], ["treatment"]] });
 causalEstimates = estimateRows(causal.estimates());
-check(4533, { estimates: causalEstimates.flat() });
+check(4549, { estimates: causalEstimates.flat() });
 console.log(causalEstimates);
 const cateMean = Array.from(causal.fitResults().cate_mean);
-check(4551, { range: [Math.min(...cateMean), Math.max(...cateMean)] });
+check(4567, { range: [Math.min(...cateMean), Math.max(...cateMean)] });
 console.log(Math.min(...cateMean), Math.max(...cateMean));
 ```
 
@@ -4072,7 +4091,7 @@ const columnNames = Object.keys(friedmanX);
 writeFileSync(csvPath, [columnNames.join(","), ...range(0, 4).map((i) => columnNames.map((n) => Number(friedmanX[n][i].toPrecision(15))).join(","))].join("\n") + "\n");
 const demo = await bm.bartMachineLoad(path); // the file of bart_machine_save, from R or any other language
 const yNew = await demo.predict(readCsv(csvPath));
-check(5307, { y_hat: yNew });
+check(5323, { y_hat: yNew });
 console.log(round(yNew, 6));
 ```
 

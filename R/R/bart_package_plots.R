@@ -601,12 +601,12 @@ plot_y_vs_yhat = function(bart_machine, new_data = NULL, new_y = NULL, credible_
 #' With \code{after_burn_in = TRUE}, the vector has length \code{num_samples} and entry \eqn{g} is the
 #' \eqn{\sigma^2} drawn in the same Gibbs iteration as the trees of kept sample \eqn{g}, i.e. the order is that of the columns of
 #' \code{\link{bart_machine_get_posterior}}'s \code{y_hat_posterior_samples}. These are the draws averaged in the
-#' ``avg sigsq'' of \code{\link{summary.bartMachine}} and used by \code{\link{calc_prediction_intervals}}.
+#' ``avg sigsq'' of \code{\link{summary.bartMachine}} (not for a heteroskedastic model, see below) and used by \code{\link{calc_prediction_intervals}}.
 #'
 #' For a model with \code{heteroskedastic = TRUE} all draws are one constant, the squared range of the training responses (of their logarithms with
 #' \code{response_transform = "log"}), and not a variance of the noise: the trees are fitted to responses scaled to a range of 1, where \eqn{\sigma^2} is
 #' fixed at 1 and the second forest has all of the variance. The noise of each row, which the prediction intervals use, is given by
-#' \code{\link{bart_machine_get_sd_posterior}}.
+#' \code{\link{bart_machine_get_sd_posterior}}, and \code{\link{summary.bartMachine}} prints its range.
 #'
 #' With \code{after_burn_in = FALSE}, the vector is the whole record: the first chain's starting value, its \code{num_burn_in}
 #' burn-in draws, its \eqn{m} kept draws and one final draw (whose trees are not kept), followed by the \eqn{m} post burn-in

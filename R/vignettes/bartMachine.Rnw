@@ -1848,12 +1848,20 @@ R> check_calibration(bart_machine_cv, seed = 1)
 2   spread -0.6759022 NA 0.4991028 160
 3 skewness -0.9290196 NA 0.3528789 160
 4  omnibus  1.7353259  3 0.6291088 160
+5 coverage  3.6571429  3 0.3009458 160
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+ from    to  n coverage lower upper
+ 8.62  8.88 40    0.925 0.801 0.974
+ 8.88  9.12 40    0.925 0.801 0.974
+ 9.14  9.64 40    0.825 0.681 0.913
+ 9.65 10.27 40    0.825 0.681 0.913
 \end{CodeOutput}
 \end{CodeChunk}
 %
 \noindent The first three tests are the components of Neyman's smooth test \citep{Neyman1937}, standard normal if the model is right. \code{location} is positive if the
 responses are higher than predicted, \code{spread} is positive if the intervals are too narrow and negative if they are too wide, and \code{omnibus} is the sum of the
-three squares. None of them finds anything here: the 50\%, 80\% and 95\% intervals of the held-out rows contain 53.1\%, 81.2\% and 91.9\% of the prices.
+three squares. \code{coverage} tests whether the 90\% intervals hold equally for small and for large predictions; the table below the tests has their coverage in four groups by the size of the prediction. None of the tests finds anything here: the 50\%, 80\% and 95\% intervals of the held-out rows contain 53.1\%, 81.2\% and 91.9\% of the prices.
 
 The check does not depend on the kind of noise, so it also serves for the models of Sections~\ref{subsec:linear_part} to~\ref{subsec:log_response}, where a test of normal residuals does
 not apply, and for counts. We use counts to show a model that fails. \code{bart\_machine\_count} fits Poisson and negative binomial models with the log-linear BART of
@@ -1876,6 +1884,14 @@ R> check_calibration(poisson, seed = 1)
 2   spread  18.590045 NA 3.868561e-77 400
 3 skewness  -2.962469 NA 3.051826e-03 400
 4  omnibus 375.236431  3 5.113164e-81 400
+5 coverage  12.860390  3 4.948457e-03 400
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+ from    to   n coverage lower upper
+ 1.29  2.83 100     0.62 0.522 0.709
+ 2.84  4.13 100     0.69 0.594 0.772
+ 4.14  5.87 100     0.52 0.423 0.615
+ 5.90 26.21 100     0.46 0.366 0.557
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1902,13 +1918,13 @@ R> check_calibration(poisson, seed = 1)
                 \caption{Negative binomial model}
                 \label{fig:calibration_negative_binomial}
         \end{subfigure}
-\caption{\code{check\_calibration} for two models of the same overdispersed counts. In each, the histogram of the PITs (left) should be flat, within the band, and the
-share of the responses in the central interval of each level (right) should follow the dashed line. The Poisson model's intervals are too narrow at every level.}
+\caption{\code{check\_calibration} for two models of the same overdispersed counts. In each, the histogram of the PITs (left) should be flat, within the band, the
+share of the responses in the central interval of each level (middle) should follow the dashed line, and the share in the 90\% interval (right) should be near 90\% for every group of predictions. The Poisson model's intervals are too narrow at every level.}
 \label{fig:calibration_counts}
 \end{figure}
 
 Calibration is an average over the rows. Intervals that are too wide for some rows and too narrow for others can be right on the whole, as those of a model
-with one $\sigsq$ are when the noise changes with a predictor; the tests of Section~\ref{subsubsec:constant_variance} look for that. In a small simulation (60 data sets of 300 rows per
+with one $\sigsq$ are when the noise changes with a predictor. \code{coverage} finds this where the noise changes with the size of the prediction; the tests of Section~\ref{subsubsec:constant_variance} look for it in the predictors too. In a small simulation (60 data sets of 300 rows per
 model; \code{calibration/model\_diagnostics/} in the repository) the tests rejected right models in 0 to 7\% of the data sets at the 5\% level and found overdispersed
 counts always.
 
@@ -3055,7 +3071,7 @@ R> round(calc_prediction_intervals(het, new), 2)
 \end{CodeOutput}
 \end{CodeChunk}
 %
-\noindent The true standard deviations are 0.2, 0.6 and 1.0. The line on the average $\sigsq$ in the printed summary is not an estimate for such a model but a constant, the squared range of the response; the noise of every row is what \code{bart\_machine\_get\_sd\_posterior} gives.
+\noindent The true standard deviations are 0.2, 0.6 and 1.0. The printed summary of such a model gives the smallest, the largest and the median of these estimates over the training rows in place of an average $\sigsq$; the noise of any row is what \code{bart\_machine\_get\_sd\_posterior} gives.
 
 When the noise grows with a predictor, a model with one $\sigma^2$ is wrong in
 two ways. Its prediction intervals have one width everywhere, too wide where

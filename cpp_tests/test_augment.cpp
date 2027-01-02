@@ -677,15 +677,25 @@ TEST_CASE("the entry points after the fit: posterior, intervals, linear part, cu
     a.variance_trees = 10;
     spec.num_samples = 200;
     spec.settings.num_burn_in = 200;
-    const bart::AugmentedModel m = bart::build_augmented_model(spec, a, x, d.y, nullptr, 1, nullptr);
+    const bart::AugmentedModel m = bart::build_augmented_model(spec, a, x, d.y, d.x.data(), 1, nullptr);
     const bart::ForestArrays& f = m.result.second_forest;
     const bart::ForestView second = {200, 10, d.p, f.tree_start.data(), f.split_attribute.data(), f.value.data(), f.left_child.data(), f.missing_right.data()};
     std::vector<double> rows = {0.5, 0.5, 0.5, 0.5, 0.05, 0.95};  // two rows, x_2 low and high
     const bart::AugmentedPosterior p = bart::augmented_posterior(m.result.view(spec, d.p), &second, m.fit, rows.data(), 2, nullptr, nullptr, false, 1);
     CHECK(p.noise_sd_mean[1] > p.noise_sd_mean[0]);
+    // what the summary says of the noise: its range over the training rows, as the posterior there has it
+    std::vector<double> sd = bart::augmented_posterior(m.result.view(spec, d.p), &second, m.fit, d.x.data(), d.n, nullptr, nullptr, false, 2).noise_sd_mean;
+    std::sort(sd.begin(), sd.end());
+    CHECK(m.noise_sd.num_rows == 150);
+    CHECK(m.noise_sd.min == sd.front());
+    CHECK(m.noise_sd.median == (sd[74] + sd[75]) / 2);
+    CHECK(m.noise_sd.max == sd.back());
+    CHECK(bart::noise_range({3, 1, 2}).median == 2);
+    CHECK(std::isnan(bart::noise_range({}).min));
     // the prior of the variance forest: a small standard deviation leaves the noise nearly constant
     a.variance_prior_sd = 0.05;
     const bart::AugmentedModel tight = bart::build_augmented_model(spec, a, x, d.y, nullptr, 1, nullptr);
+    CHECK(tight.noise_sd.num_rows == 0);  // not asked for
     const bart::ForestArrays& g = tight.result.second_forest;
     const bart::ForestView second_of_tight = {200, 10, d.p, g.tree_start.data(), g.split_attribute.data(), g.value.data(), g.left_child.data(), g.missing_right.data()};
     const bart::AugmentedPosterior q = bart::augmented_posterior(tight.result.view(spec, d.p), &second_of_tight, tight.fit, rows.data(), 2, nullptr, nullptr, false, 1);

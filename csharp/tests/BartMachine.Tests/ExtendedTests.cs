@@ -273,6 +273,14 @@ public class ExtendedTests
             Assert.Equal(File.ReadAllBytes(Path.Combine(Folder, "heteroskedastic.bart")), same.ToBytes());
             Assert.False(same.SummaryValues().Values.ContainsKey("variance_prior_sd"));
             Assert.Equal([0.5], other.SummaryValues().Values.Vector("variance_prior_sd"));
+            NamedArrays values = same.SummaryValues().Values; // the numbers are checked against R's with the summaries
+            Glance glance = same.Glance();
+            Assert.True(double.IsNaN(values.Scalar("sigsq_mean")) && glance.Sigma is null);
+            double[] sds = same.Predict(All()).Vector("sd_mean");
+            Assert.Equal((sds.Min(), sds.Max()), (values.Scalar("noise_sd_min"), values.Scalar("noise_sd_max")));
+            Assert.Equal((values.Scalar("noise_sd_min"), values.Scalar("noise_sd_median"), values.Scalar("noise_sd_max")), (glance.NoiseSdMin, glance.NoiseSdMedian, glance.NoiseSdMax));
+            using ExtendedModel loaded = ExtendedModel.FromBytes(same.ToBytes());
+            Assert.Null(loaded.Glance().NoiseSdMax);
         }
         foreach (double wrong in new[] { 0, 0.001, 11, double.NaN })
         {

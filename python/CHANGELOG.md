@@ -21,6 +21,8 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
 - R's checks of fitted models, as methods of every kind of model: `check_calibration`, `log_predictive_density`, `check_posterior_predictive` (also with functions of one's own as
   statistics), `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`. They give R's numbers for the same seed, in a `ModelCheck` with R's
   tables as dicts of columns, its text (`print()`) and its plots, drawn with matplotlib or, without it, by the engine. The estimators of `bartmachine.sklearn` have those that fit them.
+- The check of the calibration also shows whether the 90% prediction intervals (`coverage_level`) hold for small and for large predictions: `coverage_by_prediction`, their coverage in
+  4 groups (`num_groups`) by the size of the held-out prediction, below the tests in the text and in the plot, and a test, `coverage`, of whether it differs between them.
 - `sparse_covariates_only=True` for `bart_machine_causal`, as in R: the sparse prior for the covariates, but not for the treatment and the propensity score, whose small effects it would shrink. For observational studies
   with a numeric response and many covariates of which few matter; off by default.
 - Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear

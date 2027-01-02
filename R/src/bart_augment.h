@@ -134,9 +134,18 @@ struct AugmentedFit {
   int draws_per_sample() const { return num_linear + (num_groups > 0 ? num_groups + 1 : 0) + (num_levels > 0 ? num_levels - 1 : 0); }
 };
 
+// The smallest, the median and the largest of the posterior means of s(x), the standard deviation of the noise of a heteroskedastic model, at some rows
+// (augmented_posterior's noise_sd_mean there): what its summary says of the noise, as its sigma^2 is a constant. num_rows 0: not known, and NaN
+struct NoiseRange {
+  int num_rows = 0;
+  double min = NaN, median = NaN, max = NaN;
+};
+NoiseRange noise_range(std::vector<double> sd_mean);
+
 struct AugmentedModel {
   ModelResult result;      // result.second_forest: the variance or treatment-effect forest
   AugmentedFit fit;
+  NoiseRange noise_sd;     // of a heteroskedastic model at the training rows, with in_sample_rows (see build_augmented_model())
 };
 
 // The settings, the response and the scales of the linear covariates that the engine needs for a model with additions, before the sampling: what
@@ -151,7 +160,8 @@ AugmentedPlan plan_augmented_model(const ModelSpec& spec, Augmentation a, int n,
 
 // Builds a model with additions: standardizes the linear covariates, sets sigma_0^2 of a variance forest to the prior estimate of sigma^2 if it is not
 // given, makes the 0 / 1 response of an ordinal model from its levels, and samples. With in_sample_rows (the training rows, n x p column-major, as the
-// Predictors may not keep their values), result.in_sample_mean is the posterior mean of augmented_posterior there (groups as given).
+// Predictors may not keep their values), result.in_sample_mean is the posterior mean of augmented_posterior there (groups as given), from which a
+// heteroskedastic model also gets noise_sd.
 // stop and built: as for build_model(); a model without samples has an empty result and no fit.
 AugmentedModel build_augmented_model(const ModelSpec& spec, Augmentation a, std::shared_ptr<const Predictors> x, std::vector<double> y,
                                      const double* in_sample_rows, int num_threads, const std::function<void(const std::vector<int>&)>& between_slices,

@@ -54,6 +54,8 @@ The first release, with the engine of bartMachine 2.4 and its model file. Versio
   (`log_predictive_density()`), `CheckPosteriorPredictive` (`check_posterior_predictive()`, also with your own statistics), `CheckSurvivalPredictions`
   (`check_survival_predictions()`), `CheckCausalAssumptions` (`check_causal_assumptions()`), `CheckSystematicErrorRegions` (`check_systematic_error_regions()`) and
   `CheckExtrapolation` (`check_extrapolation()`). Their result, `ModelCheck`, has R's tables and arrays, the text that R prints and R's plots.
+- The check of the calibration also shows whether the 90% prediction intervals (`CoverageLevel`) hold for small and for large predictions: `CoverageByPrediction`, their coverage in
+  4 groups (`NumGroups`) by the size of the held-out prediction, below the tests in the text and in the plot, and a test, `coverage`, of whether it differs between them.
 - The checks of R's assumptions about the noise: `CheckAssumptionHomoskedasticity` (`check_assumption_homoskedasticity()`), `CheckAssumptionIndependence`
   (`check_assumption_independence()`) and `CheckAssumptionErrorNormality` (`check_assumption_error_normality()`), whose results are
   `AssumptionChecks`. Those of normality and homoskedasticity have R's plot as `Figure` unless `Plot` is false.

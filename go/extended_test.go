@@ -398,6 +398,12 @@ func TestExtendedModelsAreRs(t *testing.T) {
 				if warnings != "" || g.NObs != n || g.PredType != v.PredType || (g.PredType == "ordinal") != (c.kind == KindOrdinal) {
 					t.Error(warnings, g, v.PredType)
 				}
+				if c.name == "heteroskedastic" { // the numbers are checked against R's above
+					noise := []float64{v.Values.Values("noise_sd_min")[0], v.Values.Values("noise_sd_median")[0], v.Values.Values("noise_sd_max")[0]}
+					if !math.IsNaN(g.Sigma) || !slices.Equal(noise, []float64{g.NoiseSdMin, g.NoiseSdMedian, g.NoiseSdMax}) || !slices.IsSorted(noise) {
+						t.Error(g, noise)
+					}
+				}
 				if g.PredType != "regression" {
 					_, err := fitted.CheckAssumptionErrorNormality(nil)
 					wantError(t, err, "regression")

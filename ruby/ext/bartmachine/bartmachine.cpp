@@ -1867,6 +1867,7 @@ bart::CheckOptions check_options(VALUE given) {
   take("max_depth", o.max_depth);
   take("min_size", o.min_size);
   take("num_sign_flips", o.num_sign_flips);
+  take("coverage_level", o.coverage_level);
   set_seed(o, look_up(given, "seed"));
   return o;
 }

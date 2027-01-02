@@ -12,6 +12,11 @@ if strcmp(s.pred_type, 'regression')
         g.check_loss = valueOf(s, 'check_loss');
         g.pseudo_r1 = valueOf(s, 'PseudoR1');
     end
+    if isfield(s, 'noise_sd_min')   % of a heteroskedastic model, whose sigma is NaN
+        g.noise_sd_min = s.noise_sd_min;
+        g.noise_sd_median = s.noise_sd_median;
+        g.noise_sd_max = s.noise_sd_max;
+    end
 else
     g.misclassification_error = valueOf(s, 'misclassification_error');
 end

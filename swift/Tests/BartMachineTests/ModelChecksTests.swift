@@ -215,14 +215,15 @@ final class ModelChecksTests: XCTestCase {
         XCTAssertTrue(try table.numbers("n").allSatisfy { $0 == Double(d.rowCount) })
         if d.want[at + ".folds"] == nil { XCTAssertNil(c.folds) } else { same(at + ".folds", c.folds?.map { Double($0) }) }
         if let pit = c.pit {
-            XCTAssertEqual(c.tableNames, ["table", "histogram", "coverage"])
-            XCTAssertEqual(try table.texts("test"), ["location", "spread", "skewness", "omnibus"])
+            XCTAssertEqual(c.tableNames, ["table", "histogram", "coverage", "coverage_by_prediction"])
+            XCTAssertEqual(try table.texts("test"), ["location", "spread", "skewness", "omnibus", "coverage"])
             same(at + ".pit", pit)
             let histogram = try XCTUnwrap(c.histogram), coverage = try XCTUnwrap(c.coverage), bins = histogram.rowCount
             same(at + ".density", try histogram.numbers("density"))
             XCTAssertEqual(try histogram.numbers("from"), (0..<bins).map { Double($0) / Double(bins) })
             XCTAssertEqual(try histogram.numbers("to"), (1...bins).map { Double($0) / Double(bins) })
             for end in ["lower", "upper"] { same("\(at).density_\(end)", Array(Set(try histogram.numbers(end)))) }
+            for column in ["from", "to", "n", "coverage", "lower", "upper"] { same("\(at).group_\(column)", try XCTUnwrap(c.coverageByPrediction).numbers(column)) }
             for (to, of) in ["coverage": "coverage", "coverage_lower": "lower", "coverage_upper": "upper"] {
                 let v = try coverage.numbers(of)
                 same("\(at).\(to)", [9, 24, 49, 74, 89, 94, 98].map { v[$0] })
@@ -268,6 +269,8 @@ final class ModelChecksTests: XCTestCase {
         }
         try sameDensity("settings", try d.model("settings").logPredictiveDensity(training: d.data, kFolds: .infinity, seed: 3, run: two))
         try sameCalibration("given_folds", try d.model("regression").checkCalibration(training: d.data, foldsVec: foldsVec, numBins: 5, seed: 3, plot: false, run: two))
+        try sameCalibration("given_groups", try d.model("regression").checkCalibration(training: d.data, kFolds: 3, numBins: 5, numGroups: 3, coverageLevel: 0.8, seed: 3, plot: false,
+                                                                                        run: two))
     }
 
     private func samePredictive(_ name: String, _ c: ModelCheck) throws {

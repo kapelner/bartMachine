@@ -265,8 +265,8 @@ get_linear_part = function(bart_machine){
 #' For a model built with \code{heteroskedastic = TRUE}, the posterior draws of \eqn{s(x)}, the standard deviation of the noise at each row of
 #' \code{new_data}, on the scale of the response.
 #'
-#' These are the estimates of the noise of such a model; the \eqn{\sigma^2} of \code{\link{get_sigsqs}} and of its summary is a constant without a
-#' meaning of its own.
+#' These are the estimates of the noise of such a model; the \eqn{\sigma^2} of \code{\link{get_sigsqs}} is a constant without a
+#' meaning of its own. \code{\link{summary.bartMachine}} gives the range of \code{sd_hat} over the training rows.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param new_data A data frame of rows with the columns of the training data.
 #'

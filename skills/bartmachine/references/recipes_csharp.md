@@ -211,6 +211,7 @@ Check(h.Vector("prob_zero").All(p => p is >= 0 and <= 1));
 ## 12. Groups, linear terms, censored and ordinal responses, noise that varies
 
 `PdPlot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `InteractionInvestigator` don't take these options either: use models without them there.
+The printed summary of a model of varying noise gives the range and the median of the noise's standard deviation over the training rows.
 Whether the noise varies: compare both models by `HeteroskedasticCvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
 Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
 
@@ -264,8 +265,8 @@ Check(c.Vector("mean").Zip(c.Vector("pi_upper")).All(p => p.First <= p.Second));
 Every model has `CheckCalibration`, `LogPredictiveDensity`, `CheckPosteriorPredictive`, `CheckSurvivalPredictions`, `CheckCausalAssumptions`,
 `CheckSystematicErrorRegions` and `CheckExtrapolation`; those that a check is not for are refused with R's reason. The first argument is the training data (null for a loaded model, with new data).
 
-A passed `CheckCalibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
-coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`Heteroskedastic = true`, recipe 12).
+The tests of `CheckCalibration` but `coverage` are averages over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. The test
+`coverage` and the table below the tests show the share of `y` in the 90% intervals by quarter of the prediction. If it is uneven, compare with a model of noise that varies (`Heteroskedastic = true`, recipe 12).
 
 ```csharp
 using ModelCheck calibration = model.CheckCalibration(train, new CheckOptions { KFolds = 3, Seed = 1 }, numThreads: 2);   // or NewData = test, NewY = yTest instead of folds
@@ -279,12 +280,6 @@ Check(far.Length == test.Rows);
 var outOfFold = new CheckOptions { KFolds = 3, Seed = 1 };
 using ModelCheck regions = model.CheckSystematicErrorRegions(train, outOfFold, numThreads: 2);
 Console.Write(regions);                                              // where the predictions are too low or too high
-int[] lowestFirst = Enumerable.Range(0, 150).OrderBy(i => yTrain[i] - regions.Errors![i]).ToArray();   // by the predictions of the folds (the same seed: the same folds)
-for (int q = 0; q < 4; q++)                                          // the share of y inside its 90% interval, by quarter of the prediction, from the lowest
-{
-    Console.Write($"{lowestFirst[(q * 150 / 4)..((q + 1) * 150 / 4)].Average(i => Math.Abs(calibration.Pit![i] - 0.5) <= 0.45 ? 1.0 : 0.0):F2} ");
-}
-Console.WriteLine();
 Console.Write(model.LogPredictiveDensity(train, outOfFold, numThreads: 2));          // to compare models, with the same seed: larger is better
 Console.Write(survival.CheckSurvivalPredictions(x, outOfFold, numThreads: 2));       // concordance, Brier score, observed and expected events by group of risk
 Console.Write(causal.CheckCausalAssumptions(x, new CheckOptions { Seed = 1 }, numThreads: 2));   // overlap, balance, and how strong a confounder would explain the effect away

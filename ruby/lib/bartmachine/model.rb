@@ -65,7 +65,8 @@ module BartMachine
     # R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically 1.3 to
     # 1.8 in regressions on real data and 1.15 in binary classification. No value separates good fits from bad ones.
     # Worry if the predictions, or their error out of sample, change from seed to seed; then use more chains or draws.
-    # The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of f(x).
+    # The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number), as
+    # the printed line says; look at that of f(x).
     # @param x the training data, needed to check f(x), or the probabilities of the classes, at its rows (a model does not
     #   keep them); without them that is not checked
     # @param num_rows [Integer, nil] so many evenly spaced rows of x to check (R's default 50, and 0 without x)
@@ -367,7 +368,9 @@ module BartMachine
     # The numbers of {#summary}, unrounded, by R's names (the list that R's summary() returns): "version", "pred_type", "rhat_of" (what "rhat" is of: "f(x)",
     # the largest over 50 training rows; "rhat" is NaN for a loaded model), "n", "p" (the features), "num_trees", "num_burn_in", "num_samples", "num_chains", "num_cores", "thin", "time_to_build" (seconds),
     # "use_missing_data", "rhat", "sampling_error" (that of the mean prediction, as a share of the variance of the response;
-    # NaN with one chain, a censored response or a loaded model) and, if it was sampled, "k" (mean and 95% interval); regression: "sig_sq_est", "sigsq_mean", "L1_err", "L2_err", "rmse",
+    # NaN with one chain, a censored response or a loaded model) and, if it was sampled, "k" (mean and 95% interval); regression: "sig_sq_est", "sigsq_mean"
+    # (of a heteroskedastic model NaN, and then "noise_sd_min", "noise_sd_median", "noise_sd_max":
+    # the smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows), "L1_err", "L2_err", "rmse",
     # "PseudoRsq", "normality_p_val", "zero_mean_p_val"; classification: "confusion_matrix" (a row per actual class, the class whose probability is
     # predicted first, the shares of errors in the margins) and "misclassification_error". What a loaded model does not know is NaN or not there, as in R.
     # With new_data and new_y also "held_out_n" and "held_out_rmse", "held_out_coverage" or "held_out_misclassification_error", "held_out_brier_score".

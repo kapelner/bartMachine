@@ -13,9 +13,11 @@
 #' If the model is for regression, it prints the estimate of \eqn{\sigma^2} before the model was constructed as well as after so
 #' the user can inspect how much variance was explained.
 #'
-#' For a model with \code{heteroskedastic = TRUE}, the ``avg sigsq estimate after burn-in'' (\code{sigsq_mean}) is not an estimate of the noise but a
-#' constant, the squared range of the training responses, so it can be hundreds of times the line above it (the estimate beforehand, which is a variance)
-#' without anything being wrong. \code{\link{bart_machine_get_sd_posterior}} gives the standard deviation of the noise at each row. The Shapiro-Wilk test
+#' For a model with \code{heteroskedastic = TRUE}, whose \eqn{\sigma^2} is a constant without a meaning of its own, it prints the noise instead: the smallest, the
+#' largest and the median posterior mean of \eqn{s(x)}, the standard deviation of the noise, over the training rows, in the units of \eqn{y} (with
+#' \code{response_transform = "log"} those of \eqn{\log(y)}{log(y)}). The estimate beforehand, a variance, is that around which the prior of \eqn{s^2(x)} lies.
+#' A model built with \code{run_in_sample = FALSE} has the noise of up to 50 evenly spaced rows only, as the line says; one loaded from a file has no training data, so the line
+#' is \code{NA}. \code{\link{bart_machine_get_sd_posterior}} gives the noise at any rows. The Shapiro-Wilk test
 #' asks whether all residuals together look like draws from one normal distribution; if their variance differs from row to row they do not, even if each
 #' is normal, so for such a model a \eqn{p}-value of 0 is no sign of a fault.
 #'
@@ -55,7 +57,8 @@
 #' \code{p}, \code{num_trees}, \code{num_burn_in}, \code{num_samples}, \code{num_chains}, \code{num_cores}, \code{thin},
 #' \code{time_to_build} (seconds; \code{NA} for a model loaded from a file), \code{use_missing_data}, \code{k} (the posterior mean and 95\%
 #' interval of \eqn{k}, if it was sampled), \code{rhat} and \code{rhat_of} (the split \eqn{\hat{R}}{R-hat} of the summary line and what it
-#' is of, \code{"f(x)"}) and \code{sampling_error} (that of the mean prediction, as a share of the variance of \eqn{y}; both not for ordinal models). A heteroskedastic model with another \code{variance_prior_sd} than the default has this value too. For regression also \code{sig_sq_est} (the estimate of \eqn{\sigma^2} beforehand) and \code{sigsq_mean} (its posterior mean),
+#' is of, \code{"f(x)"}) and \code{sampling_error} (that of the mean prediction, as a share of the variance of \eqn{y}; both not for ordinal models). A heteroskedastic model with another \code{variance_prior_sd} than the default has this value too. For regression also \code{sig_sq_est} (the estimate of \eqn{\sigma^2} beforehand) and \code{sigsq_mean} (its posterior mean;
+#' \code{NA} for a heteroskedastic model, which has \code{noise_sd_min}, \code{noise_sd_median} and \code{noise_sd_max} instead: the smallest, the median and the largest of the line about its noise),
 #' and with in-sample statistics \code{L1_err}, \code{L2_err}, \code{rmse}, \code{PseudoRsq}, \code{normality_p_val} and
 #' \code{zero_mean_p_val} (for a quantile model instead \code{quantile}, \code{prior_k} (the \code{k} it was built with), \code{check_loss}, \code{PseudoR1} and \code{share_below}, and \eqn{\sigma^2} is the
 #' variance of its working errors; see \code{\link{bartMachine}}); for classification \code{confusion_matrix} and \code{misclassification_error}. A multiclass model returns
@@ -122,7 +125,15 @@ summary.bartMachine = function(object, verbose = TRUE, new_data = NULL, new_y = 
 	}
 	if (object$pred_type == "regression"){
 		result$sig_sq_est = if (is.numeric(object$sig_sq_est)) object$sig_sq_est else NULL
-		result$sigsq_mean = sigsq_est(object)
+		if (isTRUE(object$additions$heteroskedastic)){ #its sigma^2 is a constant that says nothing of the noise
+			noise = noise_summary_stats(object)
+			result$sigsq_mean = NA_real_
+			result$noise_sd_min = noise$min
+			result$noise_sd_median = noise$median
+			result$noise_sd_max = noise$max
+		} else {
+			result$sigsq_mean = sigsq_est(object)
+		}
 		if (has_nonparametric_errors(object)){
 			result$num_clusters_mean = engine_mean(as.numeric(object$fit$augmented$errors$error_num_clusters))
 		}
@@ -214,7 +225,9 @@ summary.bartMachine = function(object, verbose = TRUE, new_data = NULL, new_y = 
 			if (is.numeric(object$sig_sq_est)){
 				cat(paste("\nsigsq est for y beforehand:", round(object$sig_sq_est, 3), "\n"))
 			}
-			if (has_nonparametric_errors(object)){
+			if (isTRUE(object$additions$heteroskedastic)){
+				cat(noise_summary_line(noise, models_log_response(object)), "\n")
+			} else if (has_nonparametric_errors(object)){
 				cat(paste("nonparametric errors: avg variance after burn-in:", round(sigsq_est, 5), "with avg number of clusters:", round(result$num_clusters_mean, 1), "\n"))
 			} else {
 				cat(paste("avg sigsq estimate after burn-in:", round(sigsq_est, 5), "\n"))
@@ -263,6 +276,35 @@ summary.bartMachine = function(object, verbose = TRUE, new_data = NULL, new_y = 
 ##private: whether the model is heteroskedastic with another variance_prior_sd than the default, which the summary then names
 has_own_variance_prior = function(bart_machine){
 	isTRUE(bart_machine$additions$heteroskedastic) && variance_prior_sd_of(bart_machine$additions) != DEFAULT_VARIANCE_PRIOR_SD
+}
+
+##private: the noise of a heteroskedastic model: the smallest, the median and the largest posterior mean of s(x) (min, median, max) over num_rows training rows: all
+##of them, which the fit computed with the in-sample predictions, or without these (run_in_sample = FALSE) those of the convergence line, as all could take long;
+##NA with a reason if there are none
+noise_summary_stats = function(bart_machine){
+	unavailable = function(reason) list(min = NA_real_, median = NA_real_, max = NA_real_, reason = reason)
+	reason = no_f_at_training_rows(bart_machine)
+	if (!is.null(reason)){
+		return(unavailable(paste0(reason, "; bart_machine_get_sd_posterior() gives it at any rows")))
+	}
+	tryCatch({
+		found = bart_machine$noise_sd_train
+		if (is.null(found)){ #also of a model that an earlier version built
+			rows = training_data(bart_machine)[convergence_rows(bart_machine$n), , drop = FALSE]
+			found = bart_noise_range_cpp(keeping_prediction_cache(additions_posterior(bart_machine, prepare_prediction_data(bart_machine, rows)))$noise_sd_mean)
+		}
+		as.list(found)
+	}, error = function(e) unavailable(conditionMessage(e)))
+}
+
+##private: the line of it in summary()
+noise_summary_line = function(stats, of_log = FALSE){
+	of = if (of_log) "noise sd s(x) of log(y)" else "noise sd s(x)"
+	if (is.na(stats$min)){
+		return(paste0(of, ": NA (", stats$reason, ")"))
+	}
+	number = function(v) format(signif(v, 3), digits = 7) #as cat() prints it
+	paste0(of, " over ", as.integer(stats$num_rows), " training rows: from ", number(stats$min), " to ", number(stats$max), ", median ", number(stats$median))
 }
 
 ##private: whether responses of the training data are censored; a loaded model has only the flag

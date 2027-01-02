@@ -371,7 +371,9 @@ pub struct SummaryValues {
     /// The method of a multiclass model by R's name
     pub multiclass_method: Option<&'static str>,
     /// The numbers by R's names: `n`, `p`, `num_trees`, `num_burn_in`, `num_samples`, `num_chains`, `thin`, `time_to_build` (seconds), `use_missing_data`,
-    /// `rhat`, `sampling_error` (that of the mean prediction, as a share of the variance of the response; NaN with one chain, a censored response or a loaded model), `k` (if it was sampled: mean and 95% interval); regression: `sig_sq_est`, `sigsq_mean`, `L1_err`, `L2_err`, `rmse`, `PseudoRsq`,
+    /// `rhat`, `sampling_error` (that of the mean prediction, as a share of the variance of the response; NaN with one chain, a censored response or a loaded model), `k` (if it was sampled: mean and 95% interval); regression: `sig_sq_est`, `sigsq_mean`
+    /// (of a heteroskedastic model NaN, and then `noise_sd_min`, `noise_sd_median`, `noise_sd_max`: the smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows),
+    /// `L1_err`, `L2_err`, `rmse`, `PseudoRsq`,
     /// `normality_p_val`, `zero_mean_p_val` (of a quantile instead of these from `L1_err` on `quantile`, `prior_k`, `check_loss`, `PseudoR1`, `share_below`); classification: `confusion_matrix`, `misclassification_error`. NaN is R's `NA`. What the model does not know,
     /// as a loaded one its fit to the training data, is not there.
     pub values: Results,
@@ -403,6 +405,9 @@ impl SummaryValues {
             quantile: number("quantile"),
             check_loss: number("check_loss"),
             pseudo_r1: number("PseudoR1"),
+            noise_sd_min: number("noise_sd_min"),
+            noise_sd_median: number("noise_sd_median"),
+            noise_sd_max: number("noise_sd_max"),
             misclassification_error: number("misclassification_error"),
         }
     }
@@ -422,7 +427,7 @@ pub struct Glance {
     pub num_chains: usize,
     /// The largest split R-hat of f(x) at 50 training rows; `None` for a loaded model
     pub rhat: Option<f64>,
-    /// Regression: the square root of the posterior mean of sigma^2
+    /// Regression: the square root of the posterior mean of sigma^2; `None` for a heteroskedastic model
     pub sigma: Option<f64>,
     /// Regression: the in-sample root mean squared error
     pub rmse: Option<f64>,
@@ -434,6 +439,12 @@ pub struct Glance {
     pub check_loss: Option<f64>,
     /// Of such a model: the in-sample pseudo R^1 (R's `pseudo.r1`)
     pub pseudo_r1: Option<f64>,
+    /// Of a heteroskedastic model: the smallest posterior mean of s(x), the standard deviation of the noise, over the training rows
+    pub noise_sd_min: Option<f64>,
+    /// The median of them
+    pub noise_sd_median: Option<f64>,
+    /// The largest of them
+    pub noise_sd_max: Option<f64>,
     /// Classification and ordinal: the in-sample share of errors
     pub misclassification_error: Option<f64>,
 }

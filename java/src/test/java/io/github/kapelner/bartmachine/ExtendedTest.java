@@ -310,6 +310,17 @@ class ExtendedTest {
         try (ExtendedModel same = withPrior(1.5); ExtendedModel other = fit("heteroskedastic_prior", TWO)) {
             assertArrayEquals(Files.readAllBytes(FOLDER.resolve("heteroskedastic.bart")), same.toBytes());
             assertTrue(!same.summaryValues().values().has("variance_prior_sd") && other.summaryValues().values().get("variance_prior_sd")[0] == 0.5);
+            Results values = same.summaryValues().values();  // the numbers are checked against R's with the summaries
+            Glance glance = same.glance();
+            assertTrue(Double.isNaN(values.scalar("sigsq_mean")) && Double.isNaN(glance.sigma()));
+            double[] sds = same.predict(all(), 0.95, false, TWO).get("sd_mean");
+            assertEquals(Arrays.stream(sds).min().getAsDouble(), values.scalar("noise_sd_min"));
+            assertEquals(Arrays.stream(sds).max().getAsDouble(), values.scalar("noise_sd_max"));
+            assertArrayEquals(new double[] {values.scalar("noise_sd_min"), values.scalar("noise_sd_median"), values.scalar("noise_sd_max")},
+                    new double[] {glance.noiseSdMin(), glance.noiseSdMedian(), glance.noiseSdMax()});
+            try (ExtendedModel loaded = ExtendedModel.fromBytes(same.toBytes())) {
+                assertTrue(Double.isNaN(loaded.glance().noiseSdMax()));
+            }
         }
         for (double wrong : new double[] {0, 0.001, 11, Double.NaN}) {
             assertMessage("between 0.01 and 10", () -> withPrior(wrong));

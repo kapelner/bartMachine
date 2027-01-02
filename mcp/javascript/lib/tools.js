@@ -49,7 +49,9 @@ const PLAIN = ["regression", "classification"];
 const CALIBRATED_CLASSES = "bins has groups of rows with similar probabilities: observed is the share with the level, with its interval; calibration_error is the mean distance of " +
   "observed from predicted. location: is the level as frequent as predicted; spread: positive for probabilities too close to 0 and 1, negative for too cautious ones";
 const CALIBRATED_INTERVALS = "coverage: the share of the responses in the central prediction interval of each level, with its interval. location: positive for responses above their " +
-  "predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: all together";
+  "predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: these and skewness together. coverage_by_prediction and the test " +
+  "coverage: the share in the 90% intervals, in groups by the size of the prediction; a small p_value: they do not hold for small or for large predictions, " +
+  "and heteroskedastic may help";
 const DENSITIES = "log_density is a sum over the rows; compare it only between models of the same rows and response, with the same seed and k_folds. A difference within about 2 of its " +
   "difference_se of 0 decides nothing";
 const SHOWN_LEVELS = [0.5, 0.8, 0.9, 0.95]; // of the coverage of the prediction intervals in an answer
@@ -350,8 +352,12 @@ export class Session {
       };
       if (f.kind === "regression") {
         if (f.log) Object.assign(s, { response_transform: "log", scale: LOG_SCALE });
+        const noise = () => { // of a heteroskedastic model, whose sigma is a constant; a loaded one does not know the noise of its training rows
+          const { noise_sd_min, noise_sd_median, noise_sd_max } = m.summaryValues();
+          return Number.isNaN(noise_sd_min) ? {} : { noise_sd_min, noise_sd_median, noise_sd_max };
+        };
         Object.assign(s, quantileOf(f) === null
-          ? { training_rmse: f.errors.rmse, training_pseudo_r2: f.errors.PseudoRsq, sigma_estimate: Math.sqrt(mean(trees.getSigsqs())) }
+          ? { training_rmse: f.errors.rmse, training_pseudo_r2: f.errors.PseudoRsq, ...(isExtended(f) && m.heteroskedastic ? noise() : { sigma_estimate: Math.sqrt(mean(trees.getSigsqs())) }) }
           : { // no sigma: that of the model is not the noise's
             quantile: quantileOf(f), k: m.summaryValues().prior_k, training_check_loss: f.errors.check_loss, training_pseudo_r1: f.errors.PseudoR1,
             training_share_below: f.errors.share_below,
@@ -1053,8 +1059,9 @@ export class Session {
     const check = await f.model.checkCalibration(f.X ?? null, { ...rows, ...this.#settingsOfCheck(a) });
     const answer = check.bins
       ? { tests: check.table, bins: check.bins, calibration_error: check.calibrationError, note: CALIBRATED_CLASSES }
-      : { tests: check.table, coverage: check.coverage.filter((row) => SHOWN_LEVELS.includes(row.level)), pit_histogram: check.histogram, note: CALIBRATED_INTERVALS };
-    const panels = check.bins ? new Set(check.table.map((row) => row.level)).size : 2;
+      : { tests: check.table, coverage: check.coverage.filter((row) => SHOWN_LEVELS.includes(row.level)), coverage_by_prediction: check.coverageByPrediction,
+          pit_histogram: check.histogram, note: CALIBRATED_INTERVALS };
+    const panels = check.bins ? new Set(check.table.map((row) => row.level)).size : 3;
     return withPlots(a, { ...answer, ...extra }, check, Math.max(600, 230 * panels));
   }
 

@@ -803,6 +803,19 @@ AugmentedFit AugmentedPlan::fit_of(const ModelResult& result) const {
   return out;
 }
 
+NoiseRange noise_range(std::vector<double> sd_mean) {
+  NoiseRange out;
+  out.num_rows = static_cast<int>(sd_mean.size());
+  if (out.num_rows > 0) {
+    std::sort(sd_mean.begin(), sd_mean.end());
+    const std::size_t half = sd_mean.size() / 2;
+    out.min = sd_mean.front();
+    out.median = sd_mean.size() % 2 == 1 ? sd_mean[half] : (sd_mean[half - 1] + sd_mean[half]) / 2;
+    out.max = sd_mean.back();
+  }
+  return out;
+}
+
 AugmentedModel build_augmented_model(const ModelSpec& spec_in, Augmentation augmentation, std::shared_ptr<const Predictors> x, std::vector<double> y,
                                      const double* in_sample_rows, int num_threads, const std::function<void(const std::vector<int>&)>& between_slices,
                                      const std::atomic<bool>* stop, ModelSpec* built) {
@@ -835,8 +848,12 @@ AugmentedModel build_augmented_model(const ModelSpec& spec_in, Augmentation augm
     const ForestArrays& f = out.result.second_forest;
     const ForestView second = {spec.num_samples, a.variance_trees > 0 ? a.variance_trees : a.effect_trees, x->p(), f.tree_start.data(),
                                f.split_attribute.data(), f.value.data(), f.left_child.data(), f.missing_right.data()};
-    out.result.in_sample_mean = augmented_posterior(view, fit.heteroskedastic ? &second : nullptr, fit, in_sample_rows, n, raw.data(),
-                                                    a.num_groups > 0 ? a.group.data() : nullptr, false, num_threads).mean;
+    AugmentedPosterior p = augmented_posterior(view, fit.heteroskedastic ? &second : nullptr, fit, in_sample_rows, n, raw.data(),
+                                               a.num_groups > 0 ? a.group.data() : nullptr, false, num_threads);
+    out.result.in_sample_mean = std::move(p.mean);
+    if (fit.heteroskedastic) {
+      out.noise_sd = noise_range(std::move(p.noise_sd_mean));
+    }
   }
   return out;
 }

@@ -187,14 +187,23 @@ check_survival_predictions = function(object, new_data = NULL, new_time = NULL, 
 #' Print a Check of a Model
 #'
 #' @description
-#' Prints the main tables of the result of \code{\link{check_survival_predictions}} or \code{\link{check_causal_assumptions}}.
+#' Prints the main tables of the result of \code{\link{check_survival_predictions}}, \code{\link{check_causal_assumptions}} or (regression, count and hurdle models) \code{\link{check_calibration}}.
 #' @param x An object of class ``bartMachine_check''.
-#' @param digits The number of significant digits.
+#' @param digits The number of significant digits. Without it, the tests of \code{\link{check_calibration}} have those of other data frames (\code{getOption("digits")}).
 #' @param \dots Not used.
 #' @return The object, invisibly.
 #' @author Adam Kapelner
 #' @export
 print.bartMachine_check = function(x, digits = 3, ...){
+	if (is.data.frame(x)){ #of check_calibration(); rows or columns of it are an ordinary data frame
+		print.data.frame(x, digits = if (missing(digits)) NULL else digits)
+		groups = attr(x, "coverage_by_prediction")
+		if (!is.null(groups)){
+			cat("\nshare of the responses in the ", format(100 * attr(x, "coverage_level")), "% prediction interval, by the size of the prediction:\n", sep = "")
+			print(groups, digits = digits, row.names = FALSE)
+		}
+		return(invisible(x))
+	}
 	cat(x$title, "\n", sep = "")
 	for (name in x$tables){
 		if (!is.null(x[[name]])){

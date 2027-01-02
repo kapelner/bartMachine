@@ -266,13 +266,20 @@ fn same_calibration(want: &Expected, name: &str, got: &CalibrationCheck) {
         assert!(got.folds.is_empty());
     }
     if let (Some(histogram), Some(coverage)) = (&got.histogram, &got.coverage) {
-        assert_eq!(got.table.test, ["location", "spread", "skewness", "omnibus"]);
+        assert_eq!(got.table.test, ["location", "spread", "skewness", "omnibus", "coverage"]);
         assert!(got.table.level.is_empty() && got.bins.is_none() && got.levels.is_empty());
         want.same(&of("pit"), &got.pit);
         want.same(&of("density"), &histogram.density);
         want.same(&of("density_lower"), &histogram.lower[..1]);
         want.same(&of("density_upper"), &histogram.upper[..1]);
         assert_eq!((histogram.from[0], histogram.to[histogram.to.len() - 1]), (0.0, 1.0));
+        let group = got.coverage_by_prediction.as_ref().unwrap();
+        let sizes: Vec<f64> = group.n.iter().map(|&n| n as f64).collect();
+        for (what, values) in
+            [("from", &group.from), ("to", &group.to), ("n", &sizes), ("coverage", &group.coverage), ("lower", &group.lower), ("upper", &group.upper)]
+        {
+            want.same(&of(&format!("group_{what}")), values);
+        }
         for (what, values) in [("coverage", &coverage.coverage), ("coverage_lower", &coverage.lower), ("coverage_upper", &coverage.upper)] {
             want.same(&of(what), &[9, 24, 49, 74, 89, 94, 98].map(|i| values[i]));
         }
@@ -346,6 +353,8 @@ fn calibration_and_log_density_are_those_of_r() {
         }
         if kind == "regression" {
             same_calibration(&want, "given_folds", &m.calibration(Some(&x), &CalibrationOptions::new().folds_vec(FOLDS.repeat(20)).num_bins(5).seed(3)).unwrap());
+            let o = CalibrationOptions::new().k_folds(3).num_groups(3).coverage_level(0.8).num_bins(5).seed(3);
+            same_calibration(&want, "given_groups", &m.calibration(Some(&x), &o).unwrap());
         }
     }
     want.all_used();

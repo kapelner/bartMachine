@@ -3330,7 +3330,7 @@ ERL_NIF_TERM nif_check(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
 struct CheckOptions {
   bart_check_options o;
   Table new_data, search_in;
-  Array<double> new_y, new_exposure, new_y_upper, new_time, times, propensity, k_folds, conf_level;
+  Array<double> new_y, new_exposure, new_y_upper, new_time, times, propensity, k_folds, conf_level, coverage_level;
   Array<int32_t> new_event, folds_vec;
   std::vector<std::string> texts[2];
   std::vector<const char*> pointers[2];
@@ -3382,7 +3382,7 @@ struct CheckOptions {
            list("new_time", new_time, o.new_time, &o.num_new_time) && list("new_event", new_event, o.new_event, &o.num_new_event) &&
            list("times", times, o.times, &o.num_times) && list("propensity", propensity, o.propensity, &o.num_propensity) &&
            list("folds_vec", folds_vec, o.folds_vec, &o.num_folds_vec) && number("k_folds", k_folds, &o.k_folds) &&
-           number("conf_level", conf_level, &o.conf_level) && integer("seed", &o.seed) && integer("num_bins", &o.num_bins) &&
+           number("conf_level", conf_level, &o.conf_level) && number("coverage_level", coverage_level, &o.coverage_level) && integer("seed", &o.seed) && integer("num_bins", &o.num_bins) &&
            integer("out_of_fold", &o.out_of_fold) && integer("num_draws", &o.num_draws) && integer("num_groups", &o.num_groups) &&
            integer("log_scale", &o.log_scale) && integer("estimand", &o.estimand) && integer("model_propensity", &o.model_propensity) &&
            integer("max_depth", &o.max_depth) && integer("min_size", &o.min_size) && integer("num_sign_flips", &o.num_sign_flips) &&

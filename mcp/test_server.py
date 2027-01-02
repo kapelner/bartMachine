@@ -185,7 +185,7 @@ PLOTS = {
     "partial_dependence": (dict(predictor="x1"), (800, 600)),
     "linearity_test": (dict(data=regression, response="y", predictors=["x1", "x2"], num_permutations=5), (800, 600)),
     "check_assumption_homoskedasticity": (dict(tests=["breusch_pagan"]), (800, 600)),
-    "check_calibration": (dict(k_folds=3), (800, 600)),
+    "check_calibration": (dict(k_folds=3), (800, 690)),
     "check_posterior_predictive": (dict(statistics=["variance", "min", "max"]), (800, 690)),
     "check_systematic_error_regions": (dict(k_folds=3), (800, 600)),
     "check_extrapolation": (dict(data=regression[:5]), (800, 600)),
@@ -364,6 +364,10 @@ check(err, "censored_column and upper_column together are an error")
 err, vf = tool("fit_model", data=regression, response="y", heteroskedastic=True, **SMALL)
 err2, p = tool("predict", model_id=vf["model_id"], data=regression[:5], intervals="prediction")
 check(not err and not err2 and all(q["pi_lower"] < q["prediction"] < q["pi_upper"] for q in p["predictions"]), "heteroskedastic noise")
+err, about = tool("summarize_model", model_id=vf["model_id"])
+noise = ("noise_sd_min", "noise_sd_median", "noise_sd_max")
+check(not err and "sigma_estimate" not in vf and 0 < vf[noise[0]] < vf[noise[1]] < vf[noise[2]] and all(abs(about["summary"][name] - vf[name]) < 1e-6 * vf[name] for name in noise)
+      and about["summary"].get("sigsq_mean") is None and "noise sd s(x) over " in about["printed_summary"], "the summary of a model with heteroskedastic noise gives its noise, not its constant sigma^2")
 err, narrow = tool("fit_model", data=regression, response="y", heteroskedastic=True, variance_prior_sd=0.3, **SMALL)
 err2, msg = tool("fit_model", data=regression, response="y", variance_prior_sd=0.3, **SMALL)
 err3, msg3 = tool("cross_validate", data=regression, response="y", k_folds=2, num_trees=10, variance_prior_sd=0.3)
@@ -776,7 +780,8 @@ def says(what, words, name, **arguments):
     check(err and words in msg, f"{what} is an error that says so" + ("" if err and words in msg else f", not {msg}"))
 held_out = dict(data=regression, response="y")
 probabilities = lambda table: all(0 <= t["p_value"] <= 1 for t in table)
-c = checked("check_calibration of a regression", lambda c: [t["test"] for t in c["tests"]] == ["location", "spread", "skewness", "omnibus"] and probabilities(c["tests"])
+c = checked("check_calibration of a regression", lambda c: [t["test"] for t in c["tests"]] == ["location", "spread", "skewness", "omnibus", "coverage"] and probabilities(c["tests"])
+            and [list(v) for v in c["coverage_by_prediction"]] == [["from", "to", "n", "coverage", "lower", "upper"]] * 4
             and [v["level"] for v in c["coverage"]] == [0.5, 0.8, 0.9, 0.95] and len(c["pit_histogram"]) == 10, "check_calibration", model_id=fit["model_id"], k_folds=3)
 new = checked("check_calibration with data", lambda n: n["tests"] != c["tests"], "check_calibration", model_id=fit["model_id"], **held_out)
 checked("a loaded model is checked with data", lambda n: n == new, "check_calibration", model_id=loaded["model_id"], **held_out)

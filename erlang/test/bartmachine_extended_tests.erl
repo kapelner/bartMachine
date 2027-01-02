@@ -109,6 +109,13 @@ variance_prior_test_() -> ?T(begin
     #{x := X, y := Y} = data(),
     ?assert({ok, file(heteroskedastic)} =:= bartmachine:to_binary(fit(heteroskedastic, (options(2))#{variance_prior_sd => 1.5}))),
     [has(bartmachine:bart_machine_extended(X, Y, (options(2))#{heteroskedastic => true, variance_prior_sd => Wrong}), "between 0.01 and 10") || Wrong <- [0, 0.001, 11]],
+    %% the numbers are checked against R's with the summaries
+    Model = fit(heteroskedastic, options(2)),
+    {ok, #{sigsq_mean := nan, noise_sd_min := Min, noise_sd_median := Median, noise_sd_max := Max}} = bartmachine:summary_values(Model),
+    ?assert(Min < Median andalso Median < Max),
+    ?assertMatch({ok, #{sigma := undefined, noise_sd_min := Min, noise_sd_median := Median, noise_sd_max := Max}}, bartmachine:glance(Model)),
+    {ok, Loaded} = bartmachine:from_binary(file(heteroskedastic)),
+    ?assertMatch({ok, #{sigma := undefined, noise_sd_max := undefined}}, bartmachine:glance(Loaded)),
     Few = #{num_burn_in => 5, num_samples => 10, num_chains => 1, seed => 1, variance_prior_sd => 0.5},
     has(bartmachine:bart_machine_extended(X, Y, Few#{random_intercepts => g}), "needs heteroskedastic"),
     has(bartmachine:k_fold_cv(X, Y, Few), "needs heteroskedastic"),

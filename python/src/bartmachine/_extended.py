@@ -203,8 +203,8 @@ class ExtendedModel(ModelChecks):
         :meth:`bartmachine.BartMachine.bart_machine_convergence_diagnostics`. f(x) is that of the whole model, with the linear part and the random intercepts (so X
         needs their columns), unlike that of :attr:`trees`: the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y).
 
-        The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of
-        f(x).
+        The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number), as
+        the printed line says; look at that of f(x).
         """
         return ConvergenceDiagnostics(_diagnose(self._core, lambda X: self._new.table(X, False), X, num_rows, rows, rhat_threshold, geweke_frac1, geweke_frac2,
                                                 geweke_z_threshold, num_threads))
@@ -334,8 +334,8 @@ class ExtendedModel(ModelChecks):
         """R's ``bart_machine_get_sd_posterior()``: the posterior draws of the standard deviation of the noise of a heteroskedastic model at each row, rows x
         ``num_samples``. Their mean over the draws is R's ``sd_hat``.
 
-        This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared
-        range of the responses, so it can be far above their variance.
+        This is the noise of such a model, whose sigsq is a constant. The summary prints the smallest,
+        largest and median posterior mean of it over the training rows.
         """
         if not self.heteroskedastic:
             raise ValueError("This model was not built with heteroskedastic = True.")

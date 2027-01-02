@@ -3038,6 +3038,7 @@ void bart_check_options_default(bart_check_options* o, size_t size) {
     all.max_depth = d.max_depth;
     all.min_size = d.min_size;
     all.num_sign_flips = d.num_sign_flips;
+    all.coverage_level = d.coverage_level;
     std::memset(o, 0, size);
     std::memcpy(o, &all, all.size);
   }
@@ -3092,6 +3093,7 @@ bart::CheckOptions check_options(const bart_check_options* given) {
   o.max_depth = c.max_depth;
   o.min_size = c.min_size;
   o.num_sign_flips = c.num_sign_flips;
+  o.coverage_level = c.coverage_level;
   return o;
 }
 

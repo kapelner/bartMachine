@@ -66,7 +66,7 @@ Of a model of three or more classes, the quantities are the number of leaves of 
 loaded has no record of its chains, which is an error.
 
 {pstd}
-R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically 1.3 to 1.8 in regressions on real data and 1.15 in binary classification. No value separates good fits from bad ones. Worry if the predictions, or their error out of sample, change from seed to seed; then use more chains or draws. The sigsq of a model with {opt heteroskedastic} is a constant, so it has no R-hat (missing); look at that of f(x).
+R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically 1.3 to 1.8 in regressions on real data and 1.15 in binary classification. No value separates good fits from bad ones. Worry if the predictions, or their error out of sample, change from seed to seed; then use more chains or draws. The sigsq of a model with {opt heteroskedastic} is a constant, so it has no R-hat (missing), as the printed line says; look at that of f(x).
 
 
 {title:Examples}

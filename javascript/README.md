@@ -83,7 +83,7 @@ console.log(model.summary()); // R's print(model): its summary, from the engine
 bartMachine v2.4.0 for regression
 
 training data size: n = 200 and p = 10 
-built in 0.1 secs on 2 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0 secs on 2 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 6.659 
 avg sigsq estimate after burn-in: 0.90149 
@@ -312,9 +312,9 @@ error which kinds of model they are for.
 | `checkSurvivalPredictions(x)` | discrimination, Brier score and calibration of a survival model |
 | `checkCausalAssumptions(x)` | overlap, balance and sensitivity of a causal model |
 
-A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
-ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
-predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+The tests but `coverage` are averages over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass them. `coverage` and the table `coverageByPrediction` look at groups of records by the size of the prediction. If the 90% intervals do
+not hold in each, fit a heteroskedastic model, whose intervals follow the noise.
 
 `x` is the training data, which a model does not keep; it can be null where `newData` are given with their response. The result has R's tables as arrays of records, R's text by `String()` (and
 `console.log`), and R's plot as `figure`, or `figures` of the last two.
@@ -332,6 +332,14 @@ for (const { statistic, observed, lower, upper } of predictive.table) console.lo
 2   spread -1.4004238 NA 0.1613865 200
 3 skewness -1.1498303 NA 0.2502138 200
 4  omnibus  3.8323134  3 0.2801499 200
+5 coverage  3.4312300  3 0.3297915 200
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+ from   to  n coverage lower upper
+  2.5 11.1 50     0.94 0.838 0.979
+ 11.3 15.7 50     0.84 0.715 0.917
+ 15.7 18.9 50     0.92 0.812 0.968
+ 18.9 23.7 50     0.92 0.812 0.968
 
 skewness -0.13 simulated: -0.26 to -0.04
 spread 22.69 simulated: 20.32 to 25.21
@@ -723,10 +731,10 @@ console.log((await ordinal.predict(head(3))).class_probs.toArrays().map((row) =>
 
 ```
 random_intercepts slope of age: 0.050 groups: [ 'north', 'south' ]
-mean              3.592 4.058 2.870
-prediction_lower  1.756 2.212 1.001
-prediction_upper  5.436 5.900 4.750
-sd_mean           0.910 0.910 0.910
+mean              3.614 4.037 2.827
+prediction_lower  1.795 2.195 0.984
+prediction_upper  5.432 5.873 4.687
+sd_mean           0.908 0.908 0.908
 survival of row 1 at 0.2, 0.5, 1: 0.736 0.431 0.217
 [
   [ '0.06', '0.23', '0.70' ],
@@ -804,7 +812,7 @@ try {
 ```
 
 ```
-0.08 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
+0.05 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
 stopped: TimeoutError
 stopped: BartError INTERRUPTED
 ```

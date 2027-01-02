@@ -88,7 +88,7 @@ fn structs_and_functions_are_those_of_the_header() {
     fields!(of_rust, bart_check_options: size new_data new_y num_new_y new_exposure num_new_exposure new_y_upper num_new_y_upper new_time num_new_time new_event
         num_new_event k_folds folds_vec num_folds_vec conf_level has_seed seed num_bins statistics statistic_names num_statistics
         out_of_fold num_draws times num_times num_groups log_scale estimand model_propensity propensity num_propensity search_in
-        max_depth min_size num_sign_flips);
+        max_depth min_size num_sign_flips coverage_level);
     of_rust.push(format!("of {BART_OF_MODEL} {BART_OF_EXTENDED} {BART_OF_MULTICLASS} {BART_OF_WRAPPER} {BART_OF_BCF}"));
     of_rust.push(format!(
         "extended {BART_KIND_LINEAR_PART} {BART_KIND_RANDOM_INTERCEPTS} {BART_KIND_ORDINAL} \

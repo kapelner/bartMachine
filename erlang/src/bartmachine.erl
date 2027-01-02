@@ -1591,8 +1591,8 @@ Of a model of `bart_machine_extended/3` or `bart_machine_ordinal/4`, f(x) is tha
 
 R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically 1.3 to 1.8 in regressions
 on real data and 1.15 in binary classification. No value separates good fits from bad ones. Worry if the predictions, or their
-error out of sample, change from seed to seed; then use more chains or draws. The sigsq of a heteroskedastic model is a constant,
-so it has no R-hat (not a number); look at that of f(x).
+error out of sample, change from seed to seed; then use more chains or draws. The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number), as
+the printed line says; look at that of f(x).
 """.
 -spec bart_machine_convergence_diagnostics(model() | multiclass() | extended(), table() | undefined, options()) -> result(#{results := results(), text := binary()}).
 bart_machine_convergence_diagnostics(Model, Training, Opts) ->
@@ -3071,8 +3071,8 @@ bart_machine_get_sd_posterior(Model, NewData) -> bart_machine_get_sd_posterior(M
 R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise, for every row of `NewData` the list of its draws, whose mean is
 R's `sd_hat`. Only for a model of `bart_machine_extended/3` with `heteroskedastic => true`. Options: `stop`, `verbose`.
 
-This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the responses, so it
-can be far above their variance.
+This is the noise of such a model, whose sigsq is a constant. The summary prints the smallest,
+largest and median posterior mean of it over the training rows.
 """.
 -spec bart_machine_get_sd_posterior(extended(), table(), options()) -> result([[float()]]).
 bart_machine_get_sd_posterior(Model, NewData, Opts) ->
@@ -3407,7 +3407,7 @@ the coverage of prediction intervals. `Training`: the data the model was fitted 
 
 Options, with R's defaults: `new_data` and `new_y`, data that the model was not fitted to (`new_y`: numbers, or the classes or levels by their names); `new_exposure` of a count
 model, a number per row or `[Number]` for all; `new_y_upper` of a model with censored responses, their upper ends, `infinity` for a right-censored one (all observed);
-`num_bins` (10); `conf_level` (0.95); `k_folds` (5; `infinity` for leave-one-out) or `folds_vec`, any integers, equal for the training rows of a fold; `seed`; `plot`
+`num_bins` (10); `num_groups` (4) by the size of the prediction and `coverage_level` (0.9), both of `coverage_by_prediction`; `conf_level` (0.95); `k_folds` (5; `infinity` for leave-one-out) or `folds_vec`, any integers, equal for the training rows of a fold; `seed`; `plot`
 (`true`); `progress`, `stop`, and `verbose`, which prints nothing here, as in `k_fold_cv/3`: `progress` tells what R prints.
 
 Returns a map. As all these checks it has `text`, what R prints (`print/1` prints it, `check_text/2` gives it with other digits), `check`, from which the plots can be drawn
@@ -3415,17 +3415,19 @@ again, and its tables as maps of columns by R's names, which are themselves tabl
 
 - `table`: `test`, `statistic`, `df` (`nan`: the test has none), `p_value` (a small one speaks against the calibration), `n` and, of classes, `level`;
 - of classes `bins` (`level`, `predicted`, `observed`, `lower`, `upper`, `n`), `calibration_error` (one per level in `table`), `p_hat` (a list of rows) and `levels`, the names of its columns;
-- of others `pit`, the probability integral transform of every response, uniform for a calibrated model, `histogram` (`from`, `to`, `density`, `lower`, `upper`) and `coverage`
-  (`level`, `coverage`, `lower`, `upper`), the share of the responses in the prediction intervals of the levels 0.01 to 0.99;
+- of others `pit`, the probability integral transform of every response, uniform for a calibrated model, `histogram` (`from`, `to`, `density`, `lower`, `upper`), `coverage`
+  (`level`, `coverage`, `lower`, `upper`), the share of the responses in the prediction intervals of the levels 0.01 to 0.99, and `coverage_by_prediction` (`from`, `to`, `n`,
+  `coverage`, `lower`, `upper`), their share in those of `coverage_level` by the size of the held-out prediction;
 - `folds`, the fold of every training row, from 1, unless there are new data; and `figure`, R's plot, for `figure_png/2`, unless `plot` is `false`.
 
-A check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow
-for large ones can pass it. If the noise may grow with the prediction, also compute the coverage on held-out records by the size
-of the prediction (by quarters of the predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+The tests but `coverage` are averages over the records: prediction intervals that are too wide for small predictions and too narrow for large ones can
+pass them. `coverage` and the table `coverage_by_prediction` look at groups of records by the size of the held-out prediction (4, `num_groups`):
+whether the 90% intervals (`coverage_level`) contain 90% of the responses in each. If they do not, fit a heteroskedastic model, whose intervals follow
+the noise.
 """.
 -spec check_calibration(model() | multiclass() | extended() | wrapper(), table() | undefined, options()) -> result(map()).
 check_calibration(Model, Training, Opts) ->
-    check_model(?FUNCTION_NAME, Model, Training, Opts, ?NEW ++ [new_y_upper, num_bins, conf_level, plot]).
+    check_model(?FUNCTION_NAME, Model, Training, Opts, ?NEW ++ [new_y_upper, num_bins, num_groups, coverage_level, conf_level, plot]).
 
 -doc #{equiv => log_predictive_density(Model, Training, #{})}.
 -spec log_predictive_density(model() | multiclass() | extended() | wrapper(), table() | undefined) -> result(map()).
@@ -3433,7 +3435,7 @@ log_predictive_density(Model, Training) -> log_predictive_density(Model, Trainin
 
 -doc """
 R's `log_predictive_density()`: the logarithm of the predicted density (or probability) of every response, by which models of the same data can be compared: larger is
-better. The models, `Training` and the options are as those of `check_calibration/3`, without `num_bins`, `conf_level` and `plot`.
+better. The models, `Training` and the options are as those of `check_calibration/3`, without `num_bins`, `num_groups`, `coverage_level`, `conf_level` and `plot`.
 
 Returns `#{table, pointwise, folds, text, check}`: `table` has one row of `log_density` (the sum), `se` (its standard error), `mean` and `n`; `pointwise` is of every record.
 """.
@@ -3646,7 +3648,7 @@ check_option(search_in, X, _) -> {Columns, N, _} = table(X), [{search_in, {Colum
 check_option(new_y, Y, Model) -> [{new_y, doubles(new_y, checked_responses(Y, checked_classes(Model)))}];
 check_option(Name, Values, _) when Name =:= new_exposure; Name =:= new_y_upper; Name =:= new_time; Name =:= times -> [{Name, doubles(Name, Values)}];
 check_option(Name, Values, _) when Name =:= new_event; Name =:= folds_vec -> [{Name, int32s(Name, Values)}];
-check_option(Name, V, _) when Name =:= k_folds; Name =:= conf_level -> [{Name, double(Name, V)}];
+check_option(Name, V, _) when Name =:= k_folds; Name =:= conf_level; Name =:= coverage_level -> [{Name, double(Name, V)}];
 check_option(log_scale, V, _) -> [{log_scale, case flag(log_scale, #{log_scale => V}, true) of true -> 1; false -> 0 end}];
 check_option(estimand, V, _) -> [{estimand, choice(estimand, V, [ate, att, atc])}];
 check_option(predictions, V, _) -> [{out_of_fold, choice(predictions, V, [in_sample, out_of_fold])}];
@@ -3720,7 +3722,8 @@ summary_values(Model) -> summary_values(Model, #{}).
 The list that R's `summary()` returns, unrounded: the numbers behind `summary/1`, by R's names. Always `version` (of the engine), `pred_type` (`regression`,
 `classification`, `ordinal` or `multiclass`), `n`, `num_trees`, `num_burn_in`, `num_samples` and `time_to_build` (seconds), and but for a multiclass model `p`,
 `num_chains`, `num_cores`, `thin` and `use_missing_data`; `rhat` and `rhat_of` (`'f(x)'`: the largest split R-hat at 50 training rows; `nan` for a model from a file) and `sampling_error` (that of the mean prediction, as a share of the variance of the response; `nan` also with one chain or a censored response) for a regression or classification; `k` (posterior mean and
-95% interval) if it was sampled. Regression: `sig_sq_est`, `sigsq_mean`, `'L1_err'`, `'L2_err'`, `rmse`, `'PseudoRsq'`, `normality_p_val`, `zero_mean_p_val` (of a quantile instead of these from `'L1_err'` on `quantile`, `prior_k`, `check_loss`, `'PseudoR1'`, `share_below`);
+95% interval) if it was sampled. Regression: `sig_sq_est`, `sigsq_mean`
+(of a heteroskedastic model `nan`, and then `noise_sd_min`, `noise_sd_median`, `noise_sd_max`: the smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows), `'L1_err'`, `'L2_err'`, `rmse`, `'PseudoRsq'`, `normality_p_val`, `zero_mean_p_val` (of a quantile instead of these from `'L1_err'` on `quantile`, `prior_k`, `check_loss`, `'PseudoR1'`, `share_below`);
 classification and multiclass: `confusion_matrix`; classification and ordinal: `misclassification_error`; multiclass: `classes` and `multiclass_method`. `nan` is R's
 `NA`. What a model does not know, as one from a file its fit to the training data, is not there. Option of a classification: `prob_rule_class` (0.5).
 
@@ -3776,7 +3779,8 @@ summary_value(_, Values) -> Values.
 
 -doc """
 The size, fit and convergence of a model in one row, R's `generics::glance()`: `#{pred_type, nobs, num_predictors, num_trees, num_samples, num_chains, rhat}` and for a
-regression `sigma` (the square root of the posterior mean of sigma^2), `rmse` and `r_squared` (R's `r.squared`, the in-sample pseudo-R^2), for a model of a quantile `undefined` with `quantile`, `check_loss` and `pseudo_r1` beside them, else
+regression `sigma` (the square root of the posterior mean of sigma^2), `rmse` and `r_squared` (R's `r.squared`, the in-sample pseudo-R^2), for a model of a quantile `undefined` with `quantile`, `check_loss` and `pseudo_r1` beside them, for a heteroskedastic model `sigma` `undefined` with
+`noise_sd_min`, `noise_sd_median` and `noise_sd_max` (the smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows), else
 `misclassification_error`. `undefined` stands for what is not known, as the fit to the training data of a model from a file.
 """.
 -spec glance(model() | extended()) -> result(map()).
@@ -3790,6 +3794,9 @@ glance(Model) ->
         {ok, case Type of
                  regression when is_map_key(quantile, V) ->
                      Row#{sigma => undefined, rmse => undefined, r_squared => undefined, quantile => Get(quantile), check_loss => Get(check_loss), pseudo_r1 => Get('PseudoR1')};
+                 regression when is_map_key(noise_sd_min, V) ->
+                     Row#{sigma => undefined, rmse => Get(rmse), r_squared => Get('PseudoRsq'), noise_sd_min => Get(noise_sd_min), noise_sd_median => Get(noise_sd_median),
+                          noise_sd_max => Get(noise_sd_max)};
                  regression -> Row#{sigma => math:sqrt(Get(sigsq_mean)), rmse => Get(rmse), r_squared => Get('PseudoRsq')};
                  _ -> Row#{misclassification_error => Get(misclassification_error)}
              end}

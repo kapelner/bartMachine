@@ -605,7 +605,7 @@ BART_API bart_status bart_multiclass_summary(const bart_multiclass* model, char*
  * max_rhat, converged (1, 0; NaN when no R-hat could be computed), num_chains, draws_per_chain, thin, draws_per_chain_f, chains_f (the
  * chains used for f(x), from 1), rows, rhat_threshold, geweke_frac (2 numbers), geweke_z_threshold, dispersed_starts, classification; and, only
  * for a model with a censored response, censored (1), and for a model that R's k_fold_cv() refuses (a linear part, random intercepts, a censored
- * response or nonparametric errors, but for an ordinal model), k_fold_cv (0).
+ * response or nonparametric errors, but for an ordinal model), k_fold_cv (0); since 2.4.0 for a heteroskedastic model, whose sigma^2 is a constant, heteroskedastic (1).
  * A statistic is NaN (R's NA) when a chain has fewer than 4 draws or a quantity does not vary. */
 BART_API bart_status bart_convergence_diagnostics(const bart_model* model, const bart_table* training, int32_t num_rows, const int32_t* rows,
                                                   double rhat_threshold, double geweke_frac1, double geweke_frac2, double geweke_z_threshold,
@@ -1083,11 +1083,13 @@ BART_API bart_status bart_bcf_new_data_warning(const bart_bcf* model, const bart
  * average over the rows; also NaN with one chain, a censored response or one that does not vary); k (3 numbers:
  * posterior mean and 95% interval) if it was sampled; variance_prior_sd of a heteroskedastic model that has another than the default 1.5. Regression:
  * sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq, normality_p_val, zero_mean_p_val; of a quantile model quantile, prior_k (its k), check_loss, PseudoR1
- * and share_below in the place of all from L1_err on; with nonparametric errors num_clusters_mean after sigsq_mean, and no normality_p_val. Classification: confusion_matrix (3 x 3: actual classes in
+ * and share_below in the place of all from L1_err on; with nonparametric errors num_clusters_mean after sigsq_mean, and no normality_p_val;
+ * of a heteroskedastic model, whose sigma^2 is a constant, sigsq_mean is NaN and noise_sd_min, noise_sd_median and noise_sd_max follow it (since 2.4.0): the
+ * smallest, median and largest posterior mean of s(x), the standard deviation of the noise (of log(y) for a model of that), over the training rows; NaN of a loaded model. Classification: confusion_matrix (3 x 3: actual classes in
  * rows, predicted in columns, the class coded 1 first, the shares of errors in the margins), misclassification_error (both rounded to 3 decimals as in R).
  * Of a loaded model n, num_burn_in, num_cores and time_to_build are NaN, and k, sig_sq_est and what is in sample are not there. prob_rule: 0.5 in R.
  * R's glance() is made of these: nobs = n, num_predictors = p, num_trees, num_samples, num_chains, rhat and, regression, sigma = sqrt(sigsq_mean), rmse,
- * r.squared = PseudoRsq (of a quantile model these three are missing, and quantile, check_loss and pseudo.r1 = PseudoR1 follow), or, classification and ordinal, misclassification_error (missing where they are not there). R's tidy() is made of
+ * r.squared = PseudoRsq (of a quantile model these three are missing, and quantile, check_loss and pseudo.r1 = PseudoR1 follow; of a heteroskedastic model sigma is missing, and the three noise_sd_... follow), or, classification and ordinal, misclassification_error (missing where they are not there). R's tidy() is made of
  * bart_inclusion_shares() and the sums over the samples of bart_inclusion_counts(): a row per feature (term, inclusion_proportion, count) by
  * decreasing share, ties in the order of the features. */
 BART_API bart_status bart_summary_values(const bart_model* model, double prob_rule, bart_results** out);
@@ -1342,7 +1344,7 @@ typedef struct {
   int32_t num_draws;   /* 1000 */
   const double* times; /* survival: increasing; NULL: chosen from the data */
   int32_t num_times;
-  int32_t num_groups;       /* 3 */
+  int32_t num_groups;       /* -1: R's default, 3 of survival (by risk) and 4 of calibration (by the size of the prediction) */
   int32_t log_scale;        /* 1: a model with censored responses is of the logarithm of the time */
   int32_t estimand;         /* causal: 0 ATE, 1 ATT, 2 ATC */
   int32_t model_propensity; /* 1: propensity = "model" */
@@ -1352,12 +1354,14 @@ typedef struct {
   int32_t max_depth;           /* 2 */
   int32_t min_size;            /* 0: the larger of 10 and 5% of the records */
   int32_t num_sign_flips;      /* 199 */
+  double coverage_level;       /* calibration: 0.9, the level of the prediction intervals whose coverage is given by the size of the prediction */
 } bart_check_options;
 BART_API void bart_check_options_default(bart_check_options* options, size_t size);
 
 /* Models of bart_fit(), bart_fit_extended(), bart_fit_ordinal(), bart_fit_multiclass(), bart_fit_hurdle() and bart_fit_count(). table: level (classes only), test, statistic, df, p_value, n.
  * Classes: bins: level, predicted, observed, lower, upper, n; calibration_error (per level of shown_levels: one of a classification, else all); p_hat (records x levels);
- * levels. Others: pit; histogram: from, to, density, lower, upper; coverage: level, coverage, lower, upper. Without new data folds. */
+ * levels. Others: pit; histogram: from, to, density, lower, upper; coverage: level, coverage, lower, upper;
+ * coverage_by_prediction: from, to, n, coverage, lower, upper (groups of records by their held-out prediction); coverage_level. Without new data folds. */
 BART_API bart_status bart_check_calibration(int32_t model_type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads,
                                             bart_progress progress, void* user, bart_results** out);
 /* The same models. table: log_density, se, mean, n (one row); pointwise, folds */

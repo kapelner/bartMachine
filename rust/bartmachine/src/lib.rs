@@ -97,11 +97,12 @@ pub use held_out::HeldOutSummary;
 pub use matrix::{mean, reduce, Matrix, Over};
 pub use model::{Convergence, CountType, Interval, Model, PartialDependence, TestPredictions, TrainingColumn};
 pub use model_checks::{
-    CalibrationBins, CalibrationCheck, CalibrationCoverage, CalibrationHistogram, CalibrationOptions, CalibrationTests, CausalAssumptionsCheck, CausalAssumptionsFigures,
-    CausalAssumptionsOptions, CausalBalance, CausalBenchmarks, CausalOverlap, CausalSensitivity, CheckProgress, CheckedPropensity, ErrorRegionsTable, Estimand,
-    ExtrapolationCheck, ExtrapolationOptions, ExtrapolationTable, LogDensityTable, LogPredictiveDensity, LogPredictiveDensityOptions, PosteriorPredictiveCheck,
-    PosteriorPredictiveOptions, PosteriorPredictiveTable, Predictions, RiskGroups, Statistic, SurvivalBrier, SurvivalCurves, SurvivalPredictionsCheck,
-    SurvivalPredictionsFigures, SurvivalPredictionsOptions, SurvivalSummary, SystematicErrorRegions, SystematicErrorRegionsOptions,
+    CalibrationBins, CalibrationCheck, CalibrationCoverage, CalibrationHistogram, CalibrationOptions, CalibrationTests, CausalAssumptionsCheck,
+    CausalAssumptionsFigures, CausalAssumptionsOptions, CausalBalance, CausalBenchmarks, CausalOverlap, CausalSensitivity, CheckProgress, CheckedPropensity,
+    CoverageByPrediction, ErrorRegionsTable, Estimand, ExtrapolationCheck, ExtrapolationOptions, ExtrapolationTable, LogDensityTable, LogPredictiveDensity,
+    LogPredictiveDensityOptions, PosteriorPredictiveCheck, PosteriorPredictiveOptions, PosteriorPredictiveTable, Predictions, RiskGroups, Statistic,
+    SurvivalBrier, SurvivalCurves, SurvivalPredictionsCheck, SurvivalPredictionsFigures, SurvivalPredictionsOptions, SurvivalSummary, SystematicErrorRegions,
+    SystematicErrorRegionsOptions,
 };
 pub use multiclass::{MulticlassImportance, MulticlassMethod, MulticlassModel, MulticlassOptions, MulticlassPartialDependence, MulticlassTestPredictions};
 pub use options::{ErrorPrior, Options, ResponseTransform, VarianceEstimate};

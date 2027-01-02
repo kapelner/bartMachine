@@ -635,7 +635,7 @@ func ExampleModel_CheckCalibration() {
 	unlike, _ := model.CheckExtrapolation(ctx, x, far, nil)
 	fmt.Printf("%q\n", unlike.Table.Outside)
 	// Output:
-	// [location spread skewness omnibus] 99
+	// [location spread skewness omnibus coverage] 99
 	// [mean largest] [1000 1000]
 	// ["" "x1"]
 }

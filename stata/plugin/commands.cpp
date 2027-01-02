@@ -744,8 +744,8 @@ void model_results(const std::string& name, const Fitted& fitted) {
   s.set("rhat", convergence[0]);
   s.set("ess_bulk", convergence[1]);
   s.set("ess_tail", convergence[2]);
-  double sigsq = NONE;
-  if (!classification) {
+  double sigsq = NONE;  // also of a heteroskedastic model, where it is a constant that says nothing of the noise
+  if (!classification && !(fitted.extended != nullptr && bart_extended_is_heteroskedastic(fitted.extended.get()))) {
     Numbers draws(size(bart_num_samples(m)));
     check(bart_sigsqs(m, draws.data()));
     sigsq = average_columns(draws, bart_num_samples(m), 1)[0];
@@ -5863,12 +5863,13 @@ std::size_t num_classes_of(const Fitted& fitted) {
                                       : 0;
 }
 
-// check_calibration [depvar] [if] [in] [, new_exposure(varname|#) new_y_upper(varname) k_folds(#) folds_vec(varname) num_bins(#) level(#) seed(#) digits(#) generate(stub) noplot name(name)
+// check_calibration [depvar] [if] [in] [, new_exposure(varname|#) new_y_upper(varname) k_folds(#) folds_vec(varname) num_bins(#) num_groups(#) coverage_level(#) level(#) seed(#) digits(#) generate(stub) noplot name(name)
 // threads(#) nolog]: with depvar new data, else the data of the fit out of fold
 void check_calibration() {
   Session& s = session();
   const Fitted& fitted = current(true);
-  const Options options = read_options(with({{"new_exposure", "word"}, {"new_y_upper", "word"}, {"k_folds", "word"}, {"folds_vec", "word"}, {"num_bins", "int"}, {"level", "real"},
+  const Options options = read_options(with({{"new_exposure", "word"}, {"new_y_upper", "word"}, {"k_folds", "word"}, {"folds_vec", "word"}, {"num_bins", "int"}, {"num_groups", "int"},
+                                             {"coverage_level", "real"}, {"level", "real"},
                                              {"seed", "int"}, {"digits", "int"}, {"generate", "word"}, {"noplot", "flag"}, {"name", "word"}}, COMMON), false);
   PerObservation kept(options);
   Texts names = num_classes_of(fitted) > 0 ? numbered("p_hat", num_classes_of(fitted)) : Texts{"pit"};
@@ -5880,6 +5881,8 @@ void check_calibration() {
   arguments.read(options);
   arguments.o.conf_level = options.conf_level();
   arguments.o.num_bins = options.integer("num_bins", arguments.o.num_bins);
+  arguments.o.num_groups = options.integer("num_groups", arguments.o.num_groups);
+  arguments.o.coverage_level = options.number("coverage_level", arguments.o.coverage_level);
   Numbers exposure, upper;
   const CheckedRows data = checked_rows(fitted, options, arguments, exposure, upper);
   bart_results* out = nullptr;
@@ -5892,7 +5895,7 @@ void check_calibration() {
   say_check(r, options);
   say_left_out(data.fresh.data.rows.size(), data.fresh.rows.size());
   const Texts shown = r.texts("shown_levels");
-  for (const char* table : {"table", "bins", "histogram", "coverage"}) {
+  for (const char* table : {"table", "bins", "histogram", "coverage", "coverage_by_prediction"}) {
     table_matrix(r, table);
   }
   if (!shown.empty()) {
@@ -6313,7 +6316,7 @@ void summary_values() {
                                        : bart_summary_values(fitted.model.get(), options.number("prob_rule_class", 0.5), &out));
   const Results r(out);
   const auto value = [&](const char* name) { return !causal && bart_results_index(r.get(), name) >= 0 ? r[name].at(0) : NONE; };
-  for (const char* name : {"n", "p", "num_trees", "num_burn_in", "num_samples", "num_chains", "num_cores", "thin", "time_to_build", "use_missing_data", "rhat", "sampling_error", "sig_sq_est", "sigsq_mean", "num_clusters_mean", "variance_prior_sd", "L1_err", "L2_err", "rmse", "PseudoRsq", "normality_p_val", "zero_mean_p_val", "misclassification_error", "quantile", "prior_k", "check_loss", "PseudoR1", "share_below"}) {
+  for (const char* name : {"n", "p", "num_trees", "num_burn_in", "num_samples", "num_chains", "num_cores", "thin", "time_to_build", "use_missing_data", "rhat", "sampling_error", "sig_sq_est", "sigsq_mean", "noise_sd_min", "noise_sd_median", "noise_sd_max", "num_clusters_mean", "variance_prior_sd", "L1_err", "L2_err", "rmse", "PseudoRsq", "normality_p_val", "zero_mean_p_val", "misclassification_error", "quantile", "prior_k", "check_loss", "PseudoR1", "share_below"}) {
     s.set(name, value(name));
   }
   for (const auto& [name, result] : HELD_OUT) {
