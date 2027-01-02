@@ -68,7 +68,8 @@ A fitted model has no held-out data. Given \code{new_data} and \code{new_y}, row
 \code{summary} and \code{print} also give the errors of \code{\link{bart_predict_for_test_data}} there: for regression the RMSE and the share of
 \code{new_y} within its 95\% interval of \code{\link{calc_prediction_intervals}}, both on the scale of \code{y} (also with
 \code{response_transform = "log"}); for classification the share misclassified and the Brier score (more than two classes: the multiclass Brier
-score, the sum over the classes). Without test data, \code{\link{k_fold_cv}} estimates such errors. They are not available for models
+score, the sum over the classes). The predictions of a regression are posterior means: for a model of \code{log(y)} a warning says if a few extreme draws
+rule some of them, and so the RMSE (\code{\link{bart_predict_for_test_data}} can take the median). Without test data, \code{\link{k_fold_cv}} estimates such errors. They are not available for models
 with a censored response.
 
 If the model was built using the \code{run_in_sample = TRUE} parameter in \code{\link{build_bart_machine}} and is for regression, the summary L1,

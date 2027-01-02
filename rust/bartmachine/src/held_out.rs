@@ -109,7 +109,7 @@ impl ExtendedModel {
         let summary = with_errors(&self.summary()?, self.summary_values()?, new_data, y.len(), |table, out| unsafe {
             ffi::bart_extended_held_out_errors(self.raw(), table, y.as_ptr(), threads, out)
         })?;
-        warn_of_unreliable_means(self.verbose, &summary.values.values, y.len())?;
+        warn_of_unreliable_means(self.verbose(), &summary.values.values, y.len())?;
         Ok(summary)
     }
 }
