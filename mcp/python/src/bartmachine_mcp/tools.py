@@ -53,7 +53,9 @@ ORDINAL_DEPENDENCE = "average_prediction is the average probability of the level
 CALIBRATED_CLASSES = ("bins has groups of rows with similar probabilities: observed is the share with the level, with its interval; calibration_error is the mean distance of "
                       "observed from predicted. location: is the level as frequent as predicted; spread: positive for probabilities too close to 0 and 1, negative for too cautious ones")
 CALIBRATED_INTERVALS = ("coverage: the share of the responses in the central prediction interval of each level, with its interval. location: positive for responses above their "
-                        "predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: all together")
+                        "predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: these and skewness together. coverage_by_prediction and the test "
+                        "coverage: the share in the 90% intervals, in groups by the size of the prediction; a small p_value: they do not hold for small or for large predictions, "
+                        "and heteroskedastic may help")
 DENSITIES = ("log_density is a sum over the rows; compare it only between models of the same rows and response, with the same seed and k_folds. A difference within about 2 of its "
              "difference_se of 0 decides nothing")
 SHOWN_LEVELS = (0.5, 0.8, 0.9, 0.95)  # of the coverage of the prediction intervals in an answer
@@ -423,7 +425,10 @@ class Session:
                     s = with_scale(f, {**s, "response_transform": "log"})
                 if f.quantile is None:
                     s["training_rmse"], s["training_pseudo_r2"] = f.fit_errors.get("rmse"), f.fit_errors.get("PseudoRsq")
-                    s["sigma_estimate"] = math.sqrt(float(np.mean(f.trees.get_sigsqs())))
+                    if f.extended and m.heteroskedastic:  # its sigma is a constant; a loaded model does not know the noise of its training rows
+                        s |= {name: value for name, value in m.summary_values().items() if name.startswith("noise_sd_") and not math.isnan(value)}
+                    else:
+                        s["sigma_estimate"] = math.sqrt(float(np.mean(f.trees.get_sigsqs())))
                 else:  # no sigma: that of the model is not the noise's
                     s |= {"quantile": f.quantile, "k": m.summary_values().get("prior_k"), "training_check_loss": f.fit_errors.get("check_loss"),
                           "training_pseudo_r1": f.fit_errors.get("PseudoR1"), "training_share_below": f.fit_errors.get("share_below")}
@@ -1138,8 +1143,9 @@ class Session:
             answer = {"tests": tests, "bins": table_rows(**check.bins), "calibration_error": dict(zip(shown, check.calibration_error.tolist())), "note": CALIBRATED_CLASSES}
         else:
             coverage = [row for row in table_rows(**check.coverage) if row["level"] in SHOWN_LEVELS]
-            answer = {"tests": tests, "coverage": coverage, "pit_histogram": table_rows(**check.histogram), "note": CALIBRATED_INTERVALS}
-        return with_plots(a, {**answer, **extra}, check, max(600, 230 * (len(shown) if "bins" in check.results else 2)))
+            answer = {"tests": tests, "coverage": coverage, "coverage_by_prediction": table_rows(**check.coverage_by_prediction),
+                      "pit_histogram": table_rows(**check.histogram), "note": CALIBRATED_INTERVALS}
+        return with_plots(a, {**answer, **extra}, check, max(600, 230 * (len(shown) if "bins" in check.results else 3)))
 
     @staticmethod
     def _same_responses(one: Fitted, other: Fitted) -> None:

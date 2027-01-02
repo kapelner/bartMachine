@@ -49,7 +49,7 @@ After {helpb bart_machine} with {opt nonparametric_errors}, {cmd:get_sigsqs} wri
 {opt draws} it writes a row per posterior draw: {cmd:num_clusters}, the number of clusters of the observations, {cmd:concentration}, and the density at every point, {cmd:density1}, {cmd:density2}, ...
 
 {pstd}
-After {helpb bart_machine} with {opt heteroskedastic}, {cmd:e(sigsq_mean)} and the sigsq of the summary are not the variance of the noise but a constant, the squared range of the response, which can be far above its variance. {cmd:predict} with {opt sd} gives the noise of every record.
+After {helpb bart_machine} with {opt heteroskedastic}, the draws are not the variance of the noise but a constant, the squared range of the response, and {cmd:e(sigsq_mean)} is missing. The summary prints the range of the noise instead, and {cmd:predict} with {opt sd} gives that of every record.
 
 
 {title:Examples}

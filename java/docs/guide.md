@@ -380,9 +380,9 @@ The RMSE says how large the errors are, not whether the intervals and probabilit
 `checkCalibration` predicts each fold of the training data by a model of the others, and tests whether the responses are spread as the predictive distributions say: large p-values and a
 flat histogram speak for the model. The README lists all seven checks.
 
-A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
-ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
-predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+The tests but `coverage` are averages over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass them. `coverage` and the table `coverageByPrediction()` look at groups of records by the size of the prediction. If the 90% intervals do
+not hold in each, fit a heteroskedastic model, whose intervals follow the noise.
 
 ```java
 CheckOptions outOfFold = CheckOptions.builder().kFolds(5).seed(1).build();
@@ -400,6 +400,14 @@ try (ModelCheck check = model.checkCalibration(x, outOfFold, run)) {
 2   spread -2.2368574 NA 0.02529566 200
 3 skewness -0.5150721 NA 0.60650262 200
 4  omnibus  5.3779804  3 0.14612165 200
+5 coverage  2.7173913  3 0.43727991 200
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+  from   to  n coverage lower upper
+  1.86 11.0 50     0.88 0.762 0.944
+ 11.01 14.7 50     0.94 0.838 0.979
+ 14.68 17.8 50     0.96 0.865 0.989
+ 17.85 25.9 50     0.90 0.786 0.957
 0.945 of the responses are in their 95% intervals
 ```
 

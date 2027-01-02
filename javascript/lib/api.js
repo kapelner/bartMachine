@@ -595,7 +595,8 @@ export function createApi(core, io) {
     if ("quantile" in s) {
       return { ...out, sigma: NaN, rmse: NaN, "r.squared": NaN, quantile: s.quantile, check_loss: s.check_loss ?? NaN, "pseudo.r1": s.PseudoR1 ?? NaN };
     }
-    return pred_type === "regression" ? { ...out, sigma: Math.sqrt(s.sigsq_mean ?? NaN), rmse: s.rmse ?? NaN, "r.squared": s.PseudoRsq ?? NaN }
+    const noise = "noise_sd_min" in s ? { noise_sd_min: s.noise_sd_min, noise_sd_median: s.noise_sd_median, noise_sd_max: s.noise_sd_max } : {};
+    return pred_type === "regression" ? { ...out, sigma: Math.sqrt(s.sigsq_mean ?? NaN), rmse: s.rmse ?? NaN, "r.squared": s.PseudoRsq ?? NaN, ...noise }
       : { ...out, misclassification_error: s.misclassification_error ?? NaN };
   }
 
@@ -637,7 +638,7 @@ export function createApi(core, io) {
         const point = name.indexOf(".");
         if (point < 0) {
           // what only the text and the figures need
-          if (["check", "conf_level", "shown_levels", "features", "treatment", "sd_y", "propensity_source", "estimand"].includes(name)) continue;
+          if (["check", "conf_level", "coverage_level", "shown_levels", "features", "treatment", "sd_y", "propensity_source", "estimand"].includes(name)) continue;
           if (name === "title" || name === "threshold") this[name] = values[0];
           else if (name === "calibration_error" || name === "weights" && has.has("features")) {
             const names = has.get(name === "weights" ? "features" : "shown_levels").values;
@@ -699,6 +700,7 @@ export function createApi(core, io) {
     numDraws: ["num_draws", (v) => wholeValue("numDraws", v)],
     times: ["times", (v) => floats(typeof v === "number" ? [v] : v, "times")],
     numGroups: ["num_groups", (v) => wholeValue("numGroups", v)],
+    coverageLevel: ["coverage_level", Number],
     logScale: ["log_scale", Boolean],
     estimand: ["estimand", (v) => oneOf(v, ["ATE", "ATT", "ATC"], "estimand")],
     maxDepth: ["max_depth", (v) => wholeValue("maxDepth", v)],
@@ -767,7 +769,7 @@ export function createApi(core, io) {
     }
     // R's check_calibration(); x is the training data, as in the other checks, or null where only newData are predicted
     async checkCalibration(x, options = {}) {
-      return this.#check("check_calibration", x, options, [...DATA_OPTIONS, "newYUpper", ...FOLD_OPTIONS, "numBins", "confLevel", "plot"]);
+      return this.#check("check_calibration", x, options, [...DATA_OPTIONS, "newYUpper", ...FOLD_OPTIONS, "numBins", "numGroups", "coverageLevel", "confLevel", "plot"]);
     }
     async logPredictiveDensity(x, options = {}) {
       return this.#check("log_predictive_density", x, options, [...DATA_OPTIONS, "newYUpper", ...FOLD_OPTIONS]);

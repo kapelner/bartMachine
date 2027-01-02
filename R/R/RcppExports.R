@@ -257,6 +257,10 @@ bart_build_augmented_cpp <- function(x, y, settings, augment, num_cores, in_samp
     .Call(`_bartMachine_bart_build_augmented_cpp`, x, y, settings, augment, num_cores, in_sample, verbose)
 }
 
+bart_noise_range_cpp <- function(sd_mean) {
+    .Call(`_bartMachine_bart_noise_range_cpp`, sd_mean)
+}
+
 bart_quantile_errors_cpp <- function(y, y_hat, quantile) {
     .Call(`_bartMachine_bart_quantile_errors_cpp`, y, y_hat, quantile)
 }
@@ -451,6 +455,10 @@ bart_held_out_survival_cpp <- function(columns, n, time, event, options, prior, 
 
 bart_integral_transforms_cpp <- function(below, at_most, seed, num_bins, levels, conf) {
     .Call(`_bartMachine_bart_integral_transforms_cpp`, below, at_most, seed, num_bins, levels, conf)
+}
+
+bart_coverage_by_prediction_cpp <- function(pit, predicted, log_scale, num_groups, level, conf) {
+    .Call(`_bartMachine_bart_coverage_by_prediction_cpp`, pit, predicted, log_scale, num_groups, level, conf)
 }
 
 bart_log_score_cpp <- function(ln_density) {

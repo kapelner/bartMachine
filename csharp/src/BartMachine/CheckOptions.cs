@@ -132,6 +132,9 @@ public sealed record CheckOptions
     /// <summary>Of <c>CheckCalibration</c>: the number of bins of the histogram or of the predicted probabilities, at least 2; null: 10.</summary>
     public int? NumBins { get; init; }
 
+    /// <summary>Of <c>CheckCalibration</c>: the level of the prediction intervals whose coverage is given by the size of the prediction; null: 0.9.</summary>
+    public double? CoverageLevel { get; init; }
+
     /// <summary>Of <c>CheckPosteriorPredictive</c>: the statistics of the responses, by R's names or as functions of your own; null: R's choice for the model. For example
     /// <c>["mean", new Statistic("range", y => y.Max() - y.Min())]</c>.</summary>
     public IReadOnlyList<Statistic>? Statistics { get; init; }
@@ -145,7 +148,7 @@ public sealed record CheckOptions
     /// <summary>Of <c>CheckSurvivalPredictions</c>: the times at which the predictions are compared, increasing; null: chosen from the data.</summary>
     public IReadOnlyList<double>? Times { get; init; }
 
-    /// <summary>Of <c>CheckSurvivalPredictions</c>: the number of groups of predicted risk; null: 3.</summary>
+    /// <summary>Of <c>CheckSurvivalPredictions</c>: the number of groups of predicted risk; null: 3. Of <c>CheckCalibration</c>: the number of groups by the size of the prediction; null: 4.</summary>
     public int? NumGroups { get; init; }
 
     /// <summary>Of <c>CheckSurvivalPredictions</c>, for a regression with censored responses: whether it is one of the logarithm of the time; null: it is.</summary>
@@ -178,7 +181,7 @@ public sealed record CheckOptions
             (nameof(KFolds), KFolds), (nameof(FoldsVec), FoldsVec), (nameof(ConfLevel), ConfLevel), (nameof(Seed), Seed), (nameof(Plot), Plot), (nameof(NumBins), NumBins),
             (nameof(Statistics), Statistics), (nameof(Predictions), Predictions), (nameof(NumDraws), NumDraws), (nameof(Times), Times), (nameof(NumGroups), NumGroups),
             (nameof(LogScale), LogScale), (nameof(Estimand), Estimand), (nameof(Propensity), Propensity), (nameof(SearchIn), SearchIn), (nameof(MaxDepth), MaxDepth),
-            (nameof(MinSize), MinSize), (nameof(NumSignFlips), NumSignFlips),
+            (nameof(MinSize), MinSize), (nameof(NumSignFlips), NumSignFlips), (nameof(CoverageLevel), CoverageLevel),
         ];
         foreach ((string name, object? value) in all)
         {
@@ -227,6 +230,7 @@ public sealed record CheckOptions
             o.NumBins = NumBins ?? o.NumBins;
             o.NumDraws = NumDraws ?? o.NumDraws;
             o.NumGroups = NumGroups ?? o.NumGroups;
+            o.CoverageLevel = CoverageLevel ?? o.CoverageLevel;
             o.LogScale = LogScale is bool log ? (log ? 1 : 0) : o.LogScale;
             o.MaxDepth = MaxDepth ?? o.MaxDepth;
             o.MinSize = MinSize ?? o.MinSize;

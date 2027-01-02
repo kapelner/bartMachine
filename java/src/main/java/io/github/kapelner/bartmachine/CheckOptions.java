@@ -389,7 +389,18 @@ public final class CheckOptions {
         }
 
         /**
-         * Of {@code checkSurvivalPredictions}: the number of groups of predicted risk, 3 by default.
+         * Of {@code checkCalibration}: the level of the prediction intervals whose coverage is given by the size of the prediction, 0.9 by default.
+         *
+         * @param coverageLevel between 0 and 1
+         * @return this builder
+         */
+        public Builder coverageLevel(double coverageLevel) {
+            return set("coverage_level", coverageLevel);
+        }
+
+        /**
+         * Of {@code checkSurvivalPredictions}: the number of groups of predicted risk, 3 by default. Of {@code checkCalibration}: the number of groups by the size of the prediction, 4 by
+         * default.
          *
          * @param numGroups at least 1
          * @return this builder

@@ -499,7 +499,9 @@ export class BartMachine {
   /** The number of rows of the training data; 0 for a loaded model */
   readonly numRows: number;
   /**
-   * The numbers of {@link summary}, unrounded, by the names of the list that R's `summary()` returns. Regression: `sig_sq_est`, `sigsq_mean`, `L1_err`, `L2_err`,
+   * The numbers of {@link summary}, unrounded, by the names of the list that R's `summary()` returns. Regression: `sig_sq_est`, `sigsq_mean`
+   * (of a heteroskedastic model NaN, and then `noise_sd_min`, `noise_sd_median`, `noise_sd_max`:
+   * the smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows), `L1_err`, `L2_err`,
    * `rmse`, `PseudoRsq`, `normality_p_val`, `zero_mean_p_val`; classification: `confusion_matrix` (3 x 3: the actual classes in rows, the class whose probability is
    * predicted first, the shares of errors in the margins) and `misclassification_error`; `k` (mean and 95% interval) if it was sampled. What a loaded model does not
    * know is NaN or not there, as in R.
@@ -672,6 +674,10 @@ export interface Glance {
   quantile?: number;
   check_loss?: number;
   "pseudo.r1"?: number;
+  /** Of a heteroskedastic model, whose `sigma` is NaN: the smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows */
+  noise_sd_min?: number;
+  noise_sd_median?: number;
+  noise_sd_max?: number;
   /** Classification and ordinal models */
   misclassification_error?: number;
 }
@@ -732,6 +738,10 @@ interface CensoredRows extends HeldOutRows {
 export interface CalibrationOptions extends PlotCheckOptions, CensoredRows {
   /** The bins of the histogram, or the points of each class (10) */
   numBins?: number;
+  /** The groups by the size of the prediction, for the coverage in each (4); not of classes */
+  numGroups?: number;
+  /** The level of the prediction intervals whose coverage is given by group (0.9) */
+  coverageLevel?: number;
 }
 /** Of {@link ModelChecks.logPredictiveDensity} */
 export interface LogDensityOptions extends ModelCheckOptions, CensoredRows {}
@@ -808,12 +818,14 @@ interface CalibrationRow {
 export interface CalibrationCheck extends ModelCheck, OneFigure {
   /** The tests; `level`: only of classes, the label that the row is of */
   readonly table: (CalibrationRow & { level?: string })[];
-  /** The probability integral transform of each record: uniform for a calibrated model. This and the next two are not there for classes. */
+  /** The probability integral transform of each record: uniform for a calibrated model. This and the next three are not there for classes. */
   readonly pit?: Float64Array;
   /** Its histogram, with the interval in which a bin of a calibrated model is */
   readonly histogram?: { from: number; to: number; density: number; lower: number; upper: number }[];
   /** The share of the responses in their central prediction intervals, for the levels 0.01, ..., 0.99 */
   readonly coverage?: { level: number; coverage: number; lower: number; upper: number }[];
+  /** The share of the responses in their prediction intervals of `coverageLevel`, in groups by the size of the held-out prediction, which is between `from` and `to` */
+  readonly coverageByPrediction?: { from: number; to: number; n: number; coverage: number; lower: number; upper: number }[];
   /** Classes only: the points of the plot, mean predicted probability against observed share */
   readonly bins?: { level: string; predicted: number; observed: number; lower: number; upper: number; n: number }[];
   /** Classes only: for each label that is checked, the mean distance of the points from the diagonal */
@@ -895,10 +907,11 @@ export interface ModelChecks {
   /**
    * R's `check_calibration()`: whether the predicted probabilities of classes, ordinal or not, are the shares that occur, or the predictive distributions of a regression, count or hurdle model
    * have the responses where they should. Small p-values speak against it.
-   * A check that is passed is an average over the records: prediction intervals that are too wide for small
-   * predictions and too narrow for large ones can pass it. If the noise may grow with the prediction, also compute
-   * the coverage on held-out records by the size of the prediction (by quarters of the predictions, say), or fit a
-   * heteroskedastic model, whose intervals follow the noise.
+   * The tests but `coverage` are averages over the records: prediction intervals that are too wide for small
+   * predictions and too narrow for large ones can pass them. `coverage` and the table `coverageByPrediction` look
+   * at groups of records by the size of the held-out prediction (4, `numGroups`): whether the 90% intervals
+   * (`coverageLevel`) contain 90% of the responses in each. If they do not, fit a heteroskedastic model, whose
+   * intervals follow the noise.
    */
   checkCalibration(x: Data | null, options?: CalibrationOptions): Promise<CalibrationCheck>;
   /** R's `log_predictive_density()`: the log density (or probability) of the held-out responses, to compare models of the same response. Larger is better. */
@@ -1937,7 +1950,8 @@ export class ExtendedModel {
    * R's `bart_machine_convergence_diagnostics()`, with the options of {@link BartMachine.bartMachineConvergenceDiagnostics}. f(x) is that of the whole model, with
    * the linear part and the random intercepts (x needs their columns), unlike that of {@link trees}: the latent mean of an ordinal model, and on the scale of
    * log(y) for a model of log(y), which the result `log_response` (1 or 0) says.
-   * The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of f(x).
+   * The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number), as
+   * the printed line says; look at that of f(x).
    */
   bartMachineConvergenceDiagnostics(x?: Data | null, options?: ConvergenceOptions): Promise<ConvergenceDiagnostics>;
   /**
@@ -1982,8 +1996,8 @@ export class ExtendedModel {
   /**
    * R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise of a heteroskedastic model at each row, rows x numSamples. Their
    * mean over the draws is R's `sd_hat`.
-   * This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the
-   * responses, so it can be far above their variance.
+   * This is the noise of such a model, whose sigsq is a constant. The summary prints the smallest,
+   * largest and median posterior mean of it over the training rows.
    */
   bartMachineGetSdPosterior(newData: Data, options?: PredictOptions): Promise<Matrix>;
   /** The label of each row: the most probable level of an ordinal model or, for two classes, `classes[1]` where its probability is above `probRuleClass` (0.5) */

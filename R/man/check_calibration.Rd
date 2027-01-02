@@ -13,6 +13,8 @@ check_calibration(
   k_folds = 5,
   folds_vec = NULL,
   num_bins = 10,
+  num_groups = 4,
+  coverage_level = 0.9,
   conf_level = 0.95,
   seed = NULL,
   plot = TRUE,
@@ -36,7 +38,11 @@ By default, all of \code{new_y} is taken as observed.}
 
 \item{num_bins}{The number of groups of the plot for classification, and of bars of the histogram.}
 
-\item{conf_level}{The level of the intervals and bands of the plot.}
+\item{num_groups}{Regression, counts and hurdle models: the number of groups by the size of the prediction (fewer if many predictions are equal).}
+
+\item{coverage_level}{The level of the prediction intervals whose coverage is given by group.}
+
+\item{conf_level}{The level of the intervals and bands of the plot, which say how uncertain the shares are.}
 
 \item{seed}{The seed of the folds, their models and the randomized PITs; \code{NULL} draws one from \proglang{R}'s random number generator.}
 
@@ -46,7 +52,7 @@ By default, all of \code{new_y} is taken as observed.}
 }
 \value{
 A data frame with a row per test (for classification, per level and test) and the columns \code{level} (classification only), \code{test}, \code{statistic}
-(standard normal if the model is right; \eqn{\chi^2_3} for \code{omnibus}), \code{df}, \code{p_value} and \code{n}, with the attributes
+(standard normal if the model is right; \eqn{\chi^2_3} for \code{omnibus}, and \eqn{\chi^2} with a degree of freedom less than groups for \code{coverage}), \code{df}, \code{p_value} and \code{n}, with the attributes
 \describe{
   \item{\code{"plot"}}{the plot (a \pkg{ggplot2} object).}
   \item{\code{"folds"}}{the fold of each training row (not with \code{new_data}).}
@@ -59,6 +65,8 @@ A data frame with a row per test (for classification, per level and test) and th
   \item{\code{"histogram"}}{(others) a data frame of the bars of the histogram: \code{from}, \code{to}, their \code{density}, and the central interval
     \code{lower}, \code{upper} of the density of a bar if the model is right.}
   \item{\code{"coverage"}}{(others) a data frame with the \code{coverage} of the central intervals of each \code{level} (0.01, ..., 0.99) and its Wilson interval.}
+  \item{\code{"coverage_by_prediction"}}{(others) a data frame with a row per group: the smallest and the largest prediction \code{from}, \code{to} (the mean; of a model of the logarithm of the response the
+    median, in the unit of the response), \code{n}, the \code{coverage} of the intervals of \code{"coverage_level"}, another attribute, and its Wilson interval \code{lower}, \code{upper}. It is printed below the tests.}
 }
 }
 \description{
@@ -85,7 +93,9 @@ distribution that lies below it. For the right distribution the PITs are uniform
 coverage of the central intervals of all levels. A histogram with high ends (coverage below the line) shows intervals that are too narrow; one with a hump in the
 middle (coverage above the line), intervals that are too wide; one that slopes, predictions that are too low or too high on the whole. The tests are the
 components of Neyman's smooth test of uniformity: \code{location} (positive: responses above their predictions), \code{spread} (positive:
-intervals too narrow, negative: too wide), \code{skewness}, and \code{omnibus}, the sum of their squares. All of it is about the
+intervals too narrow, negative: too wide), \code{skewness}, and \code{omnibus}, the sum of their squares. A fifth test, \code{coverage}, is for small and large predictions
+separately: the records are divided into \code{num_groups} groups by the size of their held-out prediction, and the shares of the responses in the central interval of \code{coverage_level} are compared
+between them (Pearson's \eqn{\chi^2} test that they are equal; \code{spread} tells whether all intervals are too narrow or too wide). The third panel of the plot shows them. All of it is about the
 predictive distribution of the model, whatever its errors: normal, heteroskedastic, nonparametric, or on the logarithmic scale
 (\code{response_transform = "log"}). Where the distribution function jumps at a response (counts, the zeros of a hurdle model) and where a response is
 censored, the PIT is drawn uniformly from the interval of its possible values, which keeps it uniform for the right distribution (Smith 1985); it depends on
@@ -100,16 +110,13 @@ With many records a test finds deviations too small to matter, so judge their si
 given; out-of-fold predictions come from models fitted to fewer rows than \code{bart_machine}, and share most of them, so the \eqn{p}-values are
 approximate: with a right model they are rather too large (\code{calibration/model_diagnostics/} in the repository: of 60 simulated data sets each, the tests rejected 0 to 7\% at 5\%).
 
-Calibration is an average over the records. Intervals that are too wide for some records and too narrow for others can have the right coverage on the whole, as
-those of a model with constant variance do when the noise changes with a predictor: for that see \code{\link{check_assumption_homoskedasticity}}, and
-\code{\link{check_systematic_error_regions}} for errors of the mean. A model can also be calibrated and useless: one that predicts the overall share for every record is. Compare models by the errors of
+All tests but \code{coverage} are averages over the records. Intervals that are too wide for some records and too narrow for others can have the right coverage on the whole, as
+those of a model with constant variance do when the noise grows with the mean. \code{coverage} and the attribute \code{"coverage_by_prediction"} look at small and large
+predictions separately: if the shares differ clearly from \code{coverage_level} in opposite directions, fit \code{heteroskedastic = TRUE}. A group with few records is uncertain,
+as its interval shows. For a noise that changes with a predictor but not with the prediction see \code{\link{check_assumption_homoskedasticity}}, or compute the coverage by that
+column: \code{tapply(abs(2 * attr(check, "pit") - 1) <= 0.9, X$x1 > 0.5, mean)}. For errors of the mean see \code{\link{check_systematic_error_regions}}.
+A model can also be calibrated and useless: one that predicts the overall share for every record is. Compare models by the errors of
 \code{\link{k_fold_cv}} or by \code{\link{log_predictive_density}}.
-
-To see whether the intervals hold for small and for large predictions, compute the coverage by the size of the prediction, on rows that the model was
-not fitted to (\code{held_out} and \code{y_held_out}):\cr \code{pi = calc_prediction_intervals(bart_machine, held_out, 0.9); y_hat =
-predict(bart_machine, held_out)}\cr \code{tapply(y_held_out >= pi[, 1] & y_held_out <= pi[, 2], cut(rank(y_hat), 4), mean)}\cr If the quarters differ
-clearly from 0.9 in opposite directions, fit \code{heteroskedastic = TRUE}, which is also a good rule whenever prediction intervals matter and the
-noise may vary. A quarter with few rows is uncertain: with 50 rows its standard error is 0.04.
 }
 
 \examples{

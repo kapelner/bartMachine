@@ -95,12 +95,15 @@ function same_calibration(name, check)
     @test all(==(MC.n), check.table.n) && check.table.n isa Vector{Int} && check.figure === nothing
     haskey(DIAGNOSTICS, "calibration/$name.folds") ? same_number("calibration/$name.folds", check.folds) : @test !hasproperty(check, :folds)
     if hasproperty(check, :pit)
-        @test check.table.test == ["location", "spread", "skewness", "omnibus"]
+        @test check.table.test == ["location", "spread", "skewness", "omnibus", "coverage"]
         same_number("calibration/$name.pit", check.pit)
         same_number("calibration/$name.density", check.histogram.density)
         for bound in (:lower, :upper)
             same_number("calibration/$name.density_$bound", unique(check.histogram[bound]))
             same_number("calibration/$name.coverage_$bound", check.coverage[bound][[10, 25, 50, 75, 90, 95, 99]])
+        end
+        for column in (:from, :to, :n, :coverage, :lower, :upper)
+            same_number("calibration/$name.group_$column", check.coverage_by_prediction[column])
         end
         same_number("calibration/$name.coverage", check.coverage.coverage[[10, 25, 50, 75, 90, 95, 99]])
     else
@@ -137,6 +140,7 @@ end
     model = MC_MODELS["regression"]
     check = check_calibration(model, MC.X; num_bins = 5, folds_vec = MC_FOLDS, quiet...)
     same_calibration("given_folds", check)
+    same_calibration("given_groups", check_calibration(model, MC.X; num_bins = 5, num_groups = 3, coverage_level = 0.8, k_folds = 3, quiet...))
     one = bart_machine(MC.X, MC.y; MC_OPTIONS..., num_threads = 1)
     @test check_calibration(one, MC.X; num_bins = 5, folds_vec = MC_FOLDS, quiet...).pit == check.pit
 end

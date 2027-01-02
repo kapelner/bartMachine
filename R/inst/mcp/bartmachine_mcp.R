@@ -201,7 +201,12 @@ model_summary <- function(id, fit) {
       if (is.null(quantile_of(fit))) {
         s$training_rmse <- fit$rmse_train
         s$training_pseudo_r2 <- fit$PseudoRsq
-        s$sigma_estimate <- safe(sqrt(mean(quietly(get_sigsqs(fit, verbose = FALSE)))))
+        if (isTRUE(fit$additions$heteroskedastic)) {                  # its sigma is a constant; a loaded model does not know the noise of its training rows
+          noise <- summary(fit, verbose = FALSE)[c("noise_sd_min", "noise_sd_median", "noise_sd_max")]
+          s <- c(s, noise[!is.na(unlist(noise))])
+        } else {
+          s$sigma_estimate <- safe(sqrt(mean(quietly(get_sigsqs(fit, verbose = FALSE)))))
+        }
       } else {                                                        # no sigma: that of the model is not the noise's
         s <- c(s, list(quantile = quantile_of(fit), k = fit$k))
         s$training_check_loss <- fit$check_loss_train
@@ -410,7 +415,9 @@ draw_check <- function(a, plots, heights) {
 CALIBRATED_CLASSES <- paste("bins has groups of rows with similar probabilities: observed is the share with the level, with its interval; calibration_error is the mean",
                             "distance of observed from predicted. location: is the level as frequent as predicted; spread: positive for probabilities too close to 0 and 1, negative for too cautious ones")
 CALIBRATED_INTERVALS <- paste("coverage: the share of the responses in the central prediction interval of each level, with its interval. location: positive for responses above",
-                              "their predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: all together")
+                              "their predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: these and skewness together. coverage_by_prediction and the test",
+                              "coverage: the share in the 90% intervals, in groups by the size of the prediction; a small p_value: they do not hold for small or for large predictions,",
+                              "and heteroskedastic may help")
 DENSITIES <- paste("log_density is a sum over the rows; compare it only between models of the same rows and response, with the same seed and k_folds. A difference",
                    "within about 2 of its difference_se of 0 decides nothing")
 
@@ -486,7 +493,9 @@ TOOLS <- list(
       upper_column = list(type = "string", description = "Regression with interval censoring: a column with the upper ends of the intervals (the response holds the lower ends)."),
       heteroskedastic = list(type = "boolean", description = paste(
         "Regression: the noise variance varies with the predictors (a second forest), so the prediction intervals are wider",
-        "where the noise is larger. To see whether it helps, compare log_density of cross_validate with and without it.")),
+        "where the noise is larger. To see whether it helps, compare log_density of cross_validate with and without it.",
+        "The summary then has the smallest, median and largest standard deviation of the noise over the training rows",
+        "(noise_sd_min, noise_sd_median, noise_sd_max) in place of sigma_estimate.")),
       variance_prior_sd = list(type = "number", description = paste(
         "With heteroskedastic: how much the noise may vary a priori, from 0.01 to 10 (default 1.5). Its standard deviation is",
         "within a factor of exp(variance_prior_sd) of the overall one with a probability of about 95%. Try 0.75 if a small",
@@ -995,7 +1004,7 @@ TOOLS <- list(
   check_calibration = list(
     description = paste("Check whether a model's predictions mean what they say, on rows it did not see (check_calibration). Classification,",
                         "multiclass and ordinal: whether an event predicted with probability 0.3 happens 30% of the time. Regression, count and hurdle",
-                        "models: whether the prediction intervals of every level contain the share of the responses that they state. Small p_values in",
+                        "models: whether the prediction intervals of every level contain the share of the responses that they state, and those of 90% also for small and for large predictions. Small p_values in",
                         "tests: not calibrated. Not for quantile, survival and causal models. The first check to make before probabilities or",
                         "intervals are reported."),
     inputSchema = schema("model_id", model_id_prop, held_out_props(),
@@ -1014,8 +1023,9 @@ TOOLS <- list(
       tests <- plain_table(check)
       if (is.null(attr(check, "bins"))) {
         coverage <- attr(check, "coverage")
-        answer <- list(tests = tests, coverage = coverage[coverage$level %in% c(0.5, 0.8, 0.9, 0.95), ], pit_histogram = attr(check, "histogram"), note = CALIBRATED_INTERVALS)
-        panels <- 2
+        answer <- list(tests = tests, coverage = coverage[coverage$level %in% c(0.5, 0.8, 0.9, 0.95), ],
+                       coverage_by_prediction = attr(check, "coverage_by_prediction"), pit_histogram = attr(check, "histogram"), note = CALIBRATED_INTERVALS)
+        panels <- 3
       } else {
         answer <- list(tests = tests, bins = attr(check, "bins"), calibration_error = as.list(attr(check, "calibration_error")), note = CALIBRATED_CLASSES)
         panels <- length(unique(tests$level))

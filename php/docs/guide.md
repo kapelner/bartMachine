@@ -189,9 +189,9 @@ those of responses that the model simulates. `checkSystematicErrorRegions()` loo
 that are unlike the training data, and `logPredictiveDensity()` compares models. `checkSurvivalPredictions()` and `checkCausalAssumptions()` are for models of survival and of causal effects.
 `echo` prints a check as R does; its tables are lists of rows, and `figure` is R's plot.
 
-A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
-ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
-predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+The tests but `coverage` are averages over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass them. `coverage` and the table `coverageByPrediction` look at groups of records by the size of the prediction. If the 90% intervals do
+not hold in each, fit a heteroskedastic model, whose intervals follow the noise.
 
 ```php
 echo $model->checkCalibration($x, seed: 1, numThreads: 4);
@@ -207,6 +207,14 @@ foreach ($model->checkPosteriorPredictive($x, ['skewness', 'spread' => $spread],
 2   spread -0.58396414 NA 0.5592444 200
 3 skewness  0.36635143 NA 0.7141029 200
 4  omnibus  0.47986257  3 0.9232927 200
+5 coverage  2.22222222  3 0.5275846 200
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+ from   to  n coverage lower upper
+  3.1 11.9 50     0.92 0.812 0.968
+ 11.9 14.3 50     0.88 0.762 0.944
+ 14.3 17.1 50     0.94 0.838 0.979
+ 17.1 24.2 50     0.86 0.738 0.930
 skewness: -0.18, simulated -0.31 to -0.03
 spread: 23.43, simulated 21.40 to 25.67
 ```
@@ -418,7 +426,7 @@ echo implode(', ', array_map(basename(...), glob("$folder/*.png"))), "\n";
 ```
 
 ```text
-1920000 bytes of pixels; the description of the selection plot has 2 panels; gd is not installed here, so image() was not called
+1920000 bytes of pixels; the description of the selection plot has 2 panels; gd is there
 fit.png, x3.png
 ```
 
@@ -516,8 +524,8 @@ printf("hazard ratio of w1 = 0.9 to 0.1, over all times: %.3f\n", end($ratio));
 
 ```text
 24 results, such as times, survival_mean, survival_lower, survival_upper
-S(t) at the last of 10 times: 0.053 and 0.018; RMST 1.645 and 0.973
-hazard ratio of w1 = 0.9 to 0.1, over all times: 1.386
+S(t) at the last of 10 times: 0.048 and 0.020; RMST 1.575 and 1.014
+hazard ratio of w1 = 0.9 to 0.1, over all times: 1.331
 ```
 
 `Bart::bartMachineRecurrent()` takes the event times of every subject as an array of arrays, `Bart::bartMachineCompetingRisks()` event codes 1, 2, ... (0 for

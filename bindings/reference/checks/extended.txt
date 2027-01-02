@@ -86,7 +86,10 @@ summary_heteroskedastic.use_missing_data 0
 summary_heteroskedastic.rhat 1.8123922850195864
 summary_heteroskedastic.sampling_error 0.019867331601872127
 summary_heteroskedastic.sig_sq_est 0.66379870942244446
-summary_heteroskedastic.sigsq_mean 16.455192249999985
+summary_heteroskedastic.sigsq_mean nan
+summary_heteroskedastic.noise_sd_min 0.64705918450458655
+summary_heteroskedastic.noise_sd_median 0.79721469561685954
+summary_heteroskedastic.noise_sd_max 0.89443867601801674
 summary_heteroskedastic.L1_err 49.431133032118993
 summary_heteroskedastic.L2_err 40.17416367318323
 summary_heteroskedastic.rmse 0.70864451307746001

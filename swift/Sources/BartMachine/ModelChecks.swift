@@ -153,6 +153,9 @@ public final class ModelCheck: CustomStringConvertible, @unchecked Sendable {
     public var histogram: CheckTable? { tables["histogram"] }
     /// `checkCalibration` of numbers: the shares of the responses within their prediction intervals, with `level`, `coverage`, `lower`, `upper`.
     public var coverage: CheckTable? { tables["coverage"] }
+    /// `checkCalibration` of numbers: the shares of the responses within the prediction intervals of `coverageLevel` by the size of the held-out prediction,
+    /// with `from`, `to`, `n`, `coverage`, `lower`, `upper`.
+    public var coverageByPrediction: CheckTable? { tables["coverage_by_prediction"] }
     /// `checkSurvivalPredictions`: `measure`, `estimate`, `lower`, `upper`.
     public var summary: CheckTable? { tables["summary"] }
     /// `checkSurvivalPredictions`: `group`, `n`, `observed`, `expected`, `statistic`, `p_value`.
@@ -345,10 +348,11 @@ extension FittedModel {
     /// R's `check_calibration()`: whether the predictive distributions fit the responses of rows that the model did not see: the folds of the training data,
     /// or new data. For numbers it tests the probability integral transform and gives the coverage of the prediction intervals, for classes it compares the
     /// predicted probabilities with the shares observed. Of regressions, classifications, ordinal, multiclass, count and hurdle models, not of quantiles.
-    /// A check that is passed is an average over the records: prediction intervals that are too wide for small
-    /// predictions and too narrow for large ones can pass it. If the noise may grow with the prediction, also compute
-    /// the coverage on held-out records by the size of the prediction (by quarters of the predictions, say), or fit a
-    /// heteroskedastic model, whose intervals follow the noise.
+    /// The tests but `coverage` are averages over the records: prediction intervals that are too wide for small
+    /// predictions and too narrow for large ones can pass them. `coverage` and the table `coverageByPrediction` look
+    /// at groups of records by the size of the held-out prediction (4, `numGroups`): whether the 90% intervals
+    /// (`coverageLevel`) contain 90% of the responses in each. If they do not, fit a heteroskedastic model, whose
+    /// intervals follow the noise.
     /// - Parameters:
     ///   - training: the data the model was fitted to, as for the fit; `nil` is possible with new data, as for a loaded model
     ///   - newData: data that the model was not fitted to (this is not checked); without them each fold of the training data is predicted by a model of the others
@@ -358,13 +362,15 @@ extension FittedModel {
     ///   - kFolds: the number of random folds of the training data, at least 2; infinite: leave-one-out
     ///   - foldsVec: the fold of each training row, any numbers, in the place of random folds
     ///   - numBins: the number of bins of the histogram or of the predicted probabilities, at least 2
+    ///   - numGroups: the number of groups by the size of the prediction, for the coverage in each; not of classes
+    ///   - coverageLevel: the level of the prediction intervals whose coverage is given by group
     ///   - confLevel: the probability of the intervals
     ///   - seed: the seed of the folds, of their models and of the simulated numbers; `nil` for a fresh one
     ///   - plot: whether the result has the figures
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public func checkCalibration(training: DataTable? = nil, newData: DataTable? = nil, newY: [Double]? = nil, newExposure: [Double]? = nil,
-                                 newYUpper: [Double]? = nil, kFolds: Double = 5, foldsVec: [Int]? = nil, numBins: Int = 10, confLevel: Double = 0.95,
-                                 seed: Int32? = nil, plot: Bool = true, run: RunOptions = RunOptions()) throws -> ModelCheck {
+                                 newYUpper: [Double]? = nil, kFolds: Double = 5, foldsVec: [Int]? = nil, numBins: Int = 10, numGroups: Int = 4,
+                                 coverageLevel: Double = 0.9, confLevel: Double = 0.95, seed: Int32? = nil, plot: Bool = true, run: RunOptions = RunOptions()) throws -> ModelCheck {
         var c = CheckCall()
         c.newData = newData
         c.newY = newY.map { .numbers($0) }
@@ -373,12 +379,14 @@ extension FittedModel {
         c.options.k_folds = kFolds
         c.foldsVec = foldsVec
         c.options.num_bins = Int32(clamping: numBins)
+        c.options.num_groups = Int32(clamping: numGroups)
+        c.options.coverage_level = coverageLevel
         c.options.conf_level = confLevel
         c.seed = seed
         return try c.run(bart_check_calibration, self, training, plot: plot, run)
     }
 
-    /// ``checkCalibration(training:newData:newY:newExposure:newYUpper:kFolds:foldsVec:numBins:confLevel:seed:plot:run:)`` for new data and a model of classes
+    /// ``checkCalibration(training:newData:newY:newExposure:newYUpper:kFolds:foldsVec:numBins:numGroups:coverageLevel:confLevel:seed:plot:run:)`` for new data and a model of classes
     /// or of an ordinal response.
     /// - Parameters:
     ///   - newData: data that the model was not fitted to (this is not checked)

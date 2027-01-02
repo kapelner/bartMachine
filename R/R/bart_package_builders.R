@@ -527,6 +527,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	
 		#once its done gibbs sampling, see how the training data does if user wants
 		bart_machine$fit$in_sample_mean = NULL #it is y_hat_train or p_hat_train below
+		bart_machine$fit$noise_sd = NULL #it is noise_sd_train below
 		if (run_in_sample){
 			if (verbose){
 				cat("evaluating in sample data...")
@@ -539,6 +540,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 				#return a bunch more stuff
 				bart_machine$y_hat_train = y_hat_train
 				bart_machine$residuals = y_remaining - bart_machine$y_hat_train
+				bart_machine$noise_sd_train = fit$noise_sd #num_rows, min, median, max of the posterior means of s(x), for summary(); only of a heteroskedastic model
 			}
 			if (pred_type == "regression" && !is.null(quantile)){ #the check loss instead of squared errors
 				bart_machine = with_quantile_in_sample(bart_machine, y_remaining)

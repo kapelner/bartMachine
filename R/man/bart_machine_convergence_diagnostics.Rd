@@ -58,6 +58,7 @@ An object of class ``bartMachine_convergence'', a list with
   \item{rhat_threshold, dispersed_starts, pred_type, f_scale}{The threshold, whether the chains started from
     trees drawn from the prior, ``regression'' or ``classification'' and the scale of \eqn{f(x_i)}.}
   \item{censored}{Whether the response is censored: such a model has no held-out error to compare settings by.}
+  \item{heteroskedastic}{Whether the model is heteroskedastic, so that \eqn{\sigma^2} is a constant.}
   \item{k_fold_cv}{Whether \code{\link{k_fold_cv}} supports such a model. It does not with \code{linear_covariates},
     \code{random_intercepts}, \code{nonparametric_errors = TRUE} or a censored response, unless the response is ordinal.}
 It is printed by its \code{print} method.
@@ -91,7 +92,7 @@ bulk and tail ESS of at least 100 per chain (400 for 4 chains) is the usual targ
 
 The quantities:
 \describe{
-  \item{\code{sigsq}}{The draws of \eqn{\sigma^2} (regression only). They are a constant for a model with \code{heteroskedastic = TRUE} (see \code{\link{get_sigsqs}}), so its values are \code{NA}: look at \eqn{f(x)}.}
+  \item{\code{sigsq}}{The draws of \eqn{\sigma^2} (regression only). They are a constant for a model with \code{heteroskedastic = TRUE} (see \code{\link{get_sigsqs}}), so its values are \code{NA}, and the printed line says why: look at \eqn{f(x)}.}
   \item{\code{k}}{The draws of \code{k}, if the model was built with \code{sample_k = TRUE}.}
   \item{\code{num_leaves}}{The total number of leaves over the \code{num_trees} trees at each Gibbs sweep, a
     summary of the size of the sum of trees.}

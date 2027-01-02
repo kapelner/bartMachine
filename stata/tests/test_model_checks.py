@@ -197,13 +197,15 @@ def same_calibration(name, result):
     else:
         assert "folds" not in result.kept
     if "pit" in result.kept:
-        assert result.macros["rows_table"] == ["location", "spread", "skewness", "omnibus"] and result.macros["levels"] == ""
+        assert result.macros["rows_table"] == ["location", "spread", "skewness", "omnibus", "coverage"] and result.macros["levels"] == ""
         same_as(want + "pit", result.kept["pit"][:N])
         same_as(want + "density", result.numbers["histogram.density"])
         assert result.numbers["histogram.from"] == [b / 5 for b in range(5)] and result.numbers["histogram.to"] == [(b + 1) / 5 for b in range(5)]
         for end in ("lower", "upper"):
             assert len(set(result.numbers["histogram." + end])) == 1
             same_as(want + "density_" + end, result.numbers["histogram." + end][:1])
+        for column in ("from", "to", "n", "coverage", "lower", "upper"):
+            same_as(want + "group_" + column, result.numbers["coverage_by_prediction." + column])
         for to, column in {"coverage": "coverage", "coverage_lower": "lower", "coverage_upper": "upper"}.items():
             same_as(want + to, [result.numbers["coverage." + column][i] for i in SOME])
         assert result.numbers["coverage.level"] == [i / 100 for i in range(1, 100)]
@@ -242,6 +244,7 @@ def test_calibration_and_density_are_rs(checks, name):
 
 def test_the_folds_given_are_used(checks):
     same_calibration("given_folds", checks.run("check_calibration", "regression", "num_bins(5) folds_vec(folds_vec)"))
+    same_calibration("given_groups", checks.run("check_calibration", "regression", "num_bins(5) k_folds(3) num_groups(3) coverage_level(0.8)"))
 
 
 PREDICTIVE = ("observed", "mean", "lower", "upper", "p_value")
@@ -517,7 +520,7 @@ def test_the_threads_do_not_matter(checks):
 def test_the_graphs(checks):
     """Every figure becomes graph commands, a graph per figure; tests/stata_model_checks.do draws them in Stata"""
     for command, model, options, names in (
-            ("check_calibration", "regression", "k_folds(3)", ["g_1", "g_2", "g"]), ("check_calibration", "ordinal", "k_folds(3)", ["g_1", "g_2", "g_3", "g"]),
+            ("check_calibration", "regression", "k_folds(3)", ["g_1", "g_2", "g_3", "g"]), ("check_calibration", "ordinal", "k_folds(3)", ["g_1", "g_2", "g_3", "g"]),
             ("check_posterior_predictive", "poisson", "", ["g_1", "g_2", "g_3", "g_4", "g"]),
             ("check_survival_predictions", "discrete", "k_folds(3)", ["g_brier", "g_risk_groups_1", "g_risk_groups_2", "g_risk_groups_3", "g_risk_groups"]),
             ("check_causal_assumptions", "causal", "propensity(model)", ["g_overlap", "g_balance", "g_sensitivity"]),

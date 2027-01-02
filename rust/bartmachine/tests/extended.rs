@@ -269,6 +269,14 @@ fn heteroskedastic_noise() {
     let noise = ExtendedOptions::new().heteroskedastic(true).num_variance_trees(5);
     extended("heteroskedastic_prior", Kind::Heteroskedastic, |run| run.bart_machine_extended(&x, &y, &noise.clone().variance_prior_sd(0.5)));
     assert_eq!(noise.variance_prior_sd, 1.5);
+    // the numbers are checked against R's with the summaries
+    let model = small().bart_machine_extended(&x, &y, &noise).unwrap();
+    let (values, glance) = (model.summary_values().unwrap().values, model.glance().unwrap());
+    let of = |name: &str| values.get(name).unwrap().values[0];
+    assert!(of("sigsq_mean").is_nan() && glance.sigma.is_none());
+    assert!(of("noise_sd_min") < of("noise_sd_median") && of("noise_sd_median") < of("noise_sd_max"));
+    assert_eq!((glance.noise_sd_min, glance.noise_sd_median, glance.noise_sd_max), (Some(of("noise_sd_min")), Some(of("noise_sd_median")), Some(of("noise_sd_max"))));
+    assert!(ExtendedModel::from_bytes(&model.to_bytes().unwrap()).unwrap().glance().unwrap().noise_sd_max.is_none());
     for wrong in [0.0, 0.001, 11.0, f64::NAN] {
         assert!(message(small().bart_machine_extended(&x, &y, &noise.clone().variance_prior_sd(wrong))).contains("between 0.01 and 10"));
     }

@@ -22,7 +22,8 @@ Invisibly, a list of what is printed (since 2.3.0; before, the model): \code{ver
 \code{p}, \code{num_trees}, \code{num_burn_in}, \code{num_samples}, \code{num_chains}, \code{num_cores}, \code{thin},
 \code{time_to_build} (seconds; \code{NA} for a model loaded from a file), \code{use_missing_data}, \code{k} (the posterior mean and 95\%
 interval of \eqn{k}, if it was sampled), \code{rhat} and \code{rhat_of} (the split \eqn{\hat{R}}{R-hat} of the summary line and what it
-is of, \code{"f(x)"}) and \code{sampling_error} (that of the mean prediction, as a share of the variance of \eqn{y}; both not for ordinal models). A heteroskedastic model with another \code{variance_prior_sd} than the default has this value too. For regression also \code{sig_sq_est} (the estimate of \eqn{\sigma^2} beforehand) and \code{sigsq_mean} (its posterior mean),
+is of, \code{"f(x)"}) and \code{sampling_error} (that of the mean prediction, as a share of the variance of \eqn{y}; both not for ordinal models). A heteroskedastic model with another \code{variance_prior_sd} than the default has this value too. For regression also \code{sig_sq_est} (the estimate of \eqn{\sigma^2} beforehand) and \code{sigsq_mean} (its posterior mean;
+\code{NA} for a heteroskedastic model, which has \code{noise_sd_min}, \code{noise_sd_median} and \code{noise_sd_max} instead: the smallest, the median and the largest of the line about its noise),
 and with in-sample statistics \code{L1_err}, \code{L2_err}, \code{rmse}, \code{PseudoRsq}, \code{normality_p_val} and
 \code{zero_mean_p_val} (for a quantile model instead \code{quantile}, \code{prior_k} (the \code{k} it was built with), \code{check_loss}, \code{PseudoR1} and \code{share_below}, and \eqn{\sigma^2} is the
 variance of its working errors; see \code{\link{bartMachine}}); for classification \code{confusion_matrix} and \code{misclassification_error}. A multiclass model returns
@@ -43,9 +44,11 @@ number of burn-in and posterior Gibbs samples were used.
 If the model is for regression, it prints the estimate of \eqn{\sigma^2} before the model was constructed as well as after so
 the user can inspect how much variance was explained.
 
-For a model with \code{heteroskedastic = TRUE}, the ``avg sigsq estimate after burn-in'' (\code{sigsq_mean}) is not an estimate of the noise but a
-constant, the squared range of the training responses, so it can be hundreds of times the line above it (the estimate beforehand, which is a variance)
-without anything being wrong. \code{\link{bart_machine_get_sd_posterior}} gives the standard deviation of the noise at each row. The Shapiro-Wilk test
+For a model with \code{heteroskedastic = TRUE}, whose \eqn{\sigma^2} is a constant without a meaning of its own, it prints the noise instead: the smallest, the
+largest and the median posterior mean of \eqn{s(x)}, the standard deviation of the noise, over the training rows, in the units of \eqn{y} (with
+\code{response_transform = "log"} those of \eqn{\log(y)}{log(y)}). The estimate beforehand, a variance, is that around which the prior of \eqn{s^2(x)} lies.
+A model built with \code{run_in_sample = FALSE} has the noise of up to 50 evenly spaced rows only, as the line says; one loaded from a file has no training data, so the line
+is \code{NA}. \code{\link{bart_machine_get_sd_posterior}} gives the noise at any rows. The Shapiro-Wilk test
 asks whether all residuals together look like draws from one normal distribution; if their variance differs from row to row they do not, even if each
 is normal, so for such a model a \eqn{p}-value of 0 is no sign of a fault.
 

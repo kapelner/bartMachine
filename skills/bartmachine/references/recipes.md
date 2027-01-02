@@ -244,8 +244,8 @@ head(cp$summary)                                          # y_hat, ci_* (of the 
 Each check judges the model by rows it did not see: 5 folds of the training data, for which it is refitted (each check takes about 5 fits), or
 `new_data` with `new_y`. Small p-values speak against the model; the plots (`plot = TRUE`, the default) show how much it matters.
 
-A passed `check_calibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
-coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic = TRUE`, recipe 18).
+The tests of `check_calibration` but `coverage` are averages over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. The test
+`coverage` and the table below the tests show the share of `y` in the 90% intervals by quarter of the prediction. If it is uneven, compare with a model of noise that varies (`heteroskedastic = TRUE`, recipe 18).
 
 ```r
 fit <- bartMachine(X[train, ], y[train], seed = 1)
@@ -255,9 +255,6 @@ subset(attr(calibration, "coverage"), level %in% c(0.5, 0.8, 0.95))   # the cove
 check_calibration(fit, new_data = X[test, ], new_y = y[test], seed = 1, plot = FALSE)      # with held-out rows nothing is refitted
 regions <- check_systematic_error_regions(fit, seed = 1, plot = FALSE)   # where are the predictions too low (mean_error > 0) or too high?
 regions
-predicted <- y[train] - attr(regions, "errors")           # the predictions of the folds, which are those of the calibration (the same seed)
-inside <- abs(attr(calibration, "pit") - 0.5) <= 0.45     # the share of y inside its 90% interval, by quarter of the prediction, from the lowest:
-tapply(inside, cut(rank(predicted), 4, labels = FALSE), mean)
 beyond <- check_extrapolation(fit, new_data = transform(X[test, ], x1 = x1 + 1), plot = FALSE)   # which new rows are unlike the training data?
 table(beyond$flagged)                                     # do not trust the predictions of the flagged ones
 poisson <- bart_machine_count(X[train, ], claims[train], exposure = years[train], num_trees = 50, seed = 1)
@@ -298,6 +295,7 @@ Arguments of `bartMachine()` (2.3.0), most of which can be combined: an effect k
 depends on `x` (`heteroskedastic`). The trees do not split on a column of `linear_covariates` or `random_intercepts`.
 
 `pd_plot`, `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute` and `cov_importance_test` refuse these models, but the ordinal ones: use a model without the additions for them.
+The printed summary of a model of varying noise gives the range and the median of the noise's standard deviation over the training rows (2.4.0).
 Whether the noise varies: compare both models by `heteroskedastic_cvs` (recipe 3) or by the coverage in recipe 16. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
 Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
 

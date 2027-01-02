@@ -52,7 +52,8 @@ The diagnostics of a model whose sampler does more than the trees: f(x) is that 
 needs their columns), unlike that of its [`tree_model`](@ref); the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y). The
 results have also `log_response`: 1 for a model of log(y).
 
-The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of f(x).
+The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number), as
+the printed line says; look at that of f(x).
 """
 bart_machine_convergence_diagnostics(model::BartExtendedModel, X = nothing; o...) =
     diagnostics_of(model, X === nothing ? nothing : Data(X), sym(:bart_extended_convergence_diagnostics); o...)

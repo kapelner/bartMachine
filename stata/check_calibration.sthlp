@@ -27,12 +27,14 @@ They have the names, defaults, numbers and printed text of R's functions. The as
 {title:check_calibration}
 
 {p 8 20 2}
-{cmd:check_calibration} [{depvar}] {ifin} [{cmd:,} {opt num_bins(#)} {opth new_exposure(varname)} {opth new_y_upper(varname)} {it:options}]
+{cmd:check_calibration} [{depvar}] {ifin} [{cmd:,} {opt num_bins(#)} {opt num_groups(#)} {opt coverage_level(#)} {opth new_exposure(varname)} {opth new_y_upper(varname)} {it:options}]
 
 {synoptset 30 tabbed}{...}
 {synopthdr}
 {synoptline}
 {synopt:{opt num_bins(#)}}the bars of the histogram, or the groups of probabilities; default 10{p_end}
+{synopt:{opt num_groups(#)}}the groups by the size of the prediction, for the coverage in each; default 4; not of classes{p_end}
+{synopt:{opt coverage_level(#)}}the level of the prediction intervals whose coverage is given by group, as a share; default 0.9{p_end}
 {synopt:{opth new_exposure(varname)}}of a count model, with new data: the exposures, a variable or one number{p_end}
 {synopt:{opth new_y_upper(varname)}}of a model with {opt censored()} or {opt y_upper()}, with new data: the upper ends of the outcome, missing where it is censored on the right{p_end}
 {synoptline}
@@ -53,11 +55,11 @@ With many observations a test finds deviations too small to matter: judge their 
 {pstd}
 Stored: {cmd:r(table)} (tests by {cmd:statistic}, {cmd:df}, {cmd:p_value}, {cmd:n}); of classes {cmd:r(levels)}, their names, the predicted one first, {cmd:r(bins)} ({cmd:level}, the number of the class in
 {cmd:r(levels)}, {cmd:predicted}, {cmd:observed}, {cmd:lower}, {cmd:upper}, {cmd:n}) and {cmd:r(calibration_error)}; of the others {cmd:r(histogram)} ({cmd:from}, {cmd:to}, {cmd:density},
-{cmd:lower}, {cmd:upper}) and {cmd:r(coverage)} ({cmd:level}, {cmd:coverage}, {cmd:lower}, {cmd:upper}). {opt generate(stub)}: {it:stub}{cmd:_pit}, or {it:stub}{cmd:_p_hat1}, {it:stub}{cmd:_p_hat2}, ..., the probabilities of the classes in
+{cmd:lower}, {cmd:upper}), {cmd:r(coverage)} ({cmd:level}, {cmd:coverage}, {cmd:lower}, {cmd:upper}) and {cmd:r(coverage_by_prediction)} ({cmd:from}, {cmd:to}, {cmd:n}, {cmd:coverage}, {cmd:lower}, {cmd:upper}). {opt generate(stub)}: {it:stub}{cmd:_pit}, or {it:stub}{cmd:_p_hat1}, {it:stub}{cmd:_p_hat2}, ..., the probabilities of the classes in
 the order of {cmd:r(levels)}; {it:stub}{cmd:_folds}.
 
 {pstd}
-A check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large ones can pass it. If the noise may grow with the prediction, also compute the coverage on held-out records by the size of the prediction (by quarters of the predictions, say), or fit a model with {opt heteroskedastic}, whose intervals follow the noise.
+The tests but {cmd:coverage} are averages over the records: prediction intervals that are too wide for small predictions and too narrow for large ones can pass them. {cmd:coverage} and the table {cmd:r(coverage_by_prediction)} look at groups of records by the size of the held-out prediction (4, {opt num_groups()}): whether the 90% intervals ({opt coverage_level()}) contain 90% of the responses in each. If they do not, fit a model with {opt heteroskedastic}, whose intervals follow the noise.
 
 {marker log_predictive_density}{...}
 {title:log_predictive_density}
