@@ -26,9 +26,6 @@ def test_models_with_additions(stata, name):
         assert stata.column("p") == WANT[f"{name}.{via}"]
         assert result.shown.strip() == (WARNINGS[0] if (name, via) == ("unreliable", "mean") else "")
         assert f"Posterior {via}" in result.macros["labels"]
-        if name == "unreliable":
-            errors = stata.ok("errors", varlist="time", model="loaded", options=f"summarize_posterior_via({via})")
-            assert (WARNINGS[0] in errors.shown) == (via == "mean")
         if name == "upper":
             same(stata.ok("errors", varlist="back", model="loaded", options=f"summarize_posterior_via({via})"), ("check_loss", "PseudoR1", "share_below"), f"test_upper.{via}")
     result = stata.call("predict", newvars="a b", model="loaded", options="credible summarize_posterior_via(median)", clevel="95")

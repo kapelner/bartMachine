@@ -6671,9 +6671,7 @@ void predict_for_test_data(const Options& options, const std::string& depvar) {
   } else if (fitted.extended != nullptr) {
     bart_results* out = nullptr;
     check(bart_extended_predict_via(fitted.extended.get(), at.get(), 0.95, 0, via, options.threads(), &out));
-    const Results r(out);
-    say_unreliable_means(r, size(n));
-    predictions = {r["y_hat"]};
+    predictions = {Results(out)["y_hat"]};
   } else {
     predictions.emplace_back(size(n));
     check(bart_predict_via(fitted.model.get(), at.get(), via, options.threads(), predictions[0].data()));
