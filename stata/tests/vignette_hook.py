@@ -20,7 +20,7 @@ R_NAMES = ["p", "importance", "selection", "cv", "best_loss", "N", "filelen", "L
            "brier_score", "log_loss", "counts", "best_options", "tests", "table", "log_density", "se", "mean", "balance", "sensitivity", "benchmarks", "summary",
            "risk_groups", "pd", "rho", "sampling_error", "best_method", "important_vars", "estimate", "median", "lower", "upper"]
 LOCALS = ["best", "new"]
-MATRICES = ["PD", "C", "S"]
+MATRICES = ["PD", "C", "S", "BURN"]
 
 DUMP = {"blocks": {}}
 STATE = {}
@@ -121,7 +121,7 @@ def after_line(block, encoded):
         STATE["brier"], STATE["logloss"] = STATE["errors"]["brier_score"], STATE["errors"]["log_loss"]
     if line.startswith("log_predictive_density"):
         STATE["log_densities"] = STATE.get("log_densities", []) + [[returned("r", value) for value in ("log_density", "se", "mean", "N")]]
-    if line.startswith("cov_importance_test") and block == "2163":
+    if line.startswith("cov_importance_test") and block == "2198":
         STATE["permtest_p"] = STATE.get("permtest_p", []) + [returned("r", "p")]
     if line.startswith("predict lo_m hi_m"):
         lo, hi = variable("lo_m"), variable("hi_m")

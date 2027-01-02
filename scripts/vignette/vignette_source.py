@@ -2,7 +2,8 @@
 """One source for the vignettes of the other languages: bindings/vignette/vignette.src.md. Each language's vignette.md is generated from it.
 
     python3 scripts/vignette/vignette_source.py assemble [LANG...]   write each language's vignette.md from the source (default: every language)
-    python3 scripts/vignette/vignette_source.py check [LANG...]      fail if a vignette.md is not what the source gives (edited by hand)
+    python3 scripts/vignette/vignette_source.py check [LANG...]      fail if a vignette.md is not what the source gives (edited by hand); without
+                                                                     LANG also if the page on the burn-in is not (burn_in_page.py)
     python3 scripts/vignette/vignette_source.py add LANG...          add languages (in LANGUAGES, with a vignette of their own) to the source
     python3 scripts/vignette/vignette_source.py split LANG...        write the source anew from the vignettes of these languages: this loses the
                                                                      edits made in the source that the vignettes don't show (names chosen by hand)
@@ -34,6 +35,7 @@ do not matter."""
 import difflib
 import json
 import re
+import subprocess
 import sys
 import textwrap
 import unicodedata
@@ -835,6 +837,8 @@ def main():
                  + ", ".join(settings_of(l)[0] for l in stale))
     if command == "check":
         print("RESULT vignette-source ok " + " ".join(langs))
+        if not sys.argv[2:]:  # the page on the burn-in shows the example of every vignette
+            sys.exit(subprocess.run([sys.executable, str(Path(__file__).with_name("burn_in_page.py")), "check"]).returncode)
 
 
 if __name__ == "__main__":

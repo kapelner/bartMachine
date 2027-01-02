@@ -4,11 +4,15 @@ author: "Adam Kapelner"
 output: rmarkdown::html_document
 ---
 
+<!-- Generated from bindings/vignette/burn-in.src.md by scripts/vignette/burn_in_page.py: edit the source, not this file. -->
+
 **In short: no.** We tried to build it in December 2026: four rules of our own that end the burn-in automatically, and cutoffs of R-hat (Vehtari et al. 2021). None worked well enough to release. This page says what we tried and why it failed, so that nobody has to try it again unawares, and what to do instead. In all studies, the conditions for a success were fixed before we saw the results.
+
+This page is for all 14 languages of bartMachine: they share one engine, so what holds for one holds for all. It writes names as `num_burn_in`; some languages write the same name as `numBurnIn` or `NumBurnIn`.
 
 ## The question
 
-`bartMachine()` throws away the first 250 iterations of every chain, the burn-in (`num_burn_in = 250`), and keeps the draws after it. These iterations move the trees from their start, single leaves, towards the posterior distribution. 250 is a fixed number. Your data may need more. It would be convenient if the package looked at the chains and stopped the burn-in by itself once they have arrived.
+bartMachine throws away the first 250 iterations of every chain, the burn-in (`num_burn_in = 250`), and keeps the draws after it. These iterations move the trees from their start, single leaves, towards the posterior distribution. 250 is a fixed number. Your data may need more. It would be convenient if the package looked at the chains and stopped the burn-in by itself once they have arrived.
 
 ## What we tried
 
@@ -44,38 +48,342 @@ On Friedman's smooth function, 16,000 iterations predict 16% worse than 250. On 
 
 ## What to do instead
 
-**For better predictions, compare a few values of `num_burn_in` by cross-validation.** Use the same folds for all:
+**For better predictions, compare a few values of `num_burn_in` by cross-validation.** Use the same folds for all. Here are 1,000 records of ten predictors and two responses: a smooth function of the predictors, and one with jumps and little noise. The data are simulated. R's code draws them; the other languages read the same data from [burn_in.csv](https://github.com/kapelner/bartMachine/blob/HEAD/bindings/vignette/data/burn_in.csv). Choose your language:
 
-```r
-library(bartMachine)
-options(bartMachine.verbose = FALSE)
-set_bart_machine_num_cores(4)
+<details>
+<summary>R</summary>
 
+``` r
 set.seed(1)
-n <- 1000
-X <- data.frame(matrix(runif(n * 10), ncol = 10))
-smooth <- 10 * sin(pi * X$X1 * X$X2) + 20 * (X$X3 - 0.5)^2 +
-  10 * X$X4 + 5 * X$X5 + rnorm(n)
-jumps <- 10 * (X$X1 > 0.5) * (X$X2 > 0.3) + 5 * (X$X3 > 0.7) +
-  5 * (X$X4 > X$X5) + rnorm(n, sd = 0.1)
-
+X_burn <- data.frame(matrix(runif(1000 * 10), ncol = 10))
+smooth <- with(X_burn, round(10 * sin(pi * X1 * X2) +
+    20 * (X3 - 0.5)^2 + 10 * X4 + 5 * X5 + rnorm(1000), 6))
+jumps <- with(X_burn, round(10 * (X1 > 0.5) * (X2 > 0.3) +
+    5 * (X3 > 0.7) + 5 * (X4 > X5) + rnorm(1000, sd = 0.1), 6))
 burn_in <- c(250, 1000, 4000)
-folds <- rep(1:5, length.out = n)
-error <- function(y, b) k_fold_cv(X, y, folds_vec = folds,
-  num_burn_in = b, num_chains = 4, seed = 1)$rmse
-rmse <- rbind(smooth = sapply(burn_in, error, y = smooth),
-  jumps = sapply(burn_in, error, y = jumps))
-colnames(rmse) <- burn_in
-round(rmse, 3)
+folds <- rep(1:5, length.out = 1000)
+cv_rmse <- function(y, b) k_fold_cv(X_burn, y, folds_vec = folds,
+    num_burn_in = b, num_chains = 4, seed = 1)$rmse
+burn_rmse <- rbind(smooth = sapply(burn_in, cv_rmse, y = smooth),
+    jumps = sapply(burn_in, cv_rmse, y = jumps))
+colnames(burn_rmse) <- burn_in
+round(burn_rmse, 3)
 ```
+
+From [the vignette of R](https://kapelner.github.io/bartMachine/articles/bartMachine.html).
+
+</details>
+
+<details>
+<summary>Python</summary>
+
+``` python
+burn = pd.read_csv(DATA / "burn_in.csv")
+X_burn = burn.filter(like="X")
+burn_in = [250, 1000, 4000]
+folds = [i % 5 for i in range(len(burn))]
+print(f"{'':6}" + "".join(f"{b:6d}" for b in burn_in))
+for name in ("smooth", "jumps"):
+    rmse = [bm.k_fold_cv(X_burn, burn[name], folds_vec=folds, num_burn_in=b, num_chains=4, seed=1).errors["rmse"][0] for b in burn_in]
+    print(f"{name:6}" + "".join(f"{e:6.3f}" for e in rmse))
+```
+
+From [the vignette of Python](https://kapelner.github.io/bartMachine/python/index.html).
+
+</details>
+
+<details>
+<summary>JavaScript</summary>
+
+``` javascript
+const burn = readCsv(`${DATA}/burn_in.csv`), XBurn = without(burn, "smooth", "jumps");
+const burnIn = [250, 1000, 4000];
+const folds = burn.smooth.map((_, i) => i % 5);
+console.log(" ".repeat(6) + burnIn.map((b) => String(b).padStart(6)).join(""));
+for (const name of ["smooth", "jumps"]) {
+  const rmse = [];
+  for (const numBurnIn of burnIn) {
+    const cv = await bm.kFoldCv(XBurn, burn[name], {}, { foldsVec: folds, numBurnIn, numChains: 4, seed: 1 });
+    rmse.push(cv.errors.rmse[0]);
+  }
+  console.log(name.padEnd(6) + rmse.map((e) => e.toFixed(3).padStart(6)).join(""));
+}
+```
+
+From [the vignette of JavaScript](https://kapelner.github.io/bartMachine/javascript/index.html).
+
+</details>
+
+<details>
+<summary>MATLAB and Octave</summary>
+
+``` matlab
+burn = readCsv(fullfile(DATA, 'burn_in.csv'));
+XBurn = withoutField(withoutField(burn, 'smooth'), 'jumps');
+burnIn = [250 1000 4000];
+folds = mod(0:999, 5) + 1;
+responses = {'smooth', 'jumps'};
+fprintf('%6s%6d%6d%6d\n', '', burnIn);
+for i = 1:2
+    burnRmse = zeros(1, 3);
+    for j = 1:3
+        cv = bartmachine.kFoldCv(XBurn, burn.(responses{i}), struct(), 'FoldsVec', folds, 'NumBurnIn', burnIn(j), 'NumChains', 4, 'Seed', 1);
+        burnRmse(j) = cv.rmse;
+    end
+    fprintf('%-6s%6.3f%6.3f%6.3f\n', responses{i}, burnRmse);
+end
+```
+
+From [the vignette of MATLAB and Octave](https://kapelner.github.io/bartMachine/matlab/index.html).
+
+</details>
+
+<details>
+<summary>Julia</summary>
+
+``` julia
+burn = read_csv(joinpath(data_dir, "burn_in.csv"))
+X_burn = Base.structdiff(burn, NamedTuple{(:smooth, :jumps)})
+burn_in = [250, 1000, 4000]
+folds_vec = [mod1(i, 5) for i in eachindex(burn.smooth)]
+cv_rmse(y, b) = k_fold_cv(X_burn, y; folds_vec, num_burn_in = b, num_chains = 4, seed = 1, num_threads).rmse[1]
+text = " "^6 * join(lpad(b, 6) for b in burn_in)
+for name in (:smooth, :jumps)
+    global text *= "\n" * rpad(name, 6) * join(@sprintf("%6.3f", cv_rmse(burn[name], b)) for b in burn_in)
+end
+println(text)
+```
+
+From [the vignette of Julia](https://kapelner.github.io/bartMachine/julia/index.html).
+
+</details>
+
+<details>
+<summary>Java</summary>
+
+``` java
+Frame burn = Frame.read(data.resolve("burn_in.csv"));
+DataTable xBurn = burn.without("smooth", "jumps").table();
+int[] burnIn = {250, 1000, 4000};
+int[] rowFolds = IntStream.range(0, 1000).map(i -> i % 5).toArray();
+System.out.printf("%6s%6d%6d%6d%n", "", burnIn[0], burnIn[1], burnIn[2]);
+for (String name : List.of("smooth", "jumps")) {
+    System.out.printf("%-6s", name);
+    for (int b : burnIn) {
+        BartOptions burnOptions = BartOptions.builder().numBurnIn(b).numChains(4).seed(1).build();
+        CrossValidation burnCv = Bart.kFoldCv(xBurn, Response.numeric(burn.numbers(name)), burnOptions, Grid.builder().build(), rowFolds, run);
+        System.out.printf("%6.3f", burnCv.rmse()[0]);
+    }
+    System.out.println();
+}
+```
+
+From [the vignette of Java](https://kapelner.github.io/bartMachine/java/index.html).
+
+</details>
+
+<details>
+<summary>Ruby</summary>
+
+``` ruby
+burn = read("burn_in.csv")
+x_burn = without(burn, "smooth", "jumps")
+burn_in = [250, 1000, 4000]
+folds = Array.new(1000) { |i| i % 5 }
+puts format("%6s%6d%6d%6d", "", *burn_in)
+%w[smooth jumps].each do |name|
+  rmse = burn_in.map do |b|
+    BartMachine.k_fold_cv(x_burn, burn[name], folds_vec: folds, num_burn_in: b, num_chains: 4, seed: 1, num_threads: THREADS).errors["rmse"].first
+  end
+  puts format("%-6s%6.3f%6.3f%6.3f", name, *rmse)
+end
+```
+
+From [the vignette of Ruby](https://kapelner.github.io/bartMachine/ruby/index.html).
+
+</details>
+
+<details>
+<summary>C#</summary>
+
+``` cs
+Frame burn = Frame.Read(Path.Combine(data, "burn_in.csv"));
+BartData xBurn = burn.Without("smooth", "jumps").Table();
+int[] burnIn = [250, 1000, 4000];
+int[] rowFolds = Enumerable.Range(0, 1000).Select(i => i % 5).ToArray();
+Console.WriteLine($"{"",6}{burnIn[0],6}{burnIn[1],6}{burnIn[2],6}");
+foreach (string name in new[] { "smooth", "jumps" })
+{
+    Console.Write($"{name,-6}");
+    foreach (int b in burnIn)
+    {
+        CrossValidation burnCv = Bart.KFoldCv(xBurn, burn.Numbers(name), new BartOptions { NumBurnIn = b, NumChains = 4, Seed = 1 }, new Grid(), rowFolds, threads);
+        Console.Write($"{burnCv.Rmse![0],6:F3}");
+    }
+    Console.WriteLine();
+}
+```
+
+From [the vignette of C#](https://kapelner.github.io/bartMachine/csharp/index.html).
+
+</details>
+
+<details>
+<summary>Rust</summary>
+
+``` rust
+let burn = read_csv(&data.join("burn_in.csv"));
+let x_burn = burn.without(&["smooth", "jumps"]).table()?;
+let burn_in = [250, 1000, 4000];
+let row_folds = Folds::FoldsVec((0..1000).map(|i| i % 5).collect());
+println!("{:6}{:6}{:6}{:6}", "", burn_in[0], burn_in[1], burn_in[2]);
+for name in ["smooth", "jumps"] {
+    let y_burn = burn.numbers(name);
+    print!("{name:6}");
+    for b in burn_in {
+        let y_hat = options.clone().num_burn_in(b).num_chains(4).seed(1).k_fold_cv(&x_burn, &y_burn, &Grid::new(), &row_folds)?;
+        print!("{:6.3}", bartmachine::regression_errors(&y_burn, y_hat.column(0))?.rmse);
+    }
+    println!();
+}
+```
+
+From [the vignette of Rust](https://kapelner.github.io/bartMachine/rust/index.html).
+
+</details>
+
+<details>
+<summary>Go</summary>
+
+``` go
+burn := ReadCSV(filepath.Join(data, "burn_in.csv"))
+xBurn := burn.Without("smooth", "jumps").Table()
+burnIn := []int{250, 1000, 4000}
+rowFolds := make([]int32, 1000)
+for i := range rowFolds {
+	rowFolds[i] = int32(i % 5)
+}
+fmt.Printf("%6s%6d%6d%6d\n", "", burnIn[0], burnIn[1], burnIn[2])
+for _, name := range []string{"smooth", "jumps"} {
+	yBurn := burn.Column(name).Numbers
+	fmt.Printf("%-6s", name)
+	for _, b := range burnIn {
+		o := options(1, 4, func(o *bartmachine.Options) { o.NumBurnIn = b })
+		yHat := Must(bartmachine.KFoldCv(ctx, xBurn, bartmachine.Values(yBurn), o, nil, bartmachine.Folds{FoldsVec: rowFolds}))
+		fmt.Printf("%6.3f", Must(bartmachine.ErrorsOfRegression(yBurn, yHat.Col(0))).RMSE)
+	}
+	fmt.Println()
+}
+```
+
+From [the vignette of Go](https://kapelner.github.io/bartMachine/go/index.html).
+
+</details>
+
+<details>
+<summary>PHP</summary>
+
+``` php
+$burn = Frame::read("$data/burn_in.csv");
+$xBurn = $burn->without('smooth', 'jumps')->table();
+$burnIn = [250, 1000, 4000];
+$rowFolds = array_map(static fn (int $i): int => $i % 5, range(0, 999));
+printf("%6s%6d%6d%6d\n", '', ...$burnIn);
+foreach (['smooth', 'jumps'] as $name) {
+    printf('%-6s', $name);
+    foreach ($burnIn as $b) {
+        $burnOptions = new Options(numBurnIn: $b, numChains: 4, seed: 1);
+        $burnCv = Bart::kFoldCv($xBurn, $burn->numbers($name), $burnOptions, [], numThreads: $threads, foldsVec: $rowFolds);
+        printf('%6.3f', $burnCv->rmse[0]);
+    }
+    echo "\n";
+}
+```
+
+From [the vignette of PHP](https://kapelner.github.io/bartMachine/php/index.html).
+
+</details>
+
+<details>
+<summary>Stata</summary>
+
+``` stata
+import delimited using "`data'/burn_in.csv", clear
+generate fold = mod(_n - 1, 5) + 1
+matrix BURN = J(2, 3, .)
+matrix rownames BURN = smooth jumps
+matrix colnames BURN = b250 b1000 b4000
+foreach i in 1 2 {
+    local y : word `i' of smooth jumps
+    quietly bart_machine `y' x1-x10, num_chains(4) seed(1) threads(`threads') name(burn) nolog
+    foreach j in 1 2 3 {
+        local b : word `j' of 250 1000 4000
+        quietly k_fold_cv, folds_vec(fold) num_burn_in(`b') num_chains(4) nolog
+        matrix BURN[`i', `j'] = r(best_loss)
+    }
+}
+matrix list BURN, format(%5.3f)
+```
+
+From [the vignette of Stata](https://kapelner.github.io/bartMachine/stata/index.html).
+
+</details>
+
+<details>
+<summary>Erlang and Elixir</summary>
+
+``` erlang
+Burn = ReadCSV(filename:join(Data, "burn_in.csv")),
+XBurn = Without([<<"smooth">>, <<"jumps">>], Burn),
+BurnIn = [250, 1000, 4000],
+RowFolds = [I rem 5 + 1 || I <- lists:seq(0, 999)],
+io:format("~6s~6w~6w~6w~n", ["" | BurnIn]),
+[begin
+    BurnRmse = [begin
+        {ok, #{rmse := [Rmse]}} = bartmachine:k_fold_cv(XBurn, Column(Name, Burn), Options(1, 4, #{folds_vec => RowFolds, num_burn_in => B})),
+        Rmse
+    end || B <- BurnIn],
+    io:format("~-6s~6s~6s~6s~n", [Name | [Fixed(Rmse, 3) || Rmse <- BurnRmse]])
+end || Name <- [<<"smooth">>, <<"jumps">>]].
+```
+
+From [the vignette of Erlang and Elixir](https://kapelner.github.io/bartMachine/erlang/index.html).
+
+</details>
+
+<details>
+<summary>Swift</summary>
+
+``` swift
+let burn = try Frame.read(data.appendingPathComponent("burn_in.csv"))
+let xBurn = try burn.without("smooth", "jumps").table()
+let burnIn = [250, 1000, 4000]
+let rowFolds = (0..<1000).map { $0 % 5 }
+print("      " + burnIn.map { String(format: "%6d", $0) }.joined())
+for name in ["smooth", "jumps"] {
+    let rmse = try burnIn.map { iterations -> String in
+        var burnOptions = options
+        burnOptions.numBurnIn = iterations
+        let cv = try Bart.kFoldCv(xBurn, .numeric(burn.numbers(name)), options: burnOptions, grid: Grid(), foldsVec: rowFolds, run: run)
+        return String(format: "%6.3f", cv.rmse![0])
+    }
+    print(name.padding(toLength: 6, withPad: " ", startingAt: 0) + rmse.joined())
+}
+```
+
+From [the vignette of Swift](https://kapelner.github.io/bartMachine/swift/index.html).
+
+</details>
+
+Each block is taken from the vignette of its language, which runs it. What a block uses but does not define, such as a function that reads a CSV file, is defined there. The result is the same in every language, the error (RMSE) of the predictions out of fold:
 
 ```
          250  1000  4000
 smooth 1.184 1.157 1.197
-jumps  1.080 0.967 1.103
+jumps  1.080 0.967 1.114
 ```
 
-This took 8 seconds. We ran it with three more seeds, too. Two results came back every time: 4,000 iterations were the worst choice for the smooth function, and 1,000 beat 250 for the function with jumps. The small difference between 250 and 1,000 for the smooth function changed its sign. So trust a difference only if it comes back with another seed.
+This took about 9 seconds on 4 cores. We ran it with three more seeds, too. Two results came back every time: 4,000 iterations were the worst choice for the smooth function, and 1,000 beat 250 for the function with jumps. The small difference between 250 and 1,000 for the smooth function changed its sign. So trust a difference only if it comes back with another seed.
 
 A longer burn-in is most worth trying when there is little noise, or many predictors of which few matter.
 
@@ -83,7 +391,7 @@ A longer burn-in is most worth trying when there is little noise, or many predic
 
 **Do not expect a default that does it for you.** We also tested a better start as a default, `num_warm_start`, whose first iterations draw every tree from the root down (He and Hahn 2023). With 5 to 60 such iterations the error on real data was 0.97 to 1.00 times today's, never clearly below 1, at 1.2 to 3 times the time.
 
-**Read the diagnostics for what they are.** `summary()`, `bart_machine_convergence_diagnostics()` and, while a model is being built, `bart_machine_progress()` show R-hat, effective sample sizes and the sampling error of the mean prediction. A large R-hat is common for BART and does not mean that the predictions are bad. A small sampling error does not mean that the burn-in is over.
+**Read the diagnostics for what they are.** The summary of a model, `bart_machine_convergence_diagnostics` and, while a model is being built, `bart_machine_progress` show R-hat, effective sample sizes and the sampling error of the mean prediction. A large R-hat is common for BART and does not mean that the predictions are bad. A small sampling error does not mean that the burn-in is over.
 
 ## What we did not try
 
@@ -96,7 +404,7 @@ If you have an idea, or data on which one of these rules works, please [open an 
 
 Most of the evidence is simulated: two to four data sets for each function, of 200 to 1,000 records. The real data sets have at most about 3,000 records. The models have 50 trees, the default. The posterior itself is only known through long chains, which still disagreed on the hardest data, so small distances cannot be judged there.
 
-The reports, with all numbers, standard errors, scripts and what went wrong, are in the package's repository:
+The reports, with all numbers, standard errors, scripts and what went wrong, are in the repository of bartMachine:
 [the first rule and R-hat](https://github.com/kapelner/bartMachine/blob/v2.4.0/calibration/auto_burn_in/REPORT.md),
 [the drift of the mean prediction](https://github.com/kapelner/bartMachine/blob/v2.4.0/calibration/auto_stop/REPORT.md),
 [the two starts and the fitted curve](https://github.com/kapelner/bartMachine/blob/v2.4.0/calibration/two_starts/REPORT.md),

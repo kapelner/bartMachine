@@ -1399,9 +1399,44 @@ burn-in of 250 iterations is not raised: a large $\hat{R}$ of $\sigsq$ at the
 default chain lengths is expected, and what to check is the held-out error and the
 coverage, e.g.\ with \code{k\_fold\_cv}. The code and results are in the
 package repository, \code{calibration/sigma\_drift/}. Why the package does not find the end of the burn-in by itself,
-and what to do instead, is told in a vignette of its own, \code{vignette("burn-in")}. With a \code{seed} and
+and what to do instead, is told on a page for all languages, \code{vignette("burn-in")}. With a \code{seed} and
 \code{num\_chains}, the model is identical whatever the number of cores
 (Section~\ref{subsec:reproducibility}).
+
+Whether a longer burn-in helps on your data, cross-validation can tell. We compare 250, 1,000 and
+4,000 burn-in iterations on 1,000 records of ten predictors, for two responses: the smooth
+Friedman function, and a function with jumps and little noise. Every value gets the same five
+folds (\code{folds\_vec}), in which the rows take turns. The responses are rounded to 6 decimals,
+so that they are the same on every machine. The errors are out-of-fold RMSEs:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(1)
+R> X_burn <- data.frame(matrix(runif(1000 * 10), ncol = 10))
+R> smooth <- with(X_burn, round(10 * sin(pi * X1 * X2) +
++    20 * (X3 - 0.5)^2 + 10 * X4 + 5 * X5 + rnorm(1000), 6))
+R> jumps <- with(X_burn, round(10 * (X1 > 0.5) * (X2 > 0.3) +
++    5 * (X3 > 0.7) + 5 * (X4 > X5) + rnorm(1000, sd = 0.1), 6))
+R> burn_in <- c(250, 1000, 4000)
+R> folds <- rep(1:5, length.out = 1000)
+R> cv_rmse <- function(y, b) k_fold_cv(X_burn, y, folds_vec = folds,
++    num_burn_in = b, num_chains = 4, seed = 1)$rmse
+R> burn_rmse <- rbind(smooth = sapply(burn_in, cv_rmse, y = smooth),
++    jumps = sapply(burn_in, cv_rmse, y = jumps))
+R> colnames(burn_rmse) <- burn_in
+R> round(burn_rmse, 3)
+\end{CodeInput}
+\begin{CodeOutput}
+         250  1000  4000
+smooth 1.184 1.157 1.197
+jumps  1.080 0.967 1.114
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent For the smooth function, 4,000 iterations were the worst choice; for the one with jumps, 1,000
+beat 250. Both results came back with three more seeds. The small difference between 250 and 1,000
+for the smooth function did not: it changed its sign. So trust a difference only if it comes back
+with another seed.
 
 %R> gen_friedman_data <- function(n, p, sigma) {
 %R>   X <- matrix(runif(n * p), nrow = n, ncol = p)

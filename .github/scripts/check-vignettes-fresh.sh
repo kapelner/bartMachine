@@ -6,11 +6,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 manifest=scripts/vignette/prebuilt.sha256
+python3 scripts/vignette/burn_in_page.py check   # burn-in.Rmd is what its source and the languages' vignettes give
 if diff -u "$manifest" <(.github/scripts/vignette-manifest.sh); then
   echo "The prebuilt vignettes match their sources."
 else
   echo "::error::The prebuilt vignettes are stale or were edited by hand (lines with - are recorded, + are now)." \
     "Run: Rscript scripts/vignette/build_web_vignette.R and commit R/vignettes/bartMachine.pdf," \
-    "R/vignettes/bartMachine-html.html, R/vignettes/burn-in.html and $manifest."
+    "R/vignettes/bartMachine-html.html, R/vignettes/burn-in.Rmd, R/vignettes/burn-in.html and $manifest."
   exit 1
 fi

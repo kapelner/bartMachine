@@ -6,6 +6,7 @@ on:
     paths:
       - 'R/vignettes/**'
       - 'scripts/vignette/**'
+      - 'bindings/vignette/**'
       - '.github/scripts/vignette-manifest.sh'
       - '.github/scripts/check-vignettes-fresh.sh'
       - '.github/workflows/vignette-freshness.yaml'
@@ -13,6 +14,7 @@ on:
     paths:
       - 'R/vignettes/**'
       - 'scripts/vignette/**'
+      - 'bindings/vignette/**'
       - '.github/scripts/vignette-manifest.sh'
       - '.github/scripts/check-vignettes-fresh.sh'
       - '.github/workflows/vignette-freshness.yaml'

@@ -76,6 +76,7 @@ case "$task" in
       python3 "$c" || failed="$failed $(basename "$c")"
     done
     [ -f scripts/sync_version.py ] && { python3 scripts/sync_version.py --check || failed="$failed sync_version.py"; }
+    python3 scripts/vignette/burn_in_page.py check || failed="$failed burn_in_page.py"
     "$slot" scripts/check_unity_build_safety.sh > /dev/null || failed="$failed check_unity_build_safety.sh"
     if [ -z "$failed" ]; then result "checks ok"; else result "checks fail$failed"; exit 1; fi ;;
 

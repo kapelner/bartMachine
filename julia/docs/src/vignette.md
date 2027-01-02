@@ -936,7 +936,7 @@ bm_thin = bart_machine(X_fr, y_fr; num_chains = 4, dispersed_starts = true, thin
 c = convergence(bm_thin)
 text = @sprintf("sigsq  rhat %.2f  ess_bulk %.2f  ess_tail %.2f", c.rhat, c.ess_bulk, c.ess_tail)
 println(text)
-r_check(1436, text) # hide
+r_check(1471, text) # hide
 ```
 
 The first two rows of R's table of the diagnostics, $\sigma^2$ and the number of leaves:
@@ -945,7 +945,7 @@ The first two rows of R's table of the diagnostics, $\sigma^2$ and the number of
 d = bart_machine_convergence_diagnostics(bm_thin, X_fr).results
 text = join((@sprintf("%d %.2f %.2f %.2f", i, d.rhat[i], d.ess_bulk[i], d.ess_tail[i]) for i in 1:2), "\n")
 println(text)
-r_check(1436, text) # hide
+r_check(1471, text) # hide
 ```
 
 $\hat{R}$ fell and the effective sample sizes rose, with the same 1,000 draws, but the chains still do not agree fully: thinning does not replace a
@@ -970,11 +970,37 @@ worse and the coverage fell from 0.972 to 0.940 (10 data sets; BART on one of th
 prior on $\sigma^2$ of $\nu = 10$ and $q = 0.75$ made the burn-in matter little (coverage 0.958 and 0.955, and 0.980 and 0.972), but not with
 $n = 1{,}000$ (RMSE 9% and 11% worse). So the default burn-in of 250 iterations is not raised: a large $\hat{R}$ of $\sigma^2$ at the default chain
 lengths is expected, and what to check is the held-out error and the coverage. The code and results are in the repository, `calibration/sigma_drift/`.
-Why bartMachine does not find the end of the burn-in by itself, and what to do instead, is told in [a page of its
-own](https://kapelner.github.io/bartMachine/articles/burn-in.html).
+Why bartMachine does not find the end of the burn-in by itself, and what to do instead, is told on [a page for all
+languages](https://kapelner.github.io/bartMachine/articles/burn-in.html).
 
 Where 250 iterations are far too few, the start from good trees (`num_warm_start`) helped as much as thousands more or beyond that: on a data set with
 1,000 predictors, of which three matter, the RMSE fell from 7.1 to 1.3, against 5.3 with 2,000 burn-in iterations.
+<!-- end of shared -->
+
+<!-- shared: burn-in-example (written by scripts/vignette/vignette_source.py from bindings/vignette/vignette.src.md: do not edit by hand) -->
+Whether a longer burn-in helps on your data, cross-validation can tell. We compare 250, 1,000 and 4,000 burn-in iterations on 1,000 records of ten
+predictors, for two responses: the smooth Friedman function, and a function with jumps and little noise. Every value gets the same five folds
+(`folds_vec`), in which the rows take turns. The data are simulated by R and read from a file. The errors are out-of-fold RMSEs:
+<!-- end of shared -->
+
+```@example vignette
+burn = read_csv(joinpath(data_dir, "burn_in.csv"))
+X_burn = Base.structdiff(burn, NamedTuple{(:smooth, :jumps)})
+burn_in = [250, 1000, 4000]
+folds_vec = [mod1(i, 5) for i in eachindex(burn.smooth)]
+cv_rmse(y, b) = k_fold_cv(X_burn, y; folds_vec, num_burn_in = b, num_chains = 4, seed = 1, num_threads).rmse[1]
+text = " "^6 * join(lpad(b, 6) for b in burn_in)
+for name in (:smooth, :jumps)
+    global text *= "\n" * rpad(name, 6) * join(@sprintf("%6.3f", cv_rmse(burn[name], b)) for b in burn_in)
+end
+println(text)
+r_check(1413, text) # hide
+```
+
+<!-- shared: burn-in-result (written by scripts/vignette/vignette_source.py from bindings/vignette/vignette.src.md: do not edit by hand) -->
+For the smooth function, 4,000 iterations were the worst choice; for the one with jumps, 1,000 beat 250. Both results came back with three more seeds.
+The small difference between 250 and 1,000 for the smooth function did not: it changed its sign. So trust a difference only if it comes back with
+another seed.
 <!-- end of shared -->
 
 ## Building in the background
@@ -1046,7 +1072,7 @@ summary of the model. (While a long build runs, $\hat{R}$ is of at most 20,000 o
 natural_values = summary_values(natural)
 text = @sprintf("rhat %.6e sampling_error %.6e", natural_values.rhat, natural_values.sampling_error)
 println(text)
-r_check(1553, text) # hide
+r_check(1588, text) # hide
 ```
 
 [`bart_machine_progress`](@ref) also returns these numbers. [`bart_machine_watch`](@ref) plots the draws of $\sigma^2$ so far and renews the plot
@@ -1066,8 +1092,8 @@ Interrupting the watching does not end the build.
 These numbers only inform; nothing stops by itself. The sampling error does not see what is left of the burn-in. A small $\hat{R}$ does not prove
 convergence, and a large one, which is common for BART, does not mean that the model predicts badly. In our study, rules that ended the burn-in
 by the convergence of the chains hardly ever ended it except where the chains were already good after 250 iterations, and where they did not, the
-longer burn-in made the predictions worse for one function and better for another (the [vignette on the
-burn-in](https://kapelner.github.io/bartMachine/articles/burn-in.html), whose studies were run in R on the same engine, has the details). If you
+longer burn-in made the predictions worse for one function and better for another (the [page on the
+burn-in](https://kapelner.github.io/bartMachine/articles/burn-in.html) has these studies). If you
 stop when $\hat{R}$ looks good, that is optional stopping: the $\hat{R}$ of the stopped model is then too optimistic.
 
 ### A manual stop
@@ -1096,7 +1122,7 @@ error in the training data:
 c = convergence(natural)
 text = @sprintf("draws rhat ess_bulk rmse_train\n %d %.2f  %.2f      %.3f", num_samples(natural), c.rhat, c.ess_bulk, natural_values.rmse)
 println(text)
-r_check(1622, text) # hide
+r_check(1657, text) # hide
 ```
 
 When R's vignette was made, the model that was stopped had 880 draws, about a fifth, an $\hat{R}$ of 1.02 and an effective sample size of 314,
@@ -1108,7 +1134,7 @@ the one that a run with that many draws gives.
 again = bart_machine(X, y; num_samples = num_samples(manual), thin = 100, num_chains = num_chains(manual), seed = 1, num_threads)
 same = predict(again, X) == predict(manual, X)
 println(same)
-r_check(1646, string(same)) # hide
+r_check(1681, string(same)) # hide
 ```
 
 Four more things are good to know:
@@ -1144,13 +1170,13 @@ function by_rows(m, digits)
 end
 text = by_rows(calc_credible_intervals(bm_cv.model, row_100; conf_level = 0.95), 2)
 println(text)
-r_check(1690, text) # hide
+r_check(1725, text) # hide
 ```
 
 ```@example vignette
 text = by_rows(calc_prediction_intervals(bm_cv.model, row_100; conf_level = 0.95), 2)
 println(text)
-r_check(1698, text) # hide
+r_check(1733, text) # hide
 ```
 
 Both functions return a matrix with a row per row of the data, holding the lower and upper ends. The prediction interval is wider, as it has the
@@ -1166,14 +1192,14 @@ X_test, f_test, y_test = Base.structdiff(test, NamedTuple{(:y, :f)}), test.f, te
 ci = calc_credible_intervals(bm_fr, X_test)
 text = string(count(ci[:, 1] .<= f_test .<= ci[:, 2]) / 10_000)
 println(text)
-r_check(1736, text) # hide
+r_check(1771, text) # hide
 ```
 
 ```@example vignette
 pred = calc_prediction_intervals(bm_fr, X_test)
 text = string(count(pred[:, 1] .<= y_test .<= pred[:, 2]) / 10_000)
 println(text)
-r_check(1743, text) # hide
+r_check(1778, text) # hide
 ```
 
 The 95% credible intervals contain the true $f(\mathbf{x})$ for 97.33% of the new observations, and the 95% prediction intervals contain the new
@@ -1219,7 +1245,7 @@ cross-validated model of the automobile data:
 ```@example vignette
 text = summary(check_calibration(bm_cv.model, X; seed = 1))
 print(text)
-r_check(1839, text) # hide
+r_check(1874, text) # hide
 ```
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
@@ -1240,7 +1266,7 @@ negative_binomial = bart_machine_count(X_count, count_data.y; family = :negative
 calibration = check_calibration(poisson, X_count; seed = 1)
 text = summary(calibration)
 print(text)
-r_check(1860, text) # hide
+r_check(1895, text) # hide
 ```
 
 ```@example vignette
@@ -1272,7 +1298,7 @@ statistic of them with that of the data. It says in which respect a model fails.
 ```@example vignette
 text = summary(check_posterior_predictive(poisson, X_count; seed = 1))
 print(text)
-r_check(1918, text) # hide
+r_check(1953, text) # hide
 ```
 
 The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
@@ -1293,7 +1319,7 @@ column(name) = test_column([only(d[name]) for d in densities])
 text = columns_text((; var"" = ["poisson", "negative_binomial"], log_density = column(:log_density), se = column(:se), mean = column(:mean),
     n = [string(only(d.n)) for d in densities]))
 println(text)
-r_check(1938, text) # hide
+r_check(1973, text) # hide
 ```
 
 The same seed gives both models the same folds, so the two can be compared row by row: `pointwise` of a result has the log density of every one. The
@@ -1316,7 +1342,7 @@ search_in = (; region_data.x1, region_data.x2, region_data.x3)
 regions = check_systematic_error_regions(without_x2_x3, X_region; search_in, seed = 1).table
 text = columns_text((; regions.region, n = string.(regions.n), mean_error = test_column(regions.mean_error), p_value = test_column(regions.p_value)))
 println(text)
-r_check(1960, text) # hide
+r_check(1995, text) # hide
 ```
 
 The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. [`check_calibration`](@ref) finds nothing
@@ -1337,7 +1363,7 @@ Three new cars are the first three of the training data, but with 100, 200 and 6
 new_cars = (; map(c -> c[1:3], X)..., horsepower = [100, 200, 600], width = [66, 66, 90])
 text = summary(check_extrapolation(bm_cv.model, X, new_cars))
 print(text)
-r_check(1991, text) # hide
+r_check(2026, text) # hide
 ```
 
 The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however
@@ -1370,7 +1396,7 @@ by_trees = investigate_var_importance(X, y; num_replicates = 5, num_trees = 20, 
 top = sortperm(by_trees.mean; rev = true)[1:5]
 text = join(by_trees.features[top], " ") * "\n" * join(round.(by_trees.mean[top]; digits = 3), " ")
 println(text)
-r_check(2053, text) # hide
+r_check(2088, text) # hide
 ```
 
 `get_var_counts_over_chain(model)` gives the number of splits on each feature in each posterior draw, and `get_var_props_over_chain(model)` their shares.
@@ -1398,7 +1424,7 @@ top_10 = cov_test(["width", "curb_weight", "city_mpg", "length", "horsepower", "
 omnibus = cov_test(String[])
 text = join(("p_val =  $(r7(t.p_value))" for t in (width, body_style, top_10, omnibus)), "\n")
 println(text)
-r_check(2163, text) # hide
+r_check(2198, text) # hide
 ```
 
 `body_style` is a factor: its indicators are permuted together. Neither `width` nor `body_style` has a significant effect at the 5% level, and the
@@ -1445,7 +1471,7 @@ size, also when the noise has not the same variance everywhere:
 ```@example vignette
 text = string(r7(linearity_test(X, y; num_permutations = 100, seed = 1, num_chains = 4, num_threads).p_value))
 println(text)
-r_check(2239, text) # hide
+r_check(2274, text) # hide
 ```
 
 None of the 100 models of null draws predicted them as well as the model of the actual residuals, which gives the smallest $p$ value
@@ -1524,7 +1550,7 @@ y_all = automobile.log_price
 bm_missing = bart_machine(X_all, y_all; use_missing_data = true, missing_indicators = true, seed = 1, num_threads = 4)
 text = summary(bm_missing)
 print(text)
-r_check(2419, text) # hide
+r_check(2454, text) # hide
 ```
 
 The model has the 41 rows with missing values, and $p$ rose from 41 to 50. The nine new predictors are two levels of `engine_location` and
@@ -1542,14 +1568,14 @@ bm = bart_machine(X_all, y_all; use_missing_data = true, seed = 1, num_chains = 
 x_star = map(c -> c[20:20], X_all)
 text = by_rows(calc_credible_intervals(bm, x_star), 2)
 println(text)
-r_check(2486, text) # hide
+r_check(2521, text) # hide
 ```
 
 ```@example vignette
 x_star = merge(x_star, (curb_weight = [NaN], symboling = [NaN]))
 text = by_rows(calc_credible_intervals(bm, x_star), 2)
 println(text)
-r_check(2494, text) # hide
+r_check(2529, text) # hide
 ```
 
 To impute missing values instead, do so before fitting.
@@ -1571,7 +1597,7 @@ vs = var_selection_by_permute(X_all, y_all; num_replicates = 10, num_permutation
 by_inclusion(names) = sort(names; by = n -> -vs.inclusion[findfirst(==(n), vs.features)])
 text = join(("$name: " * join(by_inclusion(rule), " ") for (name, rule) in (("local", vs.local_names), ("global max", vs.global_max), ("global SE", vs.global_se))), "\n")
 println(text)
-r_check([2524, 2534, 2540], text) # hide
+r_check([2559, 2569, 2575], text) # hide
 ```
 
 The names are sorted by inclusion proportion, as R lists them. The figure shows the proportions and the cutoffs of the three rules:
@@ -1596,7 +1622,7 @@ without the rows of the fold, and a model of 50 trees of those predictors predic
 vs_cv = var_selection_by_permute_cv(X_all, y_all; use_missing_data = true, seed = 1, num_chains = 4, num_threads)
 text = "best method: $(vs_cv.best_method)\nimportant variables: " * join(vs_cv.important_vars_cv, " ")
 println(text)
-r_check(2587, text) # hide
+r_check(2622, text) # hide
 ```
 
 On these data the best approach, as defined by the out-of-sample error, is the local rule. The models on permuted responses are built in parallel and
@@ -1627,7 +1653,7 @@ bm = bart_machine(X, y; sparse = false, seed = 1, num_chains = 4, num_threads)
 bm_informed = bart_machine(X, y; cov_prior_vec = prior, sparse = false, seed = 1, num_chains = 4, num_threads)
 text = "$(r7(rmse(predict(bm, Xtest), ytest)))\n$(r7(rmse(predict(bm_informed, Xtest), ytest)))"
 println(text)
-r_check([2680, 2689], text) # hide
+r_check([2715, 2724], text) # hide
 ```
 
 Both models turn off the sparse prior, which is on by default since bartMachine 2.3.0, so that the weights are the only prior information. A correctly
@@ -1637,7 +1663,7 @@ informed prior improves the predictions substantially. Which predictors matter i
 bm_sparse = bart_machine(X, y; sparse = true, seed = 1, num_chains = 4, num_threads)
 text = string(r7(rmse(predict(bm_sparse, Xtest), ytest)))
 println(text)
-r_check(2707, text) # hide
+r_check(2742, text) # hide
 ```
 
 The posterior means of the weights (R's `bart_machine_sparse$fit$split_probs`) single out the five predictors that matter:
@@ -1646,7 +1672,7 @@ The posterior means of the weights (R's `bart_machine_sparse$fit$split_probs`) s
 weights = sort(split_probabilities(bm_sparse); by = last, rev = true)[1:7]
 text = join(first.(weights), " ") * "\n" * join((@sprintf("%.3f", w) for w in last.(weights)), " ")
 println(text)
-r_check(2714, text) # hide
+r_check(2749, text) # hide
 ```
 
 By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a
@@ -1695,7 +1721,7 @@ bm_constrained = bart_machine(X, y; interaction_constraints = [["X1", "X2"], ["X
     num_threads)
 text = "$(r7(rmse(predict(bm, Xtest), ytest)))\n$(r7(rmse(predict(bm_constrained, Xtest), ytest)))"
 println(text)
-r_check([2829, 2840], text) # hide
+r_check([2864, 2875], text) # hide
 ```
 
 The noise predictors $x_6, \ldots, x_{10}$ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed
@@ -1721,7 +1747,7 @@ bm_grid = bart_machine(X_heavy, y_heavy; num_cuts = 100, seed = 2, num_chains = 
 X_heavy_test = Base.structdiff(test, NamedTuple{(:y,)})
 text = "$(r7(rmse(predict(bm_default, X_heavy_test), test.y)))\n$(r7(rmse(predict(bm_grid, X_heavy_test), test.y)))"
 println(text)
-r_check([2866, 2882], text) # hide
+r_check([2901, 2917], text) # hide
 ```
 
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was 4%
@@ -1768,14 +1794,14 @@ mixed = bart_machine_extended((; clinics.x1, clinics.x2, clinics.g), clinics.y; 
 linear_part = get_linear_part(mixed)
 text = r_vector(quantile(vec(linear_part.beta), [0.025, 0.5, 0.975]))
 println(text)
-r_check(2919, text) # hide
+r_check(2954, text) # hide
 ```
 
 ```@example vignette
 true_intercepts = read_csv(joinpath(data_dir, "random_intercepts_groups.csv")).intercept
 text = r_column([cor(true_intercepts, vec(mean(linear_part.random_intercepts; dims = 1)))], 3)[1]
 println(text)
-r_check(2936, text) # hide
+r_check(2971, text) # hide
 ```
 
 The true slope is 3, and the second number is the correlation of the estimated with the true intercepts. The same works for classification, where
@@ -1798,7 +1824,7 @@ three_rows = (x1 = [0.1, 0.5, 0.9], x2 = [0.5, 0.5, 0.5])
 of_aft, of_naive = predict(aft, three_rows), predict(naive, three_rows)
 text = rounded_table(2, [name => [of_aft[i], of_naive[i]] for (i, name) in enumerate(["low", "middle", "high"])]; row_names = ["aft", "naive"])
 println(text)
-r_check(2959, text) # hide
+r_check(2994, text) # hide
 ```
 
 [`bart_machine_aft_survival`](@ref) gives the survival curves of such a model with the summaries of *Survival times*. In every posterior draw the
@@ -1811,7 +1837,7 @@ per new row:
 curves = bart_machine_aft_survival(aft, three_rows, [5, 10, 20, 40])
 text = rounded_table(3, ["S($t)" => curves.survival_mean[i, :] for (i, t) in enumerate((5, 10, 20, 40))])
 println(text)
-r_check(2991, text) # hide
+r_check(3026, text) # hide
 ```
 
 and the median survival times with their intervals:
@@ -1819,7 +1845,7 @@ and the median survival times with their intervals:
 ```@example vignette
 text = rounded_table(6, ["estimate" => curves.median_estimate, "lower" => curves.median_lower, "upper" => curves.median_upper])
 println(text)
-r_check(3001, text) # hide
+r_check(3036, text) # hide
 ```
 
 The true median survival times are $\exp(1.2) = 3.3$, $\exp(2) = 7.4$ and $\exp(2.8) = 16.4$.
@@ -1842,7 +1868,7 @@ noisy_rows = (x1 = [0.5, 0.5, 0.5], x2 = [0.1, 0.5, 0.9])
 sd_hat = vec(mean(bart_machine_get_sd_posterior(noisy_model, noisy_rows); dims = 2))
 text = join(r_column(sd_hat, 2), " ")
 println(text)
-r_check(3031, text) # hide
+r_check(3066, text) # hide
 ```
 
 and the prediction intervals there:
@@ -1850,7 +1876,7 @@ and the prediction intervals there:
 ```@example vignette
 text = by_rows(calc_prediction_intervals(noisy_model, noisy_rows), 2)
 println(text)
-r_check(3044, text) # hide
+r_check(3079, text) # hide
 ```
 
 The true standard deviations are 0.2, 0.6 and 1.0. The line on the average $\sigma^2$ in the printed summary is not an estimate for such a model but a constant, the squared range of the response; the noise of every row is what [`bart_machine_get_sd_posterior`](@ref) gives.
@@ -1883,7 +1909,7 @@ true_mean = 5 .* growing_test.x1 .+ 3 .* growing_test.x2
 error_of_mean(model) = sqrt(mean((true_mean .- predict(model, X_growing_test)) .^ 2))
 text = "plain $(r_column([error_of_mean(plain)], 3)[1]), heteroskedastic $(r_column([error_of_mean(het)], 3)[1])"
 println(text)
-r_check(3106, text) # hide
+r_check(3141, text) # hide
 ```
 
 and its 95% prediction intervals hold near 95% of new responses wherever they are, while those of the model with one $\sigma^2$ hold all of them
@@ -1897,7 +1923,7 @@ third = [1 + count(<(s), cuts) for s in noise]   # 1 low, 2 middle, 3 high noise
 inside = map(model -> (ends = calc_prediction_intervals(model, X_growing_test); ends[:, 1] .<= growing_test.y .<= ends[:, 2]), (plain, het))
 text = rounded_table(3, [name => [mean(v[third .== t]) for v in inside] for (t, name) in enumerate(["low", "middle", "high"])]; row_names = ["plain", "heteroskedastic"])
 println(text)
-r_check(3121, text) # hide
+r_check(3156, text) # hide
 ```
 
 **The tests on these data.** The three tests of [`check_assumption_homoskedasticity`](@ref) are described, with their error rates, in *Constant
@@ -1906,7 +1932,7 @@ variance*. On the data of the example, all three reject constant variance, the B
 ```@example vignette
 text = tests_table(check_assumption_homoskedasticity(plain, X_growing; seed = 6))
 println(text)
-r_check(3144, text) # hide
+r_check(3179, text) # hide
 ```
 
 and with the same predictors and constant noise none does:
@@ -1915,7 +1941,7 @@ and with the same predictors and constant noise none does:
 plain_flat = bart_machine(X_growing, growing.y_flat; seed = 6, one_chain...)
 text = tests_table(check_assumption_homoskedasticity(plain_flat, X_growing; seed = 6))
 println(text)
-r_check(3158, text) # hide
+r_check(3193, text) # hide
 ```
 
 ## Transforming the response
@@ -1978,7 +2004,7 @@ q05, q95 = [bart_machine_extended(X_skew, skewed.y_skew; quantile = p, seed = 11
 truth(p) = 4 .* three_rows.x1 .- (0.5 .+ three_rows.x1) .* log(1 - p)
 text = rounded_table(2, ["q05" => predict(q05, three_rows), "true_q05" => truth(0.05), "q95" => predict(q95, three_rows), "true_q95" => truth(0.95)])
 println(text)
-r_check(3236, text) # hide
+r_check(3271, text) # hide
 ```
 
 The two predictions are the ends of a 90% interval for a new response. We check it on 5,000 new rows, by the shares of the responses below the
@@ -1988,7 +2014,7 @@ lower and above the upper one:
 below, above = mean(fresh.y_skew .< predict(q05, X_fresh)), mean(fresh.y_skew .> predict(q95, X_fresh))
 text = "below $(r_column([below], 3)[1]) above $(r_column([above], 3)[1])"
 println(text)
-r_check(3260, text) # hide
+r_check(3295, text) # hide
 ```
 
 About 8.7% of the responses are below the lower end and 7.9% above the upper one instead of 5%, so the interval contains 83% of them, not 90%. With 500 rows, two quantiles this
@@ -2013,7 +2039,7 @@ true_density = [e >= -1 ? exp(-(e + 1)) : 0.0 for e in errors_at]
 text = rounded_table(3, ["error" => errors_at, "truth" => true_density, "estimate" => density.density, "ci_lower" => density.intervals[:, 1],
     "ci_upper" => density.intervals[:, 2]])
 println(text)
-r_check(3286, text) # hide
+r_check(3321, text) # hide
 ```
 
 We compare the prediction intervals with those of a model with normal errors, on 5,000 new rows: the shares of the responses below and above the
@@ -2025,7 +2051,7 @@ ends = map(model -> calc_prediction_intervals(model, X_fresh), (any_shape, norma
 text = rounded_table(3, ["below" => [mean(fresh.y_exp .< e[:, 1]) for e in ends], "above" => [mean(fresh.y_exp .> e[:, 2]) for e in ends]];
     row_names = ["any shape", "normal"])
 println(text)
-r_check(3304, text) # hide
+r_check(3339, text) # hide
 ```
 
 The estimate follows the skewed density, smoothed where the true one jumps from 0 to its peak at $-1$. The 95% prediction intervals of both
@@ -2047,13 +2073,13 @@ expected = predict(visit_model, three_rows; exposure = [1, 1, 4])
 text = rounded_table(2, ["truth" => [1, 1, 4] .* exp.(1 .+ three_rows.x1), "y_hat" => expected.mean, "ci_lower" => expected.lower, "ci_upper" => expected.upper,
     "pi_lower" => expected.pi_lower, "pi_upper" => expected.pi_upper, "prob_zero" => expected.prob_zero])
 println(text)
-r_check(3333, text) # hide
+r_check(3368, text) # hide
 ```
 
 ```@example vignette
 text = join(r_column(quantile(summary_values(visit_model).dispersion, [0.025, 0.5, 0.975]), 2), " ")
 println(text)
-r_check(3349, text) # hide
+r_check(3384, text) # hide
 ```
 
 `y_hat` is the expected count at the given exposure, with its credible interval; `pi_lower` and `pi_upper` are the ends of the prediction
@@ -2073,7 +2099,7 @@ arr = [bm; replicates(X, y, 9; seed = 1, num_chains = 4, num_threads)]
 y_hat_arr = predict_bart_machine_arr(arr, Xtest)
 text = string(r7(rmse(y_hat_arr, ytest)))
 println(text)
-r_check(3376, text) # hide
+r_check(3411, text) # hide
 ```
 
 The RMSE is lower than the 1.218 of the single model, at ten times the cost.
@@ -2095,7 +2121,7 @@ demo_X = X   # for the example of *Other languages*, below
 first_four = map(c -> c[1:4], X)
 text = string(r7(filesize("bart_demo.bart") / 1e6), "\n", predict(read("bart_demo.bart", BartModel), first_four) == predict(bm, first_four))
 println(text)
-r_check(3491, text) # hide
+r_check(3526, text) # hide
 ```
 
 In a new Julia session:
@@ -2104,7 +2130,7 @@ In a new Julia session:
 bm = read("bart_demo.bart", BartModel)
 text = r_vector(predict(bm, map(c -> c[1:4], X)))
 println(text)
-r_check(3414, text) # hide
+r_check(3449, text) # hide
 ```
 
 The functions that need the training data, such as `k_fold_cv` and `cov_importance_test`, take it as an argument, so they work with a model that was
@@ -2142,7 +2168,7 @@ bm4 = bart_machine(X, y; num_chains = 4, seed = 1, num_threads = 4)
 bm1 = bart_machine(X, y; num_chains = 4, seed = 1, num_threads = 1)
 text = string(predict(bm4, X) == predict(bm1, X))
 println(text)
-r_check(3575, text) # hide
+r_check(3610, text) # hide
 ```
 
 The seed also decides every random step of the functions that use it: the folds of `k_fold_cv`, the permutations of `cov_importance_test` and
@@ -2197,7 +2223,7 @@ end
 pima_cv = fit_cv_classification(X, y; seed = 1)
 text = "bartMachine CV win: k: $(@sprintf("%g", pima_cv.best.k)) m: $(pima_cv.best.num_trees)"
 println(text)
-r_check(3627, text) # hide
+r_check(3662, text) # hide
 ```
 
 R's summary of a classification model gives the split $\hat{R}$ of the number of leaves (there is no $\sigma^2$) and the confusion matrix of the
@@ -2218,7 +2244,7 @@ end
 model = pima_cv.model
 text = summary(model)
 print(text)
-r_check(3638, text) # hide
+r_check(3673, text) # hide
 ```
 
 The out-of-fold Brier score of each grid point, from the lowest:
@@ -2227,7 +2253,7 @@ The out-of-fold Brier score of each grid point, from the lowest:
 order = sortperm(pima_cv.oos_error)
 text = join((@sprintf("%g %d %.4f", pima_cv.grid[g].k, pima_cv.grid[g].num_trees, pima_cv.oos_error[g]) for g in order), "\n")
 println(text)
-r_check(3667, text) # hide
+r_check(3702, text) # hide
 ```
 
 With $k$ drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little.
@@ -2240,7 +2266,7 @@ threshold does not change the model, only its labels:
 default_model = bart_machine(X, y; target = "No", seed = 1, num_threads = 4)
 text = summary(default_model; prob_rule_class = 0.7)
 print(text)
-r_check(3707, text) # hide
+r_check(3742, text) # hide
 ```
 
 This lowers the error for "Yes" to 11%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
@@ -2251,7 +2277,7 @@ oos = k_fold_cv(X, y; k_folds = 10, target = "No", seed = 1, num_chains = 4, num
 oos_errors = classification_errors(Float64.(y .== "No"), oos)   # as R's k_fold_cv computes them
 text = confusion_matrix(oos, y) * "\n" * "brier_score $(r7(oos_errors.brier))\nlog_loss $(r7(oos_errors.log_loss))"
 println(text)
-r_check([3739, 3749], text) # hide
+r_check([3774, 3784], text) # hide
 ```
 
 Probabilities of "No" and class labels:
@@ -2260,13 +2286,13 @@ Probabilities of "No" and class labels:
 first_two = map(c -> c[1:2], X)
 text = join(fixed.(predict(model, first_two), 3), " ")
 println(text)
-r_check(3770, text) # hide
+r_check(3805, text) # hide
 ```
 
 ```@example vignette
 text = join(predict_class(model, first_two), " ")
 println(text)
-r_check(3776, text) # hide
+r_check(3811, text) # hide
 ```
 
 In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the share
@@ -2276,7 +2302,7 @@ of samples, again counting the model itself, with a *lower or equal* error. For 
 age = cov_importance_test(X, y; covariates = ["age"], num_permutations = 100, target = "No", pima_cv.best..., seed = 1, num_chains = 4, num_threads)
 text = "p_val =  $(r7(age.p_value))"
 println(text)
-r_check(3799, text) # hide
+r_check(3834, text) # hide
 ```
 
 ```@example vignette
@@ -2295,7 +2321,7 @@ Credible intervals are on the probability scale; prediction intervals do not exi
 ```@example vignette
 text = by_rows(calc_credible_intervals(model, first_two), 3)
 println(text)
-r_check(3847, text) # hide
+r_check(3882, text) # hide
 ```
 
 `bart_machine_get_posterior` returns the draws of the probabilities.
@@ -2307,7 +2333,7 @@ predicted probability of the target level with its observed share:
 calibration = check_calibration(model, X; seed = 1)
 text = summary(calibration)
 print(text)
-r_check(3866, text) # hide
+r_check(3901, text) # hide
 ```
 
 ```@example vignette
@@ -2356,7 +2382,7 @@ mc = bart_machine(X_iris, species; multiclass_method = :sequential, seed = 1, on
 by_class(p) = rounded_table(3, [name => p[:, k] for (k, name) in enumerate(class_names(mc))])
 text = by_class(predict(mc, map(c -> c[[1, 20, 40]], X_iris_test)))
 println(text)
-r_check(3915, text) # hide
+r_check(3950, text) # hide
 ```
 
 and the share of misclassified test rows, the multiclass Brier score and the log loss:
@@ -2368,7 +2394,7 @@ function test_errors(model)
 end
 text = test_errors(mc)
 println(text)
-r_check(3929, text) # hide
+r_check(3964, text) # hide
 ```
 
 With `probit_independent` the same split gives misclassification 0.040, Brier score 0.068 and log loss 0.166, and with `probit` 0.040, 0.058 and
@@ -2387,7 +2413,7 @@ alike and needs no integration. On the same split:
 ```@example vignette
 text = test_errors(bart_machine(X_iris, species; multiclass_method = :logit, seed = 1, one_chain...))
 println(text)
-r_check(3964, text) # hide
+r_check(3999, text) # hide
 ```
 
 In the calibration study it had a lower log loss than the default on five of the seven real data sets, but was slightly worse in six of seven
@@ -2406,7 +2432,7 @@ The grid, with $k$, the number of trees, the Brier score and the log loss, the b
 stats = bart_machine_cv(X_iris, species; num_trees_cvs = [20, 50], k_cvs = [1, 2], k_folds = 3, seed = 1, one_chain...).cv_stats
 text = rounded_table(3, ["k" => stats.k, "num_trees" => stats.num_trees, "brier" => stats.brier_score, "log_loss" => stats.log_loss])
 println(text)
-r_check(3995, text) # hide
+r_check(4030, text) # hide
 ```
 
 The average probability of each class over the training rows if the petal length were at its 0.1, 0.5 and 0.9 quantile:
@@ -2417,7 +2443,7 @@ petal_length = Symbol("Petal.Length")
 averages = pd_plot(mc, X_iris, petal_length, quantile(X_iris[petal_length], [0.1, 0.5, 0.9]); plot = false).averages   # values x draws x classes
 text = by_class(dropdims(mean(averages; dims = 2); dims = 2))
 println(text)
-r_check(4008, text) # hide
+r_check(4043, text) # hide
 ```
 
 And the $p$-value of the test of the petal width:
@@ -2426,7 +2452,7 @@ And the $p$-value of the test of the petal width:
 width_test = cov_importance_test(X_iris, species; covariates = "Petal.Width", num_permutations = 20, seed = 1, one_chain...)
 text = string(r7(width_test.p_value))
 println(text)
-r_check(4021, text) # hide
+r_check(4056, text) # hide
 ```
 
 All 20 models with the petal width permuted fit the training data worse than the model (the smallest possible p-value with 20 permutations,
@@ -2455,7 +2481,7 @@ ordinal = bart_machine_ordinal((; grades.x1, grades.x2), String.(grades.y), leve
 level_probs = class_probabilities(ordinal, (x1 = [0.1, 0.9], x2 = [0.5, 0.5]))
 text = rounded_table(3, [name => level_probs[:, k] for (k, name) in enumerate(levels)])
 println(text)
-r_check(4060, text) # hide
+r_check(4095, text) # hide
 ```
 
 The posterior means of the cutpoints, which [`get_cutpoints`](@ref) gives:
@@ -2463,7 +2489,7 @@ The posterior means of the cutpoints, which [`get_cutpoints`](@ref) gives:
 ```@example vignette
 text = join(r_column(vec(mean(get_cutpoints(ordinal); dims = 1)), 2), " ")
 println(text)
-r_check(4075, text) # hide
+r_check(4110, text) # hide
 ```
 
 # Models built on the fits
@@ -2505,7 +2531,7 @@ text = "n = $(integer(n)) ($(integer(treated)) treated), propensity score as cov
            "sd" => r_column(s.estimates[:, 2], 4; significant = true), "lower_95" => r_column(s.estimates[:, 3], 4; significant = true),
            "upper_95" => r_column(s.estimates[:, 4], 4; significant = true), "n" => counts])
 println(text)
-r_check(4120, text) # hide
+r_check(4155, text) # hide
 ```
 
 The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here
@@ -2516,7 +2542,7 @@ text = r_table(["ATE", "ATT", "ATC"], ["estimate" => r_column(s.estimates[:, 1],
     "std.error" => r_column(s.estimates[:, 2], 7; significant = true), "conf.low" => r_column(s.estimates[:, 3], 7; significant = true),
     "conf.high" => r_column(s.estimates[:, 4], 7; significant = true), "n" => counts])
 println(text)
-r_check(4153, text) # hide
+r_check(4188, text) # hide
 ```
 
 [`predict`](@ref) gives the individual effects at new rows, and [`fit_results`](@ref) those at the training rows (`cate_mean`,
@@ -2566,7 +2592,7 @@ text = join([
     columns_text((; benchmarks.covariate, map(test_column, benchmarks[(:difference, :effect, :bias)])...)),
 ], "\n\n")
 println(text)
-r_check([4199, 4208, 4216], text) # hide
+r_check([4234, 4243, 4251], text) # hide
 ```
 
 ```@example vignette
@@ -2603,7 +2629,7 @@ text = "n = $(counts[1]) ($(counts[2]) treated), overlap rule \"sd\" flags $(int
        r_table(["ATE", "ATT", "ATC"], ["estimate" => r_column(s.estimates[:, 1], 3), "sd" => r_column(s.estimates[:, 2], 5),
            "lower_95" => r_column(s.estimates[:, 3], 3), "upper_95" => r_column(s.estimates[:, 4], 3), "n" => counts])
 println(text)
-r_check(4252, text) # hide
+r_check(4287, text) # hide
 ```
 
 The second example has the true propensity scores (500 rows drawn by R with `set.seed(5)`). The 0.025, 0.5 and 0.975 quantiles of the draws of
@@ -2614,7 +2640,7 @@ bcf_data = read_csv(joinpath(data_dir, "bcf.csv"))
 forest = bart_machine_bcf((; bcf_data.x1, bcf_data.x2), bcf_data.z, bcf_data.y; propensity = bcf_data.propensity, seed = 5, num_chains = 1, num_threads)
 text = join(r_column(quantile(summary_values(forest).ate_draws, [0.025, 0.5, 0.975]), 2), " ")
 println(text)
-r_check(4284, text) # hide
+r_check(4319, text) # hide
 ```
 
 [`bcf_effects`](@ref) gives the effects at new rows:
@@ -2623,7 +2649,7 @@ r_check(4284, text) # hide
 effects = bcf_effects(forest, (x1 = [0.5, 0.5], x2 = [0.1, 0.9]); propensity = [0.5, 0.5]).cate_mean
 text = join(r_column(effects, 2), " ")
 println(text)
-r_check(4299, text) # hide
+r_check(4334, text) # hide
 ```
 
 The true average effect over the rows is about 2, and the true effects at the two new rows are 1.2 and 2.8.
@@ -2656,7 +2682,7 @@ times = curves.times
 text = join(string.(round.(Int, times[1:6])), " ") * "\n" *
        join(("[$i,] " * join(r_column(curves.survival_mean[1:6, i], 3), " ") for i in 1:2), "\n")
 println(text)
-r_check(4325, text) # hide
+r_check(4360, text) # hide
 ```
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
@@ -2666,7 +2692,7 @@ grid:
 text = r_table(["1", "2"], ["estimate" => integer.(curves.median_estimate), "lower" => integer.(curves.median_lower),
     "upper" => integer.(curves.median_upper)])
 println(text)
-r_check(4340, text) # hide
+r_check(4375, text) # hide
 ```
 
 The restricted mean survival time up to 365 days, the expected days alive in the first year:
@@ -2675,7 +2701,7 @@ The restricted mean survival time up to 365 days, the expected days alive in the
 text = r_table(["1", "2"], ["estimate" => r_column(curves.rmst_mean, 1), "sd" => r_column(curves.rmst_sd, 1),
     "lower" => r_column(curves.rmst_lower, 1), "upper" => r_column(curves.rmst_upper, 1)])
 println(text)
-r_check(4348, text) # hide
+r_check(4383, text) # hide
 ```
 
 The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the
@@ -2686,7 +2712,7 @@ as_sex(v) = (; X..., sex = fill(v, length(X.sex)))
 hr = bart_machine_hazard_ratio(surv, as_sex(2), as_sex(1))
 text = "$(length(times) + 1) average $(r7(hr.mean[end])) $(r7(hr.median[end])) $(r7(hr.lower[end])) $(r7(hr.upper[end]))"
 println(text)
-r_check(4367, text) # hide
+r_check(4402, text) # hide
 ```
 
 Women die at about two thirds of the rate of men.
@@ -2696,7 +2722,7 @@ Women die at about two thirds of the rate of men.
 ```@example vignette
 text = summary(check_survival_predictions(surv, X; seed = 1))
 print(text)
-r_check(4380, text) # hide
+r_check(4415, text) # hide
 ```
 
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
@@ -2724,7 +2750,7 @@ shown = [5, 10, 15]
 text = join((", , event_$c\n\n" * join(r_column(pred.times[shown], 7), " ") * "\n" *
              join(("[$i,] " * join(r_column(pred.incidence_mean[shown, (c - 1) * 2 + i], 3), " ") for i in 1:2), "\n") for c in 1:2), "\n\n")
 println(text)
-r_check(4419, text) # hide
+r_check(4454, text) # hide
 ```
 
 ### Recurrent events
@@ -2744,7 +2770,7 @@ text = r_table(["1", "2", "3"], ["x" => first3(subjects.x), "end_time" => intege
     "observed" => string.(length.(event_times[1:3])), "estimate" => first3(expected.expected_mean), "sd" => first3(expected.expected_sd),
     "lower" => first3(expected.expected_lower), "upper" => first3(expected.expected_upper)])
 println(text)
-r_check(4456, text) # hide
+r_check(4491, text) # hide
 ```
 
 ## Responses with many zeros
@@ -2760,7 +2786,7 @@ text = r_table(["1", "2"], ["y_hat" => r_column(h.mean, 3), "ci_lower" => r_colu
     "pi_lower" => r_column(h.pi_lower, 3), "pi_upper" => r_column(h.pi_upper, 3), "prob_zero" => r_column(h.prob_zero, 3),
     "positive_mean" => r_column(h.positive_mean, 3)])
 println(text)
-r_check(4490, text) # hide
+r_check(4525, text) # hide
 ```
 
 The probability of a zero falls from 0.745 to 0.192 between the two rows.
@@ -2785,7 +2811,7 @@ text = r_table(["1 ATE", "2 ATT", "3 ATC"], ["estimate" => r_column(s.estimates[
     "sd" => r_column(s.estimates[:, 2], 7; significant = true), "lower" => r_column(s.estimates[:, 3], 7; significant = true),
     "upper" => r_column(s.estimates[:, 4], 7; significant = true), "n" => integer.([n, treated, n - treated])])
 println(text)
-r_check(4533, text) # hide
+r_check(4568, text) # hide
 ```
 
 The individual effects are all the same:
@@ -2793,7 +2819,7 @@ The individual effects are all the same:
 ```@example vignette
 text = join(r7(collect(extrema(fit_results(constrained).cate_mean))), " ")
 println(text)
-r_check(4551, text) # hide
+r_check(4586, text) # hide
 ```
 
 <!-- shared: calibration (written by scripts/vignette/vignette_source.py from bindings/vignette/vignette.src.md: do not edit by hand) -->
@@ -3468,7 +3494,7 @@ end
 bm_demo = read("bart_demo.bart", BartModel)   # the file of bart_machine_save, from R or any other language
 text = r_vector(predict(bm_demo, read_csv("x_new.csv")))
 println(text)
-r_check(5307, text) # hide
+r_check(5342, text) # hide
 ```
 
 <!-- shared: interoperability-2 (written by scripts/vignette/vignette_source.py from bindings/vignette/vignette.src.md: do not edit by hand) -->

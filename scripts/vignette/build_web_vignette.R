@@ -6,7 +6,7 @@
 #
 # It also puts the PDF in R/pkgdown/assets, so that the site has both; the Rmd and that PDF are git-ignored,
 # left out of the package build, and must not be edited. And it writes the package's prebuilt vignettes,
-# R/vignettes/bartMachine.pdf, bartMachine-html.html and burn-in.html (from burn-in.Rmd), and scripts/vignette/prebuilt.sha256: commit these
+# R/vignettes/bartMachine.pdf, bartMachine-html.html, burn-in.Rmd and burn-in.html (from bindings/vignette/burn-in.src.md, the page on the burn-in for all languages), and scripts/vignette/prebuilt.sha256: commit these
 # after changing the vignette, its figures or this script (the vignette-freshness workflow checks it). Locally it
 # also rebuilds the vignette article of the pkgdown site in R/docs (see the end of this file). Needs
 # pandoc and LaTeX, which supplies the numbers of the sections, equations, figures and tables so that the web page
@@ -116,8 +116,10 @@ standalone <- sub("<!DOCTYPE html>\n", paste0("<!DOCTYPE html>\n<!-- Generated f
 writeLines(standalone, file.path(vignette_dir, "bartMachine-html.html"), useBytes = TRUE)
 message("wrote ", file.path(vignette_dir, "bartMachine-html.html"))
 
-# The short vignette on the burn-in, R/vignettes/burn-in.html, from burn-in.Rmd, which runs no code: its example was run by hand and its figure is made by
-# burn_in_figure.R. The package ships the HTML only; the site makes its article from the Rmd.
+# The page on the burn-in for all languages, R/vignettes/burn-in.html, from burn-in.Rmd, which runs no code: burn_in_page.py makes it from
+# bindings/vignette/burn-in.src.md and the example in every language's vignette; its figure is made by burn_in_figure.R. The package ships the HTML
+# only; the site makes its page from the Rmd.
+if (system2("python3", c(shQuote(file.path(root, "scripts", "vignette", "burn_in_page.py")), "assemble")) != 0) stop("burn_in_page.py failed")
 status <- system2("pandoc", c(shQuote(file.path(vignette_dir, "burn-in.Rmd")), "--from=markdown", "--to=html5", "--output=burn-in.html", "--standalone", "--metadata=lang:en", "--wrap=preserve", "--fail-if-warnings"))
 if (status != 0) stop("pandoc failed")
 burn_in <- paste(readLines("burn-in.html", encoding = "UTF-8"), collapse = "\n")
@@ -125,7 +127,7 @@ for (png in unique(regmatches(burn_in, gregexpr("(?<=src=\")[^\"]+\\.png(?=\")",
   bytes <- readBin(file.path(vignette_dir, png), "raw", file.size(file.path(vignette_dir, png)))
   burn_in <- gsub(paste0("src=\"", png, "\""), paste0("src=\"data:image/png;base64,", jsonlite::base64_enc(bytes), "\""), burn_in, fixed = TRUE)
 }
-burn_in <- sub("<!DOCTYPE html>\n", "<!DOCTYPE html>\n<!-- Generated from burn-in.Rmd by scripts/vignette/build_web_vignette.R. Do not edit. -->\n", burn_in, fixed = TRUE)
+burn_in <- sub("<!DOCTYPE html>\n", "<!DOCTYPE html>\n<!-- Generated from bindings/vignette/burn-in.src.md by scripts/vignette/burn_in_page.py and build_web_vignette.R. Do not edit. -->\n", burn_in, fixed = TRUE)
 writeLines(burn_in, file.path(vignette_dir, "burn-in.html"), useBytes = TRUE)
 message("wrote ", file.path(vignette_dir, "burn-in.html"))
 
@@ -154,6 +156,10 @@ if (Sys.getenv("CI") != "true" && Sys.getenv("BARTMACHINE_SKIP_PKGDOWN") != "1")
     page <- file.path(docs, "articles", "bartMachine.html")
     html <- sub("HEAD/(R/)?vignettes/bartMachine\\.Rmd", "HEAD/R/vignettes/bartMachine.Rnw", readLines(page))
     writeLines(sub("<code>vignettes/bartMachine.Rmd", "<code>vignettes/bartMachine.Rnw", html, fixed = TRUE), page)
+    # and that of the page on the burn-in, to its one source
+    page_burn_in <- file.path(docs, "articles", "burn-in.html")
+    html <- sub("HEAD/(R/)?vignettes/burn-in\\.Rmd", "HEAD/bindings/vignette/burn-in.src.md", readLines(page_burn_in))
+    writeLines(sub("<code>vignettes/burn-in.Rmd", "<code>bindings/vignette/burn-in.src.md", html, fixed = TRUE), page_burn_in)
     file.copy(file.path(assets, "bartMachine.pdf"), file.path(docs, "bartMachine.pdf"), overwrite = TRUE)
     message("wrote ", page, " and ", file.path(docs, "bartMachine.pdf"))
     # and the vignettes of the other languages, which the site's "Other languages" menu links

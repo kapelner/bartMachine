@@ -14,14 +14,14 @@ home:
     href: articles/bartMachine.html
   - text: Vignette (PDF)
     href: bartMachine.pdf
-  - text: Can the end of the burn-in be detected?
+  - text: Can the end of the burn-in be detected? (all languages)
     href: articles/burn-in.html
   - text: Try it in your browser
     href: try.html
 
 navbar:
   structure:
-    left: [intro, languages, reference, articles, try, news]
+    left: [intro, languages, burnin, reference, try, news]
     right: [search, github]
   components:
     intro:
@@ -57,6 +57,10 @@ navbar:
         href: erlang/index.html
       - text: Swift
         href: swift/index.html
+    # one page for all languages, made from bindings/vignette/burn-in.src.md by scripts/vignette/burn_in_page.py
+    burnin:
+      text: Burn-in
+      href: articles/burn-in.html
     try:
       text: Try it
       href: try.html
