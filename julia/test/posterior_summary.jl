@@ -19,8 +19,10 @@
         model = bart_machine_load(joinpath(REFERENCE, file...))
         for via in vias
             bad = name == "unreliable" && via === :mean
-            r = told(() -> extended_predictions(model, X; summarize_posterior_via = via, verbose = true), bad ? warnings[1] : nothing)
-            @test same_values(r.y_hat, want["$name.$via"]) && same_values(r.mean, want["$name.mean"]) && predict(model, X; summarize_posterior_via = via) == r.y_hat
+            r = told(() -> extended_predictions(model, X; summarize_posterior_via = via), bad ? warnings[1] : nothing)   # without verbose
+            @test same_values(r.y_hat, want["$name.$via"]) && same_values(r.mean, want["$name.mean"]) 
+            @test told(() -> predict(model, X; summarize_posterior_via = via), bad ? warnings[1] : nothing) == r.y_hat   # a vector: the warning is the only sign
+            bad && told(() -> (calc_credible_intervals(model, X), bart_machine_get_sd_posterior(model, X)), nothing)   # give no means
             @test haskey(r, :unreliable_means) == (via === :mean && is_log_response(model))
             bad && @test same_values([r.unreliable_means;], want["unreliable_means"])
             if name == "upper"
@@ -32,7 +34,7 @@
     folds, noise = [mod1(i, 3) for i in eachindex(y)], (; heteroskedastic = true, num_variance_trees = 5)
     for (name, response, given) in (("cv", y, (;)), ("cv_hetero", y, noise), ("cv_log", time, (; response_transform = :log)),
             ("cv_unreliable", time, (; response_transform = :log, variance_prior_sd = 10, noise...))), via in vias
-        cv = told(() -> k_fold_cv(X, response; k_folds = 3, folds_vec = folds, summarize_posterior_via = via, verbose = true, given..., EX_OPTIONS...),
+        cv = told(() -> k_fold_cv(X, response; k_folds = 3, folds_vec = folds, summarize_posterior_via = via, given..., EX_OPTIONS...),
             name == "cv_unreliable" && via === :mean ? warnings[2] : nothing)
         @test same_values(cv.predictions, want["$name.$via.y_hat"])
         @test same_values([cv.L1; cv.L2; cv.rmse; cv.pseudo_rsq], [want["$name.$via.$what"][1] for what in ("L1_err", "L2_err", "rmse", "PseudoRsq")])

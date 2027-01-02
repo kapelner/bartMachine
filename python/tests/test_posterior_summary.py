@@ -21,6 +21,7 @@ def told(call):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         value = call()
+    assert all(w.category is RuntimeWarning and w.filename == __file__ for w in caught)  # at the line of the user
     return value, [str(w.message) for w in caught]
 
 
@@ -38,16 +39,16 @@ def test_a_plain_model(regression, via):
 def test_models_with_additions(name):
     model = bartmachine.bart_machine_load(REFERENCE / MODELS[name])
     for via in VIA:
-        r, said = told(lambda: model.predict(X, summarize_posterior_via=via, verbose=True))
+        r, said = told(lambda: model.predict(X, summarize_posterior_via=via))  # the warning comes without verbose
         assert same(r["y_hat"], WANT[f"{name}.{via}"]) and same(r["mean"], WANT[f"{name}.mean"])
         assert said == ([WARNINGS[0]] if (name, via) == ("unreliable", "mean") else [])
         assert ("unreliable_means" in r) == (via == "mean" and model.log_response)
         if name == "upper":
             test = model.bart_predict_for_test_data(X, Y[::-1], summarize_posterior_via=via)
             assert all(same(test[what], WANT[f"test_upper.{via}.{what}"]) for what in ("check_loss", "PseudoR1", "share_below"))
-    assert told(lambda: model.predict(X))[1] == []  # without verbose
     if name == "unreliable":
-        assert same(model.predict(X)["unreliable_means"], WANT["unreliable_means"])
+        assert same(told(lambda: model.predict(X))[0]["unreliable_means"], WANT["unreliable_means"])
+        assert told(lambda: model.bart_machine_get_sd_posterior(X))[1] == []  # gives no means
 
 
 def test_k_fold_cv():
@@ -57,7 +58,7 @@ def test_k_fold_cv():
              "cv_unreliable": (OF["time"], dict(response_transform="log", variance_prior_sd=10, **noise))}
     for name, (y, given) in cases.items():
         for via in VIA:
-            cv, said = told(lambda: bartmachine.k_fold_cv(X, y, k_folds=3, folds_vec=folds, summarize_posterior_via=via, verbose=True, **given, **OPTIONS))
+            cv, said = told(lambda: bartmachine.k_fold_cv(X, y, k_folds=3, folds_vec=folds, summarize_posterior_via=via, **given, **OPTIONS))
             assert same(cv.predictions, WANT[f"{name}.{via}.y_hat"]) and all(same(cv.errors[what], WANT[f"{name}.{via}.{what}"]) for what in (*ERRORS, "PseudoRsq"))
             assert said == ([WARNINGS[1]] if (name, via) == ("cv_unreliable", "mean") else [])
 

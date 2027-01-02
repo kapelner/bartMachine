@@ -22,10 +22,13 @@ def test_models_with_additions(stata, name):
     stata.ok("use", file=str(REFERENCE / MODELS[name]), options="name(loaded)", m_results="__res")
     for via in VIA:
         stata.set_data({**DATA, "back": DATA["y"][::-1]}, LABELS)
-        result = stata.ok("predict", newvars="p", model="loaded", options=f"summarize_posterior_via({via}) verbose threads(2)", clevel="95")
+        result = stata.ok("predict", newvars="p", model="loaded", options=f"summarize_posterior_via({via}) threads(2)", clevel="95")
         assert stata.column("p") == WANT[f"{name}.{via}"]
         assert result.shown.strip() == (WARNINGS[0] if (name, via) == ("unreliable", "mean") else "")
         assert f"Posterior {via}" in result.macros["labels"]
+        if name == "unreliable":
+            errors = stata.ok("errors", varlist="time", model="loaded", options=f"summarize_posterior_via({via})")
+            assert (WARNINGS[0] in errors.shown) == (via == "mean")
         if name == "upper":
             same(stata.ok("errors", varlist="back", model="loaded", options=f"summarize_posterior_via({via})"), ("check_loss", "PseudoR1", "share_below"), f"test_upper.{via}")
     result = stata.call("predict", newvars="a b", model="loaded", options="credible summarize_posterior_via(median)", clevel="95")
@@ -53,7 +56,7 @@ def test_k_fold_cv(stata):
         stata.set_data({**DATA, "fold": [1.0 + i % 3 for i in range(N)]}, LABELS)
         stata.ok("fit", depvar=y, indepvars="x1 x2 g", factorvars="g", options=f"{OPTIONS} {given}")
         for via in VIA:
-            result = stata.ok("cv", model="bartmachine", options=f"folds_vec(fold) generate(oof) summarize_posterior_via({via}) verbose nolog")
+            result = stata.ok("cv", model="bartmachine", options=f"folds_vec(fold) generate(oof) summarize_posterior_via({via}) nolog")
             assert stata.column("oof1") == WANT[f"{name}.{via}.y_hat"]
             del stata.state.variables["oof1"]
             errors, _, names = stata.matrix("m_errors")

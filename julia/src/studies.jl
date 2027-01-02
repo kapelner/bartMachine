@@ -2,7 +2,7 @@
 
 """
     k_fold_cv(X, y; grid = (;), k_folds = 5, folds_vec = nothing, loss_function, prob_rule_class = 0.5, heteroskedastic = false, num_variance_trees,
-              variance_prior_sd, summarize_posterior_via = :mean, target, progress, stop, verbose = false, options...)
+              variance_prior_sd, summarize_posterior_via = :mean, target, progress, stop, options...)
 
 Cross-validation as R's `k_fold_cv()`, at every point of a grid. `grid` has values to try for some of `k`, `q`, `nu`, `alpha` and `num_trees`, for example
 `(k = [2, 3, 5], num_trees = [50, 200])`; every combination is a model. A vector of named tuples is a list of the points themselves, such as
@@ -26,7 +26,7 @@ for classification, probabilities of the target), the points as named tuples, th
 [`bart_machine_extended`](@ref); `nu` and `q` have no effect on them.
 
 `summarize_posterior_via`, for a regression, says what the prediction of a row is of its posterior draws, as for [`predict`](@ref): `:mean`, `:median` or `:mode`. The errors are those of these
-predictions. With `verbose = true`, R's warning if a few extreme draws rule some of the means of models of log(y).
+predictions. A warning says if a few extreme draws rule some of the means of models of log(y), which can then be far too large: use the median.
 
 An ordinal response is one given with its `levels`, from the lowest to the highest; the keywords `ordinal_link`, `linear_covariates` and `random_intercepts` of
 [`bart_machine_ordinal`](@ref) can then be given too, and the grid has no `nu` and `q`. The `predictions` are then the probabilities of the levels (rows × levels × points),
@@ -37,7 +37,7 @@ An ordinal response is one given with its `levels`, from the lowest to the highe
 """
 function k_fold_cv(X, y; grid = (;), k_folds::Integer = 5, folds_vec = nothing, loss_function::Union{Symbol, Nothing} = nothing, prob_rule_class::Real = 0.5,
         heteroskedastic::Bool = false, num_variance_trees = nothing, variance_prior_sd = nothing, summarize_posterior_via::Symbol = :mean, target = nothing,
-        progress = nothing, stop = nothing, verbose::Bool = false, options...)
+        progress = nothing, stop = nothing, options...)
     ordinal, options = ordinal_part(options)
     if grid isa AbstractVector  # the points themselves
         isempty(grid) && throw(ArgumentError("the grid has no points"))
@@ -87,7 +87,7 @@ function k_fold_cv(X, y; grid = (;), k_folds::Integer = 5, folds_vec = nothing, 
         end
     end
     r = take_results(out[])
-    verbose && haskey(r, :unreliable_means) && warn_unreliable_means(r.unreliable_means, data.num_rows)
+    haskey(r, :unreliable_means) && warn_unreliable_means(r.unreliable_means, data.num_rows)
     found = (; predictions = reshape(r.y_hat, data.num_rows, length(points)), points, folds = Int.(r.folds))
     errors = haskey(r, :check_loss) ? (; r.check_loss, pseudo_r1 = r.PseudoR1, r.share_below) :
         response.classes === nothing ? (; L1 = r.L1_err, L2 = r.L2_err, r.rmse, pseudo_rsq = r.PseudoRsq) :

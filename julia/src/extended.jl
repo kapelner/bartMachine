@@ -284,12 +284,19 @@ the same draws; for a regression, but not of a quantile, `prediction_lower`,
 `class_draws` (ordinal: rows × draws × levels).
 
 For a model of log(y) whose noise depends on the predictors (`response_transform = :log` and `heteroskedastic = true`) use `:median`: a few extreme draws can make the mean far too large.
-`unreliable_means`, of a model of log(y) with `:mean`, is the number of rows where they do; with `verbose = true` R's warning says so.
+`unreliable_means`, of a model of log(y) with `:mean`, is the number of rows where they do, and a warning says so, always, as in R.
 
 A group that the training data did not have has the intercept 0, and the variance of the intercepts as further noise. [`predict`](@ref),
 [`bart_machine_get_posterior`](@ref), [`calc_credible_intervals`](@ref), [`calc_prediction_intervals`](@ref), [`class_probabilities`](@ref) and [`predict_class`](@ref) give single parts.
 """
-function extended_predictions(model::BartExtendedModel, X; conf_level::Real = 0.95, keep_draws::Bool = false, summarize_posterior_via::Symbol = :mean, verbose::Bool = false)
+function extended_predictions(model::BartExtendedModel, X; options...)
+    r = all_predictions(model, X; options...)
+    haskey(r, :unreliable_means) && warn_unreliable_means(r.unreliable_means, length(r.mean))
+    return r
+end
+
+# The same without the warning about the means, for the functions that give something else
+function all_predictions(model::BartExtendedModel, X; conf_level::Real = 0.95, keep_draws::Bool = false, summarize_posterior_via::Symbol = :mean, verbose::Bool = false)
     via = code_of(:summarize_posterior_via, POSTERIOR_SUMMARIES, summarize_posterior_via)
     r = with_table(Data(X)) do table
         results(model; new_data = verbose ? (table,) : ()) do m, threads, out
@@ -297,7 +304,6 @@ function extended_predictions(model::BartExtendedModel, X; conf_level::Real = 0.
                 m, table, conf_level, keep_draws, via, threads, out)
         end
     end
-    verbose && haskey(r, :unreliable_means) && warn_unreliable_means(r.unreliable_means, length(r.mean))
     haskey(r, :class_draws) && (r = merge(r, (; class_draws = reshape(r.class_draws, size(r.class_probs, 1), num_samples(model), size(r.class_probs, 2)))))
     return classes_from_one(r)
 end
@@ -306,9 +312,9 @@ function StatsAPI.predict(model::BartExtendedModel, X; summarize_posterior_via::
     r = extended_predictions(model, X; summarize_posterior_via, verbose)
     return haskey(r, :y_hat) ? r.y_hat : r.mean
 end
-bart_machine_get_posterior(model::BartExtendedModel, X; verbose::Bool = false) = extended_predictions(model, X; keep_draws = true, verbose).draws
+bart_machine_get_posterior(model::BartExtendedModel, X; verbose::Bool = false) = all_predictions(model, X; keep_draws = true, verbose).draws
 function calc_credible_intervals(model::BartExtendedModel, X; conf_level::Real = 0.95, verbose::Bool = false)
-    r = extended_predictions(model, X; conf_level, verbose)
+    r = all_predictions(model, X; conf_level, verbose)
     return [r.lower r.upper]
 end
 function calc_prediction_intervals(model::BartExtendedModel, X; conf_level::Real = 0.95, verbose::Bool = false)
@@ -316,7 +322,7 @@ function calc_prediction_intervals(model::BartExtendedModel, X; conf_level::Real
     p = model_quantile(model)
     p === nothing || throw(ArgumentError("calc_prediction_intervals() does not support quantile models (this one was built with quantile = $p): for an interval that " *
         "contains a new y with probability 0.9, fit two models, with quantile = 0.05 and quantile = 0.95, and take their predictions."))
-    r = extended_predictions(model, X; conf_level, verbose)
+    r = all_predictions(model, X; conf_level, verbose)
     return [r.prediction_lower r.prediction_upper]
 end
 
@@ -328,13 +334,13 @@ The posterior mean of the probability of every level of an ordinal model: a matr
 """
 function class_probabilities(model::BartExtendedModel, X; draws::Bool = false, verbose::Bool = false)
     kind(model) === :ordinal || throw(ArgumentError("class probabilities by level are for ordinal models; predict() gives that of the target class of two"))
-    r = extended_predictions(model, X; keep_draws = draws, verbose)
+    r = all_predictions(model, X; keep_draws = draws, verbose)
     return draws ? r.class_draws : r.class_probs
 end
 function predict_class(model::BartExtendedModel, X; prob_rule_class::Real = 0.5, verbose::Bool = false)
     names = class_names(model)
     names === nothing && throw(ArgumentError("a regression model has no classes"))
-    r = extended_predictions(model, X; verbose)
+    r = all_predictions(model, X; verbose)
     return kind(model) === :ordinal ? names[r.class] : [p > prob_rule_class ? names[2] : names[1] for p in r.mean]
 end
 
@@ -349,7 +355,7 @@ can be far above their variance.
 """
 function bart_machine_get_sd_posterior(model::BartExtendedModel, X; verbose::Bool = false)
     is_heteroskedastic(model) || throw(ArgumentError("This model was not built with heteroskedastic = true."))
-    return extended_predictions(model, X; keep_draws = true, verbose).sd_draws
+    return all_predictions(model, X; keep_draws = true, verbose).sd_draws
 end
 
 """

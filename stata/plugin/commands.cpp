@@ -615,9 +615,10 @@ int32_t summary_of(const Options& options) {
   return static_cast<int32_t>(found - known.begin());
 }
 
-// With verbose, R's warning about means of a model of the logarithm of the response that a few extreme draws rule, if the results have any
-void say_unreliable_means(const Options& options, const Results& r, std::size_t rows) {
-  if (!options.has("verbose") || bart_results_index(r.get(), "unreliable_means") < 0) {
+// R's warning about means of a model of the logarithm of the response that a few extreme draws rule, if the results have any: always, not only with verbose, as in R, since such a
+// mean can be wrong by many orders of magnitude
+void say_unreliable_means(const Results& r, std::size_t rows) {
+  if (bart_results_index(r.get(), "unreliable_means") < 0) {
     return;
   }
   const Numbers counts = r["unreliable_means"];
@@ -2204,7 +2205,7 @@ void predict_extended(const Fitted& fitted) {
     check(bart_extended_predict_via(model, at.get(), options.conf_level(), all_draws ? 1 : 0, via, options.threads(), &out));
     const Results r(out);
     if (what == "mean") {
-      say_unreliable_means(options, r, size(n));
+      say_unreliable_means(r, size(n));
     }
     if (what == "class") {
       Numbers predicted;
@@ -4185,14 +4186,14 @@ struct Grid {
 };
 
 // k_fold_cv [if] [in] [, k_cvs() q_cvs() nu_cvs() nu_q_cvs() alpha_cvs() num_trees_cvs() k_folds(#) folds_vec(varname) genfolds(newvar) loss_function() prob_rule_class(#)
-// generate(stub) pointwise_log_density(stub) heteroskedastic num_variance_trees(#) variance_prior_sd(#) summarize_posterior_via(name) verbose options]: R's k_fold_cv() at every point
+// generate(stub) pointwise_log_density(stub) heteroskedastic num_variance_trees(#) variance_prior_sd(#) summarize_posterior_via(name) options]: R's k_fold_cv() at every point
 void cv() {
   Session& s = session();
   const Fitted& fitted = current(true).ordinal() ? current(true) : current_or_log();
   const std::vector<std::pair<std::string, std::string>> in_grid = {{"k", "k"}, {"q", "q"}, {"nu", "nu"}, {"alpha", "alpha"}, {"num_trees", "num_trees"}};  // Stata's, the engine's
   Kinds own = with({{"nu_q_cvs", "reals"}, {"k_folds", "int"}, {"folds_vec", "word"}, {"genfolds", "word"}, {"generate", "word"}, {"loss_function", "word"},
                     {"prob_rule_class", "real"}, {"pointwise_log_density", "word"}, {"heteroskedastic", "flag"}, {"num_variance_trees", "int"},
-                    {"variance_prior_sd", "real"}, {"summarize_posterior_via", "word"}, {"verbose", "flag"}}, COMMON);
+                    {"variance_prior_sd", "real"}, {"summarize_posterior_via", "word"}}, COMMON);
   for (const auto& g : in_grid) {
     own[g.first + "_cvs"] = g.first == "num_trees" ? "ints" : "reals";
   }
@@ -4298,7 +4299,7 @@ void cv() {
                              options.number("prob_rule_class", 0.5), via, options.threads(), &Progress::report, &progress, &out));
   }
   const Results r(out);
-  say_unreliable_means(options, r, size(n));
+  say_unreliable_means(r, size(n));
   const Numbers losses = r["oos_error"];
   const double chosen = r["best"].at(0);  // from 0, NaN if the loss is defined for no point
   const std::size_t best = std::isnan(chosen) ? losses.size() : static_cast<std::size_t>(chosen);
@@ -6670,7 +6671,9 @@ void predict_for_test_data(const Options& options, const std::string& depvar) {
   } else if (fitted.extended != nullptr) {
     bart_results* out = nullptr;
     check(bart_extended_predict_via(fitted.extended.get(), at.get(), 0.95, 0, via, options.threads(), &out));
-    predictions = {Results(out)["y_hat"]};
+    const Results r(out);
+    say_unreliable_means(r, size(n));
+    predictions = {r["y_hat"]};
   } else {
     predictions.emplace_back(size(n));
     check(bart_predict_via(fitted.model.get(), at.get(), via, options.threads(), predictions[0].data()));

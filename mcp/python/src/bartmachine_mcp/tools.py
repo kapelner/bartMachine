@@ -796,7 +796,9 @@ class Session:
         rows: Rows
         via = a.get("summarize_posterior_via", "mean")
         if f.extended and f.kind != "ordinal":
-            r = m.predict(X, conf_level=conf_level_of(a), summarize_posterior_via=via, **self.threads)
+            with python_warnings.catch_warnings():  # of the unreliable means, which the answer tells in the words of this server
+                python_warnings.simplefilter("ignore")
+                r = m.predict(X, conf_level=conf_level_of(a), summarize_posterior_via=via, **self.threads)
             if "unreliable_means" in r and r["unreliable_means"][0] > 0:
                 extra["warnings"] = [*extra.get("warnings", []), UNRELIABLE_MEANS.format(int(r["unreliable_means"][0]))]
         if f.kind == "regression":

@@ -32,7 +32,7 @@ function result = kFoldCv(X, y, grid, varargin)
 %     'ProbRuleClass'  the probability above which the class is predicted (0.5)
 %     'SummarizePosteriorVia'  for regression: whether the prediction of a row is the 'mean' (the default), the 'median' or the 'mode' of its posterior draws,
 %                     as in predict of bartmachine.BartModel. The errors are those of these predictions
-%     'Verbose'       true warns, as R does, if a few extreme draws rule some of the means of models of log(y)
+%                     (a warning, bartmachine:unreliableMeans, says if a few extreme draws rule some of the means of models of log(y): use the median)
 %
 %   An ordinal response is an ordinal categorical, or any y with its values from the lowest to the highest as 'Levels'; the options of
 %   bartmachine.bartMachineOrdinal ('OrdinalLink', 'LinearCovariates', 'RandomIntercepts') may then be given too. The grid then has no Nu
@@ -121,7 +121,7 @@ if ofNoise
 end
 r = bartmachine.internal.bartmex(command, columns, numbers, engine, given, double(call.FoldsVec(:)'), call.KFolds, ...
                                  bartmachine.internal.lossCode(call.LossFunction, false), last, char(call.SummarizePosteriorVia));
-if call.Verbose, bartmachine.internal.warnOfUnreliableMeans(r, numel(r.folds)); end
+bartmachine.internal.warnOfUnreliableMeans(r, numel(r.folds));
 result = struct('Points', {points}, 'Predictions', r.y_hat, 'Folds', r.folds);
 errors = {'L1_err', 'L2_err', 'rmse', 'PseudoRsq'};
 if isfield(r, 'check_loss'), errors = {'check_loss', 'PseudoR1', 'share_below'}; end

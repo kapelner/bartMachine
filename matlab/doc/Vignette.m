@@ -1653,8 +1653,8 @@ ofLogFit = predict(logFit, X_growingTest);   % mean, and the ends prediction_low
 % prediction of $\log y$ would only estimate the conditional median. |bartmachine.kFoldCv| takes the same option, and its errors are on the scale of $y$
 % too. With |'Heteroskedastic', true| as well, use |'SummarizePosteriorVia', 'median'| in both functions (since version 2.4.0; |'mode'| is the third
 % choice): the posterior mean of $\exp(f(\mathbf{x}) + s^2(\mathbf{x}) / 2)$ does not exist then, as the posterior of $s^2(\mathbf{x})$ has a heavy
-% tail, and a few extreme draws can make their average far too large. |unreliable_means|, in the results, says at how many rows they do, and with
-% |'Verbose', true| a warning says so.
+% tail, and a few extreme draws can make their average far too large. A warning says at how many rows they do, as does |unreliable_means| in the
+% results.
 %
 % Two simulations compare the three models. Where the effects are multiplicative ($y = \exp(0.7u(\mathbf{x}) + \varepsilon)$), the model of $\log y$ had
 % the smallest error in all 20 data sets: an RMSE of the mean of 0.308, against 0.538 of the heteroskedastic model and 0.561 of that with one

@@ -1099,7 +1099,7 @@
   "thin": "`thin=20`",
   "thin_100": "`thin=100`",
   "variance_prior_sd": "`variance_prior_sd`",
-  "verbose": "`verbose=True`",
+  "verbose": "",
   "y_upper": "`y_upper`"
  },
  "matlab": {
@@ -1205,7 +1205,7 @@
   "thin_100": "`'Thin', 100`",
   "thin_20": "`'Thin', 20`",
   "variance_prior_sd": "`'VariancePriorSd'`",
-  "verbose": "`'Verbose', true`",
+  "verbose": "",
   "y_upper": "`'YUpper'`"
  },
  "stata": {
@@ -1295,7 +1295,7 @@
   "thin_100": "`thin(100)`",
   "thin_20": "`thin(20)`",
   "variance_prior_sd": "`variance_prior_sd()`",
-  "verbose": "`verbose`",
+  "verbose": "",
   "y_upper": "`y_upper()`"
  },
  "julia": {

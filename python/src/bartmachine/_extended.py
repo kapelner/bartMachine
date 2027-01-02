@@ -294,10 +294,11 @@ class ExtendedModel(ModelChecks):
             (``num_samples`` * levels), level after level).
         :param summarize_posterior_via: of a regression, what ``y_hat`` is of the posterior draws of a row: ``"mean"``, ``"median"`` or ``"mode"``, the peak of a kernel density of
             them, as in R. For a model of log(y) whose noise depends on the predictors (``response_transform="log"``, ``heteroskedastic=True``) use the median: a few extreme draws
-            can make the mean far too large. ``unreliable_means``, of a model of log(y) with ``"mean"``, is the number of rows where they do.
-        :param verbose: warn, as R does, of columns and levels that the training data did not have, and if there are such ``unreliable_means``."""
+            can make the mean far too large. ``unreliable_means``, of a model of log(y) with ``"mean"``, is the number of rows where they do, and a
+            ``RuntimeWarning`` says so.
+        :param verbose: warn, as R does, of columns and levels that the training data did not have."""
         r = _results(self._core.predict(*self._new.table(X, verbose), float(conf_level), bool(keep_draws), _threads(num_threads), summarize_posterior_via))
-        if verbose and "unreliable_means" in r:
+        if "unreliable_means" in r:
             _warn_of_unreliable_means(r["unreliable_means"][0], len(r["mean"]))
         return r
 
@@ -333,7 +334,7 @@ class ExtendedModel(ModelChecks):
         """
         if not self.heteroskedastic:
             raise ValueError("This model was not built with heteroskedastic = True.")
-        return self.predict(new_data, keep_draws=True, num_threads=num_threads, verbose=verbose)["sd_draws"]
+        return _results(self._core.predict(*self._new.table(new_data, verbose), 0.95, True, _threads(num_threads), "mean"))["sd_draws"]
 
     def check_assumption_error_normality(self, *, plot: bool = True) -> AssumptionCheck:
         """The tests of R's ``check_assumption_error_normality()`` of a regression, as :meth:`bartmachine.BartMachine.check_assumption_error_normality`."""

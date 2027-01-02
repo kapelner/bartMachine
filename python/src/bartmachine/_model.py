@@ -3,6 +3,7 @@ from __future__ import annotations
 import itertools
 import math
 import os
+import sys
 import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -162,10 +163,14 @@ def _warn_of_few_permutations(num_permutations: int, alpha: float) -> None:
 
 
 def _warn_of_unreliable_means(num_unreliable: float, num_rows: int) -> None:
-    """R's warning about posterior means of a model of log(y) that a few extreme draws rule"""
+    """R's warning about posterior means of a model of log(y) that a few extreme draws rule, always and not only with verbose, as in R: such a mean can be wrong by many orders
+    of magnitude. At the first line outside the package, which may have called it through another of its functions."""
     text = _core.unreliable_means_warning(int(num_unreliable), num_rows)
     if text:
-        warnings.warn(text, stacklevel=3)
+        frame, level = sys._getframe(1), 2
+        while frame.f_back is not None and str(frame.f_globals.get("__name__")).partition(".")[0] == __package__:
+            frame, level = frame.f_back, level + 1
+        warnings.warn(text, RuntimeWarning, stacklevel=level)
 
 
 #: What the choice among classification models minimizes (R's ``loss_function``), and the searches, by the engine's numbers
@@ -989,7 +994,6 @@ def k_fold_cv(
     positive_class: Any = None,
     num_threads: int | None = None,
     progress: Progress | None = None,
-    verbose: bool = False,
     **options: Unpack[OrdinalOptions],
 ) -> CrossValidation:
     """Out-of-fold predictions and their errors for every combination of values of hyperparameters (R's ``k_fold_cv()`` at each). As in R, the models
@@ -1010,8 +1014,8 @@ def k_fold_cv(
     :param prob_rule_class: the class is predicted where its probability is above this, for the confusion matrix and the misclassification error (not
         of an ordinal response, whose most probable level is predicted).
     :param summarize_posterior_via: for regression: whether the prediction of a row is the ``"mean"``, the ``"median"`` or the ``"mode"`` of its posterior draws, as in
-        :meth:`BartMachine.predict`. The errors are those of these predictions.
-    :param verbose: warn, as R does, if a few extreme draws rule some of the means of models of log(y).
+        :meth:`BartMachine.predict`. The errors are those of these predictions. A ``RuntimeWarning`` says if a few extreme draws rule some of the means
+        of models of log(y), which can then be far too large: use the median.
     :param options: those of the models. An ordinal response (an ordered pandas categorical with three or more categories, or any labels with ``levels``) takes those of
         :func:`bart_machine_ordinal` too, and has no ``nu`` and ``q`` in the grid."""
     from ._extended import ordinal_problem
@@ -1057,7 +1061,7 @@ def k_fold_cv(
     else:
         results = dict(_core.k_fold_cv(*problem.args, columns, len(points), _folds(folds_vec, k_folds), k_folds, loss, float(prob_rule_class), _threads(num_threads),
                                        progress, summarize_posterior_via))
-    if verbose and "unreliable_means" in results:
+    if "unreliable_means" in results:
         _warn_of_unreliable_means(results["unreliable_means"].max(), len(results["folds"]))
     best = float(results["best"][0])
     of_kind = (("misclassification_error", "brier_score", "log_loss") if problem.classes is not None

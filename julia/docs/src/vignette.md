@@ -1936,8 +1936,8 @@ nothing # hide
 of a prediction of $\log y$ would only estimate the conditional median. [`k_fold_cv`](@ref) takes the same option, and its errors are on the scale of
 $y$ too. With `heteroskedastic = true` as well, use `summarize_posterior_via = :median` in both functions (since version 2.4.0; `:mode` is the third
 choice): the posterior mean of $\exp(f(\mathbf{x}) + s^2(\mathbf{x}) / 2)$ does not exist then, as the posterior of $s^2(\mathbf{x})$ has a heavy
-tail, and a few extreme draws can make their average far too large. `unreliable_means`, in the results, says at how many rows they do, and with
-`verbose = true` a warning says so.
+tail, and a few extreme draws can make their average far too large. A warning says at how many rows they do, as does `unreliable_means` in the results
+of [`extended_predictions`](@ref).
 
 The table compares the three models on two simulations in which the spread of $y$ grows with its mean. Where the effects are multiplicative, the
 model of $\log y$ had the smallest error in all 20 data sets. Where the mean is additive on the scale of $y$, it had a larger error than the

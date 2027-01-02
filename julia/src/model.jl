@@ -371,7 +371,7 @@ end
 # How the posterior draws of a row become its prediction (R's summarize_posterior_via): BART_SUMMARIZE_VIA_...
 const POSTERIOR_SUMMARIES = (mean = 0, median = 1, mode = 2)
 
-# R's warning about posterior means of a model of log(y) that a few extreme draws rule (verbose = true); num_unreliable: unreliable_means of the results
+# R's warning about posterior means of a model of log(y) that a few extreme draws rule, always, as in R: such a mean can be wrong by many orders of magnitude; num_unreliable: unreliable_means of the results
 warn_unreliable_means(num_unreliable, num_rows::Integer) = show_warning(engine_text((buffer, size) -> ccall(sym(:bart_unreliable_means_warning), Int32,
     (Int32, Int32, Ptr{UInt8}, Ref{Csize_t}), Int32(maximum(num_unreliable)), num_rows, buffer, size)))
 
@@ -383,7 +383,7 @@ training data, by name and in any order; others are ignored. For a model of a ma
 
 For a regression, `summarize_posterior_via` can also be `:median` or `:mode`, the peak of a kernel density of the posterior draws of a row, as in R. For most models the three are close. For a
 model of log(y) whose noise depends on the predictors (`response_transform = :log` and `heteroskedastic = true`, see [`extended_predictions`](@ref)) use the median: a few extreme draws can make
-the mean far too large, which R's warning says with `verbose = true`.
+the mean far too large, which a warning says, always, as in R.
 
 With `verbose = true`, here and in every other function that predicts at new data, a warning names the columns and the levels of factors that the
 training data did not have, which predictions ignore, as R's `predict()` does.

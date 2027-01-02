@@ -55,9 +55,13 @@ for i = 1:size(files, 1)
     model = loaded(files{i, 2}, files{i, 3});
     for via = {'mean', 'median', 'mode'}
         lastwarn('');
-        r = model.predict(X, 'SummarizePosteriorVia', via{1}, 'Verbose', true);
+        r = model.predict(X, 'SummarizePosteriorVia', via{1});   % the warning comes without 'Verbose'
         if i == 4 && strcmp(via{1}, 'mean')
-            assert(strcmp(lastwarn(), warningOfR(1)));
+            [said, id] = lastwarn();
+            assert(strcmp(said, warningOfR(1)) && strcmp(id, 'bartmachine:unreliableMeans'));
+            lastwarn('');
+            bartMachineGetSdPosterior(model, X);   % gives no means
+            assert(isempty(lastwarn()));
             same(want, 'unreliable_means', r.unreliable_means);
         else
             assert(isempty(lastwarn()));
@@ -77,7 +81,7 @@ d = data('wrappers');
 X = struct('x1', d.x1, 'x2', d.x2, 'g', {d.g});
 want = wanted();
 folds = 1 + mod((0:numel(d.y) - 1)', 3);
-o = {'KFolds', 3, 'FoldsVec', folds, 'NumTrees', 10, 'NumBurnIn', 50, 'NumSamples', 100, 'NumChains', 2, 'Seed', 7, 'Verbose', true};
+o = {'KFolds', 3, 'FoldsVec', folds, 'NumTrees', 10, 'NumBurnIn', 50, 'NumSamples', 100, 'NumChains', 2, 'Seed', 7};
 noise = {'Heteroskedastic', true, 'NumVarianceTrees', 5};
 cases = {'cv', d.y, {}; 'cv_hetero', d.y, noise; 'cv_log', d.time, {'ResponseTransform', 'log'}; 'cv_unreliable', d.time, [noise {'ResponseTransform', 'log', 'VariancePriorSd', 10}]};
 for i = 1:size(cases, 1)

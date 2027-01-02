@@ -1735,8 +1735,8 @@ predict pi_lower pi_upper, prediction
 `predict` gives the conditional mean of y, which is exp(f(x) + σ² / 2), averaged over the posterior draws; the exponential of a prediction of log y
 would only estimate the conditional median. `k_fold_cv` takes the same option, and its errors are on the scale of y too. With `heteroskedastic` as
 well, use `summarize_posterior_via(median)` in both functions (since version 2.4.0; `mode` is the third choice): the posterior mean of exp(f(x) +
-s²(x) / 2) does not exist then, as the posterior of s²(x) has a heavy tail, and a few extreme draws can make their average far too large. With
-`verbose` a warning says at how many rows they do.
+s²(x) / 2) does not exist then, as the posterior of s²(x) has a heavy tail, and a few extreme draws can make their average far too large. A warning
+says at how many rows they do.
 
 Two simulations compare the three models. Where the effects are multiplicative (y = exp(0.7u(x) + ε)), the model of log y had the smallest error in
 all 20 data sets: an RMSE of the mean of 0.308, against 0.538 of the heteroskedastic model and 0.561 of that with one σ². Where the mean is additive

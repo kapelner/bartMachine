@@ -99,7 +99,8 @@ classdef ExtendedModel < bartmachine.CheckedModel
             %     y_hat                regression: the prediction, which is the mean, or by 'SummarizePosteriorVia' the 'median' or the 'mode' (the peak of a kernel density)
             %                          of the posterior draws of the row, as R's summarize_posterior_via. For a model of log(y) whose noise depends on the predictors
             %                          ('ResponseTransform', 'log' and 'Heteroskedastic', true) use 'median': a few extreme draws can make the mean far too large
-            %     unreliable_means     of a model of log(y) with 'mean': the number of rows whose mean a few extreme draws rule; 'Verbose', true warns of them
+            %     unreliable_means     of a model of log(y) with 'mean': the number of rows whose mean a few extreme draws rule. If there are any, a warning
+            %                          says so, always, as in R; warning('off', 'bartmachine:unreliableMeans') switches it off
             %     prediction_lower, prediction_upper, sd_mean   regression: the interval of a new response, and the posterior mean of the standard deviation
             %                          of the noise; a model of a quantile has none of these: for an interval that contains a new response with probability
             %                          0.9, fit two models, with 'Quantile' 0.05 and 0.95, and take the predictions of both
@@ -111,7 +112,7 @@ classdef ExtendedModel < bartmachine.CheckedModel
                                                                     'SummarizePosteriorVia', 'mean', 'Verbose', false));
             data = bartmachine.internal.newData(obj.Id, X, [], call.Verbose);
             r = bartmachine.internal.bartmex('xpredict', obj.Id, data, double(call.ConfLevel), logical(call.KeepDraws), call.NumThreads, char(call.SummarizePosteriorVia));
-            if call.Verbose, bartmachine.internal.warnOfUnreliableMeans(r, numel(r.mean)); end
+            bartmachine.internal.warnOfUnreliableMeans(r, numel(r.mean));
             if isfield(r, 'class_draws'), r.class_draws = reshape(r.class_draws, size(r.class_probs, 1), obj.NumSamples, []); end
             r = classesFromOne(r);
         end
@@ -152,7 +153,9 @@ classdef ExtendedModel < bartmachine.CheckedModel
             %   a constant, the squared range of the responses, so it can be far above
             %   their variance.
             if ~obj.Heteroskedastic, bartmachine.internal.fail('This model was not built with ''Heteroskedastic'', true.'); end
-            r = obj.predict(X, 'KeepDraws', true, varargin{:});
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Verbose', false));
+            data = bartmachine.internal.newData(obj.Id, X, [], call.Verbose);
+            r = bartmachine.internal.bartmex('xpredict', obj.Id, data, 0.95, true, call.NumThreads, 'mean');
             draws = r.sd_draws;
         end
 

@@ -35,7 +35,7 @@ report what fails, and what works, at
 {synopt:{opt summarize_posterior_via(name)}}for a regression: {cmd:mean} (the default), {cmd:median} or {cmd:mode} (the peak of a kernel density) of the posterior draws as the prediction, as in R{p_end}
 {synopt:{opt average(names)}}with {opt mean} or {opt pr}: the average of the posterior means (or probabilities) of these models, which have the predictors of the current one (name it to include it), by the engine, as R's {cmd:predict()} of a {cmd:bartMachineArr}{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
-{synopt:{opt verbose}}show R's warnings: about levels of factors that the training data did not have, which predictions ignore, after every kind of model; and about means of a model of the logarithm of the response that a few extreme draws rule{p_end}
+{synopt:{opt verbose}}show R's warning about levels of factors that the training data did not have, which predictions ignore; after every kind of model{p_end}
 {synoptline}
 {p 4 6 2}
 Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
@@ -55,7 +55,7 @@ not have gets the intercept 0 and more noise. After {opt response_transform(log)
 {opt prediction}, {opt sd} and {opt sddraws}.
 
 {pstd}
-After {opt response_transform(log)} with {opt heteroskedastic}, use {cmd:summarize_posterior_via(median)}: the posterior mean of such a model does not exist, and a few extreme draws can make the average far too large.
+After {opt response_transform(log)} with {opt heteroskedastic}, use {cmd:summarize_posterior_via(median)}: the posterior mean of such a model does not exist, and a few extreme draws can make the average far too large. A note, with or without {opt verbose}, says at how many observations they do.
 
 {pstd}
 {bf:After a model of three or more classes}: {opt pr} (a new variable per class), {opt class}, and of the probability of the value {opt outcome(#)} of the response {opt credible} and
