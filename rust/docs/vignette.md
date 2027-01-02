@@ -1457,6 +1457,14 @@ println!("{}", bart_machine_cv.model.check_calibration(&x, &checking)?);
 2   spread -0.6759022 NA 0.4991028 160
 3 skewness -0.9290196 NA 0.3528789 160
 4  omnibus  1.7353259  3 0.6291088 160
+5 coverage  3.6571429  3 0.3009458 160
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+ from    to  n coverage lower upper
+ 8.62  8.88 40    0.925 0.801 0.974
+ 8.88  9.12 40    0.925 0.801 0.974
+ 9.14  9.64 40    0.825 0.681 0.913
+ 9.65 10.27 40    0.825 0.681 0.913
 ```
 <!-- R: 1839 -->
 
@@ -1490,6 +1498,14 @@ std::fs::write("calibration_negative_binomial.png", calibration.figure.as_ref().
 2   spread  18.590045 NA 3.868561e-77 400
 3 skewness  -2.962469 NA 3.051826e-03 400
 4  omnibus 375.236431  3 5.113164e-81 400
+5 coverage  12.860390  3 4.948457e-03 400
+
+share of the responses in the 90% prediction interval, by the size of the prediction:
+ from    to   n coverage lower upper
+ 1.29  2.83 100     0.62 0.522 0.709
+ 2.84  4.13 100     0.69 0.594 0.772
+ 4.14  5.87 100     0.52 0.423 0.615
+ 5.90 26.21 100     0.46 0.366 0.557
 ```
 <!-- R: 1868 -->
 
@@ -2414,7 +2430,7 @@ let of_log_fit = log_fit.predict(&x_growing_test, 0.95, false)?;
 println!("{}", of_log_fit.names().collect::<Vec<_>>().join(" "));
 ```
 ```text
-mean lower upper prediction_lower prediction_upper sd_mean
+mean lower upper prediction_lower prediction_upper sd_mean y_hat unreliable_means
 ```
 
 `predict` gives the conditional mean of $y$, which is $\exp(f(\mathbf{x}) + \sigma^2 / 2)$, averaged over the posterior draws; the exponential of a
@@ -2771,7 +2787,7 @@ bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.2 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+built in 0.3 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 sampling error of the mean prediction: 0.00018 of the variance of y (4 chains)
