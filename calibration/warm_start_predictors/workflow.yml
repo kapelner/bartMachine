@@ -1,0 +1,102 @@
+# Temporary: calibration/warm_start_predictors/. Runs on a push to warm-start-predictors-study*. The stage, replicates, shards and arms are in the file plan.json next to the scripts.
+on:
+  push:
+    branches: ['warm-start-predictors-study*']
+name: warm-start-predictors-study
+permissions:
+  contents: read
+env:
+  GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+  OMP_NUM_THREADS: 1
+  HERE: calibration/warm_start_predictors
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: plan
+        run: |
+          set -o pipefail
+          echo "plan=$(jq -c '. + {list: ([range(1; .shards + 1) | {kind: "study", i: .}] + [range(1; .timing_shards + 1) | {kind: "timing", i: .}])}' $HERE/plan.json)" >> "$GITHUB_OUTPUT"
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          extra-packages: local::., any::jsonlite, any::foreign
+          dependencies: '"hard"'
+      - run: Rscript $HERE/fetch.R data
+      - uses: actions/upload-artifact@v7
+        with:
+          name: data
+          path: data/
+          retention-days: 5
+  shard:
+    needs: data
+    runs-on: ubuntu-latest
+    name: ${{ matrix.s.kind }} ${{ matrix.s.i }}
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        s: ${{ fromJSON(needs.data.outputs.plan).list }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          extra-packages: local::.
+          dependencies: '"hard"'
+      - uses: actions/download-artifact@v8
+        with:
+          name: data
+          path: data
+      - run: |
+          set -euo pipefail
+          p() { jq -r ".$1" $HERE/plan.json; }
+          mkdir -p records
+          if [ "${{ matrix.s.kind }}" = study ]; then Rscript $HERE/study.R data records "$(p stage)" "$(p reps)" ${{ matrix.s.i }} "$(p shards)" "$(p arms)"
+          else Rscript $HERE/timing.R data records "$(p stage)" ${{ matrix.s.i }} "$(p timing_shards)" "$(p arms)"; fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shard-${{ matrix.s.kind }}-${{ matrix.s.i }}
+          path: records/
+  analyze:
+    needs: [data, shard]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          extra-packages: local::.
+          dependencies: '"hard"'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: shard-*
+          path: records
+          merge-multiple: true
+      - run: |
+          set -euo pipefail
+          p() { jq -r ".$1" $HERE/plan.json; }
+          Rscript $HERE/analyze.R records "$(p stage)" "$(p reps)" "$(p candidate)" | tee results.txt
+          tail -c 900000 results.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: report
+          path: |
+            results.txt
+            records/

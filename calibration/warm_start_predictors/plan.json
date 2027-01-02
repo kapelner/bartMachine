@@ -1,1 +1,1 @@
-{"stage": "screen", "reps": 1, "shards": 8, "timing_shards": 2, "arms": "none,full5,again5,full2,node_sqrt_w", "candidate": ""}
+{"stage": "screen", "reps": 6, "shards": 15, "timing_shards": 5, "arms": "none,full5,again5,full2,node_third,node_third_w,node_sqrt,node_sqrt_w,tree_third,tree_third_w,tree_sqrt,tree_sqrt_w,node_sqrt_w1,tree_sqrt_w1", "candidate": ""}
