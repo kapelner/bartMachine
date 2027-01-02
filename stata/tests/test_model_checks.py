@@ -520,7 +520,7 @@ def test_the_threads_do_not_matter(checks):
 def test_the_graphs(checks):
     """Every figure becomes graph commands, a graph per figure; tests/stata_model_checks.do draws them in Stata"""
     for command, model, options, names in (
-            ("check_calibration", "regression", "k_folds(3)", ["g_1", "g_2", "g"]), ("check_calibration", "ordinal", "k_folds(3)", ["g_1", "g_2", "g_3", "g"]),
+            ("check_calibration", "regression", "k_folds(3)", ["g_1", "g_2", "g_3", "g"]), ("check_calibration", "ordinal", "k_folds(3)", ["g_1", "g_2", "g_3", "g"]),
             ("check_posterior_predictive", "poisson", "", ["g_1", "g_2", "g_3", "g_4", "g"]),
             ("check_survival_predictions", "discrete", "k_folds(3)", ["g_brier", "g_risk_groups_1", "g_risk_groups_2", "g_risk_groups_3", "g_risk_groups"]),
             ("check_causal_assumptions", "causal", "propensity(model)", ["g_overlap", "g_balance", "g_sensitivity"]),
