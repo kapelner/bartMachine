@@ -1,0 +1,77 @@
+552 units, 46 data sets, 2760 sizes fitted ( 16560 fits ), failed 0 , non-finite values 0 
+
+==== REAL 35 data sets; log error ratio to always 50, in %
+always 10                        +14.12 (4.44)  best   -0.0 worst +139.6  mean size  10  y covered 0.962  f covered NA  interval score y +14.8% f    NA%  CPU s     63 + CV      0
+always 25                         +4.52 (1.54)  best   -3.7 worst  +45.5  mean size  25  y covered 0.958  f covered NA  interval score y  +5.1% f    NA%  CPU s    124 + CV      0
+always 100                        -3.84 (1.25)  best  -29.5 worst   +2.3  mean size 100  y covered 0.951  f covered NA  interval score y  -3.7% f    NA%  CPU s    476 + CV      0
+always 200                        -6.17 (2.16)  best  -52.4 worst   +3.0  mean size 200  y covered 0.948  f covered NA  interval score y  -5.0% f    NA%  CPU s    967 + CV      0
+CV over 50, 200                   -5.89 (2.19)  best  -52.4 worst   +4.7  mean size 186  y covered 0.948  f covered NA  interval score y  -5.3% f    NA%  CPU s    891 + CV   3445
+CV over all                       -6.03 (2.17)  best  -52.4 worst   +1.7  mean size 168  y covered 0.949  f covered NA  interval score y  -5.6% f    NA%  CPU s    822 + CV   5400
+best in hindsight (upper bound)   -8.07 (2.19)  best  -52.4 worst   -0.2  mean size 140  y covered 0.952  f covered NA  interval score y  -7.3% f    NA%  CPU s    684 + CV      0
+fair hindsight                    -5.61 (2.24)  best  -52.4 worst  +12.8  mean size 167  y covered 0.949  f covered NA  interval score y  -5.9% f    NA%  CPU s    803 + CV      0
+always 50                        y covered 0.954  f covered NA  CPU s 237
+condition 1 (fair hindsight): TRUE 
+condition 2 (CV over all): TRUE 
+condition 3 (10% of the data sets gain 5%): TRUE (8 of 35) ctr23_361236 ctr23_361237 ctr23_361247 ctr23_361251 ctr23_361253 ctr23_361254 ctr23_361268 ctr23_361617 
+
+==== SIMULATED 11 data sets; log error ratio to always 50, in %
+always 10                        +18.88 (7.07)  best  -14.7 worst  +54.7  mean size  10  y covered 0.972  f covered 0.956  interval score y +11.1% f +14.2%  CPU s     13 + CV      0
+always 25                         +2.01 (2.03)  best   -8.2 worst  +11.6  mean size  25  y covered 0.963  f covered 0.974  interval score y  +2.2% f  +0.2%  CPU s     22 + CV      0
+always 100                        +1.76 (1.60)  best   -5.0 worst  +10.2  mean size 100  y covered 0.952  f covered 0.983  interval score y  -0.1% f  +5.2%  CPU s     82 + CV      0
+always 200                        +7.01 (2.64)  best   -2.3 worst  +22.6  mean size 200  y covered 0.950  f covered 0.987  interval score y  +0.7% f +13.6%  CPU s    171 + CV      0
+CV over 50, 200                   +1.19 (1.04)  best   -2.3 worst   +8.9  mean size 139  y covered 0.951  f covered 0.986  interval score y  -0.4% f  +4.1%  CPU s    130 + CV    630
+CV over all                       -1.20 (1.20)  best   -7.6 worst   +5.4  mean size 115  y covered 0.952  f covered 0.982  interval score y  -0.7% f  -0.0%  CPU s    111 + CV    989
+best in hindsight (upper bound)   -6.07 (1.33)  best  -15.2 worst   -1.9  mean size  72  y covered 0.957  f covered 0.982  interval score y  -1.4% f  -6.8%  CPU s     64 + CV      0
+fair hindsight                    -3.53 (1.45)  best  -14.7 worst   +3.4  mean size  71  y covered 0.955  f covered 0.980  interval score y  -1.1% f  -6.8%  CPU s     62 + CV      0
+always 50                        y covered 0.957  f covered 0.978  CPU s 41
+condition 1 (fair hindsight): TRUE 
+condition 2 (CV over all): FALSE 
+condition 3 (10% of the data sets gain 5%): FALSE (1 of 11) step200 
+
+==== by data set: log error ratio to 50 trees in % (SE) at each size; fair hindsight
+correlated1000   10:  +27.8 (1.6)   25:   +3.9 (1.7)  100:   -1.6 (0.8)  200:   +4.3 (1.1)   CV  +1.0  fair  -1.6 (0.8) size 100 
+ctr23_361234     10:   +1.1 (0.7)   25:   +0.4 (0.7)  100:   -0.5 (0.5)  200:   -1.0 (0.5)   CV  -1.0  fair  -1.0 (0.5) size 200 
+ctr23_361235     10:  +16.2 (1.9)   25:   +3.4 (1.7)  100:   -3.4 (0.8)  200:   -4.5 (1.3)   CV  -4.5  fair  -4.5 (1.3) size 200 
+ctr23_361236     10:  +59.3 (10.8)   25:  +22.9 (9.0)  100:  -29.5 (6.2)  200:  -42.8 (12.1)   CV -42.8  fair -42.8 (12.1) size 200 
+ctr23_361237     10:  +16.5 (3.7)   25:   +3.8 (2.7)  100:   -3.4 (1.9)  200:   -5.8 (1.0)   CV  -5.3  fair  -5.8 (1.0) size 200 
+ctr23_361241     10:   +1.6 (0.5)   25:   +0.6 (0.4)  100:   +0.0 (0.3)  200:   +0.9 (0.4)   CV  +0.0  fair  +0.2 (0.2) size 62 
+ctr23_361242     10:   +7.4 (0.8)   25:   +2.3 (0.9)  100:   -2.3 (1.3)  200:   -3.4 (0.9)   CV  -3.0  fair  -3.4 (0.9) size 200 
+ctr23_361243     10:   +1.8 (1.0)   25:   +0.1 (1.1)  100:   -0.2 (0.6)  200:   -0.4 (0.7)   CV  -0.3  fair  -0.4 (0.7) size 200 
+ctr23_361244     10:   +0.3 (1.1)   25:   +0.6 (0.7)  100:   -0.7 (0.4)  200:   -1.3 (0.6)   CV  -1.0  fair  -1.3 (0.6) size 200 
+ctr23_361247     10:  +64.0 (4.1)   25:  +23.9 (4.6)  100:  -21.9 (2.9)  200:  -42.9 (3.0)   CV -42.9  fair -42.9 (3.0) size 200 
+ctr23_361249     10:   +1.6 (0.7)   25:   +0.1 (0.4)  100:   -0.2 (0.4)  200:   -0.8 (0.4)   CV  -0.8  fair  -0.8 (0.4) size 200 
+ctr23_361250     10:   +0.6 (0.6)   25:   +0.5 (0.5)  100:   -0.6 (0.4)  200:   -0.8 (0.4)   CV  -0.8  fair  -0.8 (0.4) size 200 
+ctr23_361251     10:  +21.3 (1.8)   25:   +5.5 (1.4)  100:   -3.4 (1.2)  200:   -5.7 (1.7)   CV  -5.4  fair  -5.7 (1.7) size 200 
+ctr23_361252     10:  +23.8 (3.8)   25:   +9.7 (5.3)  100:   -4.4 (5.0)  200:   -3.0 (3.0)   CV  -3.2  fair  -4.4 (5.0) size 100 
+ctr23_361253     10:  +16.4 (1.3)   25:   +6.8 (1.1)  100:   -5.1 (1.3)  200:   -8.6 (1.4)   CV  -8.6  fair  -8.6 (1.4) size 200 
+ctr23_361254     10:  +21.7 (2.8)   25:   +6.6 (2.5)  100:   -6.2 (1.9)  200:   -8.2 (2.1)   CV  -8.2  fair  -8.2 (2.1) size 200 
+ctr23_361255     10:   +5.7 (1.1)   25:   +2.0 (0.9)  100:   -1.1 (0.6)  200:   -1.1 (0.6)   CV  -1.1  fair  -0.8 (0.6) size 133 
+ctr23_361256     10:  +13.5 (8.1)   25:   +1.6 (5.2)  100:   -1.9 (5.8)  200:   -2.5 (4.1)   CV  -2.0  fair  -1.1 (4.9) size 183 
+ctr23_361257     10:   +8.2 (3.9)   25:   +1.0 (2.1)  100:   -0.5 (3.1)  200:   +0.6 (2.6)   CV  -0.5  fair  +1.0 (2.0) size 92 
+ctr23_361258     10:  +11.1 (1.9)   25:   +3.4 (1.2)  100:   -2.9 (1.5)  200:   -3.1 (1.1)   CV  -3.1  fair  -2.8 (1.4) size 192 
+ctr23_361259     10:   +0.4 (0.5)   25:   -0.0 (0.4)  100:   +0.3 (0.3)  200:   +0.5 (0.3)   CV  +0.4  fair  +0.2 (0.2) size 31 
+ctr23_361260     10:   +9.5 (3.8)   25:   +4.6 (2.6)  100:   +0.9 (3.3)  200:   -0.1 (3.7)   CV  +0.7  fair  +2.4 (2.4) size 125 
+ctr23_361261     10:   +0.4 (0.3)   25:   +0.1 (0.2)  100:   -0.1 (0.1)  200:   -0.1 (0.2)   CV  -0.1  fair  +0.0 (0.2) size 158 
+ctr23_361264     10:   +7.5 (6.5)   25:   +1.6 (6.6)  100:   -2.1 (4.4)  200:   -4.5 (5.1)   CV  -5.3  fair  -4.5 (5.1) size 200 
+ctr23_361266     10:   +3.6 (2.9)   25:   +0.9 (3.5)  100:   -1.0 (4.0)  200:   -2.3 (2.8)   CV  -1.8  fair  -2.3 (2.8) size 200 
+ctr23_361267     10:   +1.0 (16.4)   25:   -3.7 (17.0)  100:   -4.1 (13.0)  200:   -4.8 (16.0)   CV  +1.7  fair +12.8 (9.9) size 150 
+ctr23_361268     10: +139.6 (4.5)   25:  +45.5 (8.0)  100:  -28.4 (4.1)  200:  -52.4 (4.3)   CV -52.4  fair -52.4 (4.3) size 200 
+ctr23_361269     10:   +0.3 (0.2)   25:   +0.1 (0.2)  100:   -0.2 (0.2)  200:   -0.3 (0.1)   CV  -0.2  fair  -0.3 (0.1) size 200 
+ctr23_361272     10:   +1.1 (5.1)   25:   +0.9 (4.7)  100:   -2.2 (2.3)  200:   -1.4 (4.0)   CV  +0.1  fair  -2.2 (2.3) size 100 
+ctr23_361616     10:   +5.4 (1.3)   25:   +1.0 (1.1)  100:   -0.5 (1.1)  200:   +0.2 (1.2)   CV  +0.3  fair  -0.5 (1.1) size 100 
+ctr23_361617     10:   +9.7 (2.1)   25:   +6.7 (2.0)  100:   -6.2 (1.9)  200:  -11.4 (2.0)   CV -10.9  fair -11.4 (2.0) size 200 
+ctr23_361618     10:  +11.4 (12.8)   25:   -0.5 (8.2)  100:   +2.3 (9.1)  200:   +3.0 (5.1)   CV  -1.4  fair  +3.9 (3.8) size 29 
+ctr23_361619     10:   +0.7 (0.6)   25:   +0.5 (0.6)  100:   -0.6 (0.5)  200:   -0.7 (0.8)   CV  -0.4  fair  -0.5 (0.6) size 192 
+ctr23_361621     10:   +1.6 (1.0)   25:   +1.5 (1.1)  100:   -0.2 (1.0)  200:   -1.1 (0.8)   CV  -0.9  fair  -1.1 (0.8) size 200 
+ctr23_361622     10:   -0.0 (2.6)   25:   -0.3 (1.7)  100:   -1.3 (1.1)  200:   -1.7 (0.8)   CV  -1.5  fair  -1.7 (0.8) size 200 
+ctr23_361623     10:  +10.0 (1.5)   25:   +3.9 (0.7)  100:   -2.9 (1.0)  200:   -4.8 (0.9)   CV  -4.8  fair  -4.8 (0.9) size 200 
+friedman1000     10:  +36.7 (2.3)   25:   +7.9 (1.7)  100:   -4.2 (1.3)  200:   -2.3 (1.2)   CV  -2.7  fair  -4.2 (1.3) size 100 
+friedman200      10:  +33.0 (2.5)   25:   +7.2 (2.0)  100:   -1.0 (1.2)  200:   -2.0 (2.4)   CV  -2.7  fair  -2.0 (2.4) size 200 
+friedman5000     10:  +54.7 (2.5)   25:  +11.6 (1.6)  100:   -3.9 (1.3)  200:   -1.8 (0.9)   CV  -2.0  fair  -3.9 (1.3) size 100 
+linear1000       10:   +7.6 (2.4)   25:   +1.9 (1.6)  100:   +2.7 (1.3)  200:  +12.8 (1.6)   CV  +2.7  fair  +0.0 (0.0) size 50 
+linear200        10:   +9.1 (3.7)   25:   +0.4 (2.5)  100:   +5.8 (2.0)  200:   +8.4 (2.8)   CV  +2.6  fair  +3.4 (1.5) size 42 
+p100             10:  +51.3 (2.2)   25:   +8.9 (1.7)  100:   -5.0 (1.3)  200:   -1.9 (1.7)   CV  -3.5  fair  -5.0 (1.3) size 100 
+sparse1000       10:  +11.8 (2.0)   25:   +0.7 (2.1)  100:   +2.1 (1.4)  200:  +10.0 (1.0)   CV  +5.4  fair  +0.8 (0.8) size 48 
+step1000         10:   -9.7 (4.9)   25:   -8.2 (2.8)  100:   +8.0 (2.5)  200:  +22.6 (2.4)   CV  -7.6  fair  -7.7 (4.4) size 11 
+step200          10:  -14.7 (2.8)   25:   -8.2 (1.7)  100:  +10.2 (1.8)  200:  +19.1 (2.4)   CV  -6.5  fair -14.7 (2.8) size 10 
+weak1000         10:   +0.0 (3.4)   25:   -3.9 (2.0)  100:   +6.3 (1.2)  200:   +7.9 (0.8)   CV  +0.0  fair  -3.9 (2.0) size 25 
