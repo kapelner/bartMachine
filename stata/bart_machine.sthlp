@@ -329,7 +329,7 @@ observations.
 {synopt:{cmd:e(thin)}}thinning{p_end}
 {synopt:{cmd:e(num_features)}}number of features that the trees split on{p_end}
 {synopt:{cmd:e(rhat)}}split R-hat of the draws of sigma^2 or, for a classification, of the number of leaves{p_end}
-{synopt:{cmd:e(sigsq_mean)}}average of the draws of sigma^2, with the bits of R's summary (missing for a classification){p_end}
+{synopt:{cmd:e(sigsq_mean)}}average of the draws of sigma^2, with the bits of R's summary (missing for a classification, and with {opt heteroskedastic}: {helpb bartmachine_summary} then gives {cmd:r(noise_sd_min)}, {cmd:r(noise_sd_median)} and {cmd:r(noise_sd_max)}){p_end}
 {synopt:{cmd:e(ess_bulk)}}effective number of independent draws, for means{p_end}
 {synopt:{cmd:e(ess_tail)}}the same for the ends of intervals{p_end}
 {synopt:{cmd:e(usemissing)}}1 if the model takes missing values{p_end}

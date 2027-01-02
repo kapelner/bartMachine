@@ -328,7 +328,9 @@ classdef BartModel < bartmachine.CheckedModel
             %   version, pred_type, rhat_of (what rhat is of: 'f(x)' at 50 training rows; rhat is NaN for a loaded model), n, p (the features), num_trees, num_burn_in, num_samples,
             %   num_chains, num_cores, thin, time_to_build (seconds), use_missing_data, rhat, sampling_error (that of the mean prediction, as a share of the variance of the response;
             %   NaN with one chain, a censored response or a loaded model) and, if it was sampled, k (mean and 95% interval);
-            %   regression: sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq, normality_p_val, zero_mean_p_val; classification:
+            %   regression: sig_sq_est, sigsq_mean (of a heteroskedastic model NaN, and then noise_sd_min, noise_sd_median, noise_sd_max: the
+            %   smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows), L1_err, L2_err, rmse,
+            %   PseudoRsq, normality_p_val, zero_mean_p_val; classification:
             %   confusion_matrix (3 x 3: the actual classes in rows, the one whose probability is predicted first, the shares of errors in the
             %   margins; 'ProbRuleClass' is its cut-off, 0.5) and misclassification_error. What a loaded model does not know is NaN or not there, as in R.
             %   With 'NewData' and 'NewY', as for summary, also held_out_n and held_out_rmse, held_out_coverage or, for classification,

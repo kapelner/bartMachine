@@ -119,6 +119,16 @@ final class ExtendedTests: XCTestCase {
         }
     }
 
+    func testTheNoiseOfAHeteroskedasticModel() throws {
+        let model = try fit("heteroskedastic", RunOptions(threads: 2)), loaded = try ExtendedModel(serialized: try model.serialized())
+        let values = try model.summaryValues().values, glance = try model.glance()  // the numbers are checked against R's with the summaries
+        XCTAssertTrue(try XCTUnwrap(values["sigsq_mean"]?.values.first).isNaN)
+        XCTAssertNil(glance.sigma)
+        XCTAssertEqual([glance.noiseSdMin, glance.noiseSdMedian, glance.noiseSdMax], ["noise_sd_min", "noise_sd_median", "noise_sd_max"].map { values[$0]?.values.first })
+        XCTAssertLessThan(try XCTUnwrap(glance.noiseSdMin), try XCTUnwrap(glance.noiseSdMax))
+        XCTAssertNil(try loaded.glance().noiseSdMax)
+    }
+
     func testTheExtendedModelsAreRs() throws {
         let kinds: [(String, ModelKind)] = [
             ("mixed", .randomIntercepts), ("mixed_class", .randomIntercepts), ("censored", .censored), ("interval", .linearPart), ("ordinal", .ordinal),

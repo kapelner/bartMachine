@@ -123,6 +123,15 @@ final class ExtendedTest extends TestCase
         self::assertTrue($of(1.5)->toBytes() === file_get_contents(self::$folder . '/heteroskedastic.bart'));
         self::assertStringNotContainsString('Prior of the noise', $of(1.5)->summary());
         self::assertStringContainsString('Prior of the noise: standard deviation of log s^2(x) = 0.5', $of(0.5)->summary());
+        $model = $of(1.5);
+        $values = $model->summaryValues()->values;  // the numbers are checked against R's with the summaries
+        $glance = $model->glance();
+        self::assertNan($values->scalar('sigsq_mean'));
+        self::assertNull($glance->sigma);
+        self::assertSame([$values->scalar('noise_sd_min'), $values->scalar('noise_sd_median'), $values->scalar('noise_sd_max')],
+            [$glance->noiseSdMin, $glance->noiseSdMedian, $glance->noiseSdMax]);
+        self::assertTrue($glance->noiseSdMin < $glance->noiseSdMedian && $glance->noiseSdMedian < $glance->noiseSdMax);
+        self::assertNull(ExtendedModel::fromBytes($model->toBytes())->glance()->noiseSdMin);
         $prior = new ExtendedOptions(randomIntercepts: 'g', variancePriorSd: 0.5);
         $alone = new ExtendedOptions(variancePriorSd: 0.5);
         $cases = [...array_map(static fn (float $sd): array => ['between 0.01 and 10', static fn () => $of($sd)], [0.0, 0.001, 11.0, NAN]),

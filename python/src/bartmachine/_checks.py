@@ -136,6 +136,7 @@ def glance_of(values: dict[str, Any]) -> dict[str, Any]:
         out["r.squared"] = values.get("PseudoRsq", math.nan)
         if "quantile" in values:
             out.update({"sigma": math.nan, "quantile": values["quantile"], "check_loss": values.get("check_loss", math.nan), "pseudo.r1": values.get("PseudoR1", math.nan)})
+        out.update({name: values[name] for name in ("noise_sd_min", "noise_sd_median", "noise_sd_max") if name in values})
     else:
         out["misclassification_error"] = values.get("misclassification_error", math.nan)
     return out

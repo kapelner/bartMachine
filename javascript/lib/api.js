@@ -583,7 +583,8 @@ export function createApi(core, io) {
     if ("quantile" in s) {
       return { ...out, sigma: NaN, rmse: NaN, "r.squared": NaN, quantile: s.quantile, check_loss: s.check_loss ?? NaN, "pseudo.r1": s.PseudoR1 ?? NaN };
     }
-    return pred_type === "regression" ? { ...out, sigma: Math.sqrt(s.sigsq_mean ?? NaN), rmse: s.rmse ?? NaN, "r.squared": s.PseudoRsq ?? NaN }
+    const noise = "noise_sd_min" in s ? { noise_sd_min: s.noise_sd_min, noise_sd_median: s.noise_sd_median, noise_sd_max: s.noise_sd_max } : {};
+    return pred_type === "regression" ? { ...out, sigma: Math.sqrt(s.sigsq_mean ?? NaN), rmse: s.rmse ?? NaN, "r.squared": s.PseudoRsq ?? NaN, ...noise }
       : { ...out, misclassification_error: s.misclassification_error ?? NaN };
   }
 

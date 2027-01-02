@@ -496,7 +496,9 @@ export class BartMachine {
   /** The number of rows of the training data; 0 for a loaded model */
   readonly numRows: number;
   /**
-   * The numbers of {@link summary}, unrounded, by the names of the list that R's `summary()` returns. Regression: `sig_sq_est`, `sigsq_mean`, `L1_err`, `L2_err`,
+   * The numbers of {@link summary}, unrounded, by the names of the list that R's `summary()` returns. Regression: `sig_sq_est`, `sigsq_mean`
+   * (of a heteroskedastic model NaN, and then `noise_sd_min`, `noise_sd_median`, `noise_sd_max`:
+   * the smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows), `L1_err`, `L2_err`,
    * `rmse`, `PseudoRsq`, `normality_p_val`, `zero_mean_p_val`; classification: `confusion_matrix` (3 x 3: the actual classes in rows, the class whose probability is
    * predicted first, the shares of errors in the margins) and `misclassification_error`; `k` (mean and 95% interval) if it was sampled. What a loaded model does not
    * know is NaN or not there, as in R.
@@ -661,6 +663,10 @@ export interface Glance {
   quantile?: number;
   check_loss?: number;
   "pseudo.r1"?: number;
+  /** Of a heteroskedastic model, whose `sigma` is NaN: the smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows */
+  noise_sd_min?: number;
+  noise_sd_median?: number;
+  noise_sd_max?: number;
   /** Classification and ordinal models */
   misclassification_error?: number;
 }
@@ -1917,7 +1923,8 @@ export class ExtendedModel {
    * R's `bart_machine_convergence_diagnostics()`, with the options of {@link BartMachine.bartMachineConvergenceDiagnostics}. f(x) is that of the whole model, with
    * the linear part and the random intercepts (x needs their columns), unlike that of {@link trees}: the latent mean of an ordinal model, and on the scale of
    * log(y) for a model of log(y), which the result `log_response` (1 or 0) says.
-   * The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of f(x).
+   * The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number), as
+   * the printed line says; look at that of f(x).
    */
   bartMachineConvergenceDiagnostics(x?: Data | null, options?: ConvergenceOptions): Promise<ConvergenceDiagnostics>;
   /**
@@ -1962,8 +1969,8 @@ export class ExtendedModel {
   /**
    * R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise of a heteroskedastic model at each row, rows x numSamples. Their
    * mean over the draws is R's `sd_hat`.
-   * This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the
-   * responses, so it can be far above their variance.
+   * This is the noise of such a model, whose sigsq is a constant. The summary prints the smallest,
+   * largest and median posterior mean of it over the training rows.
    */
   bartMachineGetSdPosterior(newData: Data, options?: PredictOptions): Promise<Matrix>;
   /** The label of each row: the most probable level of an ordinal model or, for two classes, `classes[1]` where its probability is above `probRuleClass` (0.5) */

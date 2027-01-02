@@ -357,6 +357,11 @@ def test_the_prior_of_the_variance_forest():
     fit = MODELS["heteroskedastic"]
     assert fit(variance_prior_sd=1.5, **OPTIONS).to_bytes() == fit(**OPTIONS).to_bytes()
     assert MODELS["heteroskedastic_prior"](**OPTIONS).summary_values()["variance_prior_sd"] == 0.5 and "variance_prior_sd" not in fit(**OPTIONS).summary_values()
+    model, noise = fit(**OPTIONS), ("noise_sd_min", "noise_sd_median", "noise_sd_max")
+    values, glance, sds = model.summary_values(), model.glance(), model.predict(X)["sd_mean"]
+    assert math.isnan(values["sigsq_mean"]) and math.isnan(glance["sigma"])
+    assert [values[name] for name in noise] == [glance[name] for name in noise] == [sds.min(), np.median(sds), sds.max()]
+    assert all(math.isnan(bartmachine.bart_machine_load(FOLDER / "heteroskedastic.bart").glance()[name]) for name in noise)
     for wrong in (0, 0.001, 11, math.nan):
         with pytest.raises(ValueError, match="between 0.01 and 10"):
             fit(variance_prior_sd=wrong, **OPTIONS)

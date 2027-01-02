@@ -432,8 +432,8 @@ public final class ExtendedModel implements SavedModel {
     /**
      * R's {@code bart_machine_get_sd_posterior()} of a heteroskedastic model: every posterior draw of the standard deviation of the noise at every row.
      * R returns their mean over the draws as {@code sd_hat} too: {@link Matrix#rowMeans()}.
-     * This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the
-     * responses, so it can be far above their variance.
+     * This is the noise of such a model, whose sigsq is a constant. The summary prints the smallest,
+     * largest and median posterior mean of it over the training rows.
      *
      * @param data new data
      * @return a row per row of the data and a column per draw
@@ -474,7 +474,8 @@ public final class ExtendedModel implements SavedModel {
      * R's {@code bart_machine_convergence_diagnostics()} and its {@code print()}, as of a {@link BartModel}, with f(x) of the whole model: the linear part and
      * the random intercepts are in it, unlike in that of {@link #trees()}. It is the latent mean of an ordinal model, and on the scale of log(y) for a model of
      * log(y), for which the result {@code log_response} is 1.
-     * The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of f(x).
+     * The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number), as
+     * the printed line says; look at that of f(x).
      *
      * @param training the data the model was fitted to with all their columns, or null when f(x) is not checked ({@code numRows} 0)
      * @param options the rows, thresholds and Geweke fractions

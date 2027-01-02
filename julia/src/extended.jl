@@ -335,8 +335,8 @@ end
 R's `bart_machine_get_sd_posterior()` of a heteroskedastic model: the posterior draws of the standard deviation of the noise at the rows of `X`, rows × draws.
 R's `sd_hat` is the mean over the draws, which [`extended_predictions`](@ref) gives as `sd_mean`.
 
-This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the responses, so it
-can be far above their variance.
+This is the noise of such a model, whose sigsq is a constant. The summary prints the smallest,
+largest and median posterior mean of it over the training rows.
 """
 function bart_machine_get_sd_posterior(model::BartExtendedModel, X; verbose::Bool = false)
     is_heteroskedastic(model) || throw(ArgumentError("This model was not built with heteroskedastic = true."))

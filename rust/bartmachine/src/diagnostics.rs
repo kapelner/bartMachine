@@ -184,7 +184,8 @@ impl ExtendedModel {
     /// [`Model::bart_machine_convergence_diagnostics`] of the whole model: its f(x) has the linear part and the random intercepts, unlike that of the
     /// [`trees`](ExtendedModel::trees), so `training` needs their columns too. It is the latent mean of an ordinal model, and on the scale of log(y) for a
     /// model of log(y).
-    /// The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of f(x).
+    /// The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number), as
+    /// the printed line says; look at that of f(x).
     pub fn bart_machine_convergence_diagnostics(&self, training: Option<&Table<'_>>, options: &ConvergenceOptions) -> Result<ConvergenceDiagnostics> {
         let table = optional_table(training)?;
         let o = options;

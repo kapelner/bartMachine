@@ -14,7 +14,9 @@ public struct SummaryValues: Sendable {
     /// The method of a multiclass model by R's name; else `nil`.
     public let multiclassMethod: String?
     /// The numbers by R's names: `n`, `p`, `num_trees`, `num_burn_in`, `num_samples`, `num_chains`, `thin`, `time_to_build` (seconds), `use_missing_data`,
-    /// `rhat`, `sampling_error` (that of the mean prediction, as a share of the variance of the response; NaN with one chain, a censored response or a loaded model), `k` (if it was sampled: mean and 95% interval); regression: `sig_sq_est`, `sigsq_mean`, `L1_err`, `L2_err`, `rmse`, `PseudoRsq`,
+    /// `rhat`, `sampling_error` (that of the mean prediction, as a share of the variance of the response; NaN with one chain, a censored response or a loaded model), `k` (if it was sampled: mean and 95% interval); regression: `sig_sq_est`, `sigsq_mean`
+    /// (of a heteroskedastic model NaN, and then `noise_sd_min`, `noise_sd_median`, `noise_sd_max`: the smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows),
+    /// `L1_err`, `L2_err`, `rmse`, `PseudoRsq`,
     /// `normality_p_val`, `zero_mean_p_val` (of a quantile instead of these from `L1_err` on `quantile`, `prior_k`, `check_loss`, `PseudoR1`, `share_below`); classification: `confusion_matrix`, `misclassification_error`; with ``HeldOutData`` the held-out errors. NaN is R's NA. What the model does not know, as a
     /// loaded one its fit to the training data, is not there.
     public let values: Results
@@ -38,6 +40,7 @@ public struct SummaryValues: Sendable {
                       numSamples: count("num_samples"), numChains: count("num_chains"), rhat: number("rhat"),
                       sigma: predType == "regression" && values["quantile"] == nil ? number("sigsq_mean").map { $0.squareRoot() } : nil, rmse: number("rmse"), rSquared: number("PseudoRsq"),
                       quantile: number("quantile"), checkLoss: number("check_loss"), pseudoR1: number("PseudoR1"),
+                      noiseSdMin: number("noise_sd_min"), noiseSdMedian: number("noise_sd_median"), noiseSdMax: number("noise_sd_max"),
                       misclassificationError: number("misclassification_error"))
     }
 }
@@ -59,7 +62,7 @@ public struct Glance: Sendable, Equatable {
     public let numChains: Int
     /// The largest split R-hat of f(x) at 50 training rows; `nil` for a loaded model.
     public let rhat: Double?
-    /// Regression: the square root of the posterior mean of sigma^2.
+    /// Regression: the square root of the posterior mean of sigma^2; `nil` for a heteroskedastic model.
     public let sigma: Double?
     /// Regression: the in-sample root mean squared error.
     public let rmse: Double?
@@ -71,6 +74,12 @@ public struct Glance: Sendable, Equatable {
     public let checkLoss: Double?
     /// Of such a model: the in-sample pseudo R^1 (R's `pseudo.r1`).
     public let pseudoR1: Double?
+    /// Of a heteroskedastic model: the smallest posterior mean of s(x), the standard deviation of the noise, over the training rows.
+    public let noiseSdMin: Double?
+    /// The median of them.
+    public let noiseSdMedian: Double?
+    /// The largest of them.
+    public let noiseSdMax: Double?
     /// Classification and ordinal: the in-sample share of errors.
     public let misclassificationError: Double?
 }

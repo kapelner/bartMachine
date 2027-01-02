@@ -180,7 +180,8 @@ module BartMachine
     # R's glance(), one row about the model.
     # @return [Hash{String => Object}] "pred_type", "nobs", "num_predictors", "num_trees", "num_samples", "num_chains", "rhat" and "sigma", "rmse",
     #   "r.squared" (regression) or "misclassification_error"; NaN: not known, such as of a loaded model. For a quantile model these three are NaN, and "quantile",
-    #   "check_loss" and "pseudo.r1" follow.
+    #   "check_loss" and "pseudo.r1" follow. For a heteroskedastic model "sigma" is NaN, and "noise_sd_min", "noise_sd_median" and "noise_sd_max" follow (the
+    #   smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows).
     def glance
       s = summary_values
       s.default = Float::NAN
@@ -192,7 +193,7 @@ module BartMachine
                          "pseudo.r1" => s["PseudoR1"])
       end
 
-      out.merge("sigma" => Math.sqrt(s["sigsq_mean"]), "rmse" => s["rmse"], "r.squared" => s["PseudoRsq"])
+      out.merge("sigma" => Math.sqrt(s["sigsq_mean"]), "rmse" => s["rmse"], "r.squared" => s["PseudoRsq"], **s.slice("noise_sd_min", "noise_sd_median", "noise_sd_max"))
     end
   end
 end

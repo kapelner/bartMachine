@@ -1640,8 +1640,8 @@ Of a model of `bart_machine_extended/3` or `bart_machine_ordinal/4`, f(x) is tha
 
 R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically 1.3 to 1.8 in regressions
 on real data and 1.15 in binary classification. No value separates good fits from bad ones. Worry if the predictions, or their
-error out of sample, change from seed to seed; then use more chains or draws. The sigsq of a heteroskedastic model is a constant,
-so it has no R-hat (not a number); look at that of f(x).
+error out of sample, change from seed to seed; then use more chains or draws. The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number), as
+the printed line says; look at that of f(x).
 """.
 -spec bart_machine_convergence_diagnostics(model() | multiclass() | extended(), table() | undefined, options()) -> result(#{results := results(), text := binary()}).
 bart_machine_convergence_diagnostics(Model, Training, Opts) ->
@@ -3120,8 +3120,8 @@ bart_machine_get_sd_posterior(Model, NewData) -> bart_machine_get_sd_posterior(M
 R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise, for every row of `NewData` the list of its draws, whose mean is
 R's `sd_hat`. Only for a model of `bart_machine_extended/3` with `heteroskedastic => true`. Options: `stop`, `verbose`.
 
-This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the responses, so it
-can be far above their variance.
+This is the noise of such a model, whose sigsq is a constant. The summary prints the smallest,
+largest and median posterior mean of it over the training rows.
 """.
 -spec bart_machine_get_sd_posterior(extended(), table(), options()) -> result([[float()]]).
 bart_machine_get_sd_posterior(Model, NewData, Opts) ->
@@ -3769,7 +3769,8 @@ summary_values(Model) -> summary_values(Model, #{}).
 The list that R's `summary()` returns, unrounded: the numbers behind `summary/1`, by R's names. Always `version` (of the engine), `pred_type` (`regression`,
 `classification`, `ordinal` or `multiclass`), `n`, `num_trees`, `num_burn_in`, `num_samples` and `time_to_build` (seconds), and but for a multiclass model `p`,
 `num_chains`, `num_cores`, `thin` and `use_missing_data`; `rhat` and `rhat_of` (`'f(x)'`: the largest split R-hat at 50 training rows; `nan` for a model from a file) and `sampling_error` (that of the mean prediction, as a share of the variance of the response; `nan` also with one chain or a censored response) for a regression or classification; `k` (posterior mean and
-95% interval) if it was sampled. Regression: `sig_sq_est`, `sigsq_mean`, `'L1_err'`, `'L2_err'`, `rmse`, `'PseudoRsq'`, `normality_p_val`, `zero_mean_p_val` (of a quantile instead of these from `'L1_err'` on `quantile`, `prior_k`, `check_loss`, `'PseudoR1'`, `share_below`);
+95% interval) if it was sampled. Regression: `sig_sq_est`, `sigsq_mean`
+(of a heteroskedastic model `nan`, and then `noise_sd_min`, `noise_sd_median`, `noise_sd_max`: the smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows), `'L1_err'`, `'L2_err'`, `rmse`, `'PseudoRsq'`, `normality_p_val`, `zero_mean_p_val` (of a quantile instead of these from `'L1_err'` on `quantile`, `prior_k`, `check_loss`, `'PseudoR1'`, `share_below`);
 classification and multiclass: `confusion_matrix`; classification and ordinal: `misclassification_error`; multiclass: `classes` and `multiclass_method`. `nan` is R's
 `NA`. What a model does not know, as one from a file its fit to the training data, is not there. Option of a classification: `prob_rule_class` (0.5).
 
@@ -3824,7 +3825,8 @@ summary_value(_, Values) -> Values.
 
 -doc """
 The size, fit and convergence of a model in one row, R's `generics::glance()`: `#{pred_type, nobs, num_predictors, num_trees, num_samples, num_chains, rhat}` and for a
-regression `sigma` (the square root of the posterior mean of sigma^2), `rmse` and `r_squared` (R's `r.squared`, the in-sample pseudo-R^2), for a model of a quantile `undefined` with `quantile`, `check_loss` and `pseudo_r1` beside them, else
+regression `sigma` (the square root of the posterior mean of sigma^2), `rmse` and `r_squared` (R's `r.squared`, the in-sample pseudo-R^2), for a model of a quantile `undefined` with `quantile`, `check_loss` and `pseudo_r1` beside them, for a heteroskedastic model `sigma` `undefined` with
+`noise_sd_min`, `noise_sd_median` and `noise_sd_max` (the smallest, median and largest posterior mean of s(x), the standard deviation of the noise, over the training rows), else
 `misclassification_error`. `undefined` stands for what is not known, as the fit to the training data of a model from a file.
 """.
 -spec glance(model() | extended()) -> result(map()).
@@ -3838,6 +3840,9 @@ glance(Model) ->
         {ok, case Type of
                  regression when is_map_key(quantile, V) ->
                      Row#{sigma => undefined, rmse => undefined, r_squared => undefined, quantile => Get(quantile), check_loss => Get(check_loss), pseudo_r1 => Get('PseudoR1')};
+                 regression when is_map_key(noise_sd_min, V) ->
+                     Row#{sigma => undefined, rmse => Get(rmse), r_squared => Get('PseudoRsq'), noise_sd_min => Get(noise_sd_min), noise_sd_median => Get(noise_sd_median),
+                          noise_sd_max => Get(noise_sd_max)};
                  regression -> Row#{sigma => math:sqrt(Get(sigsq_mean)), rmse => Get(rmse), r_squared => Get('PseudoRsq')};
                  _ -> Row#{misclassification_error => Get(misclassification_error)}
              end}

@@ -75,7 +75,10 @@ model with a censored response has none.
 {synopt:{cmd:r(rhat)}}the largest split R-hat of f(x) at 50 observations of the fit (missing for a model from a file){p_end}
 {synopt:{cmd:r(sampling_error)}}the sampling error of the mean prediction there, as a share of the variance of the response (missing with one chain, a censored response or a model from a file){p_end}
 {synopt:{cmd:r(sig_sq_est)}}the estimate of sigma^2 for the prior{p_end}
-{synopt:{cmd:r(sigsq_mean)}}posterior mean of sigma^2; with {cmd:heteroskedastic} not the noise but a constant, the squared range of the response ({cmd:predict} with {cmd:sd} gives the noise of every record){p_end}
+{synopt:{cmd:r(sigsq_mean)}}posterior mean of sigma^2; missing with {cmd:heteroskedastic}, where it is a constant{p_end}
+{synopt:{cmd:r(noise_sd_min)}}with {cmd:heteroskedastic}: the smallest posterior mean of the standard deviation of the noise over the training records ({cmd:predict} with {cmd:sd} gives that of every record); missing for a model from a file{p_end}
+{synopt:{cmd:r(noise_sd_median)}}the median of them{p_end}
+{synopt:{cmd:r(noise_sd_max)}}the largest of them{p_end}
 {synopt:{cmd:r(num_clusters_mean)}}with {cmd:nonparametric_errors}: the average number of clusters of the errors; {cmd:r(sigsq_mean)} is then the mean of their variance{p_end}
 {synopt:{cmd:r(variance_prior_sd)}}after {cmd:heteroskedastic} with another {cmd:variance_prior_sd()} than the default: that value{p_end}
 {synopt:{cmd:r(sigma)}}its square root{p_end}

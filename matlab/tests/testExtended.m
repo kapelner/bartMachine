@@ -234,6 +234,10 @@ same = fitted('heteroskedastic', 2, 'VariancePriorSd', 1.5);
 other = fitted('heteroskedastic', 2, 'VariancePriorSd', 0.5);
 assert(isequal(same.toBytes(), fileBytes('heteroskedastic')));
 assert(~isfield(same.summaryValues(), 'variance_prior_sd') && other.summaryValues().variance_prior_sd == 0.5);
+s = same.summaryValues(); g = same.glance();   % the numbers are checked against R's with the summaries
+assert(isnan(s.sigsq_mean) && isnan(g.sigma) && isequal([g.noise_sd_min g.noise_sd_median g.noise_sd_max], [s.noise_sd_min s.noise_sd_median s.noise_sd_max]));
+sds = same.predict(d.X).sd_mean;
+assert(isequal([min(sds) max(sds)], [s.noise_sd_min s.noise_sd_max]) && s.noise_sd_min < s.noise_sd_median && s.noise_sd_median < s.noise_sd_max);
 for wrong = [0 0.001 11 NaN]
     expectError(@() fitted('heteroskedastic', 2, 'VariancePriorSd', wrong), 'between 0.01 and 10', 'bartmachine:invalid');
 end
