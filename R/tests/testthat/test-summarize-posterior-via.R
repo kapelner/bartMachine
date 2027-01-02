@@ -133,7 +133,7 @@ test_that("a mean that a few extreme draws rule gives one warning, for models of
 	#a prior of the noise that lets s^2(x) be anything
 	wild = function(y, ...) fit_sp(y, heteroskedastic = TRUE, variance_prior_sd = 10, num_variance_trees = 5, ...)
 	model = wild(exp(2 * y_sp), response_transform = "log")
-	draws = bart_machine_get_posterior(model, X_sp)$y_hat_posterior_samples
+	draws = suppressWarnings(bart_machine_get_posterior(model, X_sp)$y_hat_posterior_samples)
 	scaled = draws / apply(draws, 1, max)
 	num_bad = sum(!is.finite(rowSums(draws)) | rowSums(scaled)^2 / rowSums(scaled^2) < 0.1 * ncol(draws), na.rm = TRUE)
 	expect_gt(num_bad, 0)
