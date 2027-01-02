@@ -41,6 +41,8 @@ LONG = {
     "bart_soft_build_cpp": ["build_soft_model"],
     "bart_soft_posterior_cpp": ["predict_soft", "SoftForest::validate"],
     "bart_intervals_of_draws_cpp": ["credible_intervals", "prediction_intervals"],
+    "bart_summarize_draws_cpp": ["summarize_draws"],
+    "bart_unreliable_means_cpp": ["count_unreliable_means"],
     "bart_draws_mean_cpp": ["bart_draws_mean_cpp"],
     "bart_response_means_cpp": ["bart_response_means_cpp"],
     "bart_credible_intervals_cpp": ["credible_intervals", "encode_rows", "on_gpu"],
@@ -109,6 +111,7 @@ LONG = {
     "bart_model_load_cpp": ["read_tree_codes", "ForestView::validate", "write_tree_codes"],
 }
 FAST = {
+    "bart_unreliable_means_warning_cpp": "writes a sentence",
     "bart_log_response_cpp": "one pass over the response",
     "bart_exp_cpp": "one pass over the ends of intervals or the response",
     "bart_errors_cpp": "one pass over the responses",

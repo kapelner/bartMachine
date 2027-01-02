@@ -172,6 +172,9 @@ if(Python3_FOUND AND NOT BART_SANITIZE)  # a sanitized library cannot be loaded 
   # quantile models, against bindings/reference/quantile
   add_test(NAME quantile_in_c COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_quantile.py $<TARGET_FILE:bart>
     ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
+  # the mean, the median or the mode as the prediction, against bindings/reference/posterior_summary
+  add_test(NAME posterior_summary_in_c COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_posterior_summary.py $<TARGET_FILE:bart>
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
   # nonparametric errors, against bindings/reference/dpm
   add_test(NAME nonparametric_errors COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_nonparametric_errors.py $<TARGET_FILE:bart>
     ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)

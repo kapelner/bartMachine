@@ -57,8 +57,8 @@ final class QuantileTests: XCTestCase {
                 XCTAssertEqual(m.kind, .quantile)
                 XCTAssertEqual(m.quantile, quantile)
                 let p = try m.predict(fresh, keepDraws: true, threads: 2)
-                XCTAssertEqual(p.arrays.map(\.name).sorted(), ["draws", "lower", "mean", "upper"])
-                for a in p.arrays + (name == "mixed" ? try m.getLinearPart().arrays : []) { same(a.name, a.values) }
+                XCTAssertEqual(p.arrays.map(\.name).sorted(), ["draws", "lower", "mean", "upper", "y_hat"])
+                for a in p.arrays + (name == "mixed" ? try m.getLinearPart().arrays : []) { same(a.name == "y_hat" ? "mean" : a.name, a.values) }
                 same("sigsqs", try m.trees().getSigsqs())
                 let masked = try m.summary().replacingOccurrences(of: "built in [0-9.e-]+ secs on [0-9]+ cores?,", with: "built in <time> secs on 2 cores,", options: .regularExpression)
                 XCTAssertEqual(Self.texts["\(name).\(state)"], masked)

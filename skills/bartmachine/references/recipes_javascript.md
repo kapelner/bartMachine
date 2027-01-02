@@ -297,7 +297,8 @@ assert(priceHat.mean.every((v) => v > 0) && priceHat.prediction_lower.every((v) 
 for (const responseTransform of ["log", "none"]) {         // both errors are on the scale of price
   console.log(responseTransform, (await bart.kFoldCv(X, price, {}, { kFolds: 3, responseTransform, seed: 1, numTrees: 50 })).errors.rmse);
 }
-// avoid it together with heteroskedastic: true: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+const priceMedian = (await ofLog.predict(xTest, { summarizePosteriorVia: "median" })).y_hat;
+// with heteroskedastic: true as well always take the median of the draws, also in kFoldCv and bartPredictForTestData: a few extreme draws can make the mean far too large
 ```
 
 ## 19. Interactions, constraints on them, and whether a linear model is enough

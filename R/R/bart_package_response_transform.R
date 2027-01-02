@@ -83,7 +83,7 @@ summarize_response_mean = function(bart_machine, processed_data, summarize, comb
 ##private: k_fold_cv for a model of log(y). The engine's cross-validation returns means of f(x) only, and E(y | x) also needs the
 ##sigma^2 of every draw, so each fold's model is built here. The errors are on the scale of y, comparable with those of a model of y, and so
 ##are the log densities (density).
-k_fold_cv_transformed = function(X, y, folds_vec, args, verbose, density = FALSE){
+k_fold_cv_transformed = function(X, y, folds_vec, args, verbose, density = FALSE, summarize_posterior_via = "mean"){
 	args$run_in_sample = NULL
 	args$verbose = NULL
 	if (is.null(args$num_chains)){ #one chain, as in every cross-validation of a regression: the result does not depend on the cores
@@ -92,10 +92,13 @@ k_fold_cv_transformed = function(X, y, folds_vec, args, verbose, density = FALSE
 	modelled = transform_response(y, args$response_transform, args$censored, args$y_upper)
 	y_hat = rep(NA_real_, length(y))
 	ln_density = if (density) y_hat
+	num_unreliable = 0L
 	for (fold in sort(unique(folds_vec))){
 		held_out = folds_vec == fold
 		model = do.call(build_bart_machine, c(list(X = X[!held_out, , drop = FALSE], y = y[!held_out], run_in_sample = FALSE, verbose = FALSE), args))
-		y_hat[held_out] = predict(model, X[held_out, , drop = FALSE], verbose = FALSE)
+		predicted = summarize_posterior(model, prepare_prediction_data(model, X[held_out, , drop = FALSE]), summarize_posterior_via)
+		y_hat[held_out] = predicted$y_hat
+		num_unreliable = num_unreliable + predicted$num_unreliable
 		if (density){
 			ln_density[held_out] = regression_scores(model, prepare_prediction_data(model, X[held_out, , drop = FALSE]), modelled[held_out])$ln_density
 		}
@@ -106,5 +109,6 @@ k_fold_cv_transformed = function(X, y, folds_vec, args, verbose, density = FALSE
 	if (verbose){
 		cat("\n")
 	}
+	warn_of_unreliable_means(num_unreliable, length(y)) #once, not for every fold
 	c(list(y_hat = y_hat), bart_errors_cpp(as.numeric(y), y_hat, FALSE, 0.5), density_results(ln_density), list(folds = folds_vec))
 }

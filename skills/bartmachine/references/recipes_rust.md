@@ -336,12 +336,15 @@ For prices, costs or durations, where effects and noise are percentages. `respon
 ```rust
 let price: Vec<f64> = (0..n).map(|i| (1.0 + 2.0 * x1[i] + x2[i] + 0.3 * rng.normal()).exp()).collect();
 let of_log = options.clone().response_transform(ResponseTransform::Log);
-let of_price = of_log.bart_machine_extended(&train, &price[..150], &ExtendedOptions::new())?.predict(&test, 0.95, false)?;   // mean (of price, not of its logarithm), ...
+let log_model = of_log.bart_machine_extended(&train, &price[..150], &ExtendedOptions::new())?;
+let of_price = log_model.predict(&test, 0.95, false)?;   // mean (of price, not of its logarithm), ...
 assert!(of_price["mean"].values.iter().chain(&of_price["prediction_lower"].values).all(|&v| v > 0.0));
 for (name, o) in [("log", &of_log), ("none", &options)] {               // both errors are on the scale of price
     println!("{name}: {}", o.k_fold_cv(&all, &price, &Grid::new(), &Folds::KFolds(3))?.regression_errors[0].rmse);
 }
-// avoid it together with heteroskedastic(true): the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+let median = log_model.predict_via(&test, 0.95, false, SummarizePosteriorVia::Median)?;
+assert!(median["y_hat"].values.iter().all(|&v| v > 0.0));
+// with heteroskedastic(true) as well always take the median of the draws, also in k_fold_cv_via and bart_predict_for_test_data_via: a few extreme draws can make the mean far too large
 ```
 
 ## 19. Interactions, constraints on them, and whether a linear model is enough

@@ -265,7 +265,12 @@ final class ExtendedTest extends TestCase
         self::assertSame([], $loaded->fitResults()->names());
         self::assertStringContainsString('    extra', StudiesTest::printed(static fn () => $fitted->predict(self::extra(), verbose: true))[1][0]);
         self::assertSame(['', []], StudiesTest::printed(static fn () => $fitted->predict(self::extra())));
-        self::assertSame(['', []], StudiesTest::printed(static fn () => $fitted->predict(self::everyRow(), verbose: true)));
+        [$said, $warned] = StudiesTest::printed(static fn () => $fitted->predict(self::everyRow(), verbose: true));
+        self::assertSame('', $said);
+        self::assertCount($name === 'of_log_mixed' ? 1 : 0, $warned);
+        if ($warned !== []) {
+            self::assertStringContainsString('The predictions of 2 of the 80 rows are posterior means that a few extreme draws rule', $warned[0]);
+        }
     }
 
     public function testTheCrossValidationOfALogResponseIsRs(): void

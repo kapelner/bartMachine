@@ -6,6 +6,7 @@
 #include "bart_augment.h"
 #include "bart_model.h"
 #include "bart_search.h"
+#include "bart_summaries.h"
 
 namespace bart {
 
@@ -72,7 +73,7 @@ struct SigsqPrior {
 // effective share of the draws: the squared sum of the weights over the sum of their squares and the number of draws (1 if they are equal).
 double reweight_sigsq_prior(const std::vector<double>& sigsqs, const SigsqPrior& from, const SigsqPrior& to, std::vector<double>& weights);
 
-// n x grid.size(): the out-of-fold posterior means. fold holds 1, ..., num_folds. Every point has the same seeds. Points that differ only in nu and the
+// n x grid.size(): the out-of-fold posterior means (see also summary below). fold holds 1, ..., num_folds. Every point has the same seeds. Points that differ only in nu and the
 // quantile share one model per fold, whose draws are reweighted, unless the effective share of the draws is below least_share or their effective number below
 // LEAST_EFFECTIVE_DRAWS: then they get a model of their own. (least_share above 1: every point gets its own models; 0: they always share.)
 constexpr double LEAST_SHARE = 0.25, LEAST_EFFECTIVE_DRAWS = 100;
@@ -82,11 +83,14 @@ struct CvNoise {
   bool log_response = false;  // the response is log(y), and the density that of y
   double variance_prior_sd = DEFAULT_VARIANCE_PRIOR_SD;  // of the heteroskedastic models (Augmentation::variance_prior_sd)
 };
+// summary: what the predictions are of the draws of a held-out row. For the median and the mode (regression only) every point gets its own models, as the draws that it would
+// borrow are weighted; those of a single point are the same as for the mean.
 // ln_density (regression; may be null): like the result, the log predictive densities of the responses. They are those of held_out() (bart_held_out.h) with the seed
 // of spec, to the bit where a point has its own models: with ln_density the models of the folds have its seeds, refit_seed(seed, fold), which are not those without.
 std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& data, const std::vector<int>& fold, int num_folds,
                                    const std::vector<GridPoint>& grid, int num_threads, const Progress& between_slices,
-                                   double least_share = LEAST_SHARE, const CvNoise& noise = CvNoise(), std::vector<double>* ln_density = nullptr);
+                                   double least_share = LEAST_SHARE, const CvNoise& noise = CvNoise(), std::vector<double>* ln_density = nullptr,
+                                   PosteriorSummary summary = PosteriorSummary::mean);
 
 // What is minimized by cross-validation: for regression the RMSE or the negated mean log predictive density, the others for classification
 enum class Loss { rmse, brier, log, misclassified, log_density };

@@ -241,8 +241,12 @@ module BartMachine
     attr_reader :core
 
     # @param verbose [Boolean] warn as R does (`warn`) of features of x that the training data did not have, which are ignored
+    # @param summarize_posterior_via [String, Symbol] of a regression: "mean", "median" or "mode", the peak of a kernel density, of the posterior draws of a row, as in R
     # @return [Array<Float>] the posterior mean at each row: of the response or, for classification, of the probability of the last of {#classes}
-    def predict(x, num_threads: nil, verbose: false) = @core.predict(*table(x, verbose), BartMachine.threads(num_threads)).unpack("d*")
+    def predict(x, summarize_posterior_via: "mean", num_threads: nil, verbose: false)
+      via = BartMachine.summary_code(summarize_posterior_via)
+      @core.predict(*table(x, verbose), BartMachine.threads(num_threads), via).unpack("d*")
+    end
 
     # @return [Array] the label of each row: the last of {#classes} where its probability is above prob_rule_class
     def predict_class(x, prob_rule_class: 0.5, num_threads: nil, verbose: false)
@@ -292,12 +296,13 @@ module BartMachine
     # R's `bart_predict_for_test_data()`: the predictions at the rows of new_data, and their errors for the responses new_y.
     # @param new_y [Array] numbers for a regression, else labels among {#classes}
     # @param prob_rule_class [Float] as for {#predict_class}
+    # @param summarize_posterior_via [String, Symbol] as for {#predict}; the errors are those of these predictions
     # @return [Hash{String => Object}] regression: "y_hat", "e" (the errors new_y - y_hat) and what {BartMachine.regression_errors} gives; classification:
     #   "y_hat" (the predicted labels), "p_hat" (the probabilities of the last of {#classes}) and what {BartMachine.classification_errors} gives, with that class first
-    def bart_predict_for_test_data(new_data, new_y, prob_rule_class: 0.5, num_threads: nil, verbose: false)
+    def bart_predict_for_test_data(new_data, new_y, prob_rule_class: 0.5, summarize_posterior_via: "mean", num_threads: nil, verbose: false)
       new_y = new_y.to_a
       unless classification?
-        y_hat = predict(new_data, num_threads: num_threads, verbose: verbose)
+        y_hat = predict(new_data, summarize_posterior_via: summarize_posterior_via, num_threads: num_threads, verbose: verbose)
         errors = BartMachine.regression_errors(new_y, y_hat)
         return { "y_hat" => y_hat, "e" => new_y.zip(y_hat).map { |v, fitted| v - fitted }, **errors }
       end
@@ -306,7 +311,7 @@ module BartMachine
       unknown = new_y.uniq - classes
       raise ArgumentError, "new_y has levels the model was not trained on: #{unknown.join(", ")}" unless unknown.empty?
 
-      p_hat = predict(new_data, num_threads: num_threads, verbose: verbose)
+      p_hat = predict(new_data, summarize_posterior_via: summarize_posterior_via, num_threads: num_threads, verbose: verbose)
       errors = BartMachine.classification_errors(new_y.map { |v| v == classes[1] }, p_hat, prob_rule_class: prob_rule_class)
       { "y_hat" => p_hat.map { |p| classes[p > prob_rule_class ? 1 : 0] }, "p_hat" => p_hat, **errors }
     end

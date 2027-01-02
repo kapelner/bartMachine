@@ -281,6 +281,12 @@ wants_log <- function(a, y) {
   TRUE
 }
 
+# Means of a model of log(y) that a few extreme draws rule, for the warnings of an answer (R's warning names its own argument)
+unreliable_means <- function(n) paste("the predictions of", n, "rows are posterior means that a few extreme draws rule, so they can be far too large: use summarize_posterior_via median")
+only_regression <- function(a, kind) {
+  if (!is.null(a$summarize_posterior_via) && a$summarize_posterior_via != "mean" && kind != "regression") stop("summarize_posterior_via is for regression models; this one is ", kind)
+}
+
 # Quantile models (quantile): their predictions are of that quantile of y, and their errors are the check loss.
 quantile_of <- function(fit) if (inherits(fit, "bartMachine")) fit$additions$quantile
 
@@ -668,6 +674,9 @@ TOOLS <- list(
                         "Counts: the expected count with intervals and P(y = 0), for the exposures in exposure_column."),
     inputSchema = schema("model_id", model_id_prop, data_props, list(
       intervals = list(type = "string", enum = list("none", "credible", "prediction"), description = "Regression only. Default none."),
+      summarize_posterior_via = list(type = "string", enum = list("mean", "median", "mode"), description = paste(
+        "Regression: what the prediction is of the posterior draws: their mean (default), median or mode. For a model of log(y) with heteroskedastic noise take the median:",
+        "a few extreme draws can make the mean far too large.")),
       type = list(type = "string", enum = list("prob", "class"), description = "Classification only. Default prob."),
       times = list(type = "array", items = list(type = "number"), description = "Censored regression only: the times at which to give the survival curve. A model of fit_survival has the grid of its fit."),
       log_scale = list(type = "boolean", description = "Censored regression with times: true (default) if the response is the log of the time."),
@@ -682,6 +691,7 @@ TOOLS <- list(
     run = function(a) {
       fit <- get_model(a$model_id)
       kind <- kind_of(fit)
+      only_regression(a, kind)
       df <- as_frame(a$data, a$data_csv_path)
       level <- a$conf_level %||% 0.95
       table <- NULL; extra <- list()
@@ -703,14 +713,20 @@ TOOLS <- list(
           table <- data.frame(prediction = quietly(predict(fit, X, type = type)))
           note <- if (type == "prob") paste0("probability of \"", fit$y_levels[1], "\"") else "predicted class"
         } else {
-          table <- data.frame(prediction = quietly(predict(fit, X)))
+          via <- a$summarize_posterior_via %||% "mean"
+          num_unreliable <- 0
+          table <- data.frame(prediction = quietly(withCallingHandlers(predict(fit, X, summarize_posterior_via = via), warning = function(w) {
+            found <- regmatches(conditionMessage(w), regexec("^The predictions of ([0-9]+) of the [0-9]+ rows are posterior means", conditionMessage(w)))[[1]]
+            if (length(found)) num_unreliable <<- as.integer(found[2])
+          })))
+          if (num_unreliable > 0) extra$warnings <- I(unreliable_means(num_unreliable))
           intervals <- a$intervals %||% "none"
           if (intervals == "prediction" && !is.null(quantile_of(fit))) stop(NO_PREDICTION_INTERVALS)
           if (intervals == "credible") table <- cbind(table, quietly(calc_credible_intervals(fit, X, conf_level = level)))
           if (intervals == "prediction") table <- cbind(table, quietly(calc_prediction_intervals(fit, X, conf_level = level)))
-          note <- if (is_log(fit)) "posterior mean of E(y | x), on the scale of y (the model is one of log(y))"
-                  else if (!is.null(quantile_of(fit))) paste0("posterior mean of the ", quantile_of(fit), " quantile of y given x")
-                  else "posterior mean of f(x)"
+          note <- if (is_log(fit)) paste("posterior", via, "of E(y | x), on the scale of y (the model is one of log(y))")
+                  else if (!is.null(quantile_of(fit))) paste0("posterior ", via, " of the ", quantile_of(fit), " quantile of y given x")
+                  else paste("posterior", via, "of f(x)")
         }
       } else if (kind == "causal") {
         X <- wrapper_predictors(fit, df)
@@ -757,7 +773,7 @@ TOOLS <- list(
       } else stop("predict does not know models of kind ", kind)
       if (!is.null(a$output_csv_path)) {
         utils::write.csv(table, a$output_csv_path, row.names = FALSE)
-        return(c(list(rows = nrow(table), columns = names(table), written_to = a$output_csv_path, prediction_is = note), extra["ate"]))
+        return(c(list(rows = nrow(table), columns = names(table), written_to = a$output_csv_path, prediction_is = note), extra[intersect(names(extra), c("ate", "warnings"))]))
       }
       c(list(prediction_is = note, predictions = table), extra)
     }),
@@ -1220,6 +1236,9 @@ TOOLS <- list(
       log_density = list(type = "boolean", description = paste(
         "Regression: also the mean log predictive density of the left-out responses (log_density; larger is better), which judges the",
         "whole predictive distribution, the noise included. The models of the folds then have other seeds.")),
+      summarize_posterior_via = list(type = "string", enum = list("mean", "median", "mode"), description = paste(
+        "Regression: whether a left-out row is predicted by the mean (default), the median or the mode of its posterior draws; the errors are those of these predictions.",
+        "For response_transform log with heteroskedastic take the median.")),
       ordered_levels = list(type = "array", items = list(type = "string"), description = "Cross-validates an ordinal model: the response's levels from lowest to highest (three or more)."),
       ordinal_link = list(type = "string", enum = list("probit", "cloglog"), description = "Ordinal models: the link (default probit)."),
       linear_covariates = list(type = "array", items = list(type = "string"), description = "Ordinal models: numeric predictor columns that get a linear part as well."),
@@ -1245,11 +1264,13 @@ TOOLS <- list(
       of_log <- wants_log(a, y)
       noise <- Filter(function(opt) isTRUE(a[[opt]]), c("heteroskedastic", "log_density"))
       if (length(noise) && is.factor(y)) stop(paste(noise, collapse = ", "), ": only for a regression")
+      only_regression(a, if (is.ordered(y)) "ordinal" else if (is.factor(y)) "classification" else "regression")
       check_noise_prior(a)
       if (of_quantile && "log_density" %in% noise) stop("quantile does not take log_density: a quantile model is not one of the distribution of the response")
       args <- c(list(df[, setdiff(names(df), a$response), drop = FALSE], y, k_folds = a$k_folds %||% 5L, num_trees = a$num_trees %||% 50L,
                      seed = a$seed %||% 1L, num_chains = 1L, verbose = FALSE), parts, if (of_log) list(response_transform = "log"), if (of_quantile) list(quantile = a$quantile),
-                if ("heteroskedastic" %in% noise) c(list(heteroskedastic = TRUE), a["variance_prior_sd"][!is.null(a$variance_prior_sd)]), if ("log_density" %in% noise) list(loss_function = "log_density"))
+                if ("heteroskedastic" %in% noise) c(list(heteroskedastic = TRUE), a["variance_prior_sd"][!is.null(a$variance_prior_sd)]), if ("log_density" %in% noise) list(loss_function = "log_density"),
+                 list(summarize_posterior_via = a$summarize_posterior_via %||% "mean"))
       cv <- quietly(do.call(k_fold_cv, args))
       cv$y_hat <- NULL; cv$folds <- NULL; cv$phat <- NULL; cv$pointwise_log_density <- NULL
       if (of_quantile) cv$quantile <- a$quantile

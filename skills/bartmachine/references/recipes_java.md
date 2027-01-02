@@ -356,11 +356,12 @@ BartOptions log = options.toBuilder().responseTransform(BartOptions.ResponseTran
 try (ExtendedModel ofLog = Bart.bartMachineExtended(train, Response.numeric(Arrays.copyOfRange(price, 0, 150)), log, ExtendedOptions.defaults(), run)) {
     Results ofPrice = ofLog.predict(test, 0.95, false, run);                    // mean (of price, not of its logarithm), lower, upper, prediction_lower, ...
     assert Arrays.stream(ofPrice.get("mean")).allMatch(v -> v > 0) && Arrays.stream(ofPrice.get("prediction_lower")).allMatch(v -> v > 0);
+    double[] priceMedian = ofLog.predict(test, 0.95, false, SummarizePosteriorVia.MEDIAN, run).get("y_hat");
+    // with heteroskedastic(true) as well always take the median of the draws, also in kFoldCv and bartPredictForTestData: a few extreme draws can make the mean far too large
 }
 for (BartOptions o : List.of(log, options)) {                                   // both errors are on the scale of price
     System.out.println(o.responseTransform() + " " + Bart.kFoldCv(x, Response.numeric(price), o, Grid.builder().build(), 3, run).rmse()[0]);
 }
-// avoid it together with heteroskedastic(true): the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
 ```
 
 ## 19. Interactions, constraints on them, and whether a linear model is enough

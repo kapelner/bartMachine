@@ -153,6 +153,11 @@ struct NodeTable {
                                                            // loaded model (it has no record of sigma^2 and no k)
 };
 
+// How the posterior draws of a row become the one number that is predicted (R's summarize_posterior_via), for regression: their mean, their median, or the peak of a kernel density
+// of them (mode_of_draws() in bart_summaries.h says how it is found). Of a model of log(y) the draws are those of E(y | x) = exp(f + sigma^2 / 2)
+enum class SummarizePosteriorVia { mean = 0, median = 1, mode = 2 };
+SummarizePosteriorVia summarize_posterior_via_of(const std::string& name);  // "mean", "median" or "mode"; anything else is an error
+
 class BartModel {
  public:
   static BartModel fit(const Table& data, const double* y, const FitOptions& options, int num_threads, const ShareDone& progress = nullptr);
@@ -185,6 +190,8 @@ class BartModel {
   // At the rows of data, which needs the columns of the training data by name, in any order. A factor may list any levels in any order: rows do not
   // depend on each other. A level that the training data did not have is none of theirs, which differs from a missing value. For classification, probabilities.
   void predict(const Table& data, int num_threads, double* mean) const;                                // num_rows
+  // The same with the median or the mode of the posterior draws instead of their mean (regression)
+  void predict(const Table& data, int num_threads, double* y_hat, SummarizePosteriorVia via) const;
   // The average over models of their predictions at the rows of data, as R's predict() of a bartMachineArr (the engine's average_prediction):
   // the models were fitted to the same data, so they have the same columns. num_rows numbers into mean.
   static void average_prediction(const std::vector<const BartModel*>& models, const Table& data, int num_threads, double* mean);
@@ -291,10 +298,12 @@ struct Grid {
   std::vector<int> num_trees;
 };
 // num_rows x num_points: out-of-fold predictions. fold: 1, ..., num_folds for every row; empty: at random. For regression: num_variance_trees above 0 for
-// heteroskedastic models (variance_prior_sd: the prior of their variance forest), and ln_density for the log predictive densities of y, like the result, by models with other seeds (see bart_refits.h)
+// heteroskedastic models (variance_prior_sd: the prior of their variance forest), and ln_density for the log predictive densities of y, like the result, by models with other seeds (see bart_refits.h).
+// via: what the predictions of a regression are of the posterior draws
 std::vector<double> cross_validate(const Table& data, const double* y, const FitOptions& options, const Grid& grid,
                                    const std::vector<int>& fold, int num_folds, int num_threads, const ShareDone& progress = nullptr,
-                                   int num_variance_trees = 0, std::vector<double>* ln_density = nullptr, double variance_prior_sd = 1.5);
+                                   int num_variance_trees = 0, std::vector<double>* ln_density = nullptr, double variance_prior_sd = 1.5,
+                                   SummarizePosteriorVia via = SummarizePosteriorVia::mean);
 
 // Permutation test of columns of the table, whose rows are permuted together; none: of all, by permuting the response
 struct PermutationTest {
@@ -404,8 +413,13 @@ enum class CvLoss { brier = 0, log = 1, misclassification = 2, ranked_probabilit
 //   classification  confusion_matrix (3 x 3P, the points' matrices side by side: actual classes in rows, predicted in columns, the class coded 1 first,
 //                   and the shares of errors in the margins, rounded to 3 decimals as in R), misclassification_error (rounded likewise), brier_score, log_loss
 // and oos_error (P), the error that loss names, and best, the point (from 0) with the smallest (the first of ties; NaN if none is defined).
+// via (regression): what the predictions are of the posterior draws, and so the errors. With another than the mean no two points share models. Of models of log(y) with the mean also
+// unreliable_means (P), see unreliable_means_warning().
 Results k_fold_cv(const Table& data, const double* y, const FitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
-                  CvLoss loss, double prob_rule, int num_threads, const ShareDone& progress = nullptr);
+                  CvLoss loss, double prob_rule, int num_threads, const ShareDone& progress = nullptr, SummarizePosteriorVia via = SummarizePosteriorVia::mean);
+// R's warning that a few extreme draws rule the posterior means of a model of log(y) at some rows, so that they can be far too large; "": at none. The number of these rows is
+// unreliable_means of the results of ExtendedModel::predict(), k_fold_cv() and regression_k_fold_cv() (of several points give the largest). (The engine's, declared in bart_summaries.h)
+std::string unreliable_means_warning(int num_unreliable, int num_rows);
 
 enum class CvSearch { grid = 0, random = 1, halving = 2, bayesopt = 3 };
 

@@ -2,7 +2,7 @@
 
 """
     k_fold_cv(X, y; grid = (;), k_folds = 5, folds_vec = nothing, loss_function, prob_rule_class = 0.5, heteroskedastic = false, num_variance_trees,
-              variance_prior_sd, target, progress, stop, options...)
+              variance_prior_sd, summarize_posterior_via = :mean, target, progress, stop, options...)
 
 Cross-validation as R's `k_fold_cv()`, at every point of a grid. `grid` has values to try for some of `k`, `q`, `nu`, `alpha` and `num_trees`, for example
 `(k = [2, 3, 5], num_trees = [50, 200])`; every combination is a model. A vector of named tuples is a list of the points themselves, such as
@@ -25,6 +25,9 @@ for classification, probabilities of the target), the points as named tuples, th
 `heteroskedastic = true` is for regressions with a noise whose standard deviation depends on the predictors, by a forest of `num_variance_trees` (50) trees with the prior `variance_prior_sd` (1.5), as in
 [`bart_machine_extended`](@ref); `nu` and `q` have no effect on them.
 
+`summarize_posterior_via`, for a regression, says what the prediction of a row is of its posterior draws, as for [`predict`](@ref): `:mean`, `:median` or `:mode`. The errors are those of these
+predictions. A warning says if a few extreme draws rule some of the means of models of log(y), which can then be far too large: use the median.
+
 An ordinal response is one given with its `levels`, from the lowest to the highest; the keywords `ordinal_link`, `linear_covariates` and `random_intercepts` of
 [`bart_machine_ordinal`](@ref) can then be given too, and the grid has no `nu` and `q`. The `predictions` are then the probabilities of the levels (rows × levels × points),
 `predicted` the most probable level (rows × points), `classes` the levels and `confusion_matrix` (levels + 1) × (levels + 1) × points; the errors are also
@@ -33,7 +36,8 @@ An ordinal response is one given with its `levels`, from the lowest to the highe
 [`bart_machine_cv`](@ref) also builds the model with the best setting.
 """
 function k_fold_cv(X, y; grid = (;), k_folds::Integer = 5, folds_vec = nothing, loss_function::Union{Symbol, Nothing} = nothing, prob_rule_class::Real = 0.5,
-        heteroskedastic::Bool = false, num_variance_trees = nothing, variance_prior_sd = nothing, target = nothing, progress = nothing, stop = nothing, options...)
+        heteroskedastic::Bool = false, num_variance_trees = nothing, variance_prior_sd = nothing, summarize_posterior_via::Symbol = :mean, target = nothing,
+        progress = nothing, stop = nothing, options...)
     ordinal, options = ordinal_part(options)
     if grid isa AbstractVector  # the points themselves
         isempty(grid) && throw(ArgumentError("the grid has no points"))
@@ -51,10 +55,12 @@ function k_fold_cv(X, y; grid = (;), k_folds::Integer = 5, folds_vec = nothing, 
     doubles(name) = name in names ? Float64[p[name] for p in points] : Float64[]
     k, q, nu, alpha = doubles(:k), doubles(:q), doubles(:nu), doubles(:alpha)
     trees = :num_trees in names ? Int32[int32(:num_trees, p.num_trees) for p in points] : Int32[]
+    via = code_of(:summarize_posterior_via, POSTERIOR_SUMMARIES, summarize_posterior_via)
     of_noise = heteroskedastic || variance_prior_sd !== nothing  # the engine refuses the prior without heteroskedastic models
     if ordinal !== nothing
         no_target(target)
         of_noise && throw(ArgumentError("heteroskedastic needs a numeric response"))
+        via == 0 || throw(ArgumentError("summarize_posterior_via is for regression: the predictions of this model are the posterior means of class probabilities"))
         return ordinal_k_fold_cv(X, y, ordinal, options; points, k, q, nu, alpha, trees, k_folds, folds_vec, loss_function, progress, stop)
     end
     o = merged(options)
@@ -67,25 +73,21 @@ function k_fold_cv(X, y; grid = (;), k_folds::Integer = 5, folds_vec = nothing, 
         # bart_grid
         c_grid = Ref((Int32(length(points)), address(k), address(q), address(nu), address(alpha), address(trees)))
         with_problem(data, response, o) do table, y, c, threads
+            cross_validate(e) = engine(; progress, stop) do progress, user
+                ccall(sym(:bart_k_fold_cv_via), Int32,
+                    (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ptr{CExtendedOptions}, Ptr{Cvoid}, Ptr{Int32}, Int32, Int32, Float64, Int32, Int32, Ptr{Cvoid}, Ptr{Cvoid},
+                     Ref{Ptr{Cvoid}}),
+                    table, y, c, e, c_grid, address(fold), num_folds, chosen_loss, prob_rule_class, via, threads, progress, user, out)
+            end
             if of_noise
-                with_extended_options(; linear_covariates = String[], random_intercepts = nothing, heteroskedastic, num_variance_trees, variance_prior_sd) do e
-                    engine(; progress, stop) do progress, user
-                        ccall(sym(:bart_regression_k_fold_cv), Int32,
-                            (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ref{CExtendedOptions}, Ptr{Cvoid}, Ptr{Int32}, Int32, Int32, Int32, Ptr{Cvoid}, Ptr{Cvoid},
-                             Ref{Ptr{Cvoid}}),
-                            table, y, c, e, c_grid, address(fold), num_folds, chosen_loss, threads, progress, user, out)
-                    end
-                end
+                with_extended_options(cross_validate; linear_covariates = String[], random_intercepts = nothing, heteroskedastic, num_variance_trees, variance_prior_sd)
             else
-                engine(; progress, stop) do progress, user
-                    ccall(sym(:bart_k_fold_cv), Int32,
-                        (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ptr{Cvoid}, Ptr{Int32}, Int32, Int32, Float64, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
-                        table, y, c, c_grid, address(fold), num_folds, chosen_loss, prob_rule_class, threads, progress, user, out)
-                end
+                cross_validate(C_NULL)
             end
         end
     end
     r = take_results(out[])
+    haskey(r, :unreliable_means) && warn_unreliable_means(r.unreliable_means, data.num_rows)
     found = (; predictions = reshape(r.y_hat, data.num_rows, length(points)), points, folds = Int.(r.folds))
     errors = haskey(r, :check_loss) ? (; r.check_loss, pseudo_r1 = r.PseudoR1, r.share_below) :
         response.classes === nothing ? (; L1 = r.L1_err, L2 = r.L2_err, r.rmse, pseudo_rsq = r.PseudoRsq) :

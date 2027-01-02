@@ -121,6 +121,23 @@ final class Native
         }
     }
 
+    /** The code of what a prediction is of the posterior draws (R's summarize_posterior_via): BART_SUMMARIZE_VIA_... */
+    public static function summarizePosteriorVia(string $name): int
+    {
+        $code = array_search($name, ['mean', 'median', 'mode'], true);
+        return $code === false ? throw new \InvalidArgumentException("summarizePosteriorVia must be \"mean\", \"median\" or \"mode\"; it is \"$name\"") : $code;
+    }
+
+    /** R's warning about means of a model of log(y) that a few extreme draws rule, if the results have any. */
+    public static function warnOfUnreliableMeans(Results $results, int $rows, bool $verbose): void
+    {
+        if ($verbose && isset($results['unreliable_means'])) {
+            $numUnreliable = (int) max($results->values('unreliable_means'));
+            self::warning(true, static fn (?CData $buffer, CData $size): int =>
+                Library::ffi()->bart_unreliable_means_warning($numUnreliable, $rows, $buffer, $size));
+        }
+    }
+
     /**
      * Folds are numbered from 0 here and from 1 in the engine (as R's).
      *

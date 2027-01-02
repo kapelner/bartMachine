@@ -445,6 +445,17 @@ func (m *Model) Predict(ctx context.Context, x *Table) ([]float64, error) {
 	return out.Data, nil
 }
 
+// PredictVia returns the mean, the median or the mode of the posterior draws at every row of x, for a regression (R's summarize_posterior_via); a classification takes only the mean.
+func (m *Model) PredictVia(ctx context.Context, x *Table, summarizePosteriorVia SummarizePosteriorVia) ([]float64, error) {
+	out, err := m.at(ctx, x, columns(1), func(x *C.bart_table, threads C.int32_t, out *C.double) C.bart_status {
+		return C.bart_predict_via(m.model, x, C.int32_t(summarizePosteriorVia), threads, out)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out.Data, nil
+}
+
 // PredictClass returns the class at every row of x: the target class where its probability is more than probRuleClass (R's prob_rule_class).
 func (m *Model) PredictClass(ctx context.Context, x *Table, probRuleClass float64) ([]string, error) {
 	p, err := m.Predict(ctx, x)
@@ -476,6 +487,14 @@ type TestPredictions struct {
 // made by Values for a regression, by Classes or ClassesOf for a classification; the class whose probability is predicted is the model's, and rows of one
 // class only are fine here. probRuleClass, for a classification, is the probability above which the target class is predicted (0.5 in R).
 func (m *Model) BartPredictForTestData(ctx context.Context, newData *Table, newY Response, probRuleClass float64) (*TestPredictions, error) {
+	return m.BartPredictForTestDataVia(ctx, newData, newY, probRuleClass, ViaMean)
+}
+
+// BartPredictForTestDataVia is BartPredictForTestData with the predictions of PredictVia. The errors are those of these predictions.
+func (m *Model) BartPredictForTestDataVia(ctx context.Context, newData *Table, newY Response, probRuleClass float64, summarizePosteriorVia SummarizePosteriorVia) (*TestPredictions, error) {
+	if m.IsClassification() && summarizePosteriorVia != ViaMean {
+		return nil, invalid("summarize_posterior_via is for regression: the predictions of this model are the posterior means of class probabilities")
+	}
 	if m.IsClassification() {
 		return m.testClasses(ctx, newData, newY.labels, probRuleClass)
 	}
@@ -488,7 +507,7 @@ func (m *Model) BartPredictForTestData(ctx context.Context, newData *Table, newY
 	if err := sameRows("newY", len(newY.y), newData); err != nil {
 		return nil, err
 	}
-	yHat, err := m.Predict(ctx, newData)
+	yHat, err := m.PredictVia(ctx, newData, summarizePosteriorVia)
 	if err != nil {
 		return nil, err
 	}

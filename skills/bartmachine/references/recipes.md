@@ -328,7 +328,8 @@ price_pi <- calc_prediction_intervals(fit_log, X[test, ])
 stopifnot(all(price_hat > 0), all(price_pi[, "pi_lower"] > 0))
 c(log = k_fold_cv(X, price, k_folds = 3, response_transform = "log", num_trees = 50, seed = 1)$rmse,      # both on the scale of price
   none = k_fold_cv(X, price, k_folds = 3, num_trees = 50, seed = 1)$rmse)
-# avoid it together with heteroskedastic = TRUE: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+price_median <- predict(fit_log, X[test, ], summarize_posterior_via = "median")   # (2.4.0)
+# with heteroskedastic = TRUE as well always take the median of the draws, also in k_fold_cv() and bart_predict_for_test_data(): a few extreme draws can make the mean far too large
 ```
 
 ## 20. Interactions, constraints on them, and whether a linear model is enough

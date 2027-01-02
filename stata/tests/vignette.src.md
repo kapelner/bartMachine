@@ -454,7 +454,9 @@ percent of the time. For regression it made little difference, so it is the defa
 
 **More to cross-validate (since version 2.4.0).** `sample_k_cvs` adds a drawn k to the fixed values, and `sparse_cvs` compares models with and without
 the sparse prior. Neither is in the default grid: in a study on 31 simulated and real problems (`calibration/cv_grid_study` in the repository), adding
-them, or k = 7, lowered the held-out error by at most 0.6% on average, within two standard errors of nothing, for 1.3 to 3.5 times the work.
+them, or k = 7, lowered the held-out error by at most 0.6% on average, within two standard errors of nothing, for 1.3 to 3.5 times the work. `predict`
+and `k_fold_cv` can give the median or the mode of the posterior draws instead of their mean (`summarize_posterior_via()`; *Transforming the
+response*).
 
 **The loss.** By default a regression is judged by the out-of-fold RMSE, which sees only the predicted mean. With the log density as `loss_function`
 (since version 2.4.0) it is judged by the whole predictive distribution, by the mean log predictive density of the held-out responses. On 29 simulated
@@ -1731,7 +1733,10 @@ predict pi_lower pi_upper, prediction
 <!-- R: log_response -->
 
 `predict` gives the conditional mean of y, which is exp(f(x) + σ² / 2), averaged over the posterior draws; the exponential of a prediction of log y
-would only estimate the conditional median. `k_fold_cv` takes the same option, and its errors are on the scale of y too.
+would only estimate the conditional median. `k_fold_cv` takes the same option, and its errors are on the scale of y too. With `heteroskedastic` as
+well, use `summarize_posterior_via(median)` in both functions (since version 2.4.0; `mode` is the third choice): the posterior mean of exp(f(x) +
+s²(x) / 2) does not exist then, as the posterior of s²(x) has a heavy tail, and a few extreme draws can make their average far too large. A warning
+says at how many rows they do.
 
 Two simulations compare the three models. Where the effects are multiplicative (y = exp(0.7u(x) + ε)), the model of log y had the smallest error in
 all 20 data sets: an RMSE of the mean of 0.308, against 0.538 of the heteroskedastic model and 0.561 of that with one σ². Where the mean is additive

@@ -5,6 +5,10 @@
 The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor: every 2.4.x holds the
 engine of 2.4, gives the same results for a given seed and reads and writes R 2.4's model file; the patch number is this package's own.
 
+- `summarize_posterior_via:` (`"mean"`, `"median"` or `"mode"`), as in R: whether the prediction of a regression is the mean (the default), the median or the mode of the
+  posterior draws of a row, for `predict`, `bart_predict_for_test_data` and `k_fold_cv`, whose errors are then those of these predictions. Use the median for a
+  model of log(y) with heteroskedastic noise, of which a few extreme draws can make the mean far too large: `unreliable_means` of the results counts the rows where they
+  do, and with `verbose: true` R's warning says so.
 - `bart_machine_bcf` takes missing values of the covariates, as R's `bart_machine_bcf()`: with `impute: true` (the default) each covariate that has some is predicted from the other covariates, never from the
   treatment or the response, by a model of its own, also in new data.
 - A covariate of numbers may have the name of a column that the model adds (`time`, `num_previous`, `time_since`, `treatment`, `propensity_score`, or `propensity` of `bart_machine_bcf`): it is called

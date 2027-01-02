@@ -342,7 +342,8 @@ foreach (BartOptions o in new[] { ofLog, options })                     // both 
 {
     Console.WriteLine($"{o.ResponseTransform}: {Bart.KFoldCv(x, price, o, new Grid(), kFolds: 3, numThreads: 2).Rmse![0]}");
 }
-// avoid it together with Heteroskedastic = true: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+double[] priceMedian = logModel.Predict(test, summarizePosteriorVia: SummarizePosteriorVia.Median).Vector("y_hat");
+// with Heteroskedastic = true as well always take the median of the draws, also in KFoldCv and BartPredictForTestData: a few extreme draws can make the mean far too large
 ```
 
 ## 19. Interactions, constraints on them, and whether a linear model is enough

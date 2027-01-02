@@ -895,7 +895,7 @@ ERL_NIF_TERM nif_data(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
 }
 
 // predict(Model, What, Columns, NumRows, NumThreads, CallerFlag, UserFlag) -> {ok, Binary}
-// What: mean | posterior | {credible, ConfLevel} | {prediction, ConfLevel, NumDrawsPerRow} | {partial_dependence, Feature, Values}
+// What: mean | {mean, SummarizePosteriorVia} (BART_SUMMARIZE_VIA_...) | posterior | {credible, ConfLevel} | {prediction, ConfLevel, NumDrawsPerRow} | {partial_dependence, Feature, Values}
 ERL_NIF_TERM nif_predict(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
     const bart_model* m = model_of(env, argv[0]);
@@ -922,6 +922,9 @@ ERL_NIF_TERM nif_predict(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     if (is_atom(env, what, "mean")) {
       out.resize(n);
       status = on_thread(env, flags, &message, [&] { return bart_predict(m, table.table, threads, out.data()); });
+    } else if (arity == 2 && is_atom(env, parts[0], "mean") && get_int(env, parts[1], &extra)) {
+      out.resize(n);
+      status = on_thread(env, flags, &message, [&] { return bart_predict_via(m, table.table, extra, threads, out.data()); });
     } else if (is_atom(env, what, "posterior")) {
       out.resize(n * draws);
       status = on_thread(env, flags, &message, [&] { return bart_posterior(m, table.table, threads, out.data()); });
@@ -1031,24 +1034,24 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       std::vector<char> names(size + 1);
       status = bart_feature_names_of(t, o, names.data(), &size);
       result = binary_of(env, names.data(), size);
-    } else if (is("cross_validate", 10) || is("cross_validate", 11)) {
-      // {cross_validate, NumPoints, K, Q, Nu, Alpha, NumTrees, {Fold, NumFolds}, Loss, ProbRule}: binaries, empty for what the grid does not vary;
+    } else if (is("cross_validate", 11) || is("cross_validate", 12)) {
+      // {cross_validate, NumPoints, K, Q, Nu, Alpha, NumTrees, {Fold, NumFolds}, Loss, ProbRule, SummarizePosteriorVia}: binaries, empty for what the grid does not vary;
       // -> {ok, Items}. An element more, that of noise_options(), for regressions that may be heteroskedastic
       Array<double> k, q, nu, alpha;
       Array<int32_t> trees, fold;
-      int32_t points, num_folds, loss;
+      int32_t points, num_folds, loss, via;
       double prob_rule;
       const ERL_NIF_TERM* folds;
       int two;
       if (!get_int(env, parts[1], &points) || points < 1 || points > 1000000 || !k.read(env, parts[2]) || !q.read(env, parts[3]) ||
           !nu.read(env, parts[4]) || !alpha.read(env, parts[5]) || !trees.read(env, parts[6]) || !enif_get_tuple(env, parts[7], &two, &folds) ||
           two != 2 || !fold.read(env, folds[0]) || !get_int(env, folds[1], &num_folds) || !get_int(env, parts[8], &loss) ||
-          !get_number(env, parts[9], &prob_rule)) {
+          !get_number(env, parts[9], &prob_rule) || !get_int(env, parts[10], &via)) {
         return enif_make_badarg(env);
       }
-      const bool of_noise = arity == 11;
+      const bool of_noise = arity == 12;
       bart_extended_options noise;
-      if (of_noise && !noise_options(env, parts[10], &noise)) {
+      if (of_noise && !noise_options(env, parts[11], &noise)) {
         return enif_make_badarg(env);
       }
       const std::size_t np = points;
@@ -1063,9 +1066,7 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       const bart_grid grid = {points, k.or_null(), q.or_null(), nu.or_null(), alpha.or_null(), trees.or_null()};
       Results out;
       status = on_thread(env, flags, &message, [&] {
-        return of_noise
-                   ? bart_regression_k_fold_cv(t, y.data, o, &noise, &grid, fold.or_null(), num_folds, loss, threads, progress.function(), &progress, &out.r)
-                   : bart_k_fold_cv(t, y.data, o, &grid, fold.or_null(), num_folds, loss, prob_rule, threads, progress.function(), &progress, &out.r);
+        return bart_k_fold_cv_via(t, y.data, o, of_noise ? &noise : nullptr, &grid, fold.or_null(), num_folds, loss, prob_rule, via, threads, progress.function(), &progress, &out.r);
       });
       return status == BART_OK ? results_term(env, out.take()) : error_of(env, status, message);
     } else if (is("fit_messages", 3)) {  // {fit_messages, TargetLevel, IntegerResponse} -> {ok, Text}
@@ -2946,12 +2947,12 @@ ERL_NIF_TERM nif_extended_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       return invalid(env, table.problem);
     }
     double conf_level, horizon = std::numeric_limits<double>::quiet_NaN();
-    int32_t keep, log_scale;
+    int32_t keep, log_scale, via;
     Array<double> times;
     std::string message;
     bart_status status;
-    if (arity == 5 && is_atom(env, parts[0], "predict") && get_number(env, parts[3], &conf_level) && get_flag(env, parts[4], &keep)) {
-      status = on_thread(env, flags, &message, [&] { return bart_extended_predict(m, table.table, conf_level, keep, threads, &out.r); });
+    if (arity == 6 && is_atom(env, parts[0], "predict") && get_number(env, parts[3], &conf_level) && get_flag(env, parts[4], &keep) && get_int(env, parts[5], &via)) {
+      status = on_thread(env, flags, &message, [&] { return bart_extended_predict_via(m, table.table, conf_level, keep, via, threads, &out.r); });
     } else if (arity == 5 && is_atom(env, parts[0], "partial_dependence") && get_int(env, parts[3], &keep) && times.read(env, parts[4])) {
       status = on_thread(env, flags, &message, [&] {  // keep: the feature; times: its values
         return bart_ordinal_partial_dependence(m, table.table, keep, times.or_null(), static_cast<int32_t>(times.size), threads, &out.r);
@@ -3155,6 +3156,17 @@ ERL_NIF_TERM nif_permutations_warning(ErlNifEnv* env, int, const ERL_NIF_TERM ar
       return enif_make_badarg(env);
     }
     return text_term(env, [&](char* buffer, std::size_t* size) { return bart_permutations_warning(permutations, alpha, buffer, size); });
+  });
+}
+
+// unreliable_means_warning(NumUnreliable, NumRows) -> {ok, Text}: R's warning about means of a model of log(y) that a few extreme draws rule; empty for none
+ERL_NIF_TERM nif_unreliable_means_warning(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    int32_t unreliable, rows;
+    if (!get_int(env, argv[0], &unreliable) || !get_int(env, argv[1], &rows)) {
+      return enif_make_badarg(env);
+    }
+    return text_term(env, [&](char* buffer, std::size_t* size) { return bart_unreliable_means_warning(unreliable, rows, buffer, size); });
   });
 }
 
@@ -3708,6 +3720,7 @@ ErlNifFunc functions[] = {
     {"check_figure", 2, nif_check_figure, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"tree_illustrations", 4, nif_tree_illustrations, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"permutations_warning", 2, nif_permutations_warning, 0},
+    {"unreliable_means_warning", 2, nif_unreliable_means_warning, 0},
     {"new_data_warning", 3, nif_new_data_warning, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"fit_warning", 1, nif_fit_warning, 0},
 };

@@ -98,7 +98,8 @@ for name, given, extended_options, k in (("upper", dict(quantile=0.8), parts(), 
     for m, state in ((model, "fit"), (loaded, "loaded")):
         assert lib.bart_extended_quantile(m) == given["quantile"] and lib.bart_extended_prior_k(m) == k
         got = call(lib.bart_extended_predict, m, with_new_group if name == "mixed" else new, f64(0.95), 1, 2)
-        assert set(got) == {"mean", "lower", "upper", "draws"}  # no prediction intervals, and no standard deviation of the noise
+        assert set(got) == {"mean", "lower", "upper", "draws", "y_hat"}  # no prediction intervals, and no standard deviation of the noise
+        assert got.pop("y_hat") == got["mean"]
         for key in got:
             same(name, want, key, got[key])
         if name == "mixed":

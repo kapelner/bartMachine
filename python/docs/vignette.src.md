@@ -580,7 +580,8 @@ is the default for two classes only.
 **More to cross-validate (since version 2.4.0).** `sample_k_cvs` adds a drawn $k$ to the fixed values, and `sparse_cvs` compares models with and
 without the sparse prior. Neither is in the default grid: in a study on 31 simulated and real problems (`calibration/cv_grid_study` in the
 repository), adding them, or $k = 7$, lowered the held-out error by at most 0.6% on average, within two standard errors of nothing, for 1.3 to 3.5
-times the work.
+times the work. `predict` and `bm.k_fold_cv` can give the median or the mode of the posterior draws instead of their mean (`summarize_posterior_via`;
+*Transforming the response*).
 
 **The loss.** By default a regression is judged by the out-of-fold RMSE, which sees only the predicted mean. With the log density as `loss_function`
 (since version 2.4.0) it is judged by the whole predictive distribution, by the mean log predictive density of the held-out responses. On 29 simulated
@@ -1879,6 +1880,9 @@ predicted = log_fit.predict(test[predictors])   # mean, and the ends prediction_
 
 `predict` gives the conditional mean of $y$, which is $\exp(f(\mathbf{x}) + \sigma^2 / 2)$, averaged over the posterior draws; the exponential of a
 prediction of $\log y$ would only estimate the conditional median. `bm.k_fold_cv` takes the same option, and its errors are on the scale of $y$ too.
+With `heteroskedastic=True` as well, use `summarize_posterior_via="median"` in both functions (since version 2.4.0; `"mode"` is the third choice): the
+posterior mean of $\exp(f(\mathbf{x}) + s^2(\mathbf{x}) / 2)$ does not exist then, as the posterior of $s^2(\mathbf{x})$ has a heavy tail, and a few
+extreme draws can make their average far too large. A warning says at how many rows they do, as does `unreliable_means` in the results.
 
 The table compares the three models on two simulations in which the spread of $y$ grows with its mean. Where the effects are multiplicative, the model
 of $\log y$ had the smallest error in all 20 data sets. Where the mean is additive on the scale of $y$, it had a larger error than the heteroskedastic

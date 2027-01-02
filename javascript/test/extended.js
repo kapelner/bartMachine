@@ -94,7 +94,7 @@ export function extendedSuite(name, bart, { threaded }) {
           assert.deepEqual(m.columns.map((c) => c.name).sort(), ["g", "x1", "x2"]);
           const all = await m.predict(fresh, { keepDraws: true, numThreads: 2 });
           check("", all);
-          assert.deepEqual(Object.keys(all).filter((key) => !(key in want) && key !== "class_draws"), []);
+          assert.deepEqual(Object.keys(all).filter((key) => !(key in want) && !["class_draws", "y_hat", "unreliable_means"].includes(key)), []);
           if (m.heteroskedastic) same((await m.bartMachineGetSdPosterior(fresh, { numThreads: 2 })).data, want.sd_draws, "bartMachineGetSdPosterior");
           else await refused(m.bartMachineGetSdPosterior(fresh), /not built with heteroskedastic = true/);
           assert.ok(!("draws" in (await m.predict(fresh))));

@@ -15,6 +15,8 @@
 #' @param verbose Prints information about progress of the algorithm to the screen.
 #' @param loss_function For regression: \code{"log_density"} returns the log predictive densities of the held-out responses too, which judge the whole predictive
 #'   distribution and not only its mean (see \code{\link{bartMachineCV}}). Default is \code{NULL}, the same as \code{"rmse"}: only the errors of the predictions.
+#' @param summarize_posterior_via For regression: whether the prediction of a held-out row is the \code{"mean"} (the default), the \code{"median"} or the \code{"mode"} of its posterior
+#'   draws, as in \code{\link{predict.bartMachine}}. The errors are those of these predictions; the models are the same.
 #' @param \dots Additional arguments to be passed to \code{build_bart_machine}, with its defaults: \code{k}, the prior's, is 2 by default, and 5 when \code{quantile} is
 #'   given; a \code{k} that you give is always used as it is. \code{linear_covariates}, \code{random_intercepts}, a censored response and \code{nonparametric_errors = TRUE} are refused, unless the response is ordinal.
 #'
@@ -75,7 +77,7 @@
 #' print(k_fold_val$rmse)
 #' }
 #' @export
-k_fold_cv = function(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE, loss_function = NULL){
+k_fold_cv = function(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE, loss_function = NULL, summarize_posterior_via = "mean"){
   args = accept_old_names(list(...), pass_on = TRUE)
   if (isFALSE(args$wait)){
     stop("k_fold_cv() has no wait = FALSE: it returns errors, not a model, and a part of the folds would give none. bartMachineCV() has it.", call. = FALSE)
@@ -88,6 +90,7 @@ k_fold_cv = function(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE, 
   assert_integerish(folds_vec, null.ok = TRUE)
   assert_flag(verbose)
   assert_choice(loss_function, REGRESSION_LOSSES, null.ok = TRUE)
+  assert_choice(summarize_posterior_via, POSTERIOR_SUMMARIES)
 
 	
 	if (!inherits(X, "data.frame")){
@@ -102,6 +105,9 @@ k_fold_cv = function(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE, 
 	
 	if (!is.null(loss_function) && !is.numeric(y)){
 		stop("loss_function is for regression: for a factor, k_fold_cv() returns every loss.", call. = FALSE)
+	}
+	if (!is.numeric(y)){
+		check_summary_of_probabilities(summarize_posterior_via)
 	}
 	density = identical(loss_function, "log_density")
 	if (density && !is.null(args$quantile)){
@@ -122,14 +128,14 @@ k_fold_cv = function(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE, 
 	if (!is.null(args$response_transform)){
 		assert_choice(args$response_transform, RESPONSE_TRANSFORMS, .var.name = "response_transform")
 		if (args$response_transform != "none"){
-			return(k_fold_cv_transformed(X, y, folds_vec, args, verbose, density))
+			return(k_fold_cv_transformed(X, y, folds_vec, args, verbose, density, summarize_posterior_via))
 		}
 	}
 	if (!is.null(args$quantile)){
-		return(k_fold_cv_quantile(X, y, folds_vec, args, verbose))
+		return(k_fold_cv_quantile(X, y, folds_vec, args, verbose, summarize_posterior_via))
 	}
 	#one point of a grid: the hyperparameters given, or the defaults of bartMachine
-	cv = cross_validate_grid(X, y, folds_vec, NULL, args, verbose, density = density)
+	cv = cross_validate_grid(X, y, folds_vec, NULL, args, verbose, density = density, summarize_posterior_via = summarize_posterior_via)
 	if (verbose){
 		cat("\n")
 	}
@@ -159,8 +165,8 @@ seed_or_from_r = function(seed){
 ##point given by args), a column each, and the template: a model of all the rows that is set up but not sampled, whose data and
 ##settings the fold models take. The engine builds all models, of all folds and points, in parallel. The prior on the error variance
 ##of every fold model is computed from its training rows, as build_bart_machine computes it. density: for regression, also ln_density, the log predictive
-##densities of the responses at every point, on the scale of y, by models with the seeds of log_predictive_density().
-cross_validate_grid = function(X, y, folds_vec, grid, args, verbose, chain_share = 1, share_models = TRUE, density = FALSE){
+##densities of the responses at every point, on the scale of y, by models with the seeds of log_predictive_density(). summarize_posterior_via: what the predictions are of the draws.
+cross_validate_grid = function(X, y, folds_vec, grid, args, verbose, chain_share = 1, share_models = TRUE, density = FALSE, summarize_posterior_via = "mean"){
 	args$run_in_sample = NULL #of the last model, not of these
 	first_point = if (is.null(grid)) NULL else as.list(grid[1, c("num_trees", "k", "nu", "q", "alpha")])
 	template = do.call(build_bart_machine_without_gibbs_sampling, c(list(X = X, y = y,
@@ -175,7 +181,7 @@ cross_validate_grid = function(X, y, folds_vec, grid, args, verbose, chain_share
 	y_hat = cross_validate_by_engine("bart_cross_validate_cpp", template, training_predictors(template), engine_response(template),
 			refit_settings(template, one_chain = template$pred_type == "regression", chain_share = chain_share), prior_variance_settings(template),
 			match(folds_vec, folds), length(folds), cbind(grid$k, grid$nu, quantiles, grid$alpha, grid$num_trees), share_models,
-			as.integer(bart_machine_num_cores()), verbose, variance_trees_of(template), models_log_response(template), density, variance_prior_sd_of(template$additions))
+			as.integer(bart_machine_num_cores()), verbose, variance_trees_of(template), models_log_response(template), density, variance_prior_sd_of(template$additions), summarize_posterior_via)
 	ln_density = attr(y_hat, "ln_density")
 	attr(y_hat, "ln_density") = NULL
 	list(y_hat = y_hat, template = template, ln_density = ln_density)

@@ -379,7 +379,9 @@ check(try ofPrice.vector("mean").allSatisfy { $0 > 0 } && ofPrice.vector("predic
 for o in [logOptions, options] {                     // both errors are on the scale of price
     print(o.responseTransform, try Bart.kFoldCv(x, .numeric(price), options: o, grid: Grid(), kFolds: 3, run: run).rmse![0])
 }
-// avoid it together with heteroskedastic = true: the mean can then be far too large, without a warning. If you need both, compare the predictions with the range of y
+let priceMedian = try ofLog.predict(test, summarizePosteriorVia: .median).vector("y_hat")
+check(priceMedian.allSatisfy { $0 > 0 })
+// with heteroskedastic = true as well always take the median of the draws, also in kFoldCv and bartPredictForTestData: a few extreme draws can make the mean far too large
 ```
 
 ## 19. Interactions, constraints on them, and whether a linear model is enough

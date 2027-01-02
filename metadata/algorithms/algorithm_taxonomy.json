@@ -1031,6 +1031,61 @@
     "Woodelf"
    ],
    "software": []
+  },
+  "sample-bracket-selection": {
+   "title": "Median by a bracket from a sample",
+   "synonyms": [
+    "sampled bracket selection",
+    "bracketed median"
+   ],
+   "broader": [
+    "selection algorithms"
+   ],
+   "narrower": [
+    "Floyd-Rivest",
+    "vectorized partition",
+    "binmedian"
+   ],
+   "software": [
+    "miniselect",
+    "x86-simd-sort",
+    "Rfast"
+   ]
+  },
+  "kernel-density-mode": {
+   "title": "Mode as the peak of a kernel density",
+   "synonyms": [
+    "KDE mode",
+    "density mode estimator"
+   ],
+   "broader": [
+    "mode estimation"
+   ],
+   "narrower": [
+    "half-sample mode",
+    "binned kernel density with FFT",
+    "mean shift"
+   ],
+   "software": [
+    "modeest",
+    "bayestestR"
+   ]
+  },
+  "effective-number-of-draws": {
+   "title": "Effective number of draws from sums of squares",
+   "synonyms": [
+    "Kish effective sample size"
+   ],
+   "broader": [
+    "importance sampling diagnostics"
+   ],
+   "narrower": [
+    "Pareto k diagnostic"
+   ],
+   "software": [
+    "posterior",
+    "loo"
+   ]
   }
  }
 }
