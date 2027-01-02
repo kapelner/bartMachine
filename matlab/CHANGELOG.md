@@ -80,7 +80,7 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
   of one per thread, so such predictions differ from before; with `'NumChains'` they are the same.
 - `bartmachine.bartMachineCV`: R's `bartMachineCV()`, with a grid or a search (`'Search'`: `'random'`, `'halving'`, `'bayesopt'`), for regression, two classes and
   more. `bartmachine.varSelectionByPermuteCv`: R's `var_selection_by_permute_cv()`.
-- `'Verbose'`, true (off by default) prints R's messages (`bartMachine`, `bartMachineArr`, `bartMachineMulticlass`, `bartMachineCV`) and gives R's warnings: features of new data that the
+- `'Verbose'`, true (off by default) prints R's messages (`bartMachine`, `bartMachineMulticlass`, `bartMachineCV`) and gives R's warnings: features of new data that the
   training data did not have (every method that predicts at new data) and too few permutations (`varSelectionByPermute`, `varSelectionByPermuteCv`).
 - `getVarCountsOverChain` and `getVarPropsOverChain` have `'Type'`, `'splits'` or `'trees'`; `splitProbabilities` and `splitConcentrations` of the sparse prior; `getProjectionWeights` has
   `'RegressionKludge'`. `bartMachineConvergenceDiagnostics` also of a `MulticlassModel`, with the class of every quantity and R's text.
@@ -113,10 +113,6 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
   Xtrain, Xnew)` (R's `get_projection_weights()`) and `extractRawNodeData(model, Xtrain, 'G', g)` (R's `extract_raw_node_data()`, a struct of 13
   columns; the numbers of trees, nodes and features count from 1). The option `'KeepLeafYAvg'` keeps the leaves' average responses for the
   posterior means of `extractRawNodeData`; it changes no draw and not the file.
-- `bartmachine.bartMachineArr(X, y, numModels, ...)`: R's `bartMachineArr(bartMachine(X, y, ...), R = numModels)`, the fit and the engine's
-  replicates, bit for bit; with `predictBartMachineArr` R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
-- `bartmachine.predictBartMachineArr(models, X)`: the average of the predictions of several models, by the engine (R's `predict()` of a
-  `bartMachineArr`).
 - `bartmachine.regressionErrors` and `bartmachine.classificationErrors`: the errors of predictions as R computes them (L1, L2, RMSE, pseudo
   R^2; the counts, misclassification, Brier score and log loss, with a probability rule), by the engine, so they have R's bits. The vignette and
   the guide use them.

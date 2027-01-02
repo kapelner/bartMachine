@@ -43,7 +43,7 @@ The functions have the names of R's, with R's arguments.
 | `Model#predict`, `#predict_class`, `#bart_machine_get_posterior`, `#calc_credible_intervals`, `#calc_prediction_intervals`, `#pd_plot`, `#bart_predict_for_test_data` | predictions, partial dependence, the errors for new data |
 | `Model#get_sigsqs`, `#get_var_counts_over_chain`, `#get_var_props_over_chain`, `#interaction_counts`, `#convergence`, `#tree_depths`, `#sigsq_record` | what is in a model |
 | `Model#summary`, `#to_s` (`puts model`) | R's `summary()` / `print()` of a model, line for line (`inspect` stays one line) |
-| `BartMachine.regression_errors`, `.classification_errors`, `.predict_bart_machine_arr`, `.bart_machine_arr` | R's errors, the average of several models, R's `bartMachineArr` |
+| `BartMachine.regression_errors`, `.classification_errors` | R's errors |
 | `BartMachine.bart_machine_cv` | R's `bartMachineCV()`: the model with the setting that cross-validates best, on a grid or by a search |
 | `BartMachine.k_fold_cv`, `.var_selection_by_permute_cv`, `.cov_importance_test`, `.var_selection_by_permute`, `.investigate_var_importance`, `.interaction_investigator`, `.rmse_by_num_trees` | many models |
 | `Model#bart_machine_convergence_diagnostics`, `BartMachine.linearity_test`, `.ols_residuals`, `.dummify_data` | R's convergence diagnostics (`puts` prints R's text), linearity test and model matrix |

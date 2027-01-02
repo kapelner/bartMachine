@@ -76,13 +76,6 @@ def make(name, names, columns, y, settings):
         check(lib.bart_sigsqs(model, sigsqs))
         write(to / "sigsqs.csv", ["sigsq"], [sigsqs[:]])
     write(to / "predictions.csv", header, results)
-    # R's bartMachineArr(model, R = 3): the model and 2 replicates, their predictions averaged
-    replicates, average = (c.c_void_p * 2)(), (D * n)()
-    check(lib.bart_replicates(table, response, c.byref(options), 2, 1, None, None, replicates))
-    check(lib.bart_average_prediction((c.c_void_p * 3)(model, replicates[0], replicates[1]), 3, table, 1, average))
-    write(to / "array_predictions.csv", ["mean"], [average[:]])
-    for r in replicates:
-        lib.bart_free(c.c_void_p(r))
     posterior = (D * (n * draws))()
     check(lib.bart_posterior(model, table, 1, posterior))
     write(to / "posterior_row1.csv", ["draw"], [posterior[::n]])

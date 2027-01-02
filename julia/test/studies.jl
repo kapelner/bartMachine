@@ -196,7 +196,7 @@ end
         new = (; map(c -> c[1:3], X)..., extra = [1, 2, 3], group = ["violet", "blue", "red"])
         warning = rstrip(STUDY_TEXTS["$kind.new_data"], '\n')
         push!(COMPARED, "$kind.new_data")
-        uses = [predict, bart_machine_get_posterior, calc_credible_intervals, (m, x; o...) -> predict_bart_machine_arr([m, m], x; o...)]
+        uses = [predict, bart_machine_get_posterior, calc_credible_intervals]
         append!(uses, regression ? [calc_prediction_intervals] : [predict_class])
         for use in uses
             @test (@test_logs (:warn, warning) use(model, new; verbose = true)) == (@test_logs use(model, new))

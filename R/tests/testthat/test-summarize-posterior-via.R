@@ -133,7 +133,7 @@ test_that("a mean that a few extreme draws rule gives one warning, for models of
 	#a prior of the noise that lets s^2(x) be anything
 	wild = function(y, ...) fit_sp(y, heteroskedastic = TRUE, variance_prior_sd = 10, num_variance_trees = 5, ...)
 	model = wild(exp(2 * y_sp), response_transform = "log")
-	draws = bart_machine_get_posterior(model, X_sp)$y_hat_posterior_samples
+	draws = suppressWarnings(bart_machine_get_posterior(model, X_sp)$y_hat_posterior_samples)
 	scaled = draws / apply(draws, 1, max)
 	num_bad = sum(!is.finite(rowSums(draws)) | rowSums(scaled)^2 / rowSums(scaled^2) < 0.1 * ncol(draws), na.rm = TRUE)
 	expect_gt(num_bad, 0)
@@ -171,8 +171,13 @@ test_that("a mean that a few extreme draws rule gives one warning, for models of
 	#not for a model of y, nor for a model of log(y) whose draws behave
 	expect_silent(predict(wild(y_sp), X_sp))
 	expect_silent(predict(models_sp$log, X_sp))
-	#other functions that use the means say nothing
-	expect_silent(bart_machine_get_posterior(model, new_sp))
+	#the means that come with the draws are the same
+	post = told(bart_machine_get_posterior(model, X_sp))
+	expect_identical(post$texts, mean$texts)
+	expect_identical(post$value$y_hat, mean$value)
+	expect_silent(bart_machine_get_posterior(models_sp$log, new_sp))
+	#functions that do not use them say nothing
+	expect_silent(calc_credible_intervals(model, new_sp))
 })
 
 test_that("medians and modes survive draws that are huge or infinite", {

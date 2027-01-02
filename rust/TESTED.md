@@ -21,7 +21,7 @@ models that the cross-validations of an ordinal response and of log(y) build: on
 
 **The trees drawn to files** (`Options::print_tree_illustrations`, 2026-12-23), `scripts/dev/run test-lang rust` (all tests passed): `tests/illustrations.rs` checks the names of the files in the working directory and that the header of each has the width and height of R's file (`bindings/reference/illustrations`), that
 the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes, models built
-on the fits, arrays of models). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
+on the fits). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
 
 ## Models of the logarithm of the response, 2026-12-23
 
@@ -200,7 +200,7 @@ mismatches). Figures copied with `docs/vignette_tool.py figures` (two changed: `
 matching the code (the two blocks that are both `bart_machine`, and the two `curves$median_survival`, in order). New comparisons: the save demo
 (R's 2396: the file is 1.29143 MB, as R's, and the loaded model predicts the same), the prediction of the loaded model (2319), which R's vignette
 now makes on the same data, and R's new "Interoperability with Other Languages" (3373), mirrored: the first four rows written with 15 significant
-digits as `write.csv` writes them, read back and predicted, giving R's four numbers. The averaging block uses `replicates` and gives R's 1.187795.
+digits as `write.csv` writes them, read back and predicted, giving R's four numbers.
 Prose brought in line with the outputs: the coverages (97.33% and 97.05%), the Shapiro-Wilk test of the cross-validated model (p = 0.049: it just
 rejects), the classification grid (50 trees win), the "Yes" error with the threshold 0.7 (12%), the test of `glu` (p about 0.01: significant), the
 probability of a zero of the hurdle model (0.74 to 0.18), the RMSE of the single model (1.218). R's own prose still says p = 0.059 for `glu`

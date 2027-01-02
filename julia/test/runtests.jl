@@ -100,19 +100,6 @@ end
     @test mask(summary(loaded)) == expected("summary_loaded.txt")
 end
 
-# R's bartMachineArr(fit, R = 3), averaged as R's predict() of it does
-@testset "reference array: $name" for name in ("regression", "classification")
-    X, y = reference_data(name)
-    expected = numbers(read_columns(name, "array_predictions.csv")[2]["mean"])
-    for num_threads in (1, 4)
-        arr = bart_machine_arr(X, y, 3; num_threads, reference_options(name)...)
-        @test length(arr) == 3 && bytes(arr[1]) == read(joinpath(REFERENCE, name, "model.bart"))
-        @test predict_bart_machine_arr(arr, X) == expected
-        @test bytes.(replicates(X, y, 2; num_threads, reference_options(name)...)) == bytes.(arr[2:3])
-    end
-    @test_throws ArgumentError replicates(X, y, 0; reference_options(name)...)
-end
-
 const N = 120
 # a simple generator: only the engine's random numbers matter here
 function test_data()

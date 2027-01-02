@@ -130,8 +130,6 @@ final class Native {
     static final MethodHandle QUANTILE_ERRORS = returnsInt("bart_quantile_errors", ADDRESS, ADDRESS, JAVA_INT, JAVA_DOUBLE, ADDRESS);
     static final MethodHandle CLASSIFICATION_ERRORS =
             returnsInt("bart_classification_errors", ADDRESS, ADDRESS, JAVA_INT, JAVA_DOUBLE, ADDRESS, ADDRESS);
-    static final MethodHandle REPLICATES = returnsInt("bart_replicates", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
-    static final MethodHandle AVERAGE_PREDICTION = returnsInt("bart_average_prediction", ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS);
     static final MethodHandle REDUCE = returnsInt("bart_reduce", ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS);
     static final MethodHandle TABLE_NEW = function("bart_table_new", FunctionDescriptor.of(ADDRESS, JAVA_INT));
     static final MethodHandle TABLE_FREE = function("bart_table_free", FunctionDescriptor.ofVoid(ADDRESS));

@@ -427,30 +427,6 @@ def test_cross_validation_of_a_classification(classification):
     assert [row[:2] for row in classification.matrix("m_confusion")[0][:2]] == expected["counts"].tolist()
 
 
-def test_predict_average_is_the_engines(regression):
-    """predict, average(names): the engine's average of the models' posterior means (R's predict() of a bartMachineArr)"""
-    import bartmachine
-    import numpy as np
-
-    regression.ok("predict", newvars="one", model="bartmachine", options="", clevel="95")
-    regression.ok("predict", newvars="twice", model="bartmachine", options="average(bartmachine bartmachine)", clevel="95")
-    assert regression.column("twice") == regression.column("one")
-    regression.ok("fit", depvar="y", indepvars="a b g", factorvars="g", options=SMALL.replace("seed(3)", "seed(99)") + " name(other)")
-    regression.ok("predict", newvars="both", model="bartmachine", options="average(bartmachine other)", clevel="95")
-    first, other = host.model("bartmachine"), host.model("other")
-    data = small_data()
-    X = {"a": np.array(data["a"]), "b": np.array(data["b"]), "g": data["g"]}
-    assert regression.column("both") == bartmachine.predict_bart_machine_arr([first, other], X).tolist()
-    assert regression.column("both") != regression.column("one")
-    # other predictors, a classification, or another kind of prediction are refused
-    regression.ok("fit", depvar="y", indepvars="a b", factorvars="", options=SMALL + " name(fewer)")
-    assert regression.call("predict", newvars="x1", model="bartmachine", options="average(bartmachine fewer)", clevel="95").rc != 0
-    regression.ok("fit", depvar="c", indepvars="a b g", factorvars="g", options="classification " + SMALL + " name(cls)")
-    assert regression.call("predict", newvars="x2", model="bartmachine", options="average(bartmachine cls)", clevel="95").rc == 198
-    assert regression.call("predict", newvars="x3 x4", model="bartmachine", options="credible average(other)", clevel="95").rc == 198
-    assert regression.call("predict", newvars="x5", model="bartmachine", options="average(nosuch)", clevel="95").rc == 301
-
-
 def test_errors_are_those_of_the_engine(regression):
     """bart_predict_for_test_data: R's names, the engine's numbers, =="""
     import bartmachine

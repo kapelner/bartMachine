@@ -607,24 +607,6 @@ bart_status bart_fit(const bart_table* data, const double* y, const bart_options
 
 void bart_free(bart_model* model) { delete model; }
 
-bart_status bart_replicates(const bart_table* data, const double* y, const bart_options* o, int32_t num_models, int32_t num_threads,
-                            bart_progress progress, void* user, bart_model** out) {
-  return guarded([&] {
-    require(out != nullptr && num_models >= 1, "there must be at least one model, and somewhere to put them");
-    std::fill(out, out + num_models, nullptr);
-    const bart::Table& t = table(data);
-    std::vector<bart::BartModel> models = bart::BartModel::replicates(t, y, options(o, static_cast<int>(t.columns.size())), num_models,
-                                                                      num_threads, share_done(progress, user));
-    std::vector<std::unique_ptr<bart_model>> made;
-    for (bart::BartModel& m : models) {
-      made.push_back(std::make_unique<bart_model>(bart_model{std::move(m)}));
-    }
-    for (int32_t i = 0; i < num_models; i++) {
-      out[i] = made[static_cast<std::size_t>(i)].release();
-    }
-  });
-}
-
 bart_status bart_serialize(const bart_model* model, unsigned char* buffer, size_t* size) {
   return bart_serialize_version(model, 0, buffer, size);
 }
@@ -716,17 +698,6 @@ static bart::SummarizePosteriorVia via_given(int32_t via) {
 
 bart_status bart_predict_via(const bart_model* model, const bart_table* data, int32_t summarize_posterior_via, int32_t num_threads, double* out) {
   return guarded([&] { checked(model, out).predict(table(data), num_threads, out, via_given(summarize_posterior_via)); });
-}
-
-bart_status bart_average_prediction(const bart_model* const* models, int32_t num_models, const bart_table* data, int32_t num_threads, double* out) {
-  return guarded([&] {
-    require(models != nullptr && num_models > 0, "there are no models");
-    std::vector<const bart::BartModel*> all;
-    for (int32_t i = 0; i < num_models; i++) {
-      all.push_back(&checked(models[i], out));
-    }
-    bart::BartModel::average_prediction(all, table(data), num_threads, out);
-  });
 }
 
 bart_status bart_posterior(const bart_model* model, const bart_table* data, int32_t num_threads, double* out) {

@@ -365,7 +365,7 @@ println!("{}", linear.p_value);                                         // small
 assert!(linear.p_value > 0.0 && linear.p_value <= 1.0);
 ```
 
-## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+## 20. Posterior draws and the training rows behind a prediction
 
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
@@ -376,13 +376,11 @@ difference.sort_by(f64::total_cmp);
 let size = difference.len();
 println!("{} {}", difference[size / 40], difference[size - 1 - size / 40]);                          // a 95% credible interval of f(row 0) - f(row 1)
 println!("{}", difference.iter().filter(|&&v| v > 0.0).count() as f64 / size as f64);                // the posterior probability that f(row 0) is the larger
-let several = options.bart_machine_arr(&train, y_train, 3)?;            // 3 models of the same data: predictions that depend less on the seed
-let averaged = predict_bart_machine_arr(&several.iter().collect::<Vec<_>>(), &test)?;                // for intervals use num_chains(4) instead: more draws of one model
 let weights = fit.get_projection_weights(&train, None, Some(&table(150..153)?))?;                    // new rows x training rows: how much each counts in a prediction
 let mut order: Vec<(usize, f64)> = weights.row(0).copied().enumerate().collect();
 order.sort_by(|a, b| b.1.total_cmp(&a.1));
 println!("{:?}", &order[..5]);                                          // the training rows that the prediction of the first row leans on most
-assert!(draws.num_rows() == 50 && averaged.len() == 50 && weights.num_rows() == 3 && weights.num_columns() == 150);
+assert!(draws.num_rows() == 50 && weights.num_rows() == 3 && weights.num_columns() == 150);
 ```
 
 ## 21. Predicting on a GPU

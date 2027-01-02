@@ -104,10 +104,6 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
   model, line for line, from the engine (the classes named by their value labels). The vignette shows it for R's summaries.
 - The output for three or more classes and that of `bart_machine_causal`, `bart_machine_survival`, `bart_machine_competing_risks`,
   `bart_machine_hurdle` and `bart_machine_load` of their models end with R's `print()` of the model too.
-- `bart_machine_arr #`: R's `bartMachineArr(fit, R = #)`, the fit and the engine's replicates, bit for bit, kept as name, name_2, ...
-  (`r(arr)`); `predict newvar, average(`r(arr)')` is R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
-- `predict newvar, average(names)`: the average of the posterior means of several models in memory, by the engine (R's `predict()` of a
-  `bartMachineArr`).
 - `bart_predict_for_test_data depvar [, generate(newvar)]`: the predictions of the model for these observations and their errors, as R's function of this name;
   `bart_predict_for_test_data depvar prediction [, classification positive(#) prob_rule_class(#)]`: the errors as R computes them, by the engine, in r()
   with R's names (`r(L1_err)`, `r(L2_err)`, `r(rmse)`, `r(PseudoRsq)`; `r(misclassification_error)`, `r(brier_score)`, `r(log_loss)`,

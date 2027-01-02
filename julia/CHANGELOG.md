@@ -102,10 +102,6 @@ Added since the first draft:
   engine's too (`sparse` is now on by default).
 - The option `sparse` is `nothing` by default, which means the default of the model: the sparse prior is on, but off for
   `bart_machine_causal`, whose small average effects it shrinks (engine 2.3.0).
-- `predict_bart_machine_arr(models, X)`: the average of the predictions of several models, as R's `predict()` of a `bartMachineArr`, bit for bit (the
-  engine's `bart_average_prediction`); the vignette's "averaging several models" uses it.
-- `replicates(X, y, num_models; ...)` and `bart_machine_arr(X, y, num_models = 10; ...)`: R's `bartMachineArr`, bit for bit (the engine's
-  `bart_replicates`); the vignette's "averaging several models" now gives R's models.
 - `summary(model; classes, prob_rule_class)`: R's `summary()` / `print()` of a model, line for line (the engine's `bart_summary`); the REPL shows
   it for a model (`show` with `MIME"text/plain"`), while `print` and `show(io, model)` stay one line; `num_rows(model)`. The vignette prints the
   summaries with it. Also for a `BartWrapperModel` (R's `print()` of causal, survival, competing risks, recurrent and hurdle models) and a
@@ -129,7 +125,7 @@ Added since the first draft:
   as in R, instead of one per thread, so such predictions differ from before; with `num_chains` they are the same.
 - `bart_machine_cv(X, y; ...)`: R's `bartMachineCV()`, with a grid or a search (`search = :random`, `:halving`, `:bayesopt`), for regression, two classes and
   more; returns `model`, `cv_stats`, `folds` and `cv_trials`. `var_selection_by_permute_cv(X, y; ...)`: R's `var_selection_by_permute_cv()`.
-- `verbose = true` (off by default) prints R's messages (`bart_machine`, `bart_machine_arr`, `bart_machine_cv`) and gives R's warnings: features of new data that the training
+- `verbose = true` (off by default) prints R's messages (`bart_machine`, `bart_machine_cv`) and gives R's warnings: features of new data that the training
   data did not have (every function that predicts at new data) and too few permutations (`var_selection_by_permute`, `var_selection_by_permute_cv`).
 - `get_var_counts_over_chain` and `get_var_props_over_chain` have `type` (`:splits` or `:trees`); `split_probabilities` and `split_concentrations` of the sparse prior;
   `get_projection_weights` has `regression_kludge`. Changed: `get_var_props_over_chain` of a model without any split are `NaN`, as in R, not 0.

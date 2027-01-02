@@ -361,7 +361,7 @@ echo $linear->pValue, "\n";                                                     
 $check($linear->pValue > 0 && $linear->pValue <= 1);
 ```
 
-## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+## 20. Posterior draws and the training rows behind a prediction
 
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
@@ -372,13 +372,11 @@ sort($difference);
 $size = count($difference);
 echo $difference[(int) (0.025 * $size)], ' ', $difference[(int) (0.975 * $size)], "\n";    // a credible interval of f(row 0) - f(row 1)
 echo count(array_filter($difference, static fn (float $v): bool => $v > 0)) / $size, "\n"; // the posterior probability that f(row 0) is the larger
-$several = Bart::bartMachineArr($train, $yTrain, $options, numModels: 3, numThreads: 2);   // 3 models of the same data: predictions that depend less on the seed
-$averaged = Bart::predictBartMachineArr($several, $test);                        // for intervals use numChains: 4 instead: more draws of one model
 $weights = $model->getProjectionWeights($train, newData: $rows(150, 3));         // new rows x training rows: how much each training row counts in a prediction
 $ofFirst = $weights->row(0);
 arsort($ofFirst);
 echo implode(', ', array_slice(array_keys($ofFirst), 0, 5)), "\n";               // the training rows that the prediction of the first row leans on most
-$check($draws->rows === 50 && count($averaged) === 50 && $weights->rows === 3 && $weights->columns === 150);
+$check($draws->rows === 50 && $weights->rows === 3 && $weights->columns === 150);
 ```
 
 ## 21. Predicting on a GPU

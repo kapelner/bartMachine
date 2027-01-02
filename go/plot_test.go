@@ -328,8 +328,7 @@ func TestPrintTreeIllustrations(t *testing.T) {
 	_, multiclass := BartMachineMulticlass(background, x, thirds, opts, nil)
 	_, multiclassCV := BartMachineMulticlassCV(background, x, thirds, opts, nil, cv)
 	_, hurdle := BartMachineHurdle(background, x, numbers, opts, nil)
-	_, several := BartMachineArr(background, x, y, opts, 2)
-	for _, err := range []error{multiclass, multiclassCV, hurdle, several} {
+	for _, err := range []error{multiclass, multiclassCV, hurdle} {
 		if err == nil || !strings.Contains(err.Error(), "PrintTreeIllustrations") {
 			t.Error(err)
 		}

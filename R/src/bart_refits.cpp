@@ -239,18 +239,6 @@ std::vector<int> random_folds(int n, int num_folds, std::int32_t seed) {
   return fold;
 }
 
-std::vector<ModelResult> replicates(const ModelSpec& spec, const TrainingData& data, int num_models, int num_threads,
-                                    const Progress& between_slices) {
-  std::vector<ModelResult> models(num_models);
-  run_builds(
-      num_models, spec.num_chains, num_threads, "model",
-      [&](int b) {
-        return Build{seeded(spec, BuildSeeds(spec, b).model), data.x, data.y, false, [&models, b](const ModelResult& r) { models[b] = r; }};
-      },
-      between_slices);
-  return models;
-}
-
 std::vector<double> replicate_inclusion(const ModelSpec& spec, const TrainingData& data, int num_models, bool count_trees,
                                         int num_threads, const Progress& between_slices) {
   const int p = data.x->p();

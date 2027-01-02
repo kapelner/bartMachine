@@ -310,7 +310,7 @@ println(linear.p_value)                                        # small: y depend
 @assert 0 < linear.p_value <= 1
 ```
 
-## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+## 20. Posterior draws and the training rows behind a prediction
 
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
@@ -318,11 +318,9 @@ The draws answer what the intervals do not: an interval for a difference, or the
 draws = bart_machine_get_posterior(model, Xte)                 # rows x draws of f(x)
 difference = draws[1, :] .- draws[2, :]
 println(quantile(difference, [0.025, 0.975]), " ", mean(difference .> 0))    # a credible interval of f(row 1) - f(row 2), and the posterior probability that it is positive
-several = bart_machine_arr(Xtr, y[train], 3; seed = 1, num_trees = 50)       # 3 models of the same data: predictions that depend less on the seed
-averaged = predict_bart_machine_arr(several, Xte)              # for intervals use num_chains = 4 instead: more draws of one model
 weights = get_projection_weights(model, Xtr, rows(Xte, 1:3))   # new rows x training rows: how much each training row counts in a prediction
 println(partialsortperm(weights[1, :], 1:5; rev = true))       # the training rows that the prediction of the first row leans on most
-@assert size(draws, 1) == length(averaged) == length(test) && size(weights) == (3, length(train))
+@assert size(draws, 1) == length(test) && size(weights) == (3, length(train))
 ```
 
 ## 21. Predicting on a GPU

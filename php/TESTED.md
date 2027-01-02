@@ -166,7 +166,7 @@ engine built from the working tree at 02:16 that day, on one thread (the shared 
   ten cores; here R's defaults: up to 200 trees, 4 replicates; a figure only), and the inclusion proportions counted by trees (R's first model is
   the model itself, whose counts by trees the C interface does not give; the other four models are R's).
 - **Left out, as the package lacks them:** `linearity_test` (no linear model), the diagnostics of `bart_machine_convergence_diagnostics` beyond
-  those of sigma^2, `var_selection_by_permute_cv`, `bartMachineArr`, the posterior split probabilities of the sparse prior, R's estimate of
+  those of sigma^2, `var_selection_by_permute_cv`, the posterior split probabilities of the sparse prior, R's estimate of
   sigma^2 by least squares and its t-test of zero-mean residuals.
 - **No stored outputs:** every block runs at every build; none takes more than about two minutes on one thread (the four permutation tests of
   the automobile model about one minute each).

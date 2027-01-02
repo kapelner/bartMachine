@@ -64,19 +64,6 @@ def test_the_summary_is_rs(stata, ref, tmp_path):
     assert mask(shown.lstrip("\n")) == mask((folder / "summary_loaded.txt").read_text(encoding="utf-8")).rstrip("\n") + "\n"
 
 
-def test_an_array_reproduces_r(stata, ref):
-    """bart_machine_arr 3: the fit and 2 more models (R's bartMachineArr(fit, R = 3)); predict, average(): R's predict_bartMachineArr, bit for bit"""
-    load(stata, ref)
-    fit(stata, ref)
-    result = stata.ok("arr", model="bartmachine", names="3", options=f"threads({THREADS}) nolog")
-    assert result.macros["arr"] == "bartmachine bartmachine_2 bartmachine_3" and result.macros["num_models"] == "3"
-    stata.ok("predict", newvars="avg", model="bartmachine", options=f"average({result.macros['arr']}) threads({THREADS})", clevel="95")
-    assert stata.column("avg") == read(ref.path.parent / "array_predictions.csv")["mean"]
-    assert stata.ok("arr", model="bartmachine", names="1", options="nolog").macros["arr"] == "bartmachine"
-    for bad, options in (("0", ""), ("x", ""), ("1.5", ""), ("2", "num_trees(5)")):
-        assert stata.call("arr", model="bartmachine", names=bad, options=options).rc == 198, (bad, options)
-
-
 @pytest.mark.parametrize("group", ["string", "labelled"])
 def test_fit_reproduces_the_reference(stata, ref, group, tmp_path):
     load(stata, ref, group)

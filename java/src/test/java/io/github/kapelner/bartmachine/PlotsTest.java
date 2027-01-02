@@ -310,7 +310,6 @@ class PlotsTest {
             assertThrows(IllegalArgumentException.class, () -> Bart.bartMachineClasses(regression.data, Response.classes(thirds), few, drawing));
             assertThrows(IllegalArgumentException.class,
                     () -> Bart.bartMachineHurdle(regression.data, Arrays.stream(y).map(Math::abs).toArray(), few, WrapperOptions.defaults(), drawing));
-            assertThrows(IllegalArgumentException.class, () -> Bart.bartMachineArr(regression.data, regression.response, few, 2, drawing));
             assertEquals(List.of(), illustrations());
         } finally {
             cleared();

@@ -74,23 +74,6 @@ test_that("linearity_test() works with factor predictors", {
   expect_true(is.numeric(res$pval) && res$pval >= 0 && res$pval <= 1)
 })
 
-test_that("bartMachineArr() has class bartMachineArr and builds exactly R models", {
-  d <- cov_data()
-  m <- cov_fit(d$X, d$y, seed = 1)
-  arr1 <- bartMachineArr(m, R = 1)
-  expect_s3_class(arr1, "bartMachineArr")
-  expect_length(arr1, 1) # used to have 3 models: the loop ran over 2:1
-  expect_identical(arr1[[1]], m)
-  arr3 <- bartMachineArr(m, R = 3)
-  expect_length(arr3, 3)
-  expect_true(all(vapply(arr3, inherits, logical(1), "bartMachine")))
-  expect_length(predict_bartMachineArr(arr3, d$X[1:4, ]), 4)
-  # an array saved by an earlier release has the misspelled class and still predicts
-  old <- unclass(arr3); class(old) <- "bartMarchineArr"
-  expect_equal(predict_bartMachineArr(old, d$X[1:4, ]), predict_bartMachineArr(arr3, d$X[1:4, ]))
-  expect_error(predict_bartMachineArr(list(m), d$X[1:4, ]))
-})
-
 test_that("predict() matches prob_rule_class and verbose only by full name, so other packages' arguments pass through", {
   set.seed(BART_TESTS$seed)
   X <- data.frame(x1 = runif(80), x2 = runif(80))

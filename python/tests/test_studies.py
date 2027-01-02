@@ -340,8 +340,6 @@ def test_messages_of_a_fit_are_rs(case, capsys):
     assert lines(capsys.readouterr().out) == TEXTS["few_rows.fit"]
     bartmachine.bart_machine(case.X, np.arange(len(case.y)), verbose=True, **small)
     assert "The response y is integer" in capsys.readouterr().out
-    bartmachine.bart_machine_arr(case.X, case.y, 2, verbose=True, **{**small, "num_trees": 10})
-    assert lines(capsys.readouterr().out) == TEXTS["regression.fit"]
 
 
 def test_messages_of_fit_cv_are_rs(case, capsys):
@@ -378,8 +376,7 @@ def warnings_of(f):
 def test_warnings_about_new_data_are_rs(case, model):
     new = {**first(case.X, 3), "extra": [1, 2, 3], "group": ["violet", "blue", "red"]}
     values = [0.2, 0.4]
-    calls = [model.predict, model.bart_machine_get_posterior, model.calc_credible_intervals, lambda X, **more: model.pd_plot(X, "x1", values, plot=False, **more),
-             lambda X, **more: bartmachine.predict_bart_machine_arr([model], X, **more)]
+    calls = [model.predict, model.bart_machine_get_posterior, model.calc_credible_intervals, lambda X, **more: model.pd_plot(X, "x1", values, plot=False, **more)]
     if not case.classification:
         calls.append(model.calc_prediction_intervals)
     else:

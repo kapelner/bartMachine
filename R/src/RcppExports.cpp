@@ -73,19 +73,6 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
-// bart_average_prediction_cpp
-Rcpp::NumericVector bart_average_prediction_cpp(Rcpp::List forests, Rcpp::NumericMatrix x, int num_cores);
-RcppExport SEXP _bartMachine_bart_average_prediction_cpp(SEXP forestsSEXP, SEXP xSEXP, SEXP num_coresSEXP) {
-BEGIN_RCPP
-    Rcpp::RObject rcpp_result_gen;
-    Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< Rcpp::List >::type forests(forestsSEXP);
-    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
-    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_average_prediction_cpp(forests, x, num_cores));
-    return rcpp_result_gen;
-END_RCPP
-}
 // bart_draws_mean_cpp
 Rcpp::NumericVector bart_draws_mean_cpp(Rcpp::NumericMatrix draws);
 RcppExport SEXP _bartMachine_bart_draws_mean_cpp(SEXP drawsSEXP) {
@@ -341,23 +328,6 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< int >::type num_folds(num_foldsSEXP);
     Rcpp::traits::input_parameter< Rcpp::RObject >::type seed(seedSEXP);
     rcpp_result_gen = Rcpp::wrap(bart_random_folds_cpp(n, num_folds, seed));
-    return rcpp_result_gen;
-END_RCPP
-}
-// bart_replicates_cpp
-Rcpp::List bart_replicates_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior, int num_models, int num_cores, bool verbose);
-RcppExport SEXP _bartMachine_bart_replicates_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP priorSEXP, SEXP num_modelsSEXP, SEXP num_coresSEXP, SEXP verboseSEXP) {
-BEGIN_RCPP
-    Rcpp::RObject rcpp_result_gen;
-    Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
-    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
-    Rcpp::traits::input_parameter< Rcpp::List >::type settings(settingsSEXP);
-    Rcpp::traits::input_parameter< Rcpp::List >::type prior(priorSEXP);
-    Rcpp::traits::input_parameter< int >::type num_models(num_modelsSEXP);
-    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_replicates_cpp(x, y, settings, prior, num_models, num_cores, verbose));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -2137,7 +2107,6 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_unpacked_trees_cpp", (DL_FUNC) &_bartMachine_bart_unpacked_trees_cpp, 1},
     {"_bartMachine_bart_posterior_cpp", (DL_FUNC) &_bartMachine_bart_posterior_cpp, 3},
     {"_bartMachine_bart_posterior_mean_cpp", (DL_FUNC) &_bartMachine_bart_posterior_mean_cpp, 3},
-    {"_bartMachine_bart_average_prediction_cpp", (DL_FUNC) &_bartMachine_bart_average_prediction_cpp, 3},
     {"_bartMachine_bart_draws_mean_cpp", (DL_FUNC) &_bartMachine_bart_draws_mean_cpp, 1},
     {"_bartMachine_bart_summarize_draws_cpp", (DL_FUNC) &_bartMachine_bart_summarize_draws_cpp, 5},
     {"_bartMachine_bart_unreliable_means_cpp", (DL_FUNC) &_bartMachine_bart_unreliable_means_cpp, 2},
@@ -2157,7 +2126,6 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_model_matrix_cpp", (DL_FUNC) &_bartMachine_bart_model_matrix_cpp, 5},
     {"_bartMachine_bart_nodes_cpp", (DL_FUNC) &_bartMachine_bart_nodes_cpp, 10},
     {"_bartMachine_bart_random_folds_cpp", (DL_FUNC) &_bartMachine_bart_random_folds_cpp, 3},
-    {"_bartMachine_bart_replicates_cpp", (DL_FUNC) &_bartMachine_bart_replicates_cpp, 7},
     {"_bartMachine_bart_replicate_inclusion_cpp", (DL_FUNC) &_bartMachine_bart_replicate_inclusion_cpp, 8},
     {"_bartMachine_bart_replicate_interactions_cpp", (DL_FUNC) &_bartMachine_bart_replicate_interactions_cpp, 7},
     {"_bartMachine_bart_rmse_by_num_trees_cpp", (DL_FUNC) &_bartMachine_bart_rmse_by_num_trees_cpp, 10},

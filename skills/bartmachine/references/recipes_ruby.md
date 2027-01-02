@@ -309,7 +309,7 @@ p linear.p_value                               # small: y depends on x in a way 
 check.call(linear.p_value.positive? && linear.p_value <= 1)
 ```
 
-## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+## 20. Posterior draws and the training rows behind a prediction
 
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
@@ -318,11 +318,9 @@ draws = fit.bart_machine_get_posterior(x_test)                                  
 difference = draws[0].zip(draws[1]).map { |a, b| a - b }.sort
 p difference[(0.025 * difference.size).to_i], difference[(0.975 * difference.size).to_i]     # a credible interval of f(row 0) - f(row 1)
 p difference.count(&:positive?).fdiv(difference.size)                            # the posterior probability that f(row 0) is the larger
-several = BartMachine.bart_machine_arr(x_train, y_train, 3, seed: 1, num_trees: 50)     # 3 models of the same data: predictions that depend less on the seed
-averaged = BartMachine.predict_bart_machine_arr(several, x_test)                 # for intervals use num_chains: 4 instead: more draws of one model
 weights = fit.get_projection_weights(x_train, rows.call(x, 150...153))           # new rows x training rows: how much each training row counts in a prediction
 p weights[0].each_with_index.max_by(5, &:first).map(&:last)                      # the training rows that the prediction of the first row leans on most
-check.call(draws.size == 50 && averaged.size == 50 && weights.size == 3 && weights[0].size == 150)
+check.call(draws.size == 50 && weights.size == 3 && weights[0].size == 150)
 ```
 
 ## 21. Predicting on a GPU

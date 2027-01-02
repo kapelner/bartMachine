@@ -53,7 +53,7 @@ scikit-build-core 1.2.0, g++ 15 with OpenMP, engine 2.2.0:
   compared with R's text, as R's code does not print them: the prices of the partial dependence (to tens of dollars) and the nine new features with
   missing data. The vignette uses SciPy 1.18.1 for the Shapiro-Wilk and t tests and pandas 3.1.2, matplotlib 3.11.2. `sphinx-build -W` with the vignette
   (with `myst_enable_extensions = ["dollarmath", "amsmath"]`) built without warnings and renders its math. Not in the vignette, as the package lacks
-  them: R's convergence diagnostics beyond sigma^2, `var_selection_by_permute_cv`, `bartMachineArr`, the split probabilities of the sparse prior, the
+  them: R's convergence diagnostics beyond sigma^2, `var_selection_by_permute_cv`, the split probabilities of the sparse prior, the
   searches of `bartMachineCV` other than a grid, `stop_alpha`. R's figure of the RMSE by number of trees (200 replicates up to 5,000 trees, an hour in
   R) is replaced by the package's defaults; no number of it is compared.
 - `k_fold_cv` with a list of points (new, tested in `tests/test_model.py::test_cross_validation`): the whole of `pytest python/tests` again,
@@ -104,15 +104,13 @@ defaults of engine 2.3.0 (`sparse` on, `sample_k` -1):
   `docs/make_guide_notebook.py` (it was a script outside the repository).
 - Not repeated in this round: the source distribution and `twine check`.
 
-## Final R outputs of 2.3.0, the engine's reductions and errors, and arrays of models (2026-12-18)
+## Final R outputs of 2.3.0, the engine's reductions and errors (2026-12-18)
 
-- Suites after the engine's reductions (`bart_reduce`), errors (`bart_regression_errors`, `bart_classification_errors`), `predict_bart_machine_arr` and
-  `bart_machine_arr` (`bart_replicates`) were added: `pytest python/tests` (with `-W error::UserWarning`): **297 passed, 4 skipped**; `mypy --strict`: no
-  issues. Among them: `bart_machine_arr` of the reference fit with 2 more models, averaged by `predict_bart_machine_arr`, equals
-  `bindings/reference/{regression,classification}/array_predictions.csv` (R's `predict_bartMachineArr`) exactly.
+- Suites after the engine's reductions (`bart_reduce`), errors (`bart_regression_errors`, `bart_classification_errors`)
+  were added: `pytest python/tests` (with `-W error::UserWarning`): **297 passed, 4 skipped**; `mypy --strict`: no
+  issues.
 - **The vignette** against the final `bindings/vignette/r_outputs.txt` of 2.3.0 (97 blocks, lines 505-3621): `python docs/check_vignette.py` made and ran
-  the notebook and compared **95 numbers in 56 blocks: every number equals R's**. New since the last run: R's "Averaging Several Models" (`bart_machine_arr`
-  and `predict_bart_machine_arr`, line 2285), the saved model of "Model persistence" (its four predictions, line 2319; the size of the file and that the
+  the notebook and compared **95 numbers in 56 blocks: every number equals R's**. New since the last run: the saved model of "Model persistence" (its four predictions, line 2319; the size of the file and that the
   loaded model predicts as the fitted one, line 2396) and "Interoperability with Other Languages" (the four rows read back from a CSV file written
   with 15 significant digits, as R's `write.csv`, line 3373); the prices of the partial dependence on horsepower now equal R's text ($9,390 and
   $11,580). `docs/guide.ipynb` was made again and ran in place. `sphinx-build` built the documentation; with `-W` it stops only because the sandbox

@@ -135,12 +135,18 @@ def with_plot(a: Arguments, answer: Any, figure: Callable[[], bm.Figure | Stacke
 
 
 def counting_unreliable_means(make: Callable[[], Any]) -> tuple[Any, list[str]]:
-    """What a function of the package returns, and its warning about unreliable means, if it gave it, in the words of this server"""
+    """What a function of the package returns, and its warning about unreliable means, if it gave it, in the words of this server. Its other warnings are given again, for the log."""
     with python_warnings.catch_warnings(record=True) as caught:
         python_warnings.simplefilter("always")
         result = make()
-    found = [re.match(r"The predictions of (\d+) of the \d+ rows are posterior means", str(w.message)) for w in caught]
-    return result, [UNRELIABLE_MEANS.format(m[1]) for m in found if m]
+    unreliable = []
+    for w in caught:
+        found = re.match(r"The predictions of (\d+) of the \d+ rows are posterior means", str(w.message))
+        if found:
+            unreliable.append(UNRELIABLE_MEANS.format(found[1]))
+        else:
+            python_warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+    return result, unreliable
 
 
 def undrawn(make: Callable[[], Any]) -> Any:

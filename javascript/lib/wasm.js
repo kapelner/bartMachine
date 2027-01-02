@@ -366,10 +366,6 @@ export function createWasmApi(module, io) {
       const done = job(() => module.fit(...args));
       return { promise: done.promise.then((model) => new CoreModel(model)), stop() {} };
     },
-    replicates(...args) {
-      const done = job(() => module.replicates(...args));
-      return { promise: done.promise.then((models) => Array.from(models, (model) => new CoreModel(model))), stop() {} };
-    },
     k_fold_cv: (...args) => job(() => module.k_fold_cv(...args)),
     regression_k_fold_cv: (...args) => job(() => module.regression_k_fold_cv(...args)),
     fit_cv: (...args) => chosen(job(() => module.fit_cv(...args)), CoreModel),
@@ -399,7 +395,6 @@ export function createWasmApi(module, io) {
     figure: (kind, a) => new CoreFigure(unwrap(module.figure(kind, a.model ? { ...a, model: a.model.raw() } : a))),
     png_of: (pixels, width, height) => unwrap(module.png_of(pixels, width, height)),
     reduce: (x, n, m, ofRows, mean, skipNan) => unwrap(module.reduce(x, n, m, ofRows, mean, skipNan)),
-    average_prediction: (models, table, rows, threads) => job(() => module.average_prediction(models.map((m) => m.raw()), table, rows, threads)),
     regression_errors: (y, prediction) => unwrap(module.regression_errors(y, prediction)),
     quantile_errors: (y, prediction, quantile) => unwrap(module.quantile_errors(y, prediction, quantile)),
     classification_errors: (y, prob, probRule) => unwrap(module.classification_errors(y, prob, probRule)),

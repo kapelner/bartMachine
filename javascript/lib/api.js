@@ -2177,22 +2177,6 @@ export function createApi(core, io) {
     });
   }
 
-  // R's bartMachineArr(bartMachine(x, y, ...), R = numModels): the model that bartMachine() gives and numModels - 1 more of the same data and options with other
-  // trees (the engine's replicates, whose seeds follow from seed), bit for bit. predictBartMachineArr() averages their predictions as R's predict() of a
-  // bartMachineArr. onProgress is called for the first model, then for the others.
-  async function bartMachineArr(x, y, numModels = 10, options = {}) {
-    if (!(Number.isInteger(numModels) && numModels >= 1)) throw invalid("numModels must be an integer of at least 1");
-    if (multiclassLabels(y, options.classification, options.positiveClass)) throw invalid("an array of models is for regressions and classifications of two classes");
-    if (options.responseTransform === "log") throw invalid("responseTransform is not for an array of models: give the logarithm of y");
-    if (isGiven(options.quantile)) throw invalid("bartMachineArr() does not support quantile models");
-    if (options.nonparametricErrors) throw invalid("nonparametricErrors is not for an array of models");
-    const p = problem(x, y, options);
-    const first = await bartMachine(x, y, options);
-    if (numModels === 1) return [first];
-    const more = await run(options, (report) => core.replicates(...p.args, report, numModels - 1));
-    return [first, ...Array.from(more, (m) => new BartMachine(m, p.classes))];
-  }
-
   // Results of the core as an object, without the folds, which are given from 0
   const withoutFolds = (entries) => {
     const { folds, ...rest } = results(entries);
@@ -2492,17 +2476,6 @@ export function createApi(core, io) {
     return Float64Array.from(x, (v) => (isMissing(v) ? NaN : Number(v)));
   };
 
-  // The average of the predictions of several models at the rows of x, by the engine (R's predict() of a bartMachineArr). The models must have the
-  // same columns (as models of the same data do) and be all regressions or all classifications.
-  async function predictBartMachineArr(models, x, options = {}) {
-    if (!Array.isArray(models) || models.length === 0 || !models.every((m) => m instanceof BartMachine)) {
-      throw invalid("give one or more models (BartMachine)");
-    }
-    const cores = models.map((m) => m[CORE]());
-    const [table, rows] = newData(cores[0], x, models[0].columns, options);
-    return run(options, () => core.average_prediction(cores, table, rows, threads(options)));
-  }
-
   // The errors of predictions of y, by the engine, with the bits of R's (the in-sample errors of a model, k_fold_cv)
   function regressionErrors(y, prediction) {
     const [L1_err, L2_err, rmse, PseudoRsq] = guardedCore(() => core.regression_errors(floats(y, "y"), floats(prediction, "prediction")));
@@ -2671,7 +2644,7 @@ export function createApi(core, io) {
     bartMachineCV, varSelectionByPermuteCv,
     covImportanceTest, varSelectionByPermute, investigateVarImportance, interactionInvestigator, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel, CountModel,
     bartMachineCausal, bartMachineSurvival, bartMachineCompetingRisks, bartMachineRecurrent, bartMachineHurdle, bartMachineCount, MulticlassModel, bartMachineMulticlass,
-    regressionErrors, classificationErrors, predictBartMachineArr, bartMachineArr, ConvergenceDiagnostics, ModelCheck, olsResiduals, linearityTest, dummifyData,
+    regressionErrors, classificationErrors, ConvergenceDiagnostics, ModelCheck, olsResiduals, linearityTest, dummifyData,
     ExtendedModel, bartMachineExtended, bartMachineOrdinal, BcfModel, bartMachineBcf, BartMachineBuild,
     // internal, not part of the API: the engine's sums and means, for the tests and the vignette (as Python's bartmachine._core.reduce)
     [INTERNAL]: { reduce },

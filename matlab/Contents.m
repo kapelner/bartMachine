@@ -48,8 +48,6 @@
 %   plotConvergenceDiagnostics, plotYVsYhat, plotSigsqsHistogram
 %
 % Many models
-%   bartmachine.bartMachineArr               - R's bartMachineArr: a model and replicates of it
-%   bartmachine.predictBartMachineArr        - the average of the predictions of several models (R's predict() of a bartMachineArr)
 %   bartmachine.kFoldCv                      - out-of-fold predictions over a grid of hyperparameters, with R's errors (R's k_fold_cv)
 %   bartmachine.bartMachineCV                - chooses the hyperparameters by cross-validation and fits the model with them (R's bartMachineCV)
 %   bartmachine.regressionErrors             - L1, L2, RMSE and pseudo R^2 of predictions, as R's

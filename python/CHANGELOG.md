@@ -70,7 +70,7 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
 - `ExtendedModel.check_assumption_error_normality()`: that test also for the regressions with additions to the sampler.
 - `verbose=True` of `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_bcf` prints R's lines too.
 - `bart_machine_load` and `from_bytes` also read the files of these models (kinds 30 to 36).
-- R's messages and warnings: `verbose=True` (off by default) of `bart_machine`, `bart_machine_multiclass`, `bart_machine_arr` and `bart_machine_cv` prints R's lines before a model is
+- R's messages and warnings: `verbose=True` (off by default) of `bart_machine`, `bart_machine_multiclass` and `bart_machine_cv` prints R's lines before a model is
   built; of the predictions of every kind of model it warns (`warnings.warn`) of columns and levels that the training data did not have; of
   `var_selection_by_permute` and `var_selection_by_permute_cv` of too few permutations. `bart_machine_causal` and the other models built on the fits take it and print nothing, as R.
 - `bart_machine_cv` (R's `bartMachineCV()`): the model with the setting that cross-validates best, with `cv_stats`, the folds and, for `search="random"`,
@@ -100,9 +100,6 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
   (`repr` stays one line). The vignette shows it for R's summaries.
 - `WrapperModel.summary()`: R's `print()` of the models built on the fits (causal, survival, competing risks, recurrent events, hurdle), and
   `MulticlassModel.summary()`: R's `summary()` / `print()` of a multiclass model, line for line, from the engine; `print(model)` shows them.
-- `bart_machine_arr(X, y, num_models=10, ...)`: R's `bartMachineArr(bartMachine(X, y, ...), R = num_models)`, the fit and the engine's replicates, bit
-  for bit; with `predict_bart_machine_arr` R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
-- `predict_bart_machine_arr(models, X)`: the average of the predictions of several models, by the engine (R's `predict()` of a `bartMachineArr`).
 - `regression_errors` and `classification_errors`: the errors of predictions as R computes them (L1, L2, RMSE, pseudo R^2; the counts,
   misclassification, Brier score and log loss, with `prob_rule_class`), by the engine, so they have R's bits. The vignette's and the guide's errors use them.
 - The averages that R also shows are the engine's (`bart_reduce`), so they have R's bits: the mean shares of `investigate_var_importance`. The

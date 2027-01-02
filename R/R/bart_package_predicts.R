@@ -462,7 +462,8 @@ bart_predict_for_test_data = function(bart_machine, new_data, new_y, prob_rule_c
 #' @return
 #' Returns a list with the following components:
 #' %%  If it is a LIST, use
-#'   \item{y_hat}{Posterior mean estimates. For regression, the estimates have the same units as the response. For classification, the estimates are probabilities.}
+#'   \item{y_hat}{Posterior mean estimates. For regression, the estimates have the same units as the response. For classification, the estimates are probabilities.
+#'     For a model of \code{log(y)} a warning says, as that of \code{\link{predict.bartMachine}}, if a few extreme draws rule some of these means; the draws are right.}
 #'   \item{new_data}{The data frame with rows at which the posterior draws are to be generated. Column names should match that of the training data.}
 #'   \item{y_hat_posterior_samples}{The full set of posterior samples of size \code{num_samples} for each observation. For regression, the estimates have the same units as the response. For classification, the estimates are probabilities.}
 #' For a multiclass model (see \code{\link{bartMachine_multiclass}}), \code{y_hat} is an n x K matrix of the posterior means of the class probabilities
@@ -526,6 +527,7 @@ bart_machine_get_posterior = function(bart_machine, new_data, verbose = getOptio
 	new_data = prepare_prediction_data(bart_machine, new_data)
 	if (models_log_response(bart_machine)){ #draws of E(y | x)
 		draws = response_mean_draws(bart_machine, new_data)
+		warn_of_unreliable_means(bart_unreliable_means_cpp(draws, as.integer(bart_machine_num_cores())), nrow(new_data))
 		return(list(y_hat = bart_draws_mean_cpp(draws), X = new_data, y_hat_posterior_samples = draws))
 	}
 	y_hat_posterior_samples = posterior_draws(bart_machine, new_data)

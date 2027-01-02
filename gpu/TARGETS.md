@@ -54,7 +54,7 @@ These loops are serial or do more work than needed, so they are cheaper to fix t
 
 - **Gains**: posterior draws; the causal and BCF predictions; survival, competing-risk and recurrent-event models; both forests of heteroskedastic models;
   ordinal and other additions. Hurdle models should too, but their code was not read.
-- **Goes past it**: `average_prediction` (arrays of models), prediction intervals too large for the cache (`draws_of_forest`), partial dependence, multiclass
+- **Goes past it**: prediction intervals too large for the cache (`draws_of_forest`), partial dependence, multiclass
   models, and everything that uses `find_leaves`.
 - **Kept on the CPU on purpose**: propensity scores and the predictions inside cross-validation (`CpuOnly`), so that seeded models never depend on the hardware.
 

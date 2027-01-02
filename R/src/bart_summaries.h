@@ -54,10 +54,6 @@ void prediction_intervals(const DrawsOfRows& draws, int n, int num_draws, const 
 void forest_prediction_intervals(const ForestView& forest, const ResponseScale& scale, const double* x, int n, const double* sigsqs, double coverage, int num_samples,
                                  std::int32_t seed, int num_threads, double* intervals);
 
-// The average over models of their predictions at the rows of x; all models have the same columns
-std::vector<double> average_prediction(const std::vector<ForestView>& forests, const std::vector<ResponseScale>& scales, const double* x, int n,
-                                       int num_threads);
-
 // The quantile p of the equal mixture of n normal distributions with these means and reciprocal standard deviations, by inverting its distribution function. z and cdfs: buffers of n numbers
 double mixture_quantile(const double* means, const double* precisions, int n, double p, double* z, double* cdfs);
 

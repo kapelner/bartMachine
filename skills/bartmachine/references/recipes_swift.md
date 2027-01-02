@@ -405,7 +405,7 @@ print(linear.pValue)                                 // small: y depends on x in
 check(linear.pValue > 0 && linear.pValue <= 1)
 ```
 
-## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+## 20. Posterior draws and the training rows behind a prediction
 
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
@@ -415,12 +415,10 @@ let difference = zip(draws.row(0), draws.row(1)).map { $0 - $1 }.sorted()
 let tail = difference.count / 40
 print(difference[tail], difference[difference.count - 1 - tail])                 // a 95% credible interval of f(row 0) - f(row 1)
 print(Double(difference.filter { $0 > 0 }.count) / Double(difference.count))     // the posterior probability that f(row 0) is the larger
-let several = try Bart.bartMachineArr(train, yTrain, options: options, numModels: 3, run: run)   // 3 models of the same data: predictions that depend less on the seed
-let averaged = try Bart.predictBartMachineArr(several, test)                     // for intervals use numChains = 4 instead: more draws of one model
 let weights = try model.getProjectionWeights(training: train, newData: rows(150..<153))          // new rows x training rows: how much each counts in a prediction
 let ofFirst = weights.row(0)
 print(ofFirst.indices.sorted { ofFirst[$0] > ofFirst[$1] }.prefix(5))            // the training rows that the prediction of the first row leans on most
-check(draws.rowCount == 50 && averaged.count == 50 && weights.rowCount == 3 && weights.columnCount == 150)
+check(draws.rowCount == 50 && weights.rowCount == 3 && weights.columnCount == 150)
 ```
 
 ## 21. Predicting on a GPU

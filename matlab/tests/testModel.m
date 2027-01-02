@@ -1,7 +1,7 @@
 function tests = testModel()
 %TESTMODEL Every function of the toolbox, errors, stopping and deleted models
 tests = {@versionsAndDefaults, @shapes, @namesAreRs, @dependence, @everyOptionIsUsed, @missingValuesAndLevelsOfNewData, @levelsAreSortedByBytes, @classes, ...
-         @crossValidation, @errorsOfPredictions, @averageOfModels, @permutations, @variableSelection, @errors, @progressStopsAFit, @deletedModels};
+         @crossValidation, @errorsOfPredictions, @permutations, @variableSelection, @errors, @progressStopsAFit, @deletedModels};
 end
 
 function model = fitted()
@@ -320,23 +320,4 @@ expectError(@() bartmachine.classificationErrors([2 0], [0.1 0.2]), 'for the cla
 cv = bartmachine.kFoldCv(X, yy, struct(), options{:}, 'KFolds', 3);
 e = bartmachine.regressionErrors(yy, cv.Predictions(:, 1));
 assert(isequal([e.L1_err, e.L2_err, e.rmse, e.PseudoRsq], bartmachine.internal.bartmex('regression_errors', yy(:), cv.Predictions(:, 1))));
-end
-
-function averageOfModels()  % not predictBartMachineArr: Octave would take it for bartmachine.predictBartMachineArr
-% bartmachine.predictBartMachineArr: R's predict() of a bartMachineArr, by the engine
-[X, y, options] = small();
-first = bartmachine.bartMachine(X, y, options{:});
-second = bartmachine.bartMachine(X, y, options{:}, 'Seed', 99);
-one = first.predict(X);
-assert(isequal(bartmachine.predictBartMachineArr({first, first}, X), one));
-assert(isequal(bartmachine.predictBartMachineArr({first}, X), one));
-both = bartmachine.predictBartMachineArr({first, second}, X, 'NumThreads', 1);
-assert(isequal(both, bartmachine.internal.bartmex('average', [first.Id, second.Id], bartmachine.internal.toColumns(X, first.Info), 2)));
-assert(~isequal(both, one) && max(abs(both - (one + second.predict(X)) / 2)) < 1e-12);
-assert(isequal(bartmachine.predictBartMachineArr([first, second], X), both));   % an array of models, as a cell
-other = bartmachine.bartMachine(X(:, 1:2), y, options{:});
-expectError(@() bartmachine.predictBartMachineArr({first, other}, X), '.');
-classifier = bartmachine.bartMachine(X, y > median(y), options{:});
-expectError(@() bartmachine.predictBartMachineArr({first, classifier}, X), '.');
-expectError(@() bartmachine.predictBartMachineArr({}, X), 'one or more models');
 end

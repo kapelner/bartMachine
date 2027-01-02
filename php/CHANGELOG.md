@@ -111,7 +111,6 @@ The first release, with the engine of bartMachine 2.4 and its model file. Versio
   with `$confLevel`, `pdPlot()`, ... Every fit is a function of `Bart`, and `Bart::bartMachineLoad()` reads every kind of model.
 - `pdPlot()` returns the averages and R's plot (`PartialDependence`), `Plots::plotConvergenceDiagnostics()` R's four plots (`ConvergencePlots`), and
   `bartPredictForTestData()` (`bart_predict_for_test_data()`) the predictions of a test set and their errors (`TestPredictions`).
-- `Bart::bartMachineArr()` (`bartMachineArr()`) and `Bart::predictBartMachineArr()`; `Bart::replicates()` gives the models besides a first one.
 - `Model::summary($classLabels, $probRuleClass)`: the text of R's `summary()` and `print()`, line for line, made by the engine (the settings, the
   build time and cores, sigma^2, R-hat, the in-sample fit or the confusion matrix; a loaded model says it has no training data). `Model` is
   now `Stringable`: `echo $model` prints one line. `numRows()`: the rows of the training data, 0 for a loaded model.

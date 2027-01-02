@@ -59,7 +59,6 @@ test_that("functions that need the training data say so for an imported model", 
   expect_error(investigate_var_importance(im, plot = FALSE), "needs the training data")
   expect_error(interaction_investigator(im, plot = FALSE), "needs the training data")
   expect_error(rmse_by_num_trees(im), "needs the training data")
-  expect_error(bartMachineArr(im), "needs the training data")
   expect_error(pd_plot(im, 1), "needs the training data")
   expect_error(plot_y_vs_yhat(im), "needs the training data")
   expect_error(check_assumption_error_normality(im), "needs the training data")

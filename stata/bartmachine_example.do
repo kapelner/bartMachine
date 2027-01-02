@@ -61,10 +61,6 @@ interaction_investigator
 interaction_investigator, num_replicates(5) num_trees(20)
 bartmachine_graph interaction_investigator, num_var_plot(10)
 
-* Two more models of the same data and options, and the average of the predictions of the three (R's bartMachineArr())
-bart_machine_arr 3
-predict yhat_average, average(`r(arr)')
-
 * Partial dependence of the price on the weight
 pd_plot weight
 pd_plot weight, values(2000(500)4500) level(90)

@@ -129,10 +129,6 @@ Added since the first draft:
 - `Options.Sparse` is a `*bool` (`Bool(false)` turns it off), nil by default, which means the default of the model: the sparse prior is on, but off for
   `BartMachineCausal`, whose small average effects it shrinks (engine 2.3.0).
 - The engine as `vendor_engine.py` copies it now includes its model file (`bart_model_file.cpp`) and `cpp/bart_wrapper_models.cpp`.
-- `PredictBartMachineArr(ctx, models, x)`: the average of the predictions of several models, as R's `predict()` of a `bartMachineArr`, bit for bit (the
-  engine's `bart_average_prediction`); the vignette's "averaging several models" uses it.
-- `Replicates` and `BartMachineArr`: R's `bartMachineArr`, bit for bit (the engine's `bart_replicates`); the vignette's "averaging several models" now gives
-  R's models.
 - `Model.Summary` and `Model.SummaryWith`: R's `summary()` / `print()` of a model, line for line (the engine's `bart_summary`), with the classes
   of the model in the confusion matrix by default; `Model.NumRows`; `Model.String`, a line. The vignette prints the summaries with them.
 - `WrapperModel.Summary` and `MulticlassModel.Summary`: R's `print()` of the other kinds of models, line for line (the engine's

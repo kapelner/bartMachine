@@ -47,14 +47,6 @@ export function suite(name, bart, { threaded }) {
           assert.ok(Buffer.from(model.toBytes()).equals(ref.bytes), "saving gives the bytes of model.bart");
         });
       }
-      // the fit and 2 replicates (R's bartMachineArr(fit, R = 3)), averaged: R's predict_bartMachineArr, bit for bit
-      test(`an array of ${kind} models reproduces R's`, async () => {
-        const models = await bart.bartMachineArr(ref.x, ref.y, 3, { ...ref.options, numThreads: 2 });
-        assert.equal(models.length, 3);
-        assert.ok(Buffer.from(models[0].toBytes()).equals(ref.bytes));
-        assert.ok(!Buffer.from(models[1].toBytes()).equals(Buffer.from(models[2].toBytes())));
-        same(await bart.predictBartMachineArr(models, ref.x), ref.arrayPredictions);
-      });
       // summary of the reference fit (1 thread) and of model.bart loaded: R's print(model), line for line, the build time masked
       test(`the summary of ${kind} is R's`, async () => {
         const mask = (text) => text.replace(/built in [0-9.]+ (secs|mins)/g, "built in TIME");

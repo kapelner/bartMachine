@@ -362,7 +362,7 @@ class TestChecks < Minitest::Test
         assert_equal two, Dir.children(".").sort
         FileUtils.rm(two)
         [-> { BartMachine.bart_machine(x, thirds, **few) }, -> { BartMachine.bart_machine_cv(x, thirds, **few) },
-         -> { BartMachine.bart_machine_hurdle(x, y.map(&:abs), **few) }, -> { BartMachine.bart_machine_arr(x, y, 2, **few) }].each do |refused|
+         -> { BartMachine.bart_machine_hurdle(x, y.map(&:abs), **few) }].each do |refused|
           assert_match(/print_tree_illustrations/, assert_raises(ArgumentError) { refused.call }.message)
         end
         assert_empty Dir.children(".")

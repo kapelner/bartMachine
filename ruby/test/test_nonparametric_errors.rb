@@ -80,7 +80,7 @@ class TestNonparametricErrors < Minitest::Test
     refused(/it has df/, error_prior: { df: 2 })
     refused(/must be a Hash/, TypeError, error_prior: 3)
     refused(/only used with/, nonparametric_errors: false, error_prior: { nu: 5 })
-    %i[k_fold_cv bart_machine_cv cov_importance_test investigate_var_importance bart_machine_arr].each do |by|
+    %i[k_fold_cv bart_machine_cv cov_importance_test investigate_var_importance].each do |by|
       refused(/nonparametric_errors/, by: by)
     end
     selection = assert_raises(ArgumentError) { BartMachine.var_selection_by_permute(X, Y, options: { nonparametric_errors: true }) }

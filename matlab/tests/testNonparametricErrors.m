@@ -132,7 +132,6 @@ expectError(@() bartmachine.bartMachine(d.X, d.y > 1, o{:}), 'numeric response',
 expectError(@() bartmachine.bartMachine(d.X, d.y, o{:}, 'NonparametricErrors', false, 'ErrorPrior', struct('Nu', 5)), 'only used with', 'bartmachine:invalid');
 expectError(@() bartmachine.covImportanceTest(d.X, d.y, 'NumPermutations', 2, o{:}), 'nonparametric_errors', 'bartmachine:invalid');
 expectError(@() bartmachine.kFoldCv(d.X, d.y, [], 'KFolds', 3, o{:}), 'nonparametric_errors', 'bartmachine:invalid');
-expectError(@() bartmachine.bartMachineArr(d.X, d.y, 2, o{:}), 'NonparametricErrors', 'bartmachine:value');
 other = bartmachine.bartMachineLoad(fullfile(referenceFolder('extended'), 'heteroskedastic.bart'));
 assert(~other.NonparametricErrors);
 expectError(@() other.getErrorDensity(), 'not built with nonparametric_errors', 'bartmachine:invalid');

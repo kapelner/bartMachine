@@ -104,13 +104,6 @@ bart_machine
 log close replay
 python: text = open("use_replay.txt").read(); h.check("n = unknown (loaded from a model file)" in text, "a loaded model has no in-sample information, as in R")
 
-* ---- an array of models (R's bartMachineArr) and the average of their predictions
-bart_machine price mpg weight length turn i.foreign, name(arr) `small'
-bart_machine_arr 3, nolog
-assert "`r(arr)'" == "arr arr_2 arr_3" & r(num_models) == 3
-predict avg, average(`r(arr)')
-python: h.check(all(v is not None for v in h.column("avg")), "predict, average() gives every observation a value")
-
 * ---- classification: probability, class, the confusion matrix of the summary with a threshold, the errors
 bart_machine foreign mpg weight price, classification `small' name(cls)
 assert e(classification) == 1 & e(class1) == 1

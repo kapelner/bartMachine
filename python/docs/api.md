@@ -34,8 +34,6 @@
    :members:
 .. autofunction:: bartmachine.dummify_data
 .. autofunction:: bartmachine.ols_residuals
-.. autofunction:: bartmachine.bart_machine_arr
-.. autofunction:: bartmachine.predict_bart_machine_arr
 .. autoexception:: bartmachine.Interrupted
 ```
 

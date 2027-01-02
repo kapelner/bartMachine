@@ -33,8 +33,8 @@ Models are freed by the garbage collector.
 -export([reduce/2, mean/1, regression_errors/2, classification_errors/3]).
 -export([default_options/0, engine_version/0, new_stop/0, stop/1, reset/1]).
 -export([bart_machine_progress/1, bart_machine_progress/2, bart_machine_watch/1, bart_machine_watch/2, bart_machine_stop/1, bart_machine_stop/2, bart_machine_wait/1, bart_machine_wait/2]).
--export([bart_machine/2, bart_machine/3, replicates/4, bart_machine_arr/3, bart_machine_arr/4, predict/2, predict/3, predict/5,
-         predict_bart_machine_arr/2, predict_bart_machine_arr/3, predict_class/2, predict_class/3, bart_predict_for_test_data/3,
+-export([bart_machine/2, bart_machine/3, predict/2, predict/3, predict/5,
+         predict_class/2, predict_class/3, bart_predict_for_test_data/3,
          bart_predict_for_test_data/4, bart_machine_get_posterior/2, bart_machine_get_posterior/3, calc_credible_intervals/2,
          calc_credible_intervals/3, calc_prediction_intervals/2, calc_prediction_intervals/3, pd_plot/4, pd_plot/5]).
 -export([info/1, summary/1, summary/2, print/1, summary_values/1, summary_values/2, num_rows/1, feature_names/1, training_columns/1, classes/1,
@@ -524,54 +524,6 @@ fit_messages({_, {_, _, Classes}, _} = Problem, Y, Opts) ->
     Target = case Classes of undefined -> <<"1">>; {_, Chosen} -> text(Chosen) end,
     study({fit_messages, Target, Classes =:= undefined andalso not is_log(Opts) andalso lists:all(fun is_integer/1, Y)}, Problem, quiet(Opts)).
 
--doc """
-`NumModels` more models of `Y` at the rows of `X` with the options of `bart_machine/3`, with other trees: with the model of `bart_machine/3` first, they are R's
-`bartMachineArr(Model, R = NumModels + 1)`, bit for bit, as their seeds follow from the option `seed`. `predict_bart_machine_arr/2` averages their
-predictions. For regression and two classes; the options are those of `bart_machine/3`.
-""".
--spec replicates(table(), response(), pos_integer(), options()) -> result([model()]).
-replicates(X, Y, NumModels, Opts) ->
-    guarded(fun() ->
-        is_integer(NumModels) andalso NumModels >= 1 orelse invalid("there must be at least one replicate"),
-        {Table, Response, Options} = problem(X, Y, Opts, [target]),
-        {Columns, N, _} = Table,
-        {YBin, _, Classes} = Response,
-        case bartmachine_nif:replicates(Columns, N, YBin, Options, NumModels, progress(Opts), caller_flag(), user_flag(Opts)) of
-            {ok, Refs} ->
-                [give_classes(Ref, Classes) || Ref <- Refs],
-                {ok, [{bartmachine_model, Ref, Classes, maps:get(num_threads, Options)} || Ref <- Refs]};
-            Error -> Error
-        end
-    end).
-
--doc #{equiv => bart_machine_arr(X, Y, 10, #{})}.
--spec bart_machine_arr(table(), response(), options()) -> result([model()]).
-bart_machine_arr(X, Y, Opts) -> bart_machine_arr(X, Y, 10, Opts).
-
--doc """
-R's `bartMachineArr(Model, R = NumModels)`: the model of `bart_machine/3` and `NumModels - 1` replicates (`replicates/4`), whose predictions
-`predict_bart_machine_arr/2` averages as R's `predict()` does. R's default is 10 models.
-""".
--spec bart_machine_arr(table(), response(), pos_integer(), options()) -> result([model()]).
-bart_machine_arr(X, Y, NumModels, Opts) ->
-    guarded(fun() ->
-        is_integer(NumModels) andalso NumModels >= 1 orelse invalid("there must be at least one model"),
-        is_map(Opts) andalso is_map_key(print_tree_illustrations, Opts) andalso invalid("print_tree_illustrations is not available for arrays of models"),
-        First = case bart_machine(X, Y, Opts) of
-                    {ok, {bartmachine_model, _, _, _} = M} -> M;
-                    {ok, _} -> invalid("an array is of models for regression or two classes");
-                    Error -> throw_error(Error)
-                end,
-        case NumModels of
-            1 -> {ok, [First]};
-            _ ->
-                case replicates(X, Y, NumModels - 1, Opts) of
-                    {ok, More} -> {ok, [First | More]};
-                    Error2 -> Error2
-                end
-        end
-    end).
-
 -doc #{equiv => predict(Model, X, #{})}.
 -spec predict(model() | wrapper() | multiclass() | extended(), table()) -> result([float()] | [[float()]] | results()).
 predict(Model, X) -> predict(Model, X, #{}).
@@ -694,31 +646,6 @@ result_value(_, Bin) -> floats(Bin).
 table_for_columns(Training, X) -> as_in_training(Training, table(X)).
 
 %% ---- multiclass classification (bartMachine 2.3.0) -----------------------------------------------------------------------------------------
-
--doc #{equiv => predict_bart_machine_arr(Models, X, #{})}.
--spec predict_bart_machine_arr([model()], table()) -> result([float()]).
-predict_bart_machine_arr(Models, X) -> predict_bart_machine_arr(Models, X, #{}).
-
--doc """
-The average of the predictions of several models at every row of `X`, as R's `predict()` of a `bartMachineArr` (bit for bit): models of the same
-data with different seeds, which must have the same columns and be all for regression or all for classification. It uses the threads of the first
-model. Options: `stop`, `verbose`.
-""".
--spec predict_bart_machine_arr([model()], table(), options()) -> result([float()]).
-predict_bart_machine_arr(Models, X, Opts) ->
-    guarded(fun() ->
-        check_keys(Opts, [stop, verbose]),
-        is_list(Models) andalso Models =/= [] orelse invalid("there are no models to average"),
-        lists:all(fun(M) -> is_tuple(M) andalso tuple_size(M) =:= 4 andalso element(1, M) =:= bartmachine_model end, Models)
-            orelse invalid("this is not a list of models"),
-        [{bartmachine_model, _, _, Threads} = First | _] = Models,
-        {Columns, N, _} = table_for(First, X),
-        verbose(Opts) andalso warn_new_data(element(2, First), Columns, N),
-        case bartmachine_nif:average_prediction([element(2, M) || M <- Models], Columns, N, Threads, caller_flag(), user_flag(Opts)) of
-            {ok, Bin} -> {ok, floats(Bin)};
-            Error -> Error
-        end
-    end).
 
 -doc #{equiv => predict_class(Model, X, #{})}.
 -spec predict_class(model() | multiclass() | extended(), table()) -> result([term()]).

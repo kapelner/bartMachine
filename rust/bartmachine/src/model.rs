@@ -533,33 +533,6 @@ pub(crate) fn some_text(write: impl FnMut(*mut std::ffi::c_char, &mut usize) -> 
     text_of(write).map(|text| Some(text).filter(|t| !t.is_empty()))
 }
 
-/// The average of the predictions of several models at the rows of `data`, as R's `predict()` of a `bartMachineArr` (bit for bit): models of the
-/// same data with different seeds, which must have the same columns and be all for regression or all for classification. It uses the threads of
-/// the first model.
-///
-/// ```
-/// use bartmachine::{predict_bart_machine_arr, Options, Table};
-/// let x: Vec<f64> = (0..50).map(|i| f64::from(i) / 50.0).collect();
-/// let table = Table::new().numbers("x", &x)?;
-/// let options = Options::new().num_trees(10).num_samples(100).num_chains(1).num_threads(1);
-/// let (a, b) = (options.clone().seed(1).bart_machine(&table, &x)?, options.seed(2).bart_machine(&table, &x)?);
-/// assert_eq!(predict_bart_machine_arr(&[&a, &a], &table)?, a.predict(&table)?);
-/// assert_eq!(predict_bart_machine_arr(&[&a, &b], &table)?.len(), 50);
-/// # Ok::<(), bartmachine::Error>(())
-/// ```
-pub fn predict_bart_machine_arr(models: &[&Model], data: &Table<'_>) -> Result<Vec<f64>> {
-    let Some(first) = models.first() else {
-        return invalid("there are no models to average");
-    };
-    first.warn_of(data)?;
-    let pointers: Vec<*const ffi::bart_model> = models.iter().map(|m| m.raw()).collect();
-    let table = RawTable::new(data)?;
-    let mut out = vec![0.0; data.num_rows()];
-    let (count, threads) = (int("the number of models", models.len())?, int("num_threads", first.num_threads)?);
-    check(unsafe { ffi::bart_average_prediction(pointers.as_ptr(), count, table.as_ptr(), threads, out.as_mut_ptr()) })?;
-    Ok(out)
-}
-
 fn intervals(ends: Vec<f64>) -> Vec<Interval> {
     let (lower, upper) = ends.split_at(ends.len() / 2);
     lower.iter().zip(upper).map(|(&lower, &upper)| Interval { lower, upper }).collect()

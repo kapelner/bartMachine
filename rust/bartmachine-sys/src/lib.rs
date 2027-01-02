@@ -375,16 +375,6 @@ extern "C" {
         out: *mut *mut bart_model,
     ) -> bart_status;
     pub fn bart_free(model: *mut bart_model);
-    pub fn bart_replicates(
-        data: *const bart_table,
-        y: *const c_double,
-        options: *const bart_options,
-        num_models: i32,
-        num_threads: i32,
-        progress: bart_progress,
-        user: *mut c_void,
-        out: *mut *mut bart_model,
-    ) -> bart_status;
 
     pub fn bart_save(model: *const bart_model, path: *const c_char) -> bart_status;
     pub fn bart_save_version(model: *const bart_model, path: *const c_char, version: i32) -> bart_status;
@@ -412,13 +402,6 @@ extern "C" {
         model: *const bart_model,
         data: *const bart_table,
         summarize_posterior_via: i32,
-        num_threads: i32,
-        out: *mut c_double,
-    ) -> bart_status;
-    pub fn bart_average_prediction(
-        models: *const *const bart_model,
-        num_models: i32,
-        data: *const bart_table,
         num_threads: i32,
         out: *mut c_double,
     ) -> bart_status;

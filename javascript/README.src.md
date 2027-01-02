@@ -592,7 +592,7 @@ build are those of the addon, bit for bit: the tests run both against the same r
 
 ## Messages
 
-`verbose: true` prints (`console.log`) what R's `verbose = TRUE` prints before a model is built (`bartMachine`, `bartMachineMulticlass`, `bartMachineArr`, `bartMachineCV`, `bartMachineExtended`,
+`verbose: true` prints (`console.log`) what R's `verbose = TRUE` prints before a model is built (`bartMachine`, `bartMachineMulticlass`, `bartMachineCV`, `bartMachineExtended`,
 `bartMachineOrdinal`, `bartMachineBcf`), and gives R's warnings with `console.warn`: of columns and levels in new data that the training data did not have (all predictions), and of too few permutations
 (`varSelectionByPermute`, `varSelectionByPermuteCv`). It is off by default. The causal, survival, recurrent and hurdle models print nothing when they are fitted,
 as in R.

@@ -20,7 +20,7 @@ import MLJModelInterface as MMI
 import bartmachine_jll
 
 # R's functions, by R's names
-export bart_machine, bart_machine_multiclass, bart_machine_extended, bart_machine_ordinal, bart_machine_cv, bart_machine_arr, predict_bart_machine_arr
+export bart_machine, bart_machine_multiclass, bart_machine_extended, bart_machine_ordinal, bart_machine_cv
 export bart_machine_causal, bart_machine_survival, bart_machine_competing_risks, bart_machine_recurrent, bart_machine_hurdle, bart_machine_count, bart_machine_bcf
 export k_fold_cv, var_selection_by_permute, var_selection_by_permute_cv, cov_importance_test, linearity_test, investigate_var_importance, interaction_investigator
 export rmse_by_num_trees, dummify_data, predict, predict_class, bart_predict_for_test_data, bart_machine_get_posterior, bart_machine_get_sd_posterior
@@ -40,7 +40,7 @@ export random_intercepts, is_censored, is_heteroskedastic, is_log_response, mode
 # The model types of MLJ
 export BartRegressor, BartClassifier
 # What R has no function for
-export engine_sum, engine_mean, regression_errors, classification_errors, replicates, split_probabilities, split_concentrations, interaction_counts, convergence
+export engine_sum, engine_mean, regression_errors, classification_errors, split_probabilities, split_concentrations, interaction_counts, convergence
 export tree_shapes, sigsq_record, acceptance_record, ConvergenceDiagnostics, leaves, ols_residuals, permutation_stop_after, shapiro_wilk
 export Figure, png_bytes, pixels, description, plot_check_assumption_error_normality, plot_check_assumption_homoskedasticity, plot_sigsqs_histogram, plot_investigate_var_importance, plot_interaction_investigator
 export plot_rmse_by_num_trees, plot_cov_importance_test, plot_var_selection_by_permute

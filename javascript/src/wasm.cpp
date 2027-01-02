@@ -495,19 +495,6 @@ val fit(const val& table, const val& y, bool classification, const val& given, i
   });
 }
 
-// num_models more models with the same options (R's bartMachineArr: the fit and these), bit for bit: { value: an array of Model } or { error }
-val replicates(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, int num_models) {
-  return guarded([&] {
-    const Problem p(table, y, classification, given);
-    std::vector<bart::BartModel> models = bart::BartModel::replicates(p.data.table, p.y.data(), p.options, num_models, threads, report_to(on_progress));
-    val out = val::array();
-    for (bart::BartModel& m : models) {
-      out.call<void>("push", val(std::make_shared<Model>(std::move(m))));
-    }
-    return out;
-  });
-}
-
 val deserialize(const val& given) {
   return guarded([&] {
     const std::vector<unsigned char> bytes = numbers_of<unsigned char>(given);
@@ -1556,22 +1543,6 @@ val reduce(const val& given, int n, int m, bool of_rows, bool mean, bool skip_na
   });
 }
 
-// average_prediction(models, table, rows, threads): the average of the models' predictions at the rows (R's predict() of a bartMachineArr);
-// { value } or { error }
-val average_prediction(const val& models, const val& table, int rows, int threads) {
-  return guarded([&] {
-    std::vector<const bart::BartModel*> given;
-    const int n = models["length"].as<int>();
-    for (int i = 0; i < n; i++) {
-      given.push_back(&models[i].as<Model*>(emscripten::allow_raw_pointers())->model());
-    }
-    const Data data(table, rows);
-    std::vector<double> out(rows);
-    bart::BartModel::average_prediction(given, data.table, threads, out.data());
-    return array_of(out);
-  });
-}
-
 // regression_errors(y, prediction) and classification_errors(y, prob, probRule): as in the addon, R's errors (bart_errors_cpp)
 val regression_errors(const val& y_given, const val& prediction_given) {
   return guarded([&] {
@@ -1775,7 +1746,6 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
   emscripten::function("figure", &figure);
   emscripten::function("png_of", &png_of);
   emscripten::function("reduce", &reduce);
-  emscripten::function("average_prediction", &average_prediction);
   emscripten::function("regression_errors", &regression_errors);
   emscripten::function("quantile_errors", &quantile_errors);
   emscripten::function("classification_errors", &classification_errors);
@@ -1783,7 +1753,6 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
   emscripten::function("default_options", &default_options);
   emscripten::function("fit", &fit);
   emscripten::function("deserialize", &deserialize);
-  emscripten::function("replicates", &replicates);
   emscripten::function("k_fold_cv", &k_fold_cv);
   emscripten::function("regression_k_fold_cv", &regression_k_fold_cv);
   emscripten::function("fit_cv", &fit_cv);

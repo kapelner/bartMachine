@@ -894,45 +894,6 @@ def bart_machine(
     return complete(_core.BartModel.fit(*problem.args, _threads(num_threads), progress))
 
 
-def bart_machine_arr(
-    X: Any,
-    y: Any,
-    num_models: int = 10,
-    *,
-    classification: bool | None = None,
-    positive_class: Any = None,
-    num_threads: int | None = None,
-    progress: Progress | None = None,
-    verbose: bool = False,
-    **options: Unpack[Options],
-) -> list[BartMachine]:
-    """R's ``bartMachineArr(bartMachine(X, y, ...), R = num_models)``: the model that :func:`bart_machine` gives and ``num_models - 1`` more of the same data
-    and options with other trees (the engine's replicates, whose seeds follow from ``seed``), bit for bit. :func:`predict_bart_machine_arr` averages
-    their predictions as R's ``predict()`` of a ``bartMachineArr``. ``progress`` is called for the first model, then for the others; ``verbose`` is that
-    of the first model."""
-    if num_models < 1:
-        raise ValueError("num_models must be at least 1")
-    problem = _Problem(X, y, classification, positive_class, dict(options))
-    if problem.classes is not None and len(problem.classes) != 2:
-        raise ValueError("an array of models is for regressions and classifications of two classes")
-    if verbose:
-        _say(problem.messages())
-    first = BartMachine(_core.BartModel.fit(*problem.args, _threads(num_threads), progress), problem.classes)
-    more = _core.BartModel.replicates(*problem.args, num_models - 1, _threads(num_threads), progress) if num_models > 1 else []
-    return [first] + [BartMachine(core, problem.classes) for core in more]
-
-
-def predict_bart_machine_arr(models: Sequence[BartMachine], X: Any, *, num_threads: int | None = None, verbose: bool = False) -> Floats:
-    """The average of the predictions of several models at the rows of X, by the engine (R's ``predict()`` of a ``bartMachineArr``): of the
-    response or, for classification, of the probability of ``classes[1]``. The models must have the same columns (as models of the same data do)
-    and be all regressions or all classifications. ``verbose`` is as in :meth:`BartMachine.predict`."""
-    models = list(models)
-    if not models or not all(isinstance(m, BartMachine) for m in models):
-        raise ValueError("give one or more models (BartMachine)")
-    table, rows = models[0]._table(X, verbose)
-    return _core.average_prediction([m._core for m in models], table, rows, _threads(num_threads))
-
-
 def regression_errors(y: Any, prediction: Any) -> dict[str, float]:
     """The errors of predictions of y, by the engine, with the bits of R's (the in-sample errors of a model, ``k_fold_cv``): ``L1_err`` (the sum of
     the absolute errors), ``L2_err`` (the sum of their squares), ``rmse`` and ``PseudoRsq`` (1 - L2 / the sum of squares of y around its mean)."""

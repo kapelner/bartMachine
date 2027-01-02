@@ -1,6 +1,7 @@
 """What does not need a running server: reading data, and the calculations that the engine does not do. ../../test_server.py tests the tools."""
 import json
 import math
+import warnings
 from pathlib import Path
 
 import bartmachine
@@ -88,3 +89,15 @@ def test_the_copies_agree():
     assert (MCP / "javascript/lib/tools.json").read_bytes() == (MCP / "python/src/bartmachine_mcp/tools.json").read_bytes(), "copy tools.json to mcp/javascript/lib/"
     for path in ("python/manifest.json", "javascript/manifest.json", "javascript/package.json"):
         assert json.loads((MCP / path).read_text(encoding="utf-8"))["version"] == __version__, path
+
+
+def test_only_the_warning_about_means_is_taken_out():
+    def make():
+        warnings.warn("The predictions of 3 of the 20 rows are posterior means that a few extreme draws rule", RuntimeWarning, stacklevel=1)
+        warnings.warn("something else", UserWarning, stacklevel=1)
+        return 7
+
+    with pytest.warns(UserWarning, match="something else") as caught:
+        result, unreliable = tools.counting_unreliable_means(make)
+    assert result == 7 and len(caught) == 1
+    assert unreliable == [tools.UNRELIABLE_MEANS.format("3")]

@@ -80,9 +80,6 @@ test_that("k_fold_cv gives errors on the scale of y", {
 })
 
 test_that("the functions around a model use one scale", {
-	arr = bartMachineArr(logged, R = 2)
-	expect_equal(predict_bartMachineArr(arr, new_rt), (predict(arr[[1]], new_rt) + predict(arr[[2]], new_rt)) / 2, tolerance = 1e-12)
-	expect_identical(length(predict_bartMachineArr(arr, new_rt[1, ])), 1L)
 	p = plot_y_vs_yhat(logged, credible_intervals = TRUE, verbose = FALSE)
 	expect_equal(p$data$actual, y_rt, tolerance = 1e-12)
 	expect_equal(p$data$fitted, predict(logged, X_rt), tolerance = 1e-12)

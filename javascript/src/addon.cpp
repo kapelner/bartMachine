@@ -1484,27 +1484,6 @@ Napi::Value fit(const Napi::CallbackInfo& info) {
   });
 }
 
-// (..., onProgress, number of models): num_models more models with the same options (R's bartMachineArr: the fit and these), bit for bit
-Napi::Value replicates(const Napi::CallbackInfo& info) {
-  return guarded(info, [&] {
-    const auto p = std::make_shared<Problem>(info);
-    const int num_models = integer(info[6]);
-    const auto models = std::make_shared<std::vector<bart::BartModel>>();
-    return Job::start(
-        info.Env(), info[5],
-        [=](const bart::ShareDone& report) {
-          *models = bart::BartModel::replicates(p->data.table, p->y.data(), p->options, num_models, p->num_threads, report);
-        },
-        [=](Napi::Env env) {
-          auto out = Napi::Array::New(env, models->size());
-          for (std::uint32_t i = 0; i < models->size(); i++) {
-            out.Set(i, Model::make(env, std::move((*models)[i])));
-          }
-          return Napi::Value(out);
-        });
-  });
-}
-
 Napi::Value deserialize(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
     const auto bytes = info[0].As<Napi::Uint8Array>();
@@ -1893,32 +1872,6 @@ Napi::Value figure(const Napi::CallbackInfo& info) {
       throw std::invalid_argument("there is no figure " + kind);
     }
     return Figure::make(info.Env(), std::move(f));
-  });
-}
-
-// (pixels, width, height): a PNG file
-// average_prediction(models, table, rows, threads): a job with the average of the models' predictions at the rows (R's predict() of a bartMachineArr)
-Napi::Value average_prediction(const Napi::CallbackInfo& info) {
-  return guarded(info, [&] {
-    const auto given = info[0].As<Napi::Array>();
-    auto models = std::make_shared<std::vector<bart::BartModel>>();
-    for (std::uint32_t i = 0; i < given.Length(); i++) {
-      models->push_back(Model::of(given.Get(i)));  // copies, which share the trees, so that the job keeps them
-    }
-    const int num_rows = integer(info[2]), threads = integer(info[3]);
-    const auto data = std::make_shared<Data>(info[1], num_rows);
-    const auto out = std::make_shared<std::vector<double>>();
-    return Job::start(
-        info.Env(), info.Env().Null(),
-        [=](const bart::ShareDone&) {
-          std::vector<const bart::BartModel*> pointers;
-          for (const bart::BartModel& m : *models) {
-            pointers.push_back(&m);
-          }
-          out->resize(num_rows);
-          bart::BartModel::average_prediction(pointers, data->table, threads, out->data());
-        },
-        [=](Napi::Env env) { return array_of(env, *out); });
   });
 }
 
@@ -2640,7 +2593,6 @@ Napi::Object init(Napi::Env env, Napi::Object exports) {
   exports.Set("figure", Napi::Function::New(env, figure));
   exports.Set("png_of", Napi::Function::New(env, png_of));
   exports.Set("reduce", Napi::Function::New(env, reduce));
-  exports.Set("average_prediction", Napi::Function::New(env, average_prediction));
   exports.Set("regression_errors", Napi::Function::New(env, regression_errors));
   exports.Set("quantile_errors", Napi::Function::New(env, quantile_errors));
   exports.Set("classification_errors", Napi::Function::New(env, classification_errors));
@@ -2648,7 +2600,6 @@ Napi::Object init(Napi::Env env, Napi::Object exports) {
   exports.Set("default_options", Napi::Function::New(env, default_options));
   exports.Set("fit", Napi::Function::New(env, fit));
   exports.Set("deserialize", Napi::Function::New(env, deserialize));
-  exports.Set("replicates", Napi::Function::New(env, replicates));
   exports.Set("k_fold_cv", Napi::Function::New(env, k_fold_cv));
   exports.Set("regression_k_fold_cv", Napi::Function::New(env, regression_k_fold_cv));
   exports.Set("fit_cv", Napi::Function::New(env, fit_cv));

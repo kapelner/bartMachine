@@ -29,7 +29,7 @@ models that the cross-validations of an ordinal response and of log(y) build: on
 
 **The trees drawn to files (2026-12-23).** `RunOptions.withPrintTreeIllustrations`, `scripts/dev/run test-lang java` (all tests passed): `PlotsTest` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
 the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes, models built
-on the fits, arrays of models). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
+on the fits). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.
 
 **The names round (2026-12-23).** After the functions and arguments took R's names, against the engine and the C interface of the working tree of that day
 (branch `lang-parity`), `scripts/dev/run test-lang java`: `mvn test` with OpenJDK 25: all tests passed. New, in `ChecksTest` and beside the tests they extend: `bartPredictForTestData`
@@ -169,7 +169,7 @@ stayed the same. `python3 docs/run_vignette.py --check` then passed (53 blocks, 
   ten cores; here R's defaults: up to 200 trees, 4 replicates; a figure only), and the inclusion proportions counted by trees (R's first model is
   the model itself, whose counts by trees the C interface does not give; the other four models are R's).
 - **Left out, as the package lacks them:** `linearity_test` (no linear model), the diagnostics of `bart_machine_convergence_diagnostics` beyond
-  those of sigma^2, `var_selection_by_permute_cv`, `bartMachineArr`, the posterior split probabilities of the sparse prior, R's estimate of
+  those of sigma^2, `var_selection_by_permute_cv`, the posterior split probabilities of the sparse prior, R's estimate of
   sigma^2 by least squares and its t-test of zero-mean residuals.
 - **No stored outputs:** every block runs at every build; none takes more than about two minutes on one thread (the four permutation tests of
   the automobile model about one minute each).

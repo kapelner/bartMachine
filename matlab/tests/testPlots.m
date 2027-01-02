@@ -221,7 +221,6 @@ delete('BART_sample_*.png');
 expectError(@() bartmachine.bartMachine(X, thirds, few{:}, 'Classification', true), 'not available');
 expectError(@() bartmachine.bartMachineCV(X, thirds, few{:}, 'Classification', true), 'not available');
 expectError(@() bartmachine.bartMachineHurdle(X, abs(y), few{:}), 'PrintTreeIllustrations');
-expectError(@() bartmachine.bartMachineArr(X, y, 2, few{:}), 'PrintTreeIllustrations');
 assert(isempty(pictures()));
 end
 

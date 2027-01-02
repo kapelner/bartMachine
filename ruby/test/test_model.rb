@@ -322,22 +322,4 @@ class TestModel < Minitest::Test
     oof = cv.predictions.map(&:first)
     assert_equal core.regression_errors(Y.pack("d*"), oof.pack("d*")).unpack("d*"), BartMachine.regression_errors(Y, oof).values
   end
-
-  # predict_bart_machine_arr: R's predict() of a bartMachineArr, by the engine
-  def test_average_prediction_is_the_engines
-    core = BartMachine.const_get(:Core)
-    second = BartMachine.bart_machine(X, Y, **SMALL.merge(seed: 99))
-    assert_equal MODEL.predict(X), BartMachine.predict_bart_machine_arr([MODEL, MODEL], X)
-    assert_equal MODEL.predict(X), BartMachine.predict_bart_machine_arr([MODEL], X)
-    both = BartMachine.predict_bart_machine_arr([MODEL, second], X, num_threads: 1)
-    data, rows = MODEL.send(:table, X)
-    assert_equal core.average_prediction([MODEL.core, second.core], data, rows, 2).unpack("d*"), both
-    refute_equal MODEL.predict(X), both
-    MODEL.predict(X).zip(second.predict(X), both).each { |a, b, m| assert_in_delta((a + b) / 2, m, 1e-12) }
-    other = BartMachine.bart_machine(X.map { |row| row.first(2) }, Y, **SMALL)
-    assert_raises(ArgumentError) { BartMachine.predict_bart_machine_arr([MODEL, other], X) }
-    classifier = BartMachine.bart_machine(X, Y.map { |v| v > 2 }, **SMALL)
-    assert_raises(ArgumentError) { BartMachine.predict_bart_machine_arr([MODEL, classifier], X) }
-    assert_raises(ArgumentError) { BartMachine.predict_bart_machine_arr([], X) }
-  end
 end

@@ -524,8 +524,7 @@ func testStudy(t *testing.T, kind string) {
 	m.SetVerbose(true)
 	for name, f := range map[string]func() error{
 		"Predict": predict(new3), "Posterior": func() error { _, err := m.BartMachineGetPosterior(background, new3); return err },
-		"CredibleIntervals":     func() error { _, err := m.CalcCredibleIntervals(background, new3, 0.9); return err },
-		"PredictBartMachineArr": func() error { _, err := PredictBartMachineArr(background, []*Model{m, m}, new3); return err },
+		"CredibleIntervals": func() error { _, err := m.CalcCredibleIntervals(background, new3, 0.9); return err },
 	} {
 		out, err := said(t, f)
 		sameText(t, name, err, texts[kind+".new_data"])

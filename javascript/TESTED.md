@@ -43,7 +43,7 @@ On Linux x86-64 (Ubuntu 26.04 under WSL2), Node 22.22.1, engine 2.2.0:
   hyperparameters and out-of-fold errors, the permutation-test p values, the selected variables, the coverages of the intervals, the classification
   tables, Brier score and log loss. Two are compared in a weaker form, as the check says: the Shapiro-Wilk p value only to three decimals (the package
   has no such test; it is read from the title of the figure of the errors), and the partial-dependence prices against R's text, which rounds them to
-  tens of dollars. Not reproduced, as the vignette says: the replicate models of `bartMachineArr`, the split probabilities of the sparse prior, R's full
+  tens of dollars. Not reproduced, as the vignette says: the split probabilities of the sparse prior, R's full
   convergence diagnostics (only sigma^2's R-hat and ESS are compared), `var_selection_by_permute_cv`, and R's figure of the RMSE by up to 5,000 trees
   (the package defaults are run instead, and no number of it is compared).
 - After `kFoldCv` learned lists of points (2026-12-18), the node and WebAssembly suites above were run again: 29 and 28 passed. The test
@@ -85,14 +85,13 @@ On 2026-12-18, Node 22.22.1, node-gyp 12.1.0, g++ 15, Emscripten 3.1.69, the eng
   R's subsections on the additions to the sampler, which the bindings do not wrap yet.
 - Not repeated in this round: the browser example.
 
-## Final R outputs of 2.3.0, the engine's reductions and errors, and arrays of models (2026-12-18)
+## Final R outputs of 2.3.0, the engine's reductions and errors (2026-12-18)
 
-- Suites after the engine's reductions, errors (`regressionErrors`, `classificationErrors`), `predictBartMachineArr` and `bartMachineArr` were added:
+- Suites after the engine's reductions, errors (`regressionErrors`, `classificationErrors`) were added:
   `node --test test/node.test.js`: **66 tests, 66 passed**; `node --test test/wasm.test.js`: **65 tests, 65 passed**; `tsc` on the types: no
-  errors. Among them: `bartMachineArr` of the reference fit with 2 more models, averaged, equals `bindings/reference/{regression,classification}/
-  array_predictions.csv` exactly, in Node and in WebAssembly.
+  errors.
 - **The vignette** against the final `bindings/vignette/r_outputs.txt` of 2.3.0 (97 blocks): `python3 scripts/check_vignette.py` built
-  `docs/vignette.md` and compared **95 numbers in 56 blocks: every number equals R's**, with R's "Averaging Several Models" (line 2285), the saved
+  `docs/vignette.md` and compared **95 numbers in 56 blocks: every number equals R's**, with the saved
   model of "Model persistence" (lines 2319 and 2396) and "Interoperability with Other Languages" (line 3373) new. `scripts/build_readme.mjs` wrote
   `README.md` again (25 blocks).
 

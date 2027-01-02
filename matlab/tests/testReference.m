@@ -1,8 +1,8 @@
 function tests = testReference()
 %TESTREFERENCE The reference models, compared exactly
 tests = {@regressionWith1Thread, @regressionWith4Threads, @classificationWith1Thread, @classificationWith4Threads, @regressionFileLoads, ...
-         @classificationFileLoads, @tablesGiveTheSameModels, @responsesOfMatlabsClasses, @regressionVersion1Loads, @classificationVersion1Loads, @regressionArray, ...
-         @classificationArray, @regressionSummary, @classificationSummary};
+         @classificationFileLoads, @tablesGiveTheSameModels, @responsesOfMatlabsClasses, @regressionVersion1Loads, @classificationVersion1Loads, ...
+         @regressionSummary, @classificationSummary};
 end
 
 function regressionWith1Thread(), fitted('regression', 1); end
@@ -35,17 +35,6 @@ end
 loaded = bartmachine.bartMachineLoad(ref.path);
 assert(bartmachine.internal.bartmex('num_rows', loaded.Id) == 0);
 assert(strcmp(mask(loaded.summary('Labels', labels)), file('summary_loaded.txt')), 'the summary of the loaded model is not R''s');
-end
-
-function regressionArray(), arrayOfModels('regression'); end
-function classificationArray(), arrayOfModels('classification'); end
-
-function arrayOfModels(kind)
-% the fit and 2 replicates (R's bartMachineArr(fit, R = 3)), averaged: R's predict_bartMachineArr, bit for bit
-ref = reference(kind);
-models = bartmachine.bartMachineArr(ref.X, ref.y, 3, ref.options{:}, 'NumThreads', 2);
-assert(numel(models) == 3 && isequal(models{1}.toBytes(), ref.bytes) && ~isequal(models{2}.toBytes(), models{3}.toBytes()));
-assert(isequal(bartmachine.predictBartMachineArr(models, ref.X), ref.arrayPredictions(:)), 'the average is not R''s predict_bartMachineArr');
 end
 
 function fitted(kind, threads)

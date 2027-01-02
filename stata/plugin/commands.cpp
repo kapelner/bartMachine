@@ -1679,51 +1679,6 @@ Json refit_options(const Fitted& fitted, const Options& given) {
   return out;
 }
 
-// bart_machine_arr # [, threads(#) nolog]: R's bartMachineArr(fit, R = #), the model and # - 1 replicates of the same data and options, kept as name, name_2, ...,
-// which predict, average() averages
-void arr() {
-  Session& s = session();
-  const std::string name = s.get("model");
-  const Fitted& fitted = current();
-  const Options options = read_options(COMMON, false);
-  const double given = number_option("#", s.get("names").empty() ? "10" : s.get("names"), true);  // 10: R's default
-  if (!(given >= 1 && given <= 10000)) {
-    throw Fail(198, "the number of models must be at least 1");
-  }
-  const int num_models = static_cast<int>(given);
-  const Json refit = refit_options(fitted, options);
-  const Training data = training_data(fitted, refit);
-  if (data.x.num_rows != fitted.num_rows) {
-    throw Fail(459, "the model was fitted to " + std::to_string(fitted.num_rows) + " observations, and there are " + std::to_string(data.x.num_rows));
-  }
-  std::vector<bart_model*> more(size(num_models - 1), nullptr);
-  if (num_models > 1) {
-    const Table table(data.x, false);
-    const EngineOptions engine(refit, data.x.names, data.classification);
-    Progress progress(options.log());
-    check(bart_replicates(table.get(), data.y.data(), engine.get(), num_models - 1, options.threads(), &Progress::report, &progress, more.data()));
-  }
-  Texts names = {name};
-  for (bart_model* const m : more) {
-    auto next = std::make_shared<Fitted>();
-    next->model.reset(m);
-    next->depvar = fitted.depvar;
-    next->indepvars = fitted.indepvars;
-    next->factorvars = fitted.factorvars;
-    next->classes = fitted.classes;
-    next->labels = fitted.labels;
-    next->options = fitted.options;
-    next->num_rows = fitted.num_rows;
-    next->data_mark = mark_of(data.x);
-    give_labels(*next);
-    names.push_back(name + "_" + std::to_string(names.size() + 1));
-    models()[names.back()] = next;
-  }
-  s.set("arr", join(names));
-  s.set("num_models", static_cast<double>(num_models));
-  say("(an array of " + std::to_string(num_models) + " models, as R's bartMachineArr: " + join(names) + "; predict newvar, average(`r(arr)') averages them)");
-}
-
 // ---- predict
 
 void new_variables(const Texts& names, Rows columns, const std::vector<int>& keep, const std::vector<int>& rows) {
@@ -2335,7 +2290,7 @@ void predict_other(const Fitted& fitted) {
   say_skipped(data.skipped);
 }
 
-// predict newvar(s) [if] [in] [, mean | pr | class | credible | prediction | draws  level(#) prob_rule_class(#) average(names) summarize_posterior_via(name) threads(#) verbose]
+// predict newvar(s) [if] [in] [, mean | pr | class | credible | prediction | draws  level(#) prob_rule_class(#) summarize_posterior_via(name) threads(#) verbose]
 void predict() {
   Session& s = session();
   const Fitted& fitted = current(true);
@@ -2354,16 +2309,16 @@ void predict() {
     throw Fail(103, "too many variables specified");
   }
   const Texts kinds = {"mean", "pr", "class", "credible", "prediction", "draws"};
-  Kinds own = {{"level", "real"}, {"prob_rule_class", "real"}, {"average", "words"}, {"num_draws_per_row", "int"}, {"summarize_posterior_via", "word"}, {"threads", "int"}, {"verbose", "flag"}};
+  Kinds own = {{"level", "real"}, {"prob_rule_class", "real"}, {"num_draws_per_row", "int"}, {"summarize_posterior_via", "word"}, {"threads", "int"}, {"verbose", "flag"}};
   for (const std::string& kind : kinds) {
     own[kind] = "flag";
   }
   const Options options = read_options(own, false);
   std::string kind = chosen_kind(options, kinds);
   const int32_t via = summary_of(options);
-  if (options.has("summarize_posterior_via") && (classification || kind != "mean" || options.has("average"))) {
+  if (options.has("summarize_posterior_via") && (classification || kind != "mean")) {
     throw Fail(198, classification ? "option summarize_posterior_via() is for regressions; the model is a classification"
-                                   : "option summarize_posterior_via() is of the prediction: not with " + std::string(kind != "mean" ? kind : "average()"));
+                                   : "option summarize_posterior_via() is of the prediction: not with " + kind);
   }
   if ((kind == "pr" || kind == "class") && !classification) {
     throw Fail(198, "option " + kind + " is for classifications; the model is a regression");
@@ -2380,20 +2335,6 @@ void predict() {
   }
   if (options.has("num_draws_per_row") && (kind != "prediction" || options.integer("num_draws_per_row", 1) < 1)) {
     throw Fail(198, "option num_draws_per_row() needs option prediction, and at least 1");
-  }
-  // average(names): the average of the posterior means of these models, by the engine (R's predict() of a bartMachineArr)
-  std::vector<const bart_model*> averaged;
-  if (options.has("average")) {
-    if (kind != "mean") {
-      throw Fail(198, "option average() gives the average of posterior means (or probabilities): not with " + kind);
-    }
-    for (const std::string& name : options.mine["average"].texts()) {
-      const Fitted& other = model_named(name);
-      if (other.classification() != classification) {
-        throw Fail(198, "the model " + name + " is a " + other.kind() + ", and " + s.get("model") + " is not");
-      }
-      averaged.push_back(other.model.get());
-    }
   }
   const std::size_t wanted = kind == "credible" || kind == "prediction" ? 2 : 1;
   if (newvars.size() != wanted) {
@@ -2421,11 +2362,7 @@ void predict() {
     }
     if (kind == "mean" || kind == "class") {
       Numbers mean(size(n));
-      if (averaged.empty()) {
-        check(bart_predict_via(model, at.get(), via, threads, mean.data()));
-      } else {
-        check(bart_average_prediction(averaged.data(), static_cast<int32_t>(averaged.size()), at.get(), threads, mean.data()));
-      }
+      check(bart_predict_via(model, at.get(), via, threads, mean.data()));
       if (kind == "class") {
         for (double& v : mean) {
           v = fitted.classes[v > options.number("prob_rule_class", 0.5) ? 1 : 0];
@@ -2448,10 +2385,6 @@ void predict() {
     std::string label = classification ? "Pr(second class)" : "Posterior " + options.word("summarize_posterior_via", "mean");
     if (!fitted.classes.empty() || !fitted.labels.empty()) {
       label = "Pr(" + (fitted.depvar.empty() ? "y" : fitted.depvar) + " = " + (fitted.classes.empty() ? fitted.labels[0] : shortest(fitted.classes[1])) + ")";
-    }
-    if (!averaged.empty()) {
-      label[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(label[0])));
-      label = "Average of " + label + " over " + std::to_string(averaged.size()) + " models";
     }
     labels = {label};
   } else if (kind == "class") {
@@ -6894,7 +6827,7 @@ const std::map<std::string, std::function<void()>> COMMANDS = {
     {"fit_cv", fit_cv}, {"recurrent", recurrent}, {"records", records}, {"bcf", bcf}, {"curves", curves}, {"hazard_ratio", hazard_ratio}, {"check", check_assumption}, {"check_calibration", check_calibration}, {"log_predictive_density", log_predictive_density},
     {"check_posterior_predictive", check_posterior_predictive}, {"check_survival_predictions", check_survival_predictions}, {"check_causal_assumptions", check_causal_assumptions},
     {"check_systematic_error_regions", check_systematic_error_regions}, {"check_extrapolation", check_extrapolation},
-    {"summary_values", summary_values}, {"select_cv", select_cv}, {"leaves", leaves}, {"dummify", dummify}, {"rmse", rmse}, {"pd", pd}, {"save", save}, {"use", use}, {"draws", draws}, {"drop", drop}, {"graph", graph}, {"arr", arr}, {"var_props", var_props}, {"var_counts", var_counts}, {"sigsqs", sigsqs},
+    {"summary_values", summary_values}, {"select_cv", select_cv}, {"leaves", leaves}, {"dummify", dummify}, {"rmse", rmse}, {"pd", pd}, {"save", save}, {"use", use}, {"draws", draws}, {"drop", drop}, {"graph", graph}, {"var_props", var_props}, {"var_counts", var_counts}, {"sigsqs", sigsqs},
     {"linear_part", linear_part}, {"cutpoints", cutpoints}, {"error_density", error_density}, {"aft_survival", aft_survival}, {"plot_convergence", plot_convergence}, {"plot_y_vs_yhat", plot_y_vs_yhat}, {"graph_data", graph_data},
     {"causal", [] { wrapper_fit("causal"); }}, {"survival", [] { wrapper_fit("survival"); }}, {"competing_risks", [] { wrapper_fit("competing_risks"); }},
     {"hurdle", [] { wrapper_fit("hurdle"); }}, {"count", [] { wrapper_fit("count"); }}, {"errors", errors}, {"summary", summary}, {"setup", setup}, {"set_gpu", set_gpu}, {"gpu_status", gpu_status}, {"gpu_devices", gpu_devices}, {"linearity", linearity}, {"convergence", convergence},

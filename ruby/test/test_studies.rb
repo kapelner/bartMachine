@@ -162,7 +162,7 @@ class TestStudies < Minitest::Test
       new = first(ref.x, 3).merge("extra" => [1, 2, 3], "group" => %w[violet blue red])
       silent = model.predict(new)
       calls = [-> { assert_equal silent, model.predict(new, verbose: true) }, -> { model.bart_machine_get_posterior(new, verbose: true) },
-               -> { model.calc_credible_intervals(new, verbose: true) }, -> { BartMachine.predict_bart_machine_arr([model], new, verbose: true) }]
+               -> { model.calc_credible_intervals(new, verbose: true) }]
       calls << -> { model.predict_class(new, verbose: true) } if ref.classification
       calls << -> { model.calc_prediction_intervals(new, verbose: true) } if regression
       calls.each do |call|

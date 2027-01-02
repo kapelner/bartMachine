@@ -29,26 +29,3 @@ end
     @test c.counts == [2 1; 1 1] && vec(permutedims(c.counts)) == counts && [c.misclassified, c.brier, c.log_loss] == out
     @test_throws ArgumentError regression_errors(y, prob[1:2])
 end
-
-# R's average of the predictions of a bartMachineArr: what the package gives is what the engine gives, with ==
-@testset "average_prediction as R" begin
-    v = collect(0:59) ./ 60
-    X = (x = v, z = [((i * 7) % 11) / 11 for i in 0:59])
-    y = 3 .* X.x .+ X.z
-    small = (num_trees = 10, num_burn_in = 20, num_samples = 50, num_chains = 1, num_threads = 1)
-    a, b = bart_machine(X, y; small..., seed = 1), bart_machine(X, y; small..., seed = 2)
-    @test predict_bart_machine_arr([a, a], X) == predict(a, X)
-    average = predict_bart_machine_arr([a, b], X)
-    out = zeros(60)
-    status = GC.@preserve a b BartMachine.with_table(BartMachine.Data(X, a)) do table
-        ccall(BartMachine.sym(:bart_average_prediction), Int32, (Ptr{Ptr{Cvoid}}, Int32, Ptr{Cvoid}, Int32, Ptr{Float64}),
-            Ptr{Cvoid}[BartMachine.handle(a), BartMachine.handle(b)], 2, table, 1, out)
-    end
-    @test status == 0 && average == out
-    # mismatched models: other columns, or a classification beside a regression; and no models
-    other = bart_machine((x = v,), y; small..., seed = 1)
-    @test_throws ArgumentError predict_bart_machine_arr([a, other], X)
-    classifier = bart_machine(X, ifelse.(y .> 2, "high", "low"); small..., seed = 1)
-    @test_throws ArgumentError predict_bart_machine_arr([a, classifier], X)
-    @test_throws ArgumentError predict_bart_machine_arr(BartModel[], X)
-end

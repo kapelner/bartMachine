@@ -206,7 +206,6 @@ export function extendedSuite(name, bart, { threaded }) {
       await refused(bart.bartMachine(X, time, { responseTransform: "sqrt", ...OPTIONS }), /"none" or "log"/);
       await refused(bart.bartMachineExtended(X, time, { censored: numbers("event").map((e) => e === 0), ...log, ...OPTIONS }), /censored/);
       await refused(bart.covImportanceTest(X, time, { numPermutations: 2, ...log, ...OPTIONS }), /response_transform/);
-      await refused(bart.bartMachineArr(X, time, 2, { ...log, ...OPTIONS }), /array of models/);
     });
 
     test("refusals, and stopping a fit", async () => {

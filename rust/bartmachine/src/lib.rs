@@ -95,7 +95,7 @@ pub use errors::{classification_errors, regression_errors, ClassificationErrors,
 pub use extended::{BcfModel, BcfOptions, ExtendedModel, ExtendedOptions, OrdinalLink, QuantileTestPredictions};
 pub use held_out::HeldOutSummary;
 pub use matrix::{mean, reduce, Matrix, Over};
-pub use model::{predict_bart_machine_arr, Convergence, CountType, Interval, Model, PartialDependence, TestPredictions, TrainingColumn};
+pub use model::{Convergence, CountType, Interval, Model, PartialDependence, TestPredictions, TrainingColumn};
 pub use model_checks::{
     CalibrationBins, CalibrationCheck, CalibrationCoverage, CalibrationHistogram, CalibrationOptions, CalibrationTests, CausalAssumptionsCheck,
     CausalAssumptionsFigures, CausalAssumptionsOptions, CausalBalance, CausalBenchmarks, CausalOverlap, CausalSensitivity, CheckProgress, CheckedPropensity,

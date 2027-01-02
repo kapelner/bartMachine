@@ -12,9 +12,6 @@ predict
 predict_class
 summary
 num_rows
-replicates
-bart_machine_arr
-predict_bart_machine_arr
 bart_machine_get_posterior
 bart_predict_for_test_data
 calc_credible_intervals

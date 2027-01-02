@@ -286,7 +286,6 @@ log_response_test_() ->
            has(bartmachine:bart_machine(X, Event, O(1)), "for regression"),
            has(bartmachine:bart_machine_extended(X, Time, (O(1))#{censored => [E =:= <<"0">> || E <- Event]}), "does not support censored"),
            has(bartmachine:cov_importance_test(X, Time, (O(1))#{num_permutations => 2}), "response_transform"),
-           has(bartmachine:replicates(X, Time, 1, O(1)), "response_transform"),
            {error, {invalid, _}} = bartmachine:bart_machine(X, Time, (O(1))#{response_transform => sqrt})
        end).
 

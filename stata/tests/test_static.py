@@ -27,8 +27,8 @@ SHARED_HELP = {"bart_machine_gpu_status": "set_bart_machine_gpu", "bart_machine_
 # StataNow 19.5 installs at most 100 files of a package: more are refused with "package file too long", r(640). The files that count are the lines f and
 # the plugin of the user's computer; the lines g of other computers, h and d do not. (Each measured with packages of 95 to 107 files, 2026-12-24.)
 MOST_FILES = 100
-# The lines f that bartmachine.pkg may have: MOST_FILES in all, with the plugin of the user's computer and the licenses that the release adds. It has them: the next
-# command needs a second package, or a file less
+# The lines f that bartmachine.pkg may have: MOST_FILES in all, with the plugin of the user's computer and the licenses that the release adds. It has 96: there is
+# room for one more command with its help; the next needs a second package, or a file less
 MOST_LISTED = 98
 ISSUES = "https://github.com/kapelner/bartMachine/issues"
 SOURCE = (STATA / "plugin" / "commands.cpp").read_text(encoding="utf-8")
@@ -76,7 +76,7 @@ def options_of(command):
 
 def test_there_are_ado_and_help_files():
     # besides the help file of every command, the overview (help bartmachine) and that of the vignette
-    assert len(ADOS) == 60 and len(HELPERS) == 1 and {p.stem for p in ADOS} - set(SHARED_HELP) | {"bartmachine", "bartmachine_vignette"} == {p.stem for p in HELPS}
+    assert len(ADOS) == 59 and len(HELPERS) == 1 and {p.stem for p in ADOS} - set(SHARED_HELP) | {"bartmachine", "bartmachine_vignette"} == {p.stem for p in HELPS}
     assert (STATA / "bart_machine.ado").exists() and (STATA / "bartmachine_p.ado").exists()
     assert all(len(p.stem) <= 32 for p in ADOS)  # Stata's limit
 

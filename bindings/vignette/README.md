@@ -61,7 +61,7 @@ In the order of R's vignette, with its section titles:
    permutation tests), partial dependence, drawing the trees, missing data, variable selection, informed priors on covariates (with the sparse prior), interaction
    detection, interaction constraints, split values from a grid; building in the background; the extensions of the model (a linear part and random
    intercepts on `data/random_intercepts*.csv`, censored responses on `data/censored.csv`, heteroskedastic BART on `data/heteroskedastic.csv`, a transformed
-   response on `data/skewed_*.csv`, quantiles and errors of any shape on `data/growing_noise_*.csv`, counts on `data/visits.csv`), averaging several models;
+   response on `data/skewed_*.csv`, quantiles and errors of any shape on `data/growing_noise_*.csv`, counts on `data/visits.csv`);
    saving a model, models of old versions, reproducibility.
 5. The features for classification, on `Pima.te`, with the calibration of its probabilities; more than two classes on `data/iris_*.csv`; ordinal responses on
    `data/ordinal.csv`.

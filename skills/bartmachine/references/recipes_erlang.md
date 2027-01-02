@@ -350,7 +350,7 @@ io:format("~p~n", [LinearP]),                                                   
 true = LinearP > 0 andalso LinearP =< 1.
 ```
 
-## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+## 20. Posterior draws and the training rows behind a prediction
 
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
@@ -360,11 +360,9 @@ Differences = lists:sort([A - B || {A, B} <- lists:zip(Draws1, Draws2)]),
 DrawCount = length(Differences),
 io:format("~p ~p~n", [lists:nth(ceil(P * DrawCount), Differences) || P <- [0.025, 0.975]]),      % a credible interval of f(row 1) - f(row 2)
 io:format("~p~n", [length([D || D <- Differences, D > 0]) / DrawCount]),            % the posterior probability that f(row 1) is the larger
-{ok, Several} = bartmachine:bart_machine_arr(Xtr, Ytr, 3, #{seed => 1, num_trees => 50}),        % 3 models of the same data: predictions that depend less on the seed
-{ok, Averaged} = bartmachine:predict_bart_machine_arr(Several, Xte),                % for intervals use num_chains => 4 instead: more draws of one model
 {ok, [OfFirst | _] = RowWeights} = bartmachine:get_projection_weights(Model, Xtr, Rows(X, 151, 3)),    % for every new row how much each training row counts
 io:format("~p~n", [lists:sublist(lists:reverse(lists:sort(lists:zip(OfFirst, lists:seq(1, 150)))), 5)]),   % {weight, training row} that the first leans on most
-{50, 50, 3, 150} = {length(AllDraws), length(Averaged), length(RowWeights), length(OfFirst)}.
+{50, 3, 150} = {length(AllDraws), length(RowWeights), length(OfFirst)}.
 ```
 
 ## 21. Predicting on a GPU

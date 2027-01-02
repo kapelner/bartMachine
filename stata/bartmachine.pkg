@@ -21,7 +21,6 @@ d
 f _bartmachine_run.ado
 f bart_machine.ado
 f bart_machine_aft_survival.ado
-f bart_machine_arr.ado
 f bart_machine_bcf.ado
 f bart_machine_build_info.ado
 f bart_machine_causal.ado
@@ -80,7 +79,6 @@ f set_bart_machine_gpu.ado
 f var_selection_by_permute.ado
 f var_selection_by_permute_cv.ado
 f bart_machine.sthlp
-f bart_machine_arr.sthlp
 f bart_machine_bcf.sthlp
 f bart_machine_build_info.sthlp
 f bart_machine_causal.sthlp

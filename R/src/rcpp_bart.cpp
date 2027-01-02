@@ -542,22 +542,6 @@ Rcpp::NumericVector bart_posterior_mean_cpp(Rcpp::List forest, Rcpp::NumericMatr
   return mean;
 }
 
-// [[Rcpp::export]]
-Rcpp::NumericVector bart_average_prediction_cpp(Rcpp::List forests, Rcpp::NumericMatrix x, int num_cores) {
-  std::vector<RForest> held;
-  std::vector<bart::ForestView> views;
-  std::vector<bart::ResponseScale> scales;
-  held.reserve(forests.size());
-  for (R_xlen_t m = 0; m < forests.size(); m++) {
-    const Rcpp::List forest = forests[m];
-    held.emplace_back(forest);
-    check_columns(held.back(), x);
-    views.push_back(held.back().view());
-    scales.push_back(response_scale(forest));
-  }
-  return Rcpp::wrap(bart::average_prediction(views, scales, x.begin(), x.nrow(), num_cores));
-}
-
 // The mean of every row, adding its draws in order (as bart_posterior_mean_cpp does, so that the two agree exactly)
 // [[Rcpp::export]]
 Rcpp::NumericVector bart_draws_mean_cpp(Rcpp::NumericMatrix draws) {
@@ -869,19 +853,6 @@ Rcpp::List bart_nodes_cpp(Rcpp::List forest, int g, Rcpp::Nullable<Rcpp::Numeric
 // [[Rcpp::export]]
 Rcpp::IntegerVector bart_random_folds_cpp(int n, int num_folds, Rcpp::RObject seed) {
   return Rcpp::wrap(bart::random_folds(n, num_folds, seed_or_fresh(seed)));
-}
-
-// [[Rcpp::export]]
-Rcpp::List bart_replicates_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior, int num_models,
-                               int num_cores, bool verbose) {
-  const bart::ModelSpec spec = model_spec(settings);
-  const std::vector<bart::ModelResult> models =
-      bart::replicates(spec, training_data(x, y, prior, num_cores), num_models, num_cores, dots(verbose));
-  Rcpp::List out(num_models);
-  for (int b = 0; b < num_models; b++) {
-    out[b] = to_r(spec, x.ncol(), models[b]);
-  }
-  return out;
 }
 
 // [[Rcpp::export]]

@@ -203,32 +203,6 @@ func TestReference(t *testing.T) {
 				t.Error("the bytes of version 1 differ")
 			}
 		})
-		t.Run(name+"/array", func(t *testing.T) {
-			// R's bartMachineArr(fit, R = 3), averaged as R's predict() of it does
-			_, columns := readColumns(t, name, "array_predictions.csv")
-			want := floats(t, columns["mean"])
-			table := referenceTable(t, name)
-			for _, threads := range []int{1, 4} {
-				opts, y := referenceProblem(t, name, threads)
-				arr := must(BartMachineArr(background, table, y, opts, 3))(t)
-				if len(arr) != 3 || !bytes.Equal(must(arr[0].MarshalBinary())(t), referenceFile(t, name, "model.bart")) {
-					t.Fatal("the first model of the array is not the reference model")
-				}
-				if !slices.Equal(must(PredictBartMachineArr(background, arr, table))(t), want) {
-					t.Error("the average of the array differs from R's")
-				}
-				replicates := must(Replicates(background, table, y, opts, 2))(t)
-				for i, m := range replicates {
-					if !bytes.Equal(must(m.MarshalBinary())(t), must(arr[i+1].MarshalBinary())(t)) {
-						t.Errorf("replicate %d differs from the array's", i+1)
-					}
-				}
-			}
-			opts, y := referenceProblem(t, name, 1)
-			if _, err := Replicates(background, table, y, opts, 0); err == nil {
-				t.Error("no replicates were not refused")
-			}
-		})
 		t.Run(name+"/summary", func(t *testing.T) {
 			// R's print() of the fit (1 thread) and of the file, with the build time masked
 			buildTime := regexp.MustCompile(`built in [0-9.]+ (secs|mins)`)

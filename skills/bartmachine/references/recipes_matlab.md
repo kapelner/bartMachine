@@ -337,7 +337,7 @@ disp(linear.PValue)                                                           % 
 assert(linear.PValue > 0 && linear.PValue <= 1)
 ```
 
-## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+## 20. Posterior draws and the training rows behind a prediction
 
 The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
 
@@ -346,12 +346,10 @@ draws = bartMachineGetPosterior(model, Xte);                                  % 
 difference = sort(draws(1, :) - draws(2, :));
 disp(difference(round([0.025 0.975] * numel(difference))))                    % a credible interval of f(row 1) - f(row 2)
 disp(mean(difference > 0))                                                    % the posterior probability that f(row 1) is the larger
-several = bartmachine.bartMachineArr(Xtr, y(train), 3, 'Seed', 1, 'NumTrees', 50);      % 3 models of the same data: predictions that depend less on the seed
-averaged = bartmachine.predictBartMachineArr(several, Xte);                   % for intervals use 'NumChains', 4 instead: more draws of one model
 weights = getProjectionWeights(model, Xtr, rows(Xte, 1:3));                   % new rows x training rows: how much each training row counts in a prediction
 [~, order] = sort(weights(1, :), 'descend');
 disp(order(1:5))                                                              % the training rows that the prediction of the first row leans on most
-assert(size(draws, 1) == numel(test) && numel(averaged) == numel(test) && isequal(size(weights), [3 numel(train)]))
+assert(size(draws, 1) == numel(test) && isequal(size(weights), [3 numel(train)]))
 ```
 
 ## 21. Predicting on a GPU

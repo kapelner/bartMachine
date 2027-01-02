@@ -56,7 +56,7 @@ pip install ./python
 | `get_sigsqs`, `get_var_counts_over_chain`, `get_var_props_over_chain` (both also by trees, `type="trees"`), `interaction_counts`, `convergence`, `tree_depths`, `sigsq_record` | what is in a model |
 | `split_probabilities`, `split_concentrations` | the split probabilities of the sparse prior and the draws of their concentration |
 | `summary()`, `print(model)` | R's `summary()` / `print()` of a model, line for line (`repr` stays one line) |
-| `regression_errors`, `classification_errors`, `predict_bart_machine_arr`, `bart_machine_arr` | R's errors, the average of several models, R's `bartMachineArr` |
+| `regression_errors`, `classification_errors` | R's errors |
 | `wait=False` of the functions that fit, `BartMachineBuild` with `bart_machine_progress`, `bart_machine_watch`, `bart_machine_stop`, `bart_machine_wait` | models built in the background (below) |
 | `bart_machine_cv` | R's `bartMachineCV()`: the model with the best hyperparameters, over a grid or by a random, halving or Bayesian search |
 | `var_selection_by_permute_cv` | which rule of variable selection predicts best, and what it selects |
@@ -115,7 +115,7 @@ it any more. The convergence and the sampling error are those of models with one
 
 ### Messages
 
-`verbose=True` prints what R's `verbose = TRUE` prints before a model is built (`bart_machine`, `bart_machine_multiclass`, `bart_machine_arr`, `bart_machine_cv`), and gives R's warnings
+`verbose=True` prints what R's `verbose = TRUE` prints before a model is built (`bart_machine`, `bart_machine_multiclass`, `bart_machine_cv`), and gives R's warnings
 as Python's: of columns and levels in new data that the training data did not have (all predictions), and of too few permutations
 (`var_selection_by_permute`, `var_selection_by_permute_cv`). It is off by default. `bart_machine_cv` prints the settings, the chosen one and then the lines of the final model.
 Of the next sections, only the models of more than two classes print something when they are fitted; the predictions of all warn.

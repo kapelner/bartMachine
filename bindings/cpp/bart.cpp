@@ -505,19 +505,6 @@ BartModel BartModel::fit(const Table& data, const double* y, const FitOptions& o
   return *build_plain(problem, options, num_threads, {start, iterations_done(progress, problem.spec)});
 }
 
-std::vector<BartModel> BartModel::replicates(const Table& data, const double* y, const FitOptions& options, int num_models, int num_threads,
-                                             const ShareDone& progress) {
-  require(num_models >= 1, "there must be at least one model");
-  const Problem problem(data, y, options, num_threads);
-  std::vector<ModelResult> results = bart::replicates(problem.spec, problem.data, num_models, num_threads, builds_done(progress, num_models));
-  std::vector<BartModel> out;
-  out.reserve(results.size());
-  for (ModelResult& r : results) {
-    out.push_back(ModelAssembly::make(problem, options, std::move(r), num_threads));
-  }
-  return out;
-}
-
 
 std::vector<unsigned char> BartModel::serialize(int version) const {
   const Data& m = *data_;
@@ -655,22 +642,6 @@ void BartModel::predict(const Table& data, int num_threads, double* y_hat, Summa
 static const std::vector<double>* values_if_any(const Results& results, const char* name) {
   const auto found = std::find_if(results.begin(), results.end(), [&](const NamedArray& a) { return a.name == name; });
   return found == results.end() ? nullptr : &found->values;
-}
-
-void BartModel::average_prediction(const std::vector<const BartModel*>& models, const Table& data, int num_threads, double* mean) {
-  require(!models.empty() && mean != nullptr, "there are no models, or nowhere to put the result");
-  std::vector<ForestView> views;
-  std::vector<ResponseScale> scales;
-  for (const BartModel* m : models) {
-    require(m != nullptr, "a model is missing");
-    require(m->data_->features_ == models[0]->data_->features_ && m->data_->scale_.classification == models[0]->data_->scale_.classification,
-            "the models must be fitted to the same columns, all regressions or all classifications");
-    views.push_back(m->data_->view());
-    scales.push_back(m->data_->scale_);
-  }
-  const std::vector<double> x = models[0]->data_->encode(data);
-  const std::vector<double> r = bart::average_prediction(views, scales, x.data(), data.num_rows, num_threads);
-  std::copy(r.begin(), r.end(), mean);
 }
 
 void BartModel::posterior(const Table& data, int num_threads, double* draws) const {

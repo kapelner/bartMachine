@@ -80,7 +80,6 @@ export function nonparametricErrorsSuite(name, bart, { threaded }) {
       for (const fit of [(x, y, { numTrees, ...o }) => bart.bartMachineCV(x, y, o), bart.covImportanceTest, (x, y, o) => bart.kFoldCv(x, y, {}, o), (x, y, o) => bart.investigateVarImportance(x, y, o)]) {
         await refuses({}, /nonparametric_errors/, { fit });
       }
-      await refuses({}, /nonparametricErrors/, { fit: (x, y, o) => bart.bartMachineArr(x, y, 2, o) });
       const other = bart.fromBytes(new Uint8Array(readFileSync(join(REFERENCE, "extended", "heteroskedastic.bart"))));
       assert.equal(other.nonparametricErrors, false);
       await refused(other.getErrorDensity(), /not built with nonparametric_errors/);

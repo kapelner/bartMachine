@@ -1007,14 +1007,6 @@ export function bartMachineGpuDevices(): GpuDevice[];
  * index order: R's averages bit for bit. `skipNan`: NaN (and null) left out of the sums and counts; with none left a mean is NaN, a sum 0. The package averages with it.
  * @internal
  */
-/** R's `bartMachineArr(bartMachine(x, y, ...), R = numModels)`: the model that {@link bartMachine} gives and `numModels - 1` more of the same data and
- * options with other trees (the engine's replicates, whose seeds follow from `seed`), bit for bit; {@link predictBartMachineArr} averages their
- * predictions as R's `predict()` of a `bartMachineArr`. `onProgress` is called for the first model, then for the others. */
-export function bartMachineArr(x: Data, y: ArrayLike<Label>, numModels?: number, options?: FitOptions): Promise<BartMachine[]>;
-/** The average of the predictions of several models at the rows of x, by the engine (R's `predict()` of a `bartMachineArr`): of the response
- * or, for classification, of the probability of `classes[1]`. The models must have the same columns (as models of the same data do) and be all
- * regressions or all classifications. */
-export function predictBartMachineArr(models: BartMachine[], x: Data, options?: PredictOptions): Promise<Float64Array>;
 /** The errors of predictions of y, by the engine, with the bits of R's (the in-sample errors of a model, `k_fold_cv`): the sum of the absolute
  * errors, the sum of their squares, the RMSE and the pseudo R^2 (1 - L2 / the sum of squares of y around its mean). */
 export function regressionErrors(y: ArrayLike<number>, prediction: ArrayLike<number>): { L1_err: number; L2_err: number; rmse: number; PseudoRsq: number };
@@ -2147,8 +2139,6 @@ declare const api: {
   MulticlassModel: typeof MulticlassModel;
   bartMachineMulticlass: typeof bartMachineMulticlass;
   regressionErrors: typeof regressionErrors;
-  predictBartMachineArr: typeof predictBartMachineArr;
-  bartMachineArr: typeof bartMachineArr;
   classificationErrors: typeof classificationErrors;
   ConvergenceDiagnostics: typeof ConvergenceDiagnostics;
   olsResiduals: typeof olsResiduals;

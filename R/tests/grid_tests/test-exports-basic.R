@@ -50,14 +50,6 @@ test_that("dummify_data converts factors", {
   expect_true(any(grepl("^a_", names(dummified))))
 })
 
-test_that("bartMachineArr and predict_bartMachineArr work", {
-  reg_model <- build_regression_model()
-  arr <- bartMachineArr(reg_model, R = BART_TESTS$arr_r)
-  expect_true(is.list(arr))
-  preds <- predict_bartMachineArr(arr, reg_model$X)
-  expect_length(preds, nrow(reg_model$X))
-})
-
 test_that("predict methods return expected shapes", {
   reg_model <- build_regression_model()
   preds <- predict(reg_model, reg_model$X, verbose = BART_TESTS$verbose)

@@ -129,10 +129,6 @@ Added since the first draft:
   `bart_machine_causal`, whose small average effects it shrinks (engine 2.3.0).
 - `bartmachine-sys` declares the new functions of `bart.h` (`bart_save_version`, `bart_serialize_version`, `bart_fit_causal`, ...,
   `bart_wrapper_*`, `bart_kind_*`, `bart_results_*`).
-- `predict_bart_machine_arr(&[&Model], &Table)`: the average of the predictions of several models, as R's `predict()` of a `bartMachineArr`, bit for
-  bit (the engine's `bart_average_prediction`); the vignette's "averaging several models" uses it.
-- `Options::replicates` and `Options::bart_machine_arr` (also on `Run`, with a progress function): R's `bartMachineArr`, bit for bit (the engine's
-  `bart_replicates`); the vignette's "averaging several models" now gives R's models.
 - `Model::summary` and `Model::summary_with`: R's `summary()` / `print()` of a model, line for line (the engine's `bart_summary`), with the
   classes of the model in the confusion matrix by default; `Model::num_rows`. `Debug` stays short. The vignette prints the summaries with them.
 - `WrapperModel::summary` and `MulticlassModel::summary`: R's `print()` of the other kinds of models, line for line (the engine's

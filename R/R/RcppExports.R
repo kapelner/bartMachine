@@ -21,10 +21,6 @@ bart_posterior_mean_cpp <- function(forest, x, num_cores) {
     .Call(`_bartMachine_bart_posterior_mean_cpp`, forest, x, num_cores)
 }
 
-bart_average_prediction_cpp <- function(forests, x, num_cores) {
-    .Call(`_bartMachine_bart_average_prediction_cpp`, forests, x, num_cores)
-}
-
 bart_draws_mean_cpp <- function(draws) {
     .Call(`_bartMachine_bart_draws_mean_cpp`, draws)
 }
@@ -99,10 +95,6 @@ bart_nodes_cpp <- function(forest, g, x, classification, sigsqs, num_samples, nu
 
 bart_random_folds_cpp <- function(n, num_folds, seed) {
     .Call(`_bartMachine_bart_random_folds_cpp`, n, num_folds, seed)
-}
-
-bart_replicates_cpp <- function(x, y, settings, prior, num_models, num_cores, verbose) {
-    .Call(`_bartMachine_bart_replicates_cpp`, x, y, settings, prior, num_models, num_cores, verbose)
 }
 
 bart_replicate_inclusion_cpp <- function(x, y, settings, prior, num_models, count_trees, num_cores, verbose) {

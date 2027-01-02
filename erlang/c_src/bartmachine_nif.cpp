@@ -702,55 +702,6 @@ ERL_NIF_TERM nif_summary(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   });
 }
 
-// replicates(Columns, NumRows, Y, Options, NumModels, Progress, CallerFlag, UserFlag) -> {ok, [Ref]}: the models of R's bartMachineArr after
-// the first
-ERL_NIF_TERM nif_replicates(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
-  return guarded(env, [&] {
-    Table table;
-    Array<double> y;
-    Options options;
-    Progress progress;
-    Flags flags;
-    int32_t count = 0;
-    if (!table.read(env, argv[0], argv[1]) || !y.read(env, argv[2]) || !get_int(env, argv[4], &count) || !progress.read(env, argv[5]) ||
-        !flags.read(env, argv[6], argv[7])) {
-      return enif_make_badarg(env);
-    }
-    if (!table.problem.empty()) {
-      return invalid(env, table.problem);
-    }
-    if (count < 1 || count > 1000000) {
-      return invalid(env, "there must be at least one replicate");
-    }
-    if (y.size != static_cast<std::size_t>(table.num_rows) || !options.read(env, argv[3], table.num_columns)) {
-      return enif_make_badarg(env);
-    }
-    std::vector<bart_model*> models(static_cast<std::size_t>(count), nullptr);
-    std::string message;
-    const bart_status status = on_thread(env, flags, &message, [&] {
-      return bart_replicates(table.table, y.data, &options.o, count, options.num_threads, progress.function(), &progress, models.data());
-    });
-    if (status != BART_OK) {
-      return error_of(env, status, message);  // the engine gives all the models or none
-    }
-    // a model whose resource is made belongs to the garbage collector; the others are freed here if memory runs out
-    std::vector<ERL_NIF_TERM> terms;
-    for (std::size_t i = 0; i < models.size(); i++) {
-      Model* resource = static_cast<Model*>(enif_alloc_resource(MODEL, sizeof(Model)));
-      if (resource == nullptr) {
-        for (std::size_t j = i; j < models.size(); j++) {
-          bart_free(models[j]);
-        }
-        return error_of(env, BART_FAILED, "out of memory");
-      }
-      resource->model = models[i];
-      terms.push_back(enif_make_resource(env, resource));
-      enif_release_resource(resource);
-    }
-    return ok(env, enif_make_list_from_array(env, terms.data(), static_cast<unsigned>(terms.size())));
-  });
-}
-
 ERL_NIF_TERM nif_serialize(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
     const bart_model* model = model_of(env, argv[0]);
@@ -945,39 +896,6 @@ ERL_NIF_TERM nif_predict(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     } else {
       return enif_make_badarg(env);
     }
-    return status == BART_OK ? ok(env, binary_of(env, out)) : error_of(env, status, message);
-  });
-}
-
-// average_prediction(Models, Columns, NumRows, NumThreads, CallerFlag, UserFlag) -> {ok, Binary}: R's average of a bartMachineArr
-ERL_NIF_TERM nif_average_prediction(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
-  return guarded(env, [&] {
-    unsigned count = 0;
-    Table table;
-    Flags flags;
-    int32_t threads;
-    if (!enif_get_list_length(env, argv[0], &count) || count > 1000000 || !table.read(env, argv[1], argv[2]) || !get_int(env, argv[3], &threads) ||
-        !flags.read(env, argv[4], argv[5])) {
-      return enif_make_badarg(env);
-    }
-    // the terms of argv keep the models alive until the NIF returns
-    std::vector<const bart_model*> models;
-    ERL_NIF_TERM list = argv[0], head;
-    while (enif_get_list_cell(env, list, &head, &list)) {
-      const bart_model* m = model_of(env, head);
-      if (m == nullptr) {
-        return enif_make_badarg(env);
-      }
-      models.push_back(m);
-    }
-    if (!table.problem.empty()) {
-      return invalid(env, table.problem);
-    }
-    std::vector<double> out(table.num_rows);
-    std::string message;
-    const bart_status status = on_thread(env, flags, &message, [&] {
-      return bart_average_prediction(models.data(), static_cast<int32_t>(models.size()), table.table, threads, out.data());
-    });
     return status == BART_OK ? ok(env, binary_of(env, out)) : error_of(env, status, message);
   });
 }
@@ -3667,8 +3585,6 @@ ErlNifFunc functions[] = {
     {"info", 1, nif_info, 0},
     {"data", 2, nif_data, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"predict", 7, nif_predict, ERL_NIF_DIRTY_JOB_CPU_BOUND},
-    {"average_prediction", 6, nif_average_prediction, ERL_NIF_DIRTY_JOB_CPU_BOUND},
-    {"replicates", 8, nif_replicates, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"summary", 4, nif_summary, 0},
     {"study", 8, nif_study, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"plot", 1, nif_plot, ERL_NIF_DIRTY_JOB_CPU_BOUND},
