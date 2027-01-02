@@ -9,6 +9,7 @@ option <- function(name, default = NULL) { at <- match(paste0("--", name), argum
 out <- arguments[1]
 seed <- as.integer(option("seed", "1"))
 here <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])))
+source(file.path(dirname(here), "openml.R"), encoding = "UTF-8")
 source(file.path(dirname(here), "data.R"), encoding = "UTF-8")
 source(file.path(dirname(here), "models.R"), encoding = "UTF-8")
 suppressMessages(library(bartMachine))
@@ -187,7 +188,7 @@ run <- function(case) {
   list(text = text, expected = c(expected, "end"))
 }
 
-DATASETS_HERE <- lapply(DATASETS[setdiff(names(DATASETS), c(NOT_FOR_LANGUAGES, names(LARGE)))], identity)
+DATASETS_HERE <- lapply(DATASETS[setdiff(names(DATASETS), c(NOT_FOR_LANGUAGES, names(LARGE), names(OPENML)))], identity)
 chosen <- function(name, all) { v <- option(name); if (is.null(v)) all else intersect(all, strsplit(v, ",")[[1]]) }
 DATASETS_HERE <- DATASETS_HERE[chosen("datasets", names(DATASETS_HERE))]
 for (i in seq_along(DATASETS_HERE)) {

@@ -26,6 +26,8 @@ add("regression", fit(X, y), X)
 add("classification", fit(X, y_class), X)
 add("missing", fit(X_missing, y, use_missing_data = TRUE), X_missing)
 add("constraints", fit(X[, 1:3], y, interaction_constraints = list(c("x1", "x2"), "x3")), X[, 1:3])
+add("constraints_additive", fit(X, y, interaction_constraints = as.list(names(X))), X)
+add("constraints_overlapping", fit(X[, 1:3], y, alpha = 0.99, beta = 0.5, interaction_constraints = list(c("x1", "x2"), c("x1", "x3"))), X[, 1:3])
 add("chains", fit(X, y, num_chains = 2), X)
 if (packageVersion("bartMachine") >= "2.2.0") { # the sparse prior and the sampled k: the defaults since 2.3.0, the same models where both versions sample k alike
   X_wide <- data.frame(X[, 1:3], matrix(runif(n * 300), n))
