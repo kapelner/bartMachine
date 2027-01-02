@@ -222,7 +222,7 @@ module BartMachine
                     when :new_y then response_codes(value.to_a).pack("d*")
                     when :new_y_upper, :new_time, :times, :propensity, :new_exposure then Array(value).map { |v| Data.missing?(v) ? Float::NAN : Float(v) }.pack("d*")
                     when :new_event, :folds_vec then value.to_a.map { |v| Integer(v) }.pack("l*")
-                    when :k_folds, :conf_level then Float(value)
+                    when :k_folds, :conf_level, :coverage_level then Float(value)
                     when :log_scale, :out_of_fold, :model_propensity, :statistics then value
                     else Integer(value)
                     end

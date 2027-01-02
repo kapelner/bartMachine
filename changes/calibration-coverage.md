@@ -34,7 +34,7 @@ dearest quarter. `check_calibration()` now shows this itself, for every model wi
 *First run* (seeds 5001-5400; the comparison with the level): constant noise 3.8%, with 100 records 7.5%, **with 300 new records 11.7%: failed** (limit 8%; `spread`, which was there before, rejects 16.8% there). An error of the estimated
 sigma moves the coverage of all new records together; out of fold it cancels between the folds. *Changed, before any other result was used:* the test compares the groups with each other only, where that error cancels. It is judged by the same rule in a second run with the seeds 200001-200400.
 
-*Second run* (the test that compares the groups): passed. Level 3.3 to 6.8% in the ten situations with right models (limit 8%; 4.5% on new records), power 93.8% (at least 80%, and more than `spread`, 3.3%). With 100 records the power is 25%.
+*Second run* (the test that compares the groups): passed. Level 3.2 to 6.8% in the ten situations with right models (limit 8%; 4.5% on new records), power 93.8% (at least 80%, and more than `spread`, 3.2%). With 100 records the power is 25%.
 All numbers: `calibration/model_diagnostics/README.md`.
 
 ## NEWS: New functions and options
@@ -45,8 +45,8 @@ All numbers: `calibration/model_diagnostics/README.md`.
 
 ## FINISHED: Model diagnostics
 - [x] **`check_calibration()` by the size of the prediction** (2027-01-02, branch `calibration-coverage`): see the design above, and `calibration/model_diagnostics/` for its level and power. One function of the engine, `coverage_by_prediction()` in `bart_checks.h`; nothing is fitted again.
-      Right models are rejected in 3.3 to 6.8% of 400 data sets each at 5% (constant and varying noise, log response, nonparametric errors, censored, Poisson, negative binomial, hurdle, 100 records, new data); a noise that grows with the mean is
-      found in 93.8%, where `spread` finds 3.3%. A first version, which compared the shares with the level, failed the rule fixed beforehand (11.8% on new data) and was replaced. Houses of the agent trial: constant noise, 0.94, 0.92, 0.87, 0.74 by quarter,
+      Right models are rejected in 3.2 to 6.8% of 400 data sets each at 5% (constant and varying noise, log response, nonparametric errors, censored, Poisson, negative binomial, hurdle, 100 records, new data); a noise that grows with the mean is
+      found in 93.8%, where `spread` finds 3.2%. A first version, which compared the shares with the level, failed the rule fixed beforehand (11.8% on new data) and was replaced. Houses of the agent trial: constant noise, 0.94, 0.92, 0.87, 0.74 by quarter,
       p = 7e-7 (`spread` p = 0.33); varying noise, 0.84, 0.90, 0.91, 0.81, p = 0.045.
 
 ## ROADMAP
