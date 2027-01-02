@@ -60,6 +60,16 @@ public class PosteriorSummaryTests
                     m.BartPredictForTestData(ExtendedTests.All(), Reversed(Y), summarizePosteriorVia: via).Errors);
             }
         }
+        if (m.IsLogResponse)
+        {
+            HeldOutData test = new(ExtendedTests.All(), Time);
+            string warning = name == "unreliable" ? $"Warning: {Warnings[0]}\n" : "";
+            SummaryValues? s = null;
+            Assert.Equal(warning, StudiesTests.Printed(() => s = m.SummaryValues(test, verbose: true)).Error);
+            Assert.Equal(name == "unreliable" ? Want["unreliable_means"][0] : 0, s!.Values.Scalar("unreliable_means"));
+            Assert.Equal(warning, StudiesTests.Printed(() => m.Summary(test, verbose: true)).Error);
+            Assert.Equal("", StudiesTests.Printed(() => m.Summary(test)).Error);
+        }
     }
 
     [Fact]

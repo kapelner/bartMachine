@@ -83,7 +83,15 @@ extended(Name, Path) ->
                  bartmachine:bart_predict_for_test_data(Model, X, lists:reverse(Numbers(<<"y">>)), #{summarize_posterior_via => Via}),
              [same(Want, key(["test_upper", Via, What]), [V]) || {What, V} <- [{"check_loss", Loss}, {"PseudoR1", R1}, {"share_below", Below}]]
          end
-     end || Via <- [mean, median, mode]].
+     end || Via <- [mean, median, mode]],
+    (Name =:= "of_log" orelse Name =:= "unreliable") andalso begin %% the held-out RMSE is that of the means
+        Given = #{new_data => X, new_y => Numbers(<<"time">>)},
+        Warning = [hd(warnings()) || Name =:= "unreliable"],
+        {Warning, {ok, #{unreliable_means := Count}}} = warned(fun() -> bartmachine:summary_values(Model, Given#{verbose => true}) end),
+        ?assertEqual(case Name of "of_log" -> 0; _ -> round(hd(maps:get("unreliable_means", Want))) end, Count),
+        {Warning, {ok, _}} = warned(fun() -> bartmachine:summary(Model, Given#{verbose => true}) end),
+        {[], {ok, _}} = warned(fun() -> bartmachine:summary(Model, Given) end)
+    end.
 
 k_fold_test_() -> [?T(k_fold(Name)) || Name <- ["cv", "cv_hetero", "cv_log", "cv_unreliable"]].
 

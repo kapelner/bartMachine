@@ -132,6 +132,15 @@ def with_plot(a: Arguments, answer: Any, figure: Callable[[], bm.Figure | Stacke
     return Drawn(answer, figure().png(width, height)) if a.get("plot") else answer
 
 
+def counting_unreliable_means(make: Callable[[], Any]) -> tuple[Any, list[str]]:
+    """What a function of the package returns, and its warning about unreliable means, if it gave it, in the words of this server"""
+    with python_warnings.catch_warnings(record=True) as caught:
+        python_warnings.simplefilter("always")
+        result = make()
+    found = [re.match(r"The predictions of (\d+) of the \d+ rows are posterior means", str(w.message)) for w in caught]
+    return result, [UNRELIABLE_MEANS.format(m[1]) for m in found if m]
+
+
 def undrawn(make: Callable[[], Any]) -> Any:
     """What a function of the package returns that also draws its plot with matplotlib, or warns that it cannot: only the figure in the result is wanted"""
     with python_warnings.catch_warnings():
@@ -796,11 +805,9 @@ class Session:
         rows: Rows
         via = a.get("summarize_posterior_via", "mean")
         if f.extended and f.kind != "ordinal":
-            with python_warnings.catch_warnings():  # of the unreliable means, which the answer tells in the words of this server
-                python_warnings.simplefilter("ignore")
-                r = m.predict(X, conf_level=conf_level_of(a), summarize_posterior_via=via, **self.threads)
-            if "unreliable_means" in r and r["unreliable_means"][0] > 0:
-                extra["warnings"] = [*extra.get("warnings", []), UNRELIABLE_MEANS.format(int(r["unreliable_means"][0]))]
+            r, unreliable = counting_unreliable_means(lambda: m.predict(X, conf_level=conf_level_of(a), summarize_posterior_via=via, **self.threads))
+            if unreliable:
+                extra["warnings"] = [*extra.get("warnings", []), *unreliable]
         if f.kind == "regression":
             columns = {"prediction": r["y_hat"] if f.extended else m.predict(X, summarize_posterior_via=via, **self.threads)}
             intervals = a.get("intervals", "none")
@@ -1325,12 +1332,12 @@ class Session:
             f = Fitted(None, "classification", self._labels(classes), X=X, y=self._array([text(v) for v in y]), settings=settings)
         else:
             f = Fitted(None, "regression", X=X, y=self._array(column), settings=settings)
-        cv = bm.k_fold_cv(f.X, f.y, k_folds=folds, **self._response(f), **settings, **given, **quantile, **more, **self.threads)
+        cv, unreliable = counting_unreliable_means(lambda: bm.k_fold_cv(f.X, f.y, k_folds=folds, **self._response(f), **settings, **given, **quantile, **more, **self.threads))
         if quantile:
             return {"task": f.kind, **{name: float(cv.errors[name][0]) for name in QUANTILE_ERRORS}, **quantile}
         said = {**given, "scale": "y: the errors of predictions of y, which compare with those of a model of y"} if given else {}
         density = {"log_density": float(cv.errors["log_density"][0])} if "log_density" in noise else {}
-        return {"task": f.kind, **self._errors(f, f.y, cv.predictions[:, 0]), **density, **said}
+        return {"task": f.kind, **self._errors(f, f.y, cv.predictions[:, 0]), **density, **said, **({"warnings": unreliable} if unreliable else {})}
 
     def linearity_test(self, a: Arguments) -> Any:
         table = self._frame(a)

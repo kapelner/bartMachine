@@ -249,7 +249,8 @@ public class ChecksTests
         string prefix = name + ".";
         string[] expected = want.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).Select(k => k[prefix.Length..]).Order().ToArray();
         Assert.Equal(3, expected.Length);
-        Assert.Equal(expected, with.Values.Keys.Except(without.Values.Keys).Order());
+        Assert.Equal(expected, with.Values.Keys.Except(without.Values.Keys).Where(k => k != "unreliable_means").Order());
+        Assert.Equal(name == "errors_of_log", with.Values.Keys.Contains("unreliable_means"));
         Assert.All(expected, what => Assert.Equal(want[prefix + what], with.Values.Vector(what)));
         Assert.Contains($"held-out statistics (n = {(int)with.Values.Scalar("held_out_n")}", textWith, StringComparison.Ordinal);
         Assert.DoesNotContain("held-out error:", textWith, StringComparison.Ordinal);

@@ -423,6 +423,7 @@ class ChecksTest {
     private static void sameErrors(Map<String, double[]> want, String name, SummaryValues without, SummaryValues with, String textWithout, String textWith) {
         List<String> more = new ArrayList<>(with.values().names());
         more.removeAll(without.values().names());
+        assertEquals(name.equals("errors_of_log"), more.remove("unreliable_means"));
         List<String> expected = want.keySet().stream().filter(key -> key.startsWith(name + ".")).map(key -> key.substring(name.length() + 1)).toList();
         assertEquals(3, expected.size());
         assertEquals(expected.stream().sorted().toList(), more.stream().sorted().toList());

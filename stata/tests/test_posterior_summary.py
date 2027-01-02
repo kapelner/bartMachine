@@ -28,6 +28,10 @@ def test_models_with_additions(stata, name):
         assert f"Posterior {via}" in result.macros["labels"]
         if name == "upper":
             same(stata.ok("errors", varlist="back", model="loaded", options=f"summarize_posterior_via({via})"), ("check_loss", "PseudoR1", "share_below"), f"test_upper.{via}")
+    if name in ("of_log", "unreliable"):  # the held-out RMSE is that of the means
+        bad = name == "unreliable"
+        shown = stata.ok("summary_values", model="loaded", options="threads(2)", depvar="time").shown
+        assert shown.startswith("held-out statistics (n = ") and shown.count("rows are posterior means") == bad and (WARNINGS[0] in shown) == bad
     result = stata.call("predict", newvars="a b", model="loaded", options="credible summarize_posterior_via(median)", clevel="95")
     assert result.rc == 198 and "is of the prediction" in result.error
 

@@ -123,9 +123,10 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     background: when the model is there), not after loading. A covariate with the name of a column that the model adds is renamed in the trees by the engine; a binding does not check names itself,
     and matches new data by the name that the user gave. In interaction constraints that name is the covariate; the added column is then given by its number.
 
-    Nor, in Python, Julia, MATLAB and Stata, whose users work interactively as R's do: `bart_unreliable_means_warning()` after `predict` and `k_fold_cv` of a model of log(y)
-    with the mean (item 14; `bart_predict_for_test_data` does not take these models there), by the language's own warning, once per call. It is an exception because such a mean can be wrong by many orders of magnitude. The other languages
-    give the text with `verbose`, and always the count, `unreliable_means`, in what `predict` returns.
+    Nor, in Python, Julia, MATLAB and Stata, whose users work interactively as R's do: `bart_unreliable_means_warning()` after `predict`, `k_fold_cv`, a summary with new data
+    and the plot of y against its fit (if it takes the model) of a model of log(y) with the mean (item 14; `bart_predict_for_test_data` does not take these models there), by the language's own warning, once per call. It is an exception because such a mean can be wrong by many orders of magnitude. The other languages
+    give the text with `verbose`, and always the count, `unreliable_means`, in what `predict` and the list of a summary with new data return. In-sample statistics, the checks with new data and
+    `rmse_by_num_trees` are on the scale of log(y): no warning.
 12. Cross-validation as in R, by `bart_k_fold_cv()` and `bart_fit_cv()`, not by `bart_cross_validate()`:
     - `k_fold_cv` gives for every point of the grid the out-of-fold predictions and R's errors under R's names in the
       language's casing (L1, L2, rmse, pseudo R^2; or the confusion matrix with the language's labels, the misclassification error, Brier score and log
@@ -159,7 +160,7 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     **What the prediction is of the posterior draws**: `summarize_posterior_via` of `predict`, `bart_predict_for_test_data` and `k_fold_cv`, in every language: `mean` (the default), `median` or `mode`, for a regression of any kind
     (of a quantile, of the draws of the quantile; of a model of log(y), of those of E(y | x) on the scale of y). Classification, multiclass and ordinal models refuse the other two. The engine computes them: `bart_predict_via()`, `bart_extended_predict_via()`,
     whose `y_hat` is the prediction while `mean` stays the mean, and `bart_k_fold_cv_via()`, whose errors are those of the predictions; a binding only passes the name on. Java, Go and Rust have overloads or functions that end in `via` for it. For a model of log(y)
-    with the mean the results have `unreliable_means`, the number of rows whose mean a few extreme draws rule (R counts the same and always warns); the text of `bart_unreliable_means_warning()` is a
+    with the mean the results have `unreliable_means`, the number of rows whose mean a few extreme draws rule (R counts the same and always warns), also those of `bart_extended_held_out_errors()`; the text of `bart_unreliable_means_warning()` is a
     warning, once per call: always in Python, Julia, MATLAB and Stata, with `verbose` in the other languages, whose `k_fold_cv` takes `verbose` for this alone (item 11). A test of a binding compares with `reference/posterior_summary/`.
     The common option `quantile` (a probability strictly between 0 and 1; NaN in C: none) makes a regression of that quantile of y, alone or with a linear part and random intercepts; the other
     parts, `response_transform = "log"` and `num_warm_start` are refused, with R's words. The default of `k` is then 5 instead of 2, and a `k` that the user gives always wins, also a `k` of 2:

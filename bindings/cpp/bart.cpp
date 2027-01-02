@@ -4671,7 +4671,11 @@ Results ExtendedModel::held_out_errors(const Table& data, const double* y, int n
   if (classification()) {
     return held_out_two_classes(y, mean, n, d.prob_rule);
   }
-  return held_out_regression(y, mean, find(p, "prediction_lower").values.data(), find(p, "prediction_upper").values.data(), n);
+  Results out = held_out_regression(y, mean, find(p, "prediction_lower").values.data(), find(p, "prediction_upper").values.data(), n);
+  if (d.fit.log_response) {  // the RMSE is that of these means
+    out.push_back(find(p, "unreliable_means"));
+  }
+  return out;
 }
 
 std::string summary_with_held_out(const std::string& summary, const Results& held_out) {

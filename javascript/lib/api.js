@@ -1736,7 +1736,9 @@ export function createApi(core, io) {
         return Float64Array.from(y, (v) => this.classes.map(String).indexOf(String(v)));
       };
       const codes = (y) => (this.ordinal ? levels(y) : this.classification ? classCodes(y, this.classes) : floats(y, "newY"));
-      return heldOut(this.#alive(), test, (x) => this.#table(x, {}), codes);
+      const errors = heldOut(this.#alive(), test, (x) => this.#table(x, {}), codes);
+      if (errors !== null) warnOfUnreliableMeans(results(errors), test.newY.length, test);
+      return errors;
     }
     // The numbers of summary(), and R's tidy() and glance(), as BartMachine's
     summaryValues(test = {}) {
@@ -2249,6 +2251,7 @@ export function createApi(core, io) {
         confusionMatrices: points.map((_, i) => new Matrix(r.confusion_matrix.data.slice(cells * i, cells * (i + 1)), K + 1, K + 1)),
         confusionLabels: [...p.levels],
         pointwiseLogDensity: null,
+        unreliableMeans: null,
       };
     }
     const p = problem(x, y, options, [...ORDINAL_OPTIONS, ...own]);
@@ -2270,6 +2273,7 @@ export function createApi(core, io) {
       confusionMatrices: p.classes === null ? null : points.map((_, i) => new Matrix(r.confusion_matrix.data.slice(9 * i, 9 * (i + 1)), 3, 3)),
       confusionLabels: p.classes === null ? null : [p.classes[1], p.classes[0]],
       pointwiseLogDensity: r.pointwise_log_density ?? null,
+      unreliableMeans: r.unreliable_means ?? null,
     };
   }
 

@@ -27,7 +27,7 @@ func sameSummary(_ want: [String: [Double]], _ name: String, _ got: SummaryValue
 func sameErrors(_ want: [String: [Double]], _ name: String, _ without: SummaryValues, _ with: SummaryValues, _ textWithout: String, _ textWith: String) throws {
     let names = want.keys.filter { $0.hasPrefix(name + ".") }.map { String($0.dropFirst(name.count + 1)) }
     XCTAssertEqual(names.count, 3, name)
-    XCTAssertEqual(Set(with.values.names).subtracting(without.values.names), Set(names))
+    XCTAssertEqual(Set(with.values.names).subtracting(without.values.names), Set(names + (name == "errors_of_log" ? ["unreliable_means"] : [])))
     for what in names { assertSame(want, "\(name).\(what)", try with.values.vector(what)) }
     XCTAssertTrue(textWith.contains("held-out statistics (n = ") && !textWith.contains("held-out error:"), textWith)
     XCTAssertTrue(textWithout.contains("held-out error:"), textWithout)

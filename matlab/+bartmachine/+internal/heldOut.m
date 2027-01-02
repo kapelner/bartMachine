@@ -13,4 +13,5 @@ else  % codes from 0; Classes(2) is the class whose probability is predicted
     y = bartmachine.internal.codesOf(call.NewY, model.Classes) - 1;
 end
 e = bartmachine.internal.bartmex(command, id, bartmachine.internal.newData(id, call.NewData, info, false), y, call.NumThreads, varargin{:});
+bartmachine.internal.warnOfUnreliableMeans(e, numel(y));   % the RMSE is that of these means
 end

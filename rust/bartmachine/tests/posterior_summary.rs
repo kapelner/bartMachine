@@ -92,6 +92,12 @@ fn models_with_additions() {
                 assert_eq!((e.check_loss, e.pseudo_r1, e.share_below), (of_r("check_loss"), of_r("PseudoR1"), of_r("share_below")));
             }
         }
+        if m.is_log_response() {
+            // the held-out RMSE is that of the means
+            let held_out = m.summary_held_out(&x, &numbers(&d, "time")).unwrap();
+            let count = if name == "unreliable" { want["unreliable_means"][0] } else { 0.0 };
+            assert_eq!(held_out.values.values["unreliable_means"].values, [count]);
+        }
         if name == "unreliable" {
             let count = &m.predict(&x, 0.95, false).unwrap()["unreliable_means"].values;
             assert_eq!(count, &want["unreliable_means"]);

@@ -339,30 +339,37 @@ final class ExtendedModel
      * @param ?DataTable $newData as for Model::summary(). The errors are on the scale of the response for a model of its logarithm; of an ordinal model they are the
      *     share misclassified and the multiclass Brier score; a censored model has none
      * @param ?list<int|float|string|bool> $newY as for Model::summary()
+     * @param bool $verbose whether to raise R's warning (E_USER_WARNING) if a few extreme draws rule some of the means of a model of log(y), and so the RMSE
      */
-    public function summary(?DataTable $newData = null, ?array $newY = null, int $numThreads = 1): string
+    public function summary(?DataTable $newData = null, ?array $newY = null, int $numThreads = 1, bool $verbose = false): string
     {
         $model = $this->handle();
         $text = Native::textOf(fn (?CData $buffer, CData $size): int => $this->ffi->bart_extended_summary($model, $buffer, $size));
-        return $this->heldOut($newData, $newY, $text, $numThreads)?->text ?? $text;
+        return $this->heldOut($newData, $newY, $text, $numThreads, $verbose)?->text ?? $text;
     }
 
-    private function heldOut(?DataTable $newData, ?array $newY, string $text, int $numThreads): ?HeldOut
+    private function heldOut(?DataTable $newData, ?array $newY, string $text, int $numThreads, bool $verbose): ?HeldOut
     {
         $classes = $this->kind === ModelKind::Ordinal ? $this->labels : ($this->isClassification ? [$this->labels[1], $this->labels[0]] : null);
-        return HeldOut::of($newData, $newY, $text, $classes, false, fn (CData $table, CData $y, CData $out): int =>
+        $held = HeldOut::of($newData, $newY, $text, $classes, false, fn (CData $table, CData $y, CData $out): int =>
             $this->ffi->bart_extended_held_out_errors($this->handle(), $table, $y, Native::threads($numThreads), $out));
+        if ($held !== null) {
+            Native::warnOfUnreliableMeans($held->errors, $newData->rows, $verbose);
+        }
+        return $held;
     }
 
     /**
-     * The list that R's summary() returns, unrounded: the numbers behind summary(). An ordinal model has misclassification_error, but no rhat.
+     * The list that R's summary() returns, unrounded: the numbers behind summary(). An ordinal model has misclassification_error, but no rhat. With $newData a model of
+     * log(y) also has unreliable_means, as the results of predict().
      *
      * @param ?DataTable $newData as for summary()
      * @param ?list<int|float|string|bool> $newY as for summary()
+     * @param bool $verbose as for summary()
      */
-    public function summaryValues(?DataTable $newData = null, ?array $newY = null, int $numThreads = 1): SummaryValues
+    public function summaryValues(?DataTable $newData = null, ?array $newY = null, int $numThreads = 1, bool $verbose = false): SummaryValues
     {
-        $errors = $newData === null && $newY === null ? null : $this->heldOut($newData, $newY, $this->summary(), $numThreads)->errors;
+        $errors = $newData === null && $newY === null ? null : $this->heldOut($newData, $newY, $this->summary(), $numThreads, $verbose)->errors;
         $predType = $this->kind === ModelKind::Ordinal ? 'ordinal' : ($this->isClassification ? 'classification' : 'regression');
         return SummaryValues::of($predType, $this->take(fn (CData $model, CData $out): int => $this->ffi->bart_extended_summary_values($model, $out))->with($errors));
     }

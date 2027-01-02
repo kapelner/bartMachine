@@ -150,6 +150,12 @@ test_that("a mean that a few extreme draws rule gives one warning, for models of
 	expect_match(mean$texts, paste0("The predictions of ", num_bad, " of the ", n_sp, " rows are posterior means that a few extreme draws rule"), fixed = TRUE)
 	expect_match(mean$texts, "summarize_posterior_via = \"median\"", fixed = TRUE)
 	expect_length(told(bart_predict_for_test_data(model, X_sp, exp(2 * y_sp)))$texts, 1)
+	#the held-out error of the summary and the plot are of these means
+	held_out = told(summary(model, verbose = FALSE, new_data = X_sp, new_y = exp(2 * y_sp)))
+	expect_identical(held_out$texts, mean$texts)
+	expect_equal(held_out$value$held_out_rmse, sqrt(mean((exp(2 * y_sp) - mean$value)^2)))
+	expect_identical(told(plot_y_vs_yhat(model, X_sp, exp(2 * y_sp), prediction_intervals = TRUE, verbose = FALSE))$texts, mean$texts)
+	expect_silent(summary(models_sp$log, verbose = FALSE, new_data = X_sp, new_y = exp(y_sp)))
 	testthat::with_mocked_bindings(expect_identical(told(predict(model, X_sp))$texts, mean$texts), MAX_CACHED_DRAWS = 1000, .package = "bartMachine")
 	for (via in c("median", "mode")) {
 		expect_silent(y_hat <- predict(model, X_sp, summarize_posterior_via = via))
