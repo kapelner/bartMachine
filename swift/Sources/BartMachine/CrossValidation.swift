@@ -350,7 +350,6 @@ extension Bart {
         let regression = response.classLabels == nil && response.allClasses == nil
         if !regression { try refuseHeteroskedastic(extendedOptions) }
         let points = grid.points(from: options)
-        guard !points.isEmpty else { throw BartError.invalidArgument("the grid has no points") }
         let (fold, numFolds) = try foldsForC(kFolds, foldsVec, rows: data.rowCount)
         let (k, q, nu, alpha) = (points.map(\.k), points.map(\.q), points.map(\.nu), points.map(\.alpha))
         let trees = points.map { Int32(clamping: $0.numTrees) }

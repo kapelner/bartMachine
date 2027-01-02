@@ -624,9 +624,6 @@ impl ExtendedModel {
     /// of an error; `intervals` (points x 2), its credible intervals of level `conf_level`; `density_posterior_samples` (points x draws); and by draw `num_clusters`, the
     /// number of clusters of the training rows, and `concentration`.
     pub fn get_error_density(&self, grid: Option<&[f64]>, conf_level: f64) -> Result<Results> {
-        if grid.is_some_and(<[f64]>::is_empty) {
-            return invalid("the grid must have a point");
-        }
         let (at, count) = (grid.map_or(std::ptr::null(), <[f64]>::as_ptr), int("the number of points", grid.map_or(0, <[f64]>::len))?);
         let threads = self.threads()?;
         results(|out| unsafe { ffi::bart_extended_error_density(self.raw(), at, count, conf_level, threads, out) })

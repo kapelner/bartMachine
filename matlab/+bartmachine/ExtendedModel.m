@@ -202,7 +202,6 @@ classdef ExtendedModel < bartmachine.CheckedModel
             %   ('ConfLevel', 0.95 by default); 'Plot', false does not. [pd, fig, ax] = ... returns the figure and its axes too, [] without a plot. j is a name or a
             %   number (from 1) of the Features of treeModel(model), or the name of one of the LinearCovariates. 'NumThreads'.
             call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ConfLevel', 0.95, 'Plot', true));
-            if ~obj.Ordinal, bartmachine.internal.fail('pdPlot is for ordinal models here: R has none for the others with additions to the sampler'); end
             trees = obj.treeModel();
             names = [reshape(trees.Features, 1, []), reshape(obj.LinearCovariates, 1, [])];
             which = bartmachine.internal.columnNumbers(j, names, 'feature');

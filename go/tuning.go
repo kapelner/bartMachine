@@ -241,9 +241,6 @@ func KFoldCvExtended(ctx context.Context, x *Table, y Response, opts *Options, e
 // means of models of the logarithm of the response.
 func KFoldCvVia(ctx context.Context, x *Table, y Response, opts *Options, e *ExtendedOptions, grid []GridPoint, folds Folds, lossFunction Loss,
 	probRuleClass float64, summarizePosteriorVia SummarizePosteriorVia) (*CrossValidation, error) {
-	if e != nil && y.classification {
-		return nil, invalid("heteroskedastic needs a numeric response")
-	}
 	if opts == nil {
 		opts = DefaultOptions()
 	}

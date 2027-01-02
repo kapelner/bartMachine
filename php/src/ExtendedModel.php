@@ -314,9 +314,6 @@ final class ExtendedModel
     public function pdPlot(DataTable $data, string|int $j, array $values, float $confLevel = 0.95, bool $plot = true, int $numThreads = 1,
         ?float $timeLimit = null): OrdinalPartialDependence
     {
-        if ($this->kind !== ModelKind::Ordinal) {
-            throw new \InvalidArgumentException('pdPlot is for ordinal models here: R has none for the others with additions to the sampler');
-        }
         $trees = $this->trees();
         $names = [...$trees->featureNames, ...$this->linearCovariates];
         $trees->close();

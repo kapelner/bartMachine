@@ -65,7 +65,6 @@ function k_fold_cv(X, y; grid = (;), k_folds::Integer = 5, folds_vec = nothing, 
     end
     o = merged(options)
     data, response = problem(X, y, target)
-    of_noise && response.classes !== nothing && throw(ArgumentError("heteroskedastic needs a numeric response"))
     fold, num_folds = folds_of(folds_vec, k_folds, data.num_rows)
     chosen_loss = code_of(:loss_function, LOSSES, something(loss_function, :brier))
     out = Ref{Ptr{Cvoid}}(C_NULL)

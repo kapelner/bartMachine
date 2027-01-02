@@ -175,7 +175,6 @@ R's `pd_plot()` of an ordinal model: the average over the rows of `X` of the pro
 feature of [`tree_model`](@ref) (its name or position) or the name of one of the [`linear_covariates`](@ref). Returns `(; values, averages, latent, figure)`.
 """
 function pd_plot(model::BartExtendedModel, X, j, values::AbstractVector{<:Real}; conf_level::Real = 0.95, plot::Bool = true, stop = nothing)
-    kind(model) === :ordinal || throw(ArgumentError("pd_plot is for ordinal models here: R has none for the others with additions to the sampler"))
     features = [feature_names(tree_model(model)); linear_covariates(model)]
     at = j isa Integer ? Int(j) : something(findfirst(==(String(j)), features), 0)
     at in eachindex(features) || throw(ArgumentError("the model has no feature $(repr(j))"))

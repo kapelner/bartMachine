@@ -91,8 +91,6 @@ module BartMachine
     # @param verbose [Boolean] as for {#predict}
     # @return [PartialDependence] whose averages are [value][draw][level] and latent [value][draw]
     def pd_plot(x, j, values, conf_level: 0.95, plot: true, num_threads: nil, verbose: false)
-      raise ArgumentError, "pd_plot is for ordinal models here: R has none for the others with additions to the sampler" unless ordinal?
-
       names = trees.features + linear_covariates
       number = Data.index(j, names, "feature")
       values = values.map { |v| Float(v) }

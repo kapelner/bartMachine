@@ -1702,7 +1702,6 @@ export function createApi(core, io) {
     // R's pd_plot() of an ordinal model: the average probability of every level over the rows of x if j, a feature of trees() or the name of a linear covariate, had each of
     // the values (values x draws x levels), the same of the latent mean (values x draws), and the plot of the probabilities, a panel per level
     async pdPlot(x, j, values, options = {}) {
-      if (!this.ordinal) throw invalid("pdPlot is for ordinal models here: R has none for the others with additions to the sampler");
       const coreModel = this.#alive();
       const features = [...this.trees().features, ...this.linearCovariates];
       const at = Float64Array.from(values, Number);

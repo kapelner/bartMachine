@@ -501,9 +501,6 @@ impl ExtendedModel {
     /// feature of [`trees`](ExtendedModel::trees) or one of the [`linear_covariates`](ExtendedModel::linear_covariates). `plot` also draws the probabilities, with credible
     /// intervals of the probability `conf_level`, as R does.
     pub fn pd_plot(&self, data: &Table<'_>, j: &str, values: &[f64], conf_level: f64, plot: bool) -> Result<OrdinalPartialDependence> {
-        if !self.is_ordinal() {
-            return invalid("pd_plot is for ordinal models here: R has none for the others with additions to the sampler");
-        }
         let names: Vec<String> = self.trees()?.feature_names().into_iter().chain(self.linear_covariates()).collect();
         let Some(at) = names.iter().position(|name| name == j) else {
             return invalid(format!("the model has no feature \"{j}\""));

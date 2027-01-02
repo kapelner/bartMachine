@@ -728,9 +728,6 @@ impl Run<'_> {
         summarize_posterior_via: SummarizePosteriorVia,
     ) -> Result<CrossValidation> {
         let response = checked(data, response)?;
-        if extended.is_some() && response.classes.is_some() {
-            return invalid("heteroskedastic needs a numeric response");
-        }
         let extended = extended.map(|e| RawExtendedOptions::new(e, Some(&response.y), data.num_rows())).transpose()?;
         self.k_fold_of(data, response, extended.as_ref(), grid, folds, loss_function, prob_rule_class, summarize_posterior_via)
     }

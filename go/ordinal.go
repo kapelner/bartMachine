@@ -431,9 +431,6 @@ type OrdinalPartialDependence struct {
 // PdPlot is R's pd_plot() of an ordinal model: the averages over the rows of x of the probability of every level and of the latent mean when j has each of values. j is a
 // feature of Trees or one of the LinearCovariates. plot also draws the probabilities, with credible intervals of the probability confLevel, as R does.
 func (m *ExtendedModel) PdPlot(ctx context.Context, x *Table, j string, values []float64, confLevel float64, plot bool) (*OrdinalPartialDependence, error) {
-	if kind := m.Kind(); kind != KindOrdinal && kind != 0 { // 0: the model is closed, which Trees says
-		return nil, invalid("PdPlot is for ordinal models here: R has none for the others with additions to the sampler")
-	}
 	trees, err := m.Trees()
 	if err != nil {
 		return nil, err

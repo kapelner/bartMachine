@@ -360,8 +360,6 @@ class ExtendedModel(ModelChecks):
 
         :param j: a feature of :attr:`trees` (its name or number), or the name of one of the :attr:`linear_covariates`. The other arguments are those of
             :meth:`bartmachine.BartMachine.pd_plot`."""
-        if not self.ordinal:
-            raise ValueError("pd_plot is for ordinal models here: R has none for the others with additions to the sampler")
         return _ordinal_pd_plot(self, X, j, values, conf_level, plot, ax, num_threads, verbose)
 
     def bart_machine_aft_survival(

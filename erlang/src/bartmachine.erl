@@ -3070,8 +3070,7 @@ ordinal_pd_plot({_, Ref, _} = Model, X, J, Values, Opts) ->
     guarded(fun() ->
         check_keys(Opts, [conf_level, plot, stop, verbose]),
         Level = #{conf_level => number(conf_level, maps:get(conf_level, Opts, 0.95))},
-        #{kind := Kind, labels := Labels, num_samples := S, linear_covariates := Linear} = bartmachine_nif:extended_info(Ref),
-        Kind =:= ordinal orelse invalid("pd_plot is for ordinal models here: R has none for the others with additions to the sampler"),
+        #{labels := Labels, num_samples := S, linear_covariates := Linear} = bartmachine_nif:extended_info(Ref),
         is_list(Values) andalso Values =/= [] orelse invalid("there are no values"),
         {ok, Trees} = extended_trees(Model),
         {ok, #{features := Features}} = info(Trees),

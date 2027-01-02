@@ -923,9 +923,6 @@ public final class Bart {
     /** The folds are numbered from 1; extendedOptions is null for plain models. */
     private static CrossValidation runFolds(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, Grid grid, int[] folds,
             int numFolds, CvOptions.Loss loss, double probRuleClass, SummarizePosteriorVia summarizePosteriorVia, RunOptions run) {
-        if (extendedOptions != null && response.isClassification()) {
-            throw new IllegalArgumentException("heteroskedastic needs a numeric response");
-        }
         CrossValidation[] result = new CrossValidation[1];
         call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             MemorySegment g = grid.forCall(arena);

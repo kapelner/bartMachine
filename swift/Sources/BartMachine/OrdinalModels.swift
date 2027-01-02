@@ -134,7 +134,6 @@ extension Bart {
                                lossFunction: CvOptions.Loss? = nil, run: RunOptions = RunOptions()) throws -> OrdinalCrossValidation {
         guard !grid.setsNuOrQ else { throw BartError.invalidArgument("a grid for an ordinal response cannot have nu and q") }
         let points = grid.points(from: options)
-        guard !points.isEmpty else { throw BartError.invalidArgument("the grid has no points") }
         let (fold, numFolds) = try foldsForC(kFolds, foldsVec, rows: data.rowCount)
         let k = points.map { $0.k ?? .nan }, alpha = points.map(\.alpha), trees = points.map { Int32(clamping: $0.numTrees) }
         let loss = (lossFunction ?? .rankedProbability).rawValue
@@ -333,9 +332,6 @@ extension ExtendedModel {
     ///   - stop: stops the call from elsewhere
     public func pdPlot(_ data: DataTable, j: String, values: [Double], confLevel: Double = 0.95, plot: Bool = true, threads: Int? = nil,
                        stop: StopFlag? = nil) throws -> OrdinalPartialDependence {
-        guard kind == .ordinal else {
-            throw BartError.invalidArgument("pdPlot is for ordinal models here: R has none for the others with additions to the sampler")
-        }
         let names = try trees().featureNames + linearCovariates
         guard let at = names.firstIndex(of: j) else {
             throw BartError.invalidArgument("the model has no feature \"\(j)\"; it has \(names.joined(separator: ", "))")
