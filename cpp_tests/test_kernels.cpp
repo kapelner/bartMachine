@@ -15,7 +15,7 @@
 // Every version of the kernels that this processor can run must give the bits of the scalar one
 
 namespace {
-bool same(const double* a, const double* b, std::size_t n) { return std::memcmp(a, b, n * sizeof(double)) == 0; }
+bool same(const double* a, const double* b, std::size_t n) { return n == 0 || std::memcmp(a, b, n * sizeof(double)) == 0; }
 }  // namespace
 
 TEST_CASE("all versions of the kernels agree to the last bit, at every length and alignment") {
