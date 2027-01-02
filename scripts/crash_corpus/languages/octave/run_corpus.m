@@ -7,6 +7,8 @@ out = fopen(resultsFile, 'a', 'n', 'UTF-8');
 lines = readLines(fullfile(corpus, 'cases.txt'));
 starts = find(strncmp(lines, sprintf('case\t'), 5));
 ends = [starts(2:end) - 1, numel(lines)];
+analyses = cellfun(@fieldsOf, readLines(fullfile(corpus, 'analyses.txt')), 'UniformOutput', false);
+analysed = cellfun(@(f) f{1}, analyses, 'UniformOutput', false);
 loaded = '';
 for i = 1:numel(starts)
     head = fieldsOf(lines{starts(i)});
@@ -17,13 +19,13 @@ for i = 1:numel(starts)
         [X, ~] = readTable(data, 2);
         loaded = c.dataset;
     end
-    runCase(out, c, X);
+    runCase(out, c, X, analyses(strcmp(analysed, c.id)));
 end
 say(out, 'finished');
 fclose(out);
 end
 
-function runCase(out, c, X)
+function runCase(out, c, X, analyses)
 say(out, 'case', c.id, c.dataset, c.model);
 [ok, m] = attempt(out, 'fit', @() fitCase(c, X, 2));
 if ok
@@ -35,6 +37,10 @@ if ok
         if ok, attempt(out, 'loaded', @() writePredictions(out, 'loaded', c, other, c.training)); end
         [ok, again] = attempt(out, 'threads', @() fitCase(c, X, 1));
         if ok, attempt(out, 'threads', @() saved(out, 'threads', again)); end
+    end
+    for i = 1:numel(analyses)
+        what = ['fn:' analyses{i}{2}];
+        attempt(out, what, @() writeResults(out, what, analysis(c, m, X, analyses{i}{2}, analyses{i}(3:end))));
     end
     if numel(columnNames(X)) > 1
         [ok, ~] = attempt(out, 'lacking', @() predictions(c, m, withoutFirst(c.training)));
@@ -68,6 +74,13 @@ end
 end
 
 function m = fitCase(c, X, numThreads)
+[given, options] = argumentsOf(c, numThreads);
+f = str2func(['bartmachine.' functionName(c.function)]);
+m = f(X, given{:}, options{:});
+end
+
+function [given, options] = argumentsOf(c, numThreads)
+% The response and the like, and the options: a column of a name and a value for each
 a = c.arguments;
 if isfield(a, 'nu_cvs')
     a.nu_q_cvs = [a.nu_cvs(:), a.q_cvs(:)];
@@ -87,8 +100,6 @@ if strcmp(c.function, 'bart_machine') && ~isempty(c.levels), a.positive_class = 
 if strcmp(c.function, 'bart_machine_ordinal'), a.levels = c.levels; end
 a.num_threads = numThreads;
 options = [fieldnames(a)'; struct2cell(a)'];   % names are taken without regard to case and underscores
-f = str2func(['bartmachine.' functionName(c.function)]);
-m = f(X, given{:}, options{:});
 end
 
 function name = functionName(name)
@@ -132,8 +143,100 @@ for name = wanted
 end
 end
 
+function r = analysis(c, m, X, name, values)
+% A row per result of an analysis function: its name and its numbers, a matrix column by column. On one thread, as R's: refits of a classification have a chain per thread
+[given, options] = argumentsOf(c, 1);
+y = given{1};
+one = {'NumThreads', 1};
+seed = [one, {'Seed', 1}];
+folds = [seed, {'KFolds', 2}];
+plain = {'Plot', false};
+switch name
+    case 'get_var_counts_over_chain'
+        r = {'splits', getVarCountsOverChain(m); 'trees', getVarCountsOverChain(m, 'Type', 'trees')};
+    case 'get_var_props_over_chain'
+        r = {'splits', getVarPropsOverChain(m); 'trees', getVarPropsOverChain(m, 'Type', 'trees')};
+    case 'get_sigsqs'
+        r = {'sigsqs', getSigsqs(m)};
+    case 'bart_machine_convergence_diagnostics'
+        d = bartMachineConvergenceDiagnostics(m, X, 'NumRows', 5, one{:});
+        r = picked(d.Results, {'rhat', 'ess_bulk', 'ess_tail', 'geweke_z_max', 'max_rhat'});
+    case 'check_assumption_homoskedasticity'
+        t = checkAssumptionHomoskedasticity(m, X, 'NumPermutations', 3, 'NumTrees', 5, seed{:}, plain{:});
+        r = [picked(t.Table, {'statistic', 'p_value'}); {'residuals', t.Residuals}];
+    case 'check_assumption_independence'
+        t = checkAssumptionIndependence(m, 'Order', numel(y):-1:1, 'NumPermutations', 9, 'BartPermutations', 3, 'NumTrees', 5, seed{:});
+        r = picked(t.Table, {'statistic', 'p_value'});
+    case 'check_assumption_error_normality'
+        t = checkAssumptionErrorNormality(m, plain{:});
+        r = picked(t.Table, {'statistic', 'p_value'});
+    case 'check_calibration'
+        t = checkCalibration(m, X, 'NumBins', 5, folds{:}, plain{:});
+        r = [picked(t.Table, {'statistic', 'p_value'}); {'folds', t.Folds; 'pit', t.Pit; 'p_hat', t.PHat}];
+        r = r(~cellfun(@isempty, r(:, 2)), :);   % of a regression, or of classes
+    case 'log_predictive_density'
+        t = logPredictiveDensity(m, X, folds{:});
+        r = [picked(t.Table, {'log_density', 'se', 'mean'}); {'pointwise', t.Pointwise}];
+    case 'check_posterior_predictive'
+        t = checkPosteriorPredictive(m, X, 'Statistics', {'mean', 'variance', 'min', 'max'}, 'NumDraws', 20, seed{:}, plain{:});
+        r = [picked(t.Table, {'observed', 'mean', 'lower', 'upper', 'p_value'}); {'replicated', t.Replicated}];
+    case 'check_systematic_error_regions'
+        t = checkSystematicErrorRegions(m, X, 'NumSignFlips', 9, folds{:}, plain{:});
+        r = [picked(t.Table, {'n', 'mean_error', 'lower', 'upper', 'statistic', 'p_value', 'share_of_mse'}); {'errors', t.Errors}];
+    case 'check_extrapolation'
+        t = checkExtrapolation(m, X, c.odd, one{:}, plain{:});
+        r = [picked(t.Table, {'dissimilarity', 'flagged'}); {'threshold', t.Threshold}];
+    case 'cov_importance_test'
+        t = bartmachine.covImportanceTest(X, y, options{:}, 'Covariates', values(1), 'NumPermutations', 3);
+        r = {'fit', t.Fit; 'permuted_fits', t.PermutedFits; 'p_value', t.PValue};
+    case 'linearity_test'
+        t = bartmachine.linearityTest(X, y, options{:}, 'NumPermutations', 3);
+        r = {'fit', t.Fit; 'permuted_fits', t.PermutedFits; 'p_value', t.PValue};
+    case 'k_fold_cv'
+        t = bartmachine.kFoldCv(X, y, [], options{:}, 'KFolds', 2);
+        r = [{'predictions', t.Predictions; 'folds', double(t.Folds) - 1}; picked(t, {'rmse', 'L1_err', 'brier_score', 'log_loss'})];   % folds from 1 here
+    case 'investigate_var_importance'
+        t = bartmachine.investigateVarImportance(X, y, options{:}, 'NumReplicates', 2, 'NumTrees', 5);
+        r = {'mean', t.Mean};
+    case 'interaction_investigator'
+        t = bartmachine.interactionInvestigator(X, y, options{:}, 'NumReplicates', 2, 'NumTrees', 5);
+        r = {'mean', t.Mean};
+    case 'var_selection_by_permute'
+        t = bartmachine.varSelectionByPermute(X, y, 'NumReplicates', 2, 'NumPermutations', 3, 'NumTrees', 5, 'Model', options(:)', one{:});
+        r = {'inclusion', t.InclusionProportions};
+    case 'rmse_by_num_trees'
+        options = options(:, ~strcmp(options(1, :), 'num_trees'));
+        t = bartmachine.rmseByNumTrees(X, y, [2 5], options{:}, 'NumReplicates', 1);
+        r = {'rmses', t.Rmses};
+    case 'pd_plot'
+        t = pdPlot(m, X, values{1}, str2double(values(2:end)), one{:}, plain{:});
+        r = {'averages', t.Averages};
+    case 'get_projection_weights'
+        r = {'weights', getProjectionWeights(m, X, c.training, one{:})};
+    case 'tidy.bartMachine'
+        r = picked(tidy(m), {'inclusion_proportion', 'count'});
+    case 'glance.bartMachine'
+        r = picked(glance(m), {'nobs', 'num_predictors', 'num_trees', 'num_samples', 'num_chains', 'rhat', 'sigma', 'rmse', 'r_squared', 'misclassification_error'});
+        r(:, 1) = strrep(r(:, 1), 'r_squared', 'r.squared');
+    case 'bartMachineArr'
+        r = {'mean', bartmachine.predictBartMachineArr(bartmachine.bartMachineArr(X, y, 2, options{:}), c.training, one{:})};
+    otherwise
+        error('runner:unknown', 'the runner does not know the analysis %s', name);
+end
+end
+
+function r = picked(t, names)
+% Those of the fields of a struct, or of the columns of a table, that there are
+if isstruct(t), known = fieldnames(t); else, known = t.Properties.VariableNames; end
+names = names(ismember(names, known));
+r = [names(:), cellfun(@(name) t.(name), names(:), 'UniformOutput', false)];
+end
+
 function done = writePredictions(out, what, c, m, X)
-r = predictions(c, m, X);
+done = writeResults(out, what, predictions(c, m, X));
+end
+
+function done = writeResults(out, what, r)
 for i = 1:size(r, 1)
     values = arrayfun(@(v) sprintf('%.17g', v), double(r{i, 2}(:))', 'UniformOutput', false);
     say(out, what, r{i, 1}, values{:});

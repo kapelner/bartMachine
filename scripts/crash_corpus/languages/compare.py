@@ -17,6 +17,9 @@ KNOWN = [
     ("two_rows", re.compile("ordinal"), "fit", "a level without rows: R fits the model, the other languages refuse it"),
 ]
 
+# Analysis functions whose numbers a language does not give: {language: {step: why}}
+LACKING = {"stata": {"fn:pd_plot": "r(pd) has the mean and the interval of the averages, not their draws"}}
+
 
 def known(language, case, step, text):
     if language == "stata" and step == "fit" and (text.startswith("Stata cannot hold") or case[0] == "one_row"):  # names, empty strings and numbers that no Stata data set has
@@ -81,7 +84,7 @@ def check(r, got, analyses, language):
     if refused_by_r:
         yield "fit", "fitted, refused by R", message(r["fit"])[1]
         return
-    for step in ("training", "odd", *(s for s in r if analyses and s.startswith("fn:"))):
+    for step in ("training", "odd", *(s for s in r if analyses and s.startswith("fn:") and s not in LACKING.get(language, {}))):
         theirs, ours = r.get(step, {}), got.get(step, {})
         status, text = message(ours)
         if message(theirs)[0]:
@@ -152,6 +155,7 @@ for argument in sys.argv[3:]:
 if KNOWN:
     details += ["", "## Differences that are meant", "", "- Octave (MATLAB): an empty string is a missing value, as documented, so odd_levels and rpart_car90, which have it as a level, give another model",
                 "- Stata: data that no Stata data set can hold (the message begins \"Stata cannot hold\")"] + [f"- {data_set}, {model.pattern}: {why}" for data_set, model, _, why in KNOWN]
+    details += [f"- {language}, {step[3:]}: {why}" for language, steps in LACKING.items() for step, why in steps.items()]
 with open(report, "w", encoding="utf-8") as f:
     f.write("\n".join(lines + details) + "\n")
 print("\n".join(lines))
