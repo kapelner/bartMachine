@@ -84,7 +84,7 @@ public final class ModelCheck implements AutoCloseable {
     }
 
     static ModelCheck calibration(SavedModel model, DataTable training, CheckOptions options, RunOptions run) {
-        options.require("checkCalibration", union(NEW_RESPONSES, FOLDS, Set.of("new_y_upper", "num_bins", "conf_level", "plot")));
+        options.require("checkCalibration", union(NEW_RESPONSES, FOLDS, Set.of("new_y_upper", "num_bins", "num_groups", "coverage_level", "conf_level", "plot")));
         return run(Native.CHECK_CALIBRATION, model, training, options, run);
     }
 
@@ -263,6 +263,16 @@ public final class ModelCheck implements AutoCloseable {
      */
     public CheckTable coverage() {
         return tables.get("coverage");
+    }
+
+    /**
+     * {@code checkCalibration} of numbers: the shares of the responses within the prediction intervals of {@code coverageLevel} by the size of the held-out prediction, with {@code from},
+     * {@code to}, {@code n}, {@code coverage}, {@code lower}, {@code upper}.
+     *
+     * @return the table, or null
+     */
+    public CheckTable coverageByPrediction() {
+        return tables.get("coverage_by_prediction");
     }
 
     /**

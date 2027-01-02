@@ -228,7 +228,7 @@ argument itself but what it needs for the conversion, and computes nothing.
 
 | R | C | arguments besides the model, with R's defaults |
 |---|---|---|
-| `check_calibration` | `bart_check_calibration` | `new_data`, `new_y`, `new_exposure`, `new_y_upper`, `k_folds` 5, `folds_vec`, `num_bins` 10, `conf_level` 0.95, `seed`, `plot` true, `verbose` false |
+| `check_calibration` | `bart_check_calibration` | `new_data`, `new_y`, `new_exposure`, `new_y_upper`, `k_folds` 5, `folds_vec`, `num_bins` 10, `num_groups` 4, `coverage_level` 0.9, `conf_level` 0.95, `seed`, `plot` true, `verbose` false |
 | `log_predictive_density` | `bart_log_predictive_density` | `new_data`, `new_y`, `new_exposure`, `new_y_upper`, `k_folds` 5, `folds_vec`, `seed`, `verbose` false |
 | `check_posterior_predictive` | `bart_check_posterior_predictive`, `bart_finish_posterior_predictive` | `statistics`, `predictions` "in_sample" (or "out_of_fold"), `k_folds` 5, `folds_vec`, `num_draws` 1000, `conf_level` 0.95, `seed`, `plot` true, `verbose` false |
 | `check_survival_predictions` | `bart_check_survival_predictions` | `new_data`, `new_time`, `new_event`, `times`, `num_groups` 3, `log_scale` true, `k_folds` 5, `folds_vec`, `conf_level` 0.95, `seed`, `plot` true, `verbose` false |
@@ -246,6 +246,7 @@ Fill the struct with `bart_check_options_default()` and set only what the user g
 - `new_y`: numbers; of a classification 1 for the class whose probability is predicted, else 0; of an ordinal or multiclass model the level's number from 0. Codes come from the labels, as for the held-out errors
   of `summary`; a label that the model does not have is the language's error, `new_y has levels the model was not trained on: <labels>.`
 - `propensity` = "model" is `model_propensity` 1; scores go into `propensity`. `estimand` is 0, 1, 2 and `predictions` = "out_of_fold" is `out_of_fold` 1; another text is the language's error.
+- `num_groups` is 3 for `check_survival_predictions` and 4 for `check_calibration`; -1 in C, not given, is the one of the function.
 - `k_folds` may be infinite (leave-one-out). `folds_vec` is of any numbers, one per training row, and `seed` not given leaves `has_seed` 0.
 - `verbose` prints progress: a language gives its progress function, if it has one, or accepts and ignores it.
 - `search_in` is any table with a row per record; its columns need not be the model's.
@@ -257,7 +258,7 @@ language calls a data frame (or a record of arrays), and keep the rest as vector
 | Function | Tables | Besides |
 |---|---|---|
 | `check_calibration`, classes | `table`: `level`, `test`, `statistic`, `df`, `p_value`, `n`; `bins`: `level`, `predicted`, `observed`, `lower`, `upper`, `n` | `calibration_error` (one per `shown_levels`), `p_hat` (records x `levels`) |
-| `check_calibration`, others | `table`: as above without `level`; `histogram`: `from`, `to`, `density`, `lower`, `upper`; `coverage`: `level`, `coverage`, `lower`, `upper` (99 rows) | `pit` (records) |
+| `check_calibration`, others | `table`: as above without `level`; `histogram`: `from`, `to`, `density`, `lower`, `upper`; `coverage`: `level`, `coverage`, `lower`, `upper` (99 rows); `coverage_by_prediction`: `from`, `to`, `n`, `coverage`, `lower`, `upper` (`num_groups` rows, fewer where predictions are equal) | `pit` (records), `coverage_level` |
 | `log_predictive_density` | `table`: `log_density`, `se`, `mean`, `n` (one row) | `pointwise` (records) |
 | `check_posterior_predictive` | `table`: `statistic`, `observed`, `mean`, `lower`, `upper`, `p_value`, `num_draws` | `replicated` (sets x statistics) |
 | `check_survival_predictions` | `summary`: `measure`, `estimate`, `lower`, `upper`; `risk_groups`: `group`, `n`, `observed`, `expected`, `statistic`, `p_value`; `brier`: `time`, `brier`, `brier_km`, `scaled_brier`; `curves`: `group`, `time`, `predicted`, `observed`, `lower`, `upper`, `at_risk` | `survival` (subjects x times), `title` |

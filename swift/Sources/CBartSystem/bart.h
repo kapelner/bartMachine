@@ -1352,7 +1352,7 @@ typedef struct {
   int32_t num_draws;   /* 1000 */
   const double* times; /* survival: increasing; NULL: chosen from the data */
   int32_t num_times;
-  int32_t num_groups;       /* 3 */
+  int32_t num_groups;       /* -1: R's default, 3 of survival (by risk) and 4 of calibration (by the size of the prediction) */
   int32_t log_scale;        /* 1: a model with censored responses is of the logarithm of the time */
   int32_t estimand;         /* causal: 0 ATE, 1 ATT, 2 ATC */
   int32_t model_propensity; /* 1: propensity = "model" */
@@ -1362,12 +1362,14 @@ typedef struct {
   int32_t max_depth;           /* 2 */
   int32_t min_size;            /* 0: the larger of 10 and 5% of the records */
   int32_t num_sign_flips;      /* 199 */
+  double coverage_level;       /* calibration: 0.9, the level of the prediction intervals whose coverage is given by the size of the prediction */
 } bart_check_options;
 BART_API void bart_check_options_default(bart_check_options* options, size_t size);
 
 /* Models of bart_fit(), bart_fit_extended(), bart_fit_ordinal(), bart_fit_multiclass(), bart_fit_hurdle() and bart_fit_count(). table: level (classes only), test, statistic, df, p_value, n.
  * Classes: bins: level, predicted, observed, lower, upper, n; calibration_error (per level of shown_levels: one of a classification, else all); p_hat (records x levels);
- * levels. Others: pit; histogram: from, to, density, lower, upper; coverage: level, coverage, lower, upper. Without new data folds. */
+ * levels. Others: pit; histogram: from, to, density, lower, upper; coverage: level, coverage, lower, upper;
+ * coverage_by_prediction: from, to, n, coverage, lower, upper (groups of records by their held-out prediction); coverage_level. Without new data folds. */
 BART_API bart_status bart_check_calibration(int32_t model_type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads,
                                             bart_progress progress, void* user, bart_results** out);
 /* The same models. table: log_density, se, mean, n (one row); pointwise, folds */

@@ -230,8 +230,8 @@ assert(Array.from(c.mean).every((m, i) => c.pi_lower[i] <= m && m <= c.pi_upper[
 
 Before probabilities, intervals or effects are reported. R's checks of fitted models, of any kind of model; they predict out of fold, or new data (`{ newData, newY }`, with `null` for the training data):
 
-A passed `checkCalibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
-coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic: true`, recipe 12).
+The tests of `checkCalibration` but `coverage` are averages over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. The test
+`coverage` and the table below the tests show the share of `y` in the 90% intervals by quarter of the prediction. If it is uneven, compare with a model of noise that varies (`heteroskedastic: true`, recipe 12).
 
 ```javascript
 const calibration = await chains.checkCalibration(xTrain, { kFolds: 3, seed: 1 });   // small p-values speak against the predictive distributions
@@ -240,11 +240,6 @@ const largest = (values) => Math.max(...values);                                
 console.table((await chains.checkPosteriorPredictive(xTrain, { statistics: ["variance", { largest }], seed: 1 })).table);
 const regions = await chains.checkSystematicErrorRegions(xTrain, { kFolds: 3, seed: 1 });
 console.table(regions.table);                                                       // where the predictions are too low or too high
-const lowestFirst = yTrain.map((v, i) => [v - regions.errors[i], Math.abs(calibration.pit[i] - 0.5) <= 0.45]).sort((a, b) => a[0] - b[0]);   // the same seed: the same folds
-for (let q = 0; q < 4; q++) {                                                        // the share of y inside its 90% interval, by quarter of the prediction, from the lowest
-  const quarter = lowestFirst.slice((q * yTrain.length) / 4, ((q + 1) * yTrain.length) / 4);
-  console.log((quarter.filter(([, inside]) => inside).length / quarter.length).toFixed(2));
-}
 const unlike = (await chains.checkExtrapolation(xTrain, xTest)).table.filter((row) => row.flagged);     // new rows unlike the training data
 console.log(unlike.length, (await chains.logPredictiveDensity(null, { newData: xTest, newY: yTest })).table[0].mean);
 console.log(String(await survival.checkSurvivalPredictions(X, { kFolds: 3, seed: 1 })));   // concordance, Brier score, observed and expected events by group of risk

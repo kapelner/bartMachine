@@ -296,8 +296,8 @@ check(try zip(c.vector("mean"), c.vector("pi_upper")).allSatisfy { $0 <= $1 })
 Every model has `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive`, `checkSurvivalPredictions`, `checkCausalAssumptions`,
 `checkSystematicErrorRegions` and `checkExtrapolation`; those that a check is not for are refused with R's reason. A loaded model has no training data: give new data.
 
-A passed `checkCalibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
-coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic = true`, recipe 12).
+The tests of `checkCalibration` but `coverage` are averages over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. The test
+`coverage` and the table below the tests show the share of `y` in the 90% intervals by quarter of the prediction. If it is uneven, compare with a model of noise that varies (`heteroskedastic = true`, recipe 12).
 
 ```swift
 let calibration = try model.checkCalibration(training: train, kFolds: 3, seed: 1, run: run)   // or newData: test, newY: yTest instead of folds
@@ -310,11 +310,6 @@ let far = try model.checkExtrapolation(training: train, newData: test, run: run)
 check(far.count == test.rowCount)
 let regions = try model.checkSystematicErrorRegions(training: train, kFolds: 3, seed: 1, run: run)
 print(regions)                                                 // where the predictions are too low or too high
-let lowestFirst = (0..<150).sorted { y[$0] - regions.errors![$0] < y[$1] - regions.errors![$1] }   // by the predictions of the folds (the same seed: the same folds)
-for q in 0..<4 {                                                // the share of y inside its 90% interval, by quarter of the prediction, from the lowest
-    let quarter = lowestFirst[(q * 150 / 4)..<((q + 1) * 150 / 4)]
-    print(Double(quarter.filter { abs(calibration.pit![$0] - 0.5) <= 0.45 }.count) / Double(quarter.count))
-}
 print(try model.logPredictiveDensity(training: train, kFolds: 3, seed: 1, run: run))          // to compare models, with the same seed: larger is better
 print(try survival.checkSurvivalPredictions(training: x, kFolds: 3, seed: 1, run: run))       // concordance, Brier score, observed and expected events by risk
 print(try causal.checkCausalAssumptions(training: x, seed: 1, run: run))                      // overlap, balance, and how strong a confounder would explain the effect away

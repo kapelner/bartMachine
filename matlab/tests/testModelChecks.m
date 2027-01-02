@@ -199,7 +199,7 @@ else
     assert(isempty(check.Folds));
 end
 if ~isempty(check.Pit)
-    assert(isequal(check.Table.test, {'location'; 'spread'; 'skewness'; 'omnibus'}));
+    assert(isequal(check.Table.test, {'location'; 'spread'; 'skewness'; 'omnibus'; 'coverage'}));
     same([at '.pit'], check.Pit);
     same([at '.density'], check.Histogram.density);
     some = [10 25 50 75 90 95 99];
@@ -209,6 +209,9 @@ if ~isempty(check.Pit)
         same([at '.coverage_' bound{1}], ends(some));
     end
     same([at '.coverage'], check.Coverage.coverage(some));
+    for column = {'from', 'to', 'n', 'coverage', 'lower', 'upper'}
+        same([at '.group_' column{1}], check.CoverageByPrediction.(column{1}));
+    end
 else
     [~, levels] = ismember(check.Bins.level, check.Levels);
     same([at '.bin_level'], levels - 1);
@@ -255,6 +258,8 @@ check = checkCalibration(model('regression'), d.X, o{:});
 sameCalibration('given_folds', check);
 one = checkCalibration(model('regression'), d.X, o{:}, 'NumThreads', 1);
 assert(isequaln(one.Raw, check.Raw));
+o = [{'NumBins', 5, 'NumGroups', 3, 'CoverageLevel', 0.8, 'KFolds', 3}, quiet()];
+sameCalibration('given_groups', checkCalibration(model('regression'), d.X, o{:}));
 end
 
 % ---- posterior predictive
@@ -514,7 +519,7 @@ drawn = cell(1, 7);
 [~, drawn{1}, ax] = checkCalibration(model('ordinal'), d.X, o{:});
 assert(numel(ax) == 3);
 [~, drawn{2}, ax] = checkCalibration(model('regression'), d.X, o{:});
-assert(numel(ax) == 2);
+assert(numel(ax) == 3);
 [~, drawn{3}] = checkPosteriorPredictive(model('poisson'), d.X, 'Seed', 3);
 [~, drawn{4}] = checkSurvivalPredictions(model('survival'), d.X, o{:});
 [causal, drawn{5}] = checkCausalAssumptions(model('causal'), d.X, 'Propensity', 'model', 'Seed', 3);

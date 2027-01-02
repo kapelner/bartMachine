@@ -110,11 +110,12 @@ export function modelChecksSuite(name, bart, { threaded }) {
     assert.equal("folds" in check, `${key}.folds` in WANT);
     if ("folds" in check) equal(`${key}.folds`, check.folds);
     if ("pit" in check) {
-      assert.deepEqual(of(check.table, "test"), ["location", "spread", "skewness", "omnibus"]);
+      assert.deepEqual(of(check.table, "test"), ["location", "spread", "skewness", "omnibus", "coverage"]);
       equal(`${key}.pit`, check.pit);
       equal(`${key}.density`, of(check.histogram, "density"));
       check.histogram.forEach((bin, b) => assert.deepEqual([bin.from, bin.to], [b / check.histogram.length, (b + 1) / check.histogram.length]));
       for (const end of ["lower", "upper"]) equal(`${key}.density_${end}`, [...new Set(of(check.histogram, end))]);
+      for (const column of ["from", "to", "n", "coverage", "lower", "upper"]) equal(`${key}.group_${column}`, of(check.coverageByPrediction, column));
       const some = SOME.map((i) => check.coverage[i]);
       equalColumns(key, some, { coverage: "coverage", coverage_lower: "lower", coverage_upper: "upper" });
       assert.deepEqual(of(check.coverage, "level"), Array.from({ length: 99 }, (_, i) => (i + 1) / 100));
@@ -156,6 +157,8 @@ export function modelChecksSuite(name, bart, { threaded }) {
       });
     }
     test("given folds", async () => sameCalibration("given_folds", await (await model("regression")).checkCalibration(X, { ...call, numBins: 5, foldsVec: FOLDS_VEC })));
+    test("given groups", async () =>
+      sameCalibration("given_groups", await (await model("regression")).checkCalibration(X, { ...call, kFolds: 3, numBins: 5, numGroups: 3, coverageLevel: 0.8 })));
 
     const PREDICTIVE = { observed: "observed", mean: "mean", lower: "lower", upper: "upper", p_value: "p_value" };
     const samePredictive = (key, check) => {

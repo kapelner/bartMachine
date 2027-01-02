@@ -223,8 +223,8 @@ cp = predict(counts, Xte; exposure = 10)      # of a new count over 10 years: me
 
 R's checks of 2.4.0. `X` is the training data, which a model does not keep; with `new_data` and `new_y` it is not needed.
 
-A passed `check_calibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
-coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic = true`, recipe 12).
+The tests of `check_calibration` but `coverage` are averages over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. The test
+`coverage` and the table below the tests show the share of `y` in the 90% intervals by quarter of the prediction. If it is uneven, compare with a model of noise that varies (`heteroskedastic = true`, recipe 12).
 
 ```julia
 model = bart_machine(Xtr, y[train]; seed = 1, num_trees = 50)
@@ -236,9 +236,6 @@ simulated = check_posterior_predictive(model, Xtr; statistics = [:max, "range" =
 @assert simulated.table.statistic == ["max", "range"]
 regions = check_systematic_error_regions(model, Xtr; seed = 1)     # where the model errs in one direction
 write("regions.png", png_bytes(regions.figure))
-lowest_first = sortperm(y[train] .- regions.errors)               # by the predictions of the folds, which are those of the calibration (the same seed)
-inside = abs.(calibration.pit .- 0.5) .<= 0.45                     # the share of y inside its 90% interval, by quarter of the prediction, from the lowest:
-println([round(mean(inside[quarter]); digits = 2) for quarter in Iterators.partition(lowest_first, cld(length(train), 4))])
 @assert length(check_extrapolation(model, Xtr, Xte).table.flagged) == length(test)   # new rows unlike the training data
 print(summary(check_causal_assumptions(bart_machine_causal(X, z, y_obs; seed = 1, num_trees = 50), X; seed = 1)))    # overlap, balance, sensitivity
 print(summary(check_survival_predictions(bart_machine_survival(X, obs_time, event; seed = 1, num_trees = 50, num_time_points = 10), X; seed = 1)))

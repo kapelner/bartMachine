@@ -164,6 +164,7 @@ internal static unsafe partial class Native
         public int NumPropensity;
         public nint SearchIn;
         public int MaxDepth, MinSize, NumSignFlips;
+        public double CoverageLevel;
     }
 
     static Native() => NativeLibrary.SetDllImportResolver(typeof(Native).Assembly, Find);

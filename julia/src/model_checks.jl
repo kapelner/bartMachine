@@ -39,6 +39,7 @@ struct CCheckOptions
     max_depth::Int32
     min_size::Int32
     num_sign_flips::Int32
+    coverage_level::Cdouble
 end
 
 function c_check_defaults()
@@ -76,7 +77,7 @@ Base.setproperty!(::BartCheck, name::Symbol, _) = throw(ArgumentError("the resul
 Base.propertynames(check::BartCheck) = keys(getfield(check, :parts))
 
 const CHECK_COUNTS = (:n, :num_draws, :nearest, :folds, :region_of_record, :at_risk)
-const CHECK_SINGLE = (:check, :title, :conf_level, :threshold, :sd_y, :propensity_source, :estimand)
+const CHECK_SINGLE = (:check, :title, :conf_level, :coverage_level, :threshold, :sd_y, :propensity_source, :estimand)
 
 # The numbers and texts of a check by R's names; "<table>.<column>" are the columns of a table
 function check_parts(r::Ptr{Cvoid})
@@ -274,25 +275,28 @@ const CHECK_KEYWORDS = """
 
 """
     check_calibration(model, X = nothing; new_data = nothing, new_y = nothing, new_exposure = nothing, new_y_upper = nothing, k_folds = 5, folds_vec = nothing, num_bins = 10,
-                      conf_level = 0.95, seed = nothing, plot = true, progress = nothing, stop = nothing)
+                      num_groups = 4, coverage_level = 0.9, conf_level = 0.95, seed = nothing, plot = true, progress = nothing, stop = nothing)
 
 R's `check_calibration()`: whether the predictions mean what they say. Of classes (two, ordinal or more), whether events with a predicted probability of 30% happen 30% of the time;
 of a regression, counts or a hurdle model, whether the responses are spread as the predictive distributions say. Small p-values say that they are not. Not for quantile, survival and causal models.
 
 $CHECK_ARGUMENTS
 - `new_y`: the responses in `new_data` (labels, for classes); `new_exposure`: the exposures of a count model; `new_y_upper`: the upper ends of a model with censored responses (`Inf`: right censored).
-$CHECK_KEYWORDS- `num_bins`: the bins of the probabilities or of the histogram. `plot`: whether to make the plot ([`plot_check_calibration`](@ref)).
+$CHECK_KEYWORDS- `num_bins`: the bins of the probabilities or of the histogram. `num_groups`, `coverage_level`: of `coverage_by_prediction`. `plot`: whether to make the plot ([`plot_check_calibration`](@ref)).
 
 Returns a [`BartCheck`](@ref). Of classes: `table` (`level`, `test`, `statistic`, `df`, `p_value`, `n`), `bins`, `calibration_error` and `p_hat` (rows × `levels`). Of the others: `table`
-(without `level`), `histogram`, `coverage` (of the intervals of 99 levels) and `pit`, the predictive probability of a response at most the observed one. `folds`, if folds were used, and `figure`.
+(without `level`), `histogram`, `coverage` (of the intervals of 99 levels), `coverage_by_prediction` (of the intervals of `coverage_level` by the size of the prediction: `from`,
+`to`, `n`, `coverage`, `lower`, `upper`) and `pit`, the predictive probability of a response at most the observed one. `folds`, if folds were used, and `figure`.
 
-A check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow
-for large ones can pass it. If the noise may grow with the prediction, also compute the coverage on held-out records by the size
-of the prediction (by quarters of the predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+The tests but `coverage` are averages over the records: prediction intervals that are too wide for small predictions and too narrow for large ones can
+pass them. `coverage` and the table `coverage_by_prediction` look at groups of records by the size of the held-out prediction (4, `num_groups`):
+whether the 90% intervals (`coverage_level`) contain 90% of the responses in each. If they do not, fit a heteroskedastic model, whose intervals follow
+the noise.
 """
 function check_calibration(model::CheckedModel, X = nothing; new_data = nothing, new_y = nothing, new_exposure = nothing, new_y_upper = nothing, k_folds::Real = 5, folds_vec = nothing,
-        num_bins::Integer = 10, conf_level::Real = 0.95, seed = nothing, plot::Bool = true, progress = nothing, stop = nothing)
-    r = call_check(:bart_check_calibration, model, X; new_data, seed, progress, stop, num_bins = int32(:num_bins, num_bins), conf_level = Float64(conf_level),
+        num_bins::Integer = 10, num_groups::Integer = 4, coverage_level::Real = 0.9, conf_level::Real = 0.95, seed = nothing, plot::Bool = true, progress = nothing, stop = nothing)
+    r = call_check(:bart_check_calibration, model, X; new_data, seed, progress, stop, num_bins = int32(:num_bins, num_bins), num_groups = int32(:num_groups, num_groups),
+        coverage_level = Float64(coverage_level), conf_level = Float64(conf_level),
         new_responses(model, new_y, new_exposure, new_y_upper)..., folds_of_check(k_folds, folds_vec)...)
     return with_figures(BartCheck(r), plot)
 end

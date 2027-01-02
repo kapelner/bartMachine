@@ -116,6 +116,10 @@ public sealed unsafe class ModelCheck : IDisposable
     /// null.</summary>
     public CheckTable? Coverage => tables.GetValueOrDefault("coverage");
 
+    /// <summary><c>CheckCalibration</c> of numbers: the shares of the responses within the prediction intervals of <see cref="CheckOptions.CoverageLevel"/> by the size of the held-out
+    /// prediction, with "from", "to", "n", "coverage", "lower", "upper". Else null.</summary>
+    public CheckTable? CoverageByPrediction => tables.GetValueOrDefault("coverage_by_prediction");
+
     /// <summary><c>CheckSurvivalPredictions</c>: "measure", "estimate", "lower", "upper". Else null.</summary>
     public CheckTable? Summary => tables.GetValueOrDefault("summary");
 

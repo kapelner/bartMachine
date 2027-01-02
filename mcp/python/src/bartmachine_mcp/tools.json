@@ -1100,7 +1100,7 @@
 },
 {
  "name": "check_calibration",
- "description": "Check whether a model's predictions mean what they say, on rows it did not see (check_calibration). Classification, multiclass and ordinal: whether an event predicted with probability 0.3 happens 30% of the time. Regression, count and hurdle models: whether the prediction intervals of every level contain the share of the responses that they state. Small p_values in tests: not calibrated. Not for quantile, survival and causal models. The first check to make before probabilities or intervals are reported.",
+ "description": "Check whether a model's predictions mean what they say, on rows it did not see (check_calibration). Classification, multiclass and ordinal: whether an event predicted with probability 0.3 happens 30% of the time. Regression, count and hurdle models: whether the prediction intervals of every level contain the share of the responses that they state, and those of 90% also for small and for large predictions. Small p_values in tests: not calibrated. Not for quantile, survival and causal models. The first check to make before probabilities or intervals are reported.",
  "inputSchema": {
   "type": "object",
   "required": [

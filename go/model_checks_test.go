@@ -297,13 +297,20 @@ func (r *diagnostics) calibration(name string, c *CalibrationCheck) {
 		r.t.Error(name, "has folds")
 	}
 	if c.Pit != nil {
-		if !slices.Equal(c.Table.Test, []string{"location", "spread", "skewness", "omnibus"}) || c.Table.Level != nil || c.Bins != nil || c.Coverage.Level[98] != 0.99 {
+		if !slices.Equal(c.Table.Test, []string{"location", "spread", "skewness", "omnibus", "coverage"}) || c.Table.Level != nil || c.Bins != nil || c.Coverage.Level[98] != 0.99 {
 			r.t.Error(name, c.Table)
 		}
 		r.same(of("pit"), c.Pit...)
 		r.same(of("density"), c.Histogram.Density...)
 		r.same(of("density_lower"), c.Histogram.Lower[0])
 		r.same(of("density_upper"), c.Histogram.Upper[0])
+		g, sizes := c.CoverageByPrediction, []float64(nil)
+		for _, n := range g.N {
+			sizes = append(sizes, float64(n))
+		}
+		for what, values := range map[string][]float64{"from": g.From, "to": g.To, "n": sizes, "coverage": g.Coverage, "lower": g.Lower, "upper": g.Upper} {
+			r.same(of("group_"+what), values...)
+		}
 		for what, values := range map[string][]float64{"coverage": c.Coverage.Coverage, "coverage_lower": c.Coverage.Lower, "coverage_upper": c.Coverage.Upper} {
 			var some []float64
 			for _, i := range []int{9, 24, 49, 74, 89, 94, 98} {
@@ -367,6 +374,9 @@ func TestCalibrationAndLogDensityAreRs(t *testing.T) {
 			g := *c
 			g.FoldsVec = someFolds()
 			r.calibration("given_folds", must(m.CheckCalibration(background, x, &g))(t))
+			w := *DefaultCalibrationOptions()
+			w.KFolds, w.NumBins, w.NumGroups, w.CoverageLevel, w.Seed = 3, 5, 3, 0.8, g.Seed
+			r.calibration("given_groups", must(m.CheckCalibration(background, x, &w))(t))
 		}
 		if names[kind] {
 			calibration, density := must(m.CheckCalibration(background, x, c))(t), must(m.LogPredictiveDensity(background, x, l))(t)

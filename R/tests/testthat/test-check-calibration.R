@@ -23,8 +23,24 @@ test_that("the PITs and the tests of new data are those of R", {
 	expect_equal(attr(t, "pit"), pit, tolerance = 1e-10)
 	x = 2 * pit - 1
 	z = c(sqrt(3) * sum(x), sqrt(5) * sum(3 * x^2 - 1) / 2, sqrt(7) * sum(5 * x^3 - 3 * x) / 2) / sqrt(40)
-	expect_equal(t$statistic, c(z, sum(z^2)), tolerance = 1e-8)
-	expect_equal(t$p_value, c(2 * pnorm(-abs(z)), pchisq(sum(z^2), 3, lower.tail = FALSE)), tolerance = 1e-6)
+	expect_equal(t$statistic[1 : 4], c(z, sum(z^2)), tolerance = 1e-8)
+	expect_equal(t$p_value[1 : 4], c(2 * pnorm(-abs(z)), pchisq(sum(z^2), 3, lower.tail = FALSE)), tolerance = 1e-6)
+	#the coverage by the size of the prediction
+	predicted = predict(fit_normal, new, verbose = FALSE)
+	quarter = ceiling(rank(predicted) / 10)
+	inside = abs(x) <= 0.9
+	groups = attr(t, "coverage_by_prediction")
+	expect_equal(names(groups), c("from", "to", "n", "coverage", "lower", "upper"))
+	expect_equal(groups$from, as.vector(tapply(predicted, quarter, min)), tolerance = 1e-10)
+	expect_equal(groups$to, as.vector(tapply(predicted, quarter, max)), tolerance = 1e-10)
+	expect_equal(groups$n, rep(10, 4))
+	expect_equal(groups$coverage, as.vector(tapply(inside, quarter, mean)))
+	wilson = suppressWarnings(prop.test(sum(inside[quarter == 1]), 10, correct = FALSE))$conf.int
+	expect_equal(c(groups$lower[1], groups$upper[1]), as.vector(wilson), tolerance = 1e-8)
+	pearson = if (all(inside)) list(statistic = 0, p.value = 1) else suppressWarnings(chisq.test(table(quarter, factor(inside, c(FALSE, TRUE))), correct = FALSE))
+	expect_equal(statistic_of(t, "coverage"), as.vector(pearson$statistic), tolerance = 1e-8)
+	expect_equal(p_of(t, "coverage"), pearson$p.value, tolerance = 1e-6)
+	expect_equal(t$df, c(NA, NA, NA, 3, 3))
 	coverage = attr(t, "coverage")
 	expect_equal(coverage$coverage[coverage$level == 0.8], mean(abs(x) <= 0.8))
 	#the 80% intervals of the package have the same responses
@@ -39,7 +55,7 @@ test_that("the PITs and the tests of new data are those of R", {
 
 test_that("a right regression model looks calibrated out of fold, and wrong ones do not", {
 	t = check_cal(fit_normal)
-	expect_equal(t$test, c("location", "spread", "skewness", "omnibus"))
+	expect_equal(t$test, c("location", "spread", "skewness", "omnibus", "coverage"))
 	expect_gt(p_of(t, "omnibus"), 0.01)
 	expect_equal(sort(unique(attr(t, "folds"))), 1 : 5)
 	expect_identical(check_cal(fit_normal), t)
@@ -144,7 +160,7 @@ test_that("count and hurdle models are checked with randomized PITs", {
 	t = check_cal(hurdle)
 	expect_gt(p_of(t, "omnibus"), 0.005)
 	expect_true(all(attr(t, "pit") >= 0 & attr(t, "pit") <= 1))
-	expect_equal(check_cal(fit_count(overdispersed), new_data = X_cal, new_y = overdispersed, new_exposure = rep(1, n_cal))$n, rep(n_cal, 4))
+	expect_equal(check_cal(fit_count(overdispersed), new_data = X_cal, new_y = overdispersed, new_exposure = rep(1, n_cal))$n, rep(n_cal, 5))
 })
 
 test_that("the probabilities of classification models are checked out of fold, for every kind", {
@@ -261,4 +277,39 @@ test_that("the density of nonparametric errors integrates to 1 and matches its d
 	interval = calc_prediction_intervals(fit, X_cal[1, ], conf_level = 0.9)
 	inside = grid >= interval[1] & grid <= interval[2]
 	expect_equal(range(s$at_most[inside]), c(0.05, 0.95), tolerance = 0.02)
+})
+
+test_that("the coverage by the size of the prediction finds noise that grows with the mean, which the other tests can miss", {
+	set.seed(24)
+	y_grows = mean_cal + rnorm(n_cal) * (0.2 + 0.5 * mean_cal)
+	constant = check_cal(fit_cal(y = y_grows))
+	expect_lt(p_of(constant, "coverage"), 1e-3)
+	shares = attr(constant, "coverage_by_prediction")$coverage
+	expect_gt(shares[1], shares[4] + 0.1)
+	varying = check_cal(fit_cal(y = y_grows, heteroskedastic = TRUE))
+	expect_gt(p_of(varying, "coverage"), 0.01)
+
+	#the arguments change nothing else
+	other = check_cal(fit_normal, num_groups = 3, coverage_level = 0.8)
+	t = check_cal(fit_normal)
+	expect_equal(nrow(attr(other, "coverage_by_prediction")), 3)
+	expect_equal(attr(other, "coverage_level"), 0.8)
+	expect_identical(other$p_value[1 : 4], t$p_value[1 : 4])
+	expect_identical(attr(other, "pit"), attr(t, "pit"))
+	expect_equal(sum(attr(other, "coverage_by_prediction")$coverage) / 3, attr(t, "coverage")$coverage[80])
+	one = check_cal(fit_normal, num_groups = 1)
+	expect_true(is.na(p_of(one, "coverage")))
+	expect_error(check_cal(fit_normal, num_groups = 0), "num_groups")
+	expect_error(check_cal(fit_normal, coverage_level = 1), "coverage_level")
+
+	#a model of log(y) gives its groups in the unit of y
+	fit_log = fit_cal(y = exp(y_normal / 4), response_transform = "log")
+	groups = attr(check_cal(fit_log), "coverage_by_prediction")
+	expect_true(all(groups$from > 0.5 & groups$to < 2 * max(exp(y_normal / 4))))
+
+	#it is printed below the tests, and remains a data frame
+	expect_output(print(constant), "share of the responses in the 90% prediction interval, by the size of the prediction:\n +from +to +n coverage lower upper")
+	expect_s3_class(constant, "data.frame")
+	expect_equal(nrow(constant[constant$p_value < 2, ]), 5)
+	expect_length(ggplot2::ggplot_build(attr(constant, "plot"))$layout$layout$PANEL, 3)
 })

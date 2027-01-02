@@ -238,7 +238,9 @@ with_levels = function(probabilities, bart_machine){
 #' coverage of the central intervals of all levels. A histogram with high ends (coverage below the line) shows intervals that are too narrow; one with a hump in the
 #' middle (coverage above the line), intervals that are too wide; one that slopes, predictions that are too low or too high on the whole. The tests are the
 #' components of Neyman's smooth test of uniformity: \code{location} (positive: responses above their predictions), \code{spread} (positive:
-#' intervals too narrow, negative: too wide), \code{skewness}, and \code{omnibus}, the sum of their squares. All of it is about the
+#' intervals too narrow, negative: too wide), \code{skewness}, and \code{omnibus}, the sum of their squares. A fifth test, \code{coverage}, is for small and large predictions
+#' separately: the records are divided into \code{num_groups} groups by the size of their held-out prediction, and the shares of the responses in the central interval of \code{coverage_level} are compared
+#' between them (Pearson's \eqn{\chi^2} test that they are equal; \code{spread} tells whether all intervals are too narrow or too wide). The third panel of the plot shows them. All of it is about the
 #' predictive distribution of the model, whatever its errors: normal, heteroskedastic, nonparametric, or on the logarithmic scale
 #' (\code{response_transform = "log"}). Where the distribution function jumps at a response (counts, the zeros of a hurdle model) and where a response is
 #' censored, the PIT is drawn uniformly from the interval of its possible values, which keeps it uniform for the right distribution (Smith 1985); it depends on
@@ -252,16 +254,13 @@ with_levels = function(probabilities, bart_machine){
 #' given; out-of-fold predictions come from models fitted to fewer rows than \code{bart_machine}, and share most of them, so the \eqn{p}-values are
 #' approximate: with a right model they are rather too large (\code{calibration/model_diagnostics/} in the repository: of 60 simulated data sets each, the tests rejected 0 to 7\% at 5\%).
 #'
-#' Calibration is an average over the records. Intervals that are too wide for some records and too narrow for others can have the right coverage on the whole, as
-#' those of a model with constant variance do when the noise changes with a predictor: for that see \code{\link{check_assumption_homoskedasticity}}, and
-#' \code{\link{check_systematic_error_regions}} for errors of the mean. A model can also be calibrated and useless: one that predicts the overall share for every record is. Compare models by the errors of
+#' All tests but \code{coverage} are averages over the records. Intervals that are too wide for some records and too narrow for others can have the right coverage on the whole, as
+#' those of a model with constant variance do when the noise grows with the mean. \code{coverage} and the attribute \code{"coverage_by_prediction"} look at small and large
+#' predictions separately: if the shares differ clearly from \code{coverage_level} in opposite directions, fit \code{heteroskedastic = TRUE}. A group with few records is uncertain,
+#' as its interval shows. For a noise that changes with a predictor but not with the prediction see \code{\link{check_assumption_homoskedasticity}}, or compute the coverage by that
+#' column: \code{tapply(abs(2 * attr(check, "pit") - 1) <= 0.9, X$x1 > 0.5, mean)}. For errors of the mean see \code{\link{check_systematic_error_regions}}.
+#' A model can also be calibrated and useless: one that predicts the overall share for every record is. Compare models by the errors of
 #' \code{\link{k_fold_cv}} or by \code{\link{log_predictive_density}}.
-#'
-#' To see whether the intervals hold for small and for large predictions, compute the coverage by the size of the prediction, on rows that the model was
-#' not fitted to (\code{held_out} and \code{y_held_out}):\cr \code{pi = calc_prediction_intervals(bart_machine, held_out, 0.9); y_hat =
-#' predict(bart_machine, held_out)}\cr \code{tapply(y_held_out >= pi[, 1] & y_held_out <= pi[, 2], cut(rank(y_hat), 4), mean)}\cr If the quarters differ
-#' clearly from 0.9 in opposite directions, fit \code{heteroskedastic = TRUE}, which is also a good rule whenever prediction intervals matter and the
-#' noise may vary. A quarter with few rows is uncertain: with 50 rows its standard error is 0.04.
 #'
 #' @param bart_machine A model of \code{\link{bartMachine}} (regression or classification), \code{\link{bart_machine_count}} or \code{\link{bart_machine_hurdle}}.
 #' @param new_data,new_y Data that the model was not fitted to: a data frame with the predictors, and the responses. \code{NULL} (the default):
@@ -272,13 +271,15 @@ with_levels = function(probabilities, bart_machine){
 #' @param k_folds The number of folds (\code{Inf}: leave-one-out).
 #' @param folds_vec The fold of each training row, instead of random folds.
 #' @param num_bins The number of groups of the plot for classification, and of bars of the histogram.
-#' @param conf_level The level of the intervals and bands of the plot.
+#' @param num_groups Regression, counts and hurdle models: the number of groups by the size of the prediction (fewer if many predictions are equal).
+#' @param coverage_level The level of the prediction intervals whose coverage is given by group.
+#' @param conf_level The level of the intervals and bands of the plot, which say how uncertain the shares are.
 #' @param seed The seed of the folds, their models and the randomized PITs; \code{NULL} draws one from \proglang{R}'s random number generator.
 #' @param plot If \code{TRUE}, draws the plot on the active device.
 #' @param verbose If \code{TRUE}, prints progress.
 #'
 #' @return A data frame with a row per test (for classification, per level and test) and the columns \code{level} (classification only), \code{test}, \code{statistic}
-#' (standard normal if the model is right; \eqn{\chi^2_3} for \code{omnibus}), \code{df}, \code{p_value} and \code{n}, with the attributes
+#' (standard normal if the model is right; \eqn{\chi^2_3} for \code{omnibus}, and \eqn{\chi^2} with a degree of freedom less than groups for \code{coverage}), \code{df}, \code{p_value} and \code{n}, with the attributes
 #' \describe{
 #'   \item{\code{"plot"}}{the plot (a \pkg{ggplot2} object).}
 #'   \item{\code{"folds"}}{the fold of each training row (not with \code{new_data}).}
@@ -291,6 +292,8 @@ with_levels = function(probabilities, bart_machine){
 #'   \item{\code{"histogram"}}{(others) a data frame of the bars of the histogram: \code{from}, \code{to}, their \code{density}, and the central interval
 #'     \code{lower}, \code{upper} of the density of a bar if the model is right.}
 #'   \item{\code{"coverage"}}{(others) a data frame with the \code{coverage} of the central intervals of each \code{level} (0.01, ..., 0.99) and its Wilson interval.}
+#'   \item{\code{"coverage_by_prediction"}}{(others) a data frame with a row per group: the smallest and the largest prediction \code{from}, \code{to} (the mean; of a model of the logarithm of the response the
+#'     median, in the unit of the response), \code{n}, the \code{coverage} of the intervals of \code{"coverage_level"}, another attribute, and its Wilson interval \code{lower}, \code{upper}. It is printed below the tests.}
 #' }
 #'
 #' @references
@@ -325,9 +328,11 @@ with_levels = function(probabilities, bart_machine){
 #' }
 #' @export
 check_calibration = function(bart_machine, new_data = NULL, new_y = NULL, new_exposure = NULL, new_y_upper = NULL, k_folds = 5, folds_vec = NULL, num_bins = 10,
-		conf_level = 0.95, seed = NULL, plot = TRUE, verbose = FALSE){
+		num_groups = 4, coverage_level = 0.9, conf_level = 0.95, seed = NULL, plot = TRUE, verbose = FALSE){
 	kind = kind_for_checks(bart_machine, "check_calibration()")
 	assert_int(num_bins, lower = 2)
+	assert_int(num_groups, lower = 1)
+	assert_number(coverage_level, lower = .Machine$double.eps, upper = 1 - .Machine$double.eps)
 	assert_number(conf_level, lower = .Machine$double.eps, upper = 1 - .Machine$double.eps)
 	assert_int(seed, null.ok = TRUE)
 	assert_flag(plot)
@@ -351,12 +356,17 @@ check_calibration = function(bart_machine, new_data = NULL, new_y = NULL, new_ex
 		attr(out, "plot") = probability_calibration_plot(bins, shown, conf_level)
 	} else {
 		pit = bart_integral_transforms_cpp(checked$scores$below, checked$scores$at_most, seed, as.integer(num_bins), (1 : 99) / 100, conf_level)
-		out = do.call(rbind, lapply(c("location", "spread", "skewness", "omnibus"), function(test) as_row(test, pit[[test]])))
+		by_prediction = bart_coverage_by_prediction_cpp(pit$pit, as.numeric(checked$mean), kind == "regression" && models_log_response(bart_machine), as.integer(num_groups),
+			coverage_level, conf_level)
+		out = rbind(do.call(rbind, lapply(c("location", "spread", "skewness", "omnibus"), function(test) as_row(test, pit[[test]]))), as_row("coverage", by_prediction$test))
 		attr(out, "pit") = pit$pit
 		attr(out, "histogram") = data.frame(from = (seq_len(num_bins) - 1) / num_bins, to = seq_len(num_bins) / num_bins, density = pit$density, lower = pit$density_lower,
 			upper = pit$density_upper)
 		attr(out, "coverage") = pit$coverage
-		attr(out, "plot") = pit_plot(attr(out, "histogram"), pit$coverage, conf_level)
+		attr(out, "coverage_by_prediction") = by_prediction$groups
+		attr(out, "coverage_level") = coverage_level
+		attr(out, "plot") = pit_plot(attr(out, "histogram"), pit$coverage, by_prediction$groups, coverage_level, conf_level)
+		class(out) = c("bartMachine_check", "data.frame") #to print the coverage by prediction too
 	}
 	attr(out, "folds") = checked$folds
 	if (plot){
@@ -382,23 +392,28 @@ probability_calibration_plot = function(bins, y_levels, conf_level){
 	if (length(y_levels) > 1) out + ggplot2::facet_wrap(~ level) else out
 }
 
-##private: the histogram of the PITs and the coverage of all central intervals, in one plot of two panels
-pit_plot = function(histogram, coverage, conf_level){
-	panels = c("Density of the PIT", "Share of the responses in the\ncentral interval of each level")
+##private: the histogram of the PITs, the coverage of all central intervals and that of one level by the size of the prediction, in one plot of three panels
+pit_plot = function(histogram, coverage, by_prediction, coverage_level, conf_level){
+	panels = c("Density of the PIT", "Share of the responses in the\ncentral interval of each level",
+		paste0("Share of the responses in the ", format(100 * coverage_level), "%\ninterval, by the size of the prediction"))
 	of_panel = function(k) factor(panels[k], levels = panels)
 	bars = data.frame(panel = of_panel(1), x = (histogram$from + histogram$to) / 2, value = histogram$density)
 	band = data.frame(panel = of_panel(1), x = c(0, 1), lower = histogram$lower[1], upper = histogram$upper[1])
 	curve = data.frame(panel = of_panel(2), x = coverage$level, value = coverage$coverage, lower = coverage$lower, upper = coverage$upper)
-	reference = data.frame(panel = of_panel(1 : 2), slope = c(0, 1), value = c(1, 0))
+	groups = data.frame(panel = of_panel(3), x = (by_prediction$from + by_prediction$to) / 2, by_prediction)
+	reference = data.frame(panel = of_panel(1 : 3), slope = c(0, 1, 0), value = c(1, 0, coverage_level))
 	ggplot2::ggplot(bars, ggplot2::aes(x = x)) +
 		ggplot2::geom_col(ggplot2::aes(y = value), fill = "gray70", color = "white", width = 1 / nrow(bars)) +
 		ggplot2::geom_ribbon(data = band, ggplot2::aes(ymin = lower, ymax = upper), fill = "blue", alpha = 0.15) +
 		ggplot2::geom_ribbon(data = curve, ggplot2::aes(ymin = lower, ymax = upper), fill = "blue", alpha = 0.15) +
 		ggplot2::geom_line(data = curve, ggplot2::aes(y = value), color = "blue") +
+		ggplot2::geom_linerange(data = groups, ggplot2::aes(ymin = lower, ymax = upper), color = "blue") +
+		ggplot2::geom_segment(data = groups, ggplot2::aes(x = from, xend = to, y = coverage, yend = coverage), color = "blue") +
+		ggplot2::geom_point(data = groups, ggplot2::aes(y = coverage), color = "blue") +
 		ggplot2::geom_abline(data = reference, ggplot2::aes(slope = slope, intercept = value), linetype = "dashed") +
 		ggplot2::facet_wrap(~ panel, scales = "free") +
 		ggplot2::labs(title = paste0("Assessment of the Predictive Distribution\nHeld-out responses, with ", format(100 * conf_level), "% bands"),
-			x = "PIT (left), Level of the Interval (right)", y = NULL)
+			x = "PIT (left), Level of the Interval (middle), Prediction (right)", y = NULL)
 }
 
 #' Out-of-fold Log Predictive Density

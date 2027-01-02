@@ -261,8 +261,8 @@ $check($c['mean'][0] <= $c['pi_upper'][0]);
 
 Before probabilities, intervals or effects are reported. R's checks of fitted models, of any kind of model; they predict out of fold, or new data (`newData:`, `newY:`, with `null` for the training data):
 
-A passed `checkCalibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
-coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic: true`, recipe 12).
+The tests of `checkCalibration` but `coverage` are averages over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. The test
+`coverage` and the table below the tests show the share of `y` in the 90% intervals by quarter of the prediction. If it is uneven, compare with a model of noise that varies (`heteroskedastic: true`, recipe 12).
 
 ```php
 $calibration = $chains->checkCalibration($train, kFolds: 3, seed: 1, numThreads: 2);    // small p-values speak against the predictive distributions
@@ -273,12 +273,6 @@ foreach ($chains->checkPosteriorPredictive($train, ['variance', 'largest' => $la
 }
 $regions = $chains->checkSystematicErrorRegions($train, kFolds: 3, seed: 1, numThreads: 2);
 echo $regions;                                                                          // where the predictions are too low or too high
-$lowestFirst = array_map(static fn (float $v, float $error): float => $v - $error, $yTrain, $regions->errors);   // the predictions of the folds (the same seed: the same folds)
-asort($lowestFirst);
-foreach (array_chunk(array_keys($lowestFirst), 38) as $quarter) {                        // the share of y inside its 90% interval, by quarter of the prediction, from the lowest
-    printf('%.2f ', count(array_filter($quarter, static fn (int $i): bool => abs($calibration->pit[$i] - 0.5) <= 0.45)) / count($quarter));
-}
-echo "\n";
 $unlike = array_filter($chains->checkExtrapolation($train, $test)->table, fn (array $row): bool => $row['flagged'] === true);    // new rows unlike the training data
 echo count($unlike), ' ', $chains->logPredictiveDensity(null, $test, $yTest)->table[0]['mean'], "\n";
 echo $survival->checkSurvivalPredictions($x, kFolds: 3, seed: 1, numThreads: 2);            // concordance, Brier score, observed and expected events by group of risk

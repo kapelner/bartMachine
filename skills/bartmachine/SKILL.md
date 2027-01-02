@@ -86,7 +86,7 @@ The names and calls are R's; where another language differs, the rule says so.
     interval that contains a new `y` with probability 0.9, fit `quantile = 0.05` and `quantile = 0.95`, and check the
     coverage on held-out rows: with few rows (some hundreds) it can be well below.
 15. **Check the model before you report its numbers** (2.4.0), by rows it did not see (out-of-fold by default, or `new_data`): `check_calibration(fit)` before probabilities or
-    prediction intervals (an average over the rows: also compute the coverage by quarters of the predictions, on held-out rows), `check_systematic_error_regions(fit)` for where it predicts too low or too high, `check_extrapolation(fit, new_data)` before predicting rows that may be
+    prediction intervals (its test `coverage` and the table below the tests say whether the 90% intervals hold for small and for large predictions too; the other tests are averages over the rows), `check_systematic_error_regions(fit)` for where it predicts too low or too high, `check_extrapolation(fit, new_data)` before predicting rows that may be
     unlike the training data, `check_posterior_predictive(fit)` for whether the kind of model suits the response (the zeros and the spread of counts), `log_predictive_density()` to
     choose between models of the same response, `check_survival_predictions()` for survival models and `check_causal_assumptions()` before an effect is reported. Each refits the
     model 5 times, but the extrapolation and posterior predictive checks. Report what a check finds, also when it is against the model: with many rows a small p-value can be a deviation too small

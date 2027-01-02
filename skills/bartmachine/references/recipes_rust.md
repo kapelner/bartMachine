@@ -270,8 +270,8 @@ assert!(prediction["mean"].values.iter().zip(&prediction["pi_upper"].values).all
 
 ## 15. Checking a model before its numbers are reported
 
-A passed `check_calibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
-coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic(true)`, recipe 12).
+The tests of `check_calibration` but `coverage` are averages over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. The test
+`coverage` and the table below the tests show the share of `y` in the 90% intervals by quarter of the prediction. If it is uneven, compare with a model of noise that varies (`heteroskedastic(true)`, recipe 12).
 
 ```rust
 let calibration = fit.check_calibration(&train, &CalibrationOptions::new().new_data(&test).new_y(y_test))?;    // without new data: cross-validation
@@ -280,12 +280,6 @@ let density = fit.log_predictive_density(&train, &LogPredictiveDensityOptions::n
 let largest = Statistic::function("largest", |y| y.iter().copied().fold(f64::MIN, f64::max));                   // a statistic of your own
 let simulated = fit.check_posterior_predictive(&train, &PosteriorPredictiveOptions::new().statistics(["mean".into(), largest]).num_draws(200))?;
 let regions = fit.check_systematic_error_regions(&train, &SystematicErrorRegionsOptions::new().new_data(&test).new_y(y_test))?;
-let mut lowest_first: Vec<usize> = (0..50).collect();
-lowest_first.sort_by(|&i, &j| (y_test[i] - regions.errors[i]).total_cmp(&(y_test[j] - regions.errors[j])));   // by the prediction
-for quarter in lowest_first.chunks(13) {                                   // the share of y inside its 90% interval, by quarter of the prediction, from the lowest
-    print!("{:.2} ", quarter.iter().filter(|&&i| (calibration.pit[i] - 0.5).abs() <= 0.45).count() as f64 / quarter.len() as f64);
-}
-println!();
 let far = fit.check_extrapolation(&train, &test, &ExtrapolationOptions::new())?;                 // far.table.flagged: rows unlike the training data
 println!("{density}\n{simulated}\n{regions}\n{:?}", far.table.flagged);
 let new = SurvivalPredictionsOptions::new().new_data(&all).new_time(obs_time.clone()).new_event(event.clone());    // better: data not used for the fit

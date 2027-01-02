@@ -26,7 +26,7 @@ program define check_calibration, rclass
     local bm_options `"`options'"'
     local bm_stata = c(stata_version)
     local bm_clevel = c(level)
-    tempname bm_m_table bm_m_bins bm_m_histogram bm_m_coverage bm_m_calibration_error
+    tempname bm_m_table bm_m_bins bm_m_histogram bm_m_coverage bm_m_coverage_by_prediction bm_m_calibration_error
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
     _bartmachine_run load
     plugin call _bartmachine_plugin, begin check_calibration
@@ -42,6 +42,7 @@ program define check_calibration, rclass
     capture return matrix bins = `bm_m_bins'
     capture return matrix histogram = `bm_m_histogram'
     capture return matrix coverage = `bm_m_coverage'
+    capture return matrix coverage_by_prediction = `bm_m_coverage_by_prediction'
     capture return matrix calibration_error = `bm_m_calibration_error'
     if "`bm_num_commands'" == "0" {
         exit

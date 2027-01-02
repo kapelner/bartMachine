@@ -365,9 +365,9 @@ it is for, takes the data that the model was fitted to and its options, and give
 | `check_survival_predictions` | are the survival curves right? |
 | `check_causal_assumptions` | overlap, balance, and how strong an unobserved confounder would have to be |
 
-A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
-ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
-predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+The tests but `coverage` are averages over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass them. `coverage` and the table `coverage_by_prediction` look at groups of records by the size of the prediction. If the 90% intervals do
+not hold in each, fit a heteroskedastic model, whose intervals follow the noise.
 
 ```
 use bartmachine::{guide, CalibrationOptions, ExtrapolationOptions, Options, PosteriorPredictiveOptions, Statistic, Table};
@@ -378,7 +378,7 @@ let model = Options::new().num_chains(1).num_trees(20).num_samples(200).seed(1).
 // each fold of the training data is predicted by a model of the others
 let calibration = model.check_calibration(&table, &CalibrationOptions::new().k_folds(3).seed(1))?;
 println!("{calibration}");                                              // the tests; small p-values speak against the calibration
-assert_eq!(calibration.table.test, ["location", "spread", "skewness", "omnibus"]);
+assert_eq!(calibration.table.test, ["location", "spread", "skewness", "omnibus", "coverage"]);
 let coverage = calibration.coverage.as_ref().unwrap();                  // of the prediction intervals of the levels 0.01 to 0.99
 assert_eq!(coverage.level.len(), 99);
 let png = calibration.figure.as_ref().unwrap().png(600, 700, 1.0)?;     // plot(false) in the options: no figure

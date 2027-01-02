@@ -34,6 +34,10 @@ type CalibrationOptions struct {
 	FoldsVec []int32
 	// NumBins is the number of bins of the histogram, or of the probabilities (10).
 	NumBins int
+	// NumGroups is the number of groups by the size of the prediction, for the coverage in each (4); not of classes.
+	NumGroups int
+	// CoverageLevel is the level of the prediction intervals whose coverage is given by group (0.9).
+	CoverageLevel float64
 	// ConfLevel of the intervals (0.95)
 	ConfLevel float64
 	// Seed of what is random; nil for a fresh one
@@ -46,7 +50,7 @@ type CalibrationOptions struct {
 
 // DefaultCalibrationOptions returns R's defaults.
 func DefaultCalibrationOptions() *CalibrationOptions {
-	return &CalibrationOptions{KFolds: 5, NumBins: 10, ConfLevel: 0.95, Plot: true}
+	return &CalibrationOptions{KFolds: 5, NumBins: 10, NumGroups: 4, CoverageLevel: 0.9, ConfLevel: 0.95, Plot: true}
 }
 
 // LogPredictiveDensityOptions are the settings of LogPredictiveDensity. Start from DefaultLogPredictiveDensityOptions. The fields are those of
@@ -289,7 +293,7 @@ func (c *checkResults) matrix(name string) *Matrix[float64] {
 type CalibrationTests struct {
 	// Level is the class of the test; nil without classes.
 	Level []string
-	// Test is location, spread and, without classes, skewness and omnibus.
+	// Test is location, spread and, without classes, skewness, omnibus and coverage (by the size of the prediction).
 	Test      []string
 	Statistic []float64
 	// DF are the degrees of freedom, NaN where the test has none.
@@ -316,6 +320,13 @@ type CalibrationCoverage struct {
 	Level, Coverage, Lower, Upper []float64
 }
 
+// CoverageByPrediction is the share of the responses in the prediction intervals of one level, by the size of the held-out prediction, which is from From to To: a row per group.
+type CoverageByPrediction struct {
+	From, To               []float64
+	N                      []int
+	Coverage, Lower, Upper []float64
+}
+
 // CalibrationCheck is what CheckCalibration finds. Printed, it is what R prints, as all results of these checks.
 type CalibrationCheck struct {
 	*checkResults
@@ -326,10 +337,12 @@ type CalibrationCheck struct {
 	CalibrationError []float64
 	PHat             *Matrix[float64]
 	Levels           []string
-	// Without classes: Pit, the probability integral transform of every response, uniform for a calibrated model, with its Histogram, and the Coverage. nil for classes.
-	Pit       []float64
-	Histogram *CalibrationHistogram
-	Coverage  *CalibrationCoverage
+	// Without classes: Pit, the probability integral transform of every response, uniform for a calibrated model, with its Histogram, and the Coverage, also that of the
+	// intervals of the option CoverageLevel by the size of the prediction. nil for classes.
+	Pit                  []float64
+	Histogram            *CalibrationHistogram
+	Coverage             *CalibrationCoverage
+	CoverageByPrediction *CoverageByPrediction
 	// Folds has the fold of every training row, from 1 as in R; nil with new data.
 	Folds []int
 	// Figure is R's plot, unless the option Plot is false.
@@ -689,13 +702,13 @@ func checkCalibration(ctx context.Context, m checkedModel, training *Table, opts
 	if err != nil {
 		return nil, err
 	}
-	bins, err := int32Of("NumBins", opts.NumBins)
+	v, err := int32sOf([]string{"NumBins", "NumGroups"}, []int{opts.NumBins, opts.NumGroups})
 	if err != nil {
 		return nil, err
 	}
 	r, err := checkModel(ctx, m, &checkCall{training: training, kFolds: opts.KFolds, foldsVec: opts.FoldsVec, seed: opts.Seed, progress: opts.Progress,
 		set: func(s *session, o *C.bart_check_options) error {
-			o.num_bins, o.conf_level = bins, C.double(opts.ConfLevel)
+			o.num_bins, o.num_groups, o.coverage_level, o.conf_level = v[0], v[1], C.double(opts.CoverageLevel), C.double(opts.ConfLevel)
 			return s.newData(o, opts.NewData, y, opts.NewExposure, opts.NewYUpper)
 		},
 		function: func(kind C.int32_t, model unsafe.Pointer, training *C.bart_table, o *C.bart_check_options, threads C.int32_t, progress C.bart_progress, user unsafe.Pointer, out **C.bart_results) C.bart_status {
@@ -713,6 +726,8 @@ func checkCalibration(ctx context.Context, m checkedModel, training *Table, opts
 			Lower: r.numbers("histogram.lower"), Upper: r.numbers("histogram.upper")}
 		c.Coverage = &CalibrationCoverage{Level: r.numbers("coverage.level"), Coverage: r.numbers("coverage.coverage"), Lower: r.numbers("coverage.lower"),
 			Upper: r.numbers("coverage.upper")}
+		c.CoverageByPrediction = &CoverageByPrediction{From: r.numbers("coverage_by_prediction.from"), To: r.numbers("coverage_by_prediction.to"), N: r.integers("coverage_by_prediction.n"),
+			Coverage: r.numbers("coverage_by_prediction.coverage"), Lower: r.numbers("coverage_by_prediction.lower"), Upper: r.numbers("coverage_by_prediction.upper")}
 	} else {
 		c.Bins = &CalibrationBins{Level: r.texts("bins.level"), Predicted: r.numbers("bins.predicted"), Observed: r.numbers("bins.observed"),
 			Lower: r.numbers("bins.lower"), Upper: r.numbers("bins.upper"), N: r.integers("bins.n")}
@@ -982,10 +997,11 @@ func checkExtrapolation(ctx context.Context, m checkedModel, training, newData *
 // CheckCalibration is R's check_calibration(): whether the predicted distributions (or the probabilities of classes) are those of the responses, by
 // tests, a histogram or bins, and the coverage of prediction intervals. training are the data the model was fitted to, which are predicted by cross-validation; it may be nil
 // where the options have new data, and a model from a file needs these. nil options are R's defaults. Not for quantile, survival and causal models.
-// A check that is passed is an average over the records: prediction intervals that are too wide for small predictions
-// and too narrow for large ones can pass it. If the noise may grow with the prediction, also compute the coverage on
-// held-out records by the size of the prediction (by quarters of the predictions, say), or fit a heteroskedastic
-// model, whose intervals follow the noise.
+// The tests but coverage are averages over the records: prediction intervals that are too wide for small
+// predictions and too narrow for large ones can pass them. coverage and the table CoverageByPrediction look at
+// groups of records by the size of the held-out prediction (4, NumGroups): whether the 90% intervals
+// (CoverageLevel) contain 90% of the responses in each. If they do not, fit a heteroskedastic model, whose
+// intervals follow the noise.
 func (m *Model) CheckCalibration(ctx context.Context, training *Table, opts *CalibrationOptions) (*CalibrationCheck, error) {
 	return checkCalibration(ctx, m, training, opts)
 }

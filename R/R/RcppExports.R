@@ -457,6 +457,10 @@ bart_integral_transforms_cpp <- function(below, at_most, seed, num_bins, levels,
     .Call(`_bartMachine_bart_integral_transforms_cpp`, below, at_most, seed, num_bins, levels, conf)
 }
 
+bart_coverage_by_prediction_cpp <- function(pit, predicted, log_scale, num_groups, level, conf) {
+    .Call(`_bartMachine_bart_coverage_by_prediction_cpp`, pit, predicted, log_scale, num_groups, level, conf)
+}
+
 bart_log_score_cpp <- function(ln_density) {
     .Call(`_bartMachine_bart_log_score_cpp`, ln_density)
 }

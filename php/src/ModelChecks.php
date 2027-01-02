@@ -25,16 +25,19 @@ trait ModelChecks
     /**
      * R's check_calibration(): whether the predicted probabilities of classes, ordinal or not, are the shares that occur, or the responses of a regression, count or hurdle model are where their
      * predictive distributions have them. Small p-values speak against it.
-     * A check that is passed is an average over the records: prediction intervals that are too wide for small
-     * predictions and too narrow for large ones can pass it. If the noise may grow with the prediction, also compute
-     * the coverage on held-out records by the size of the prediction (by quarters of the predictions, say), or fit a
-     * heteroskedastic model, whose intervals follow the noise.
+     * The tests but coverage are averages over the records: prediction intervals that are too wide for small
+     * predictions and too narrow for large ones can pass them. coverage and the table coverageByPrediction look at
+     * groups of records by the size of the held-out prediction (4, $numGroups): whether the 90% intervals
+     * ($coverageLevel) contain 90% of the responses in each. If they do not, fit a heteroskedastic model, whose
+     * intervals follow the noise.
      *
      * @param ?list<int|float|string|bool|null> $newY the response of the rows of $newData: numbers, or labels
      * @param list<int|float>|float|null $newExposure of a count model: the exposure of every new row, or one for all
      * @param ?list<int|float> $newYUpper of a model with censored responses: the upper end of each, INF for a right-censored one; null: all are observed
      * @param ?list<int> $foldsVec
      * @param int $numBins the bins of the histogram, or the points of every class
+     * @param int $numGroups the groups by the size of the prediction, for the coverage in each; not of classes
+     * @param float $coverageLevel the level of the prediction intervals whose coverage is given by group
      * @param ?callable(float): mixed $progress
      */
     public function checkCalibration(
@@ -46,6 +49,8 @@ trait ModelChecks
         int|float $kFolds = 5,
         ?array $foldsVec = null,
         int $numBins = 10,
+        int $numGroups = 4,
+        float $coverageLevel = 0.9,
         float $confLevel = 0.95,
         ?int $seed = null,
         bool $plot = true,
@@ -54,7 +59,8 @@ trait ModelChecks
         ?float $timeLimit = null,
     ): ModelCheck {
         return $this->runCheck('bart_check_calibration', $training, ['new_data' => $newData, 'new_y' => $newY, 'new_exposure' => $newExposure, 'new_y_upper' => $newYUpper, 'k_folds' => $kFolds,
-            'folds_vec' => $foldsVec, 'num_bins' => $numBins, 'conf_level' => $confLevel, 'seed' => $seed], $plot, $numThreads, $progress, $timeLimit);
+            'folds_vec' => $foldsVec, 'num_bins' => $numBins, 'num_groups' => $numGroups, 'coverage_level' => $coverageLevel,
+            'conf_level' => $confLevel, 'seed' => $seed], $plot, $numThreads, $progress, $timeLimit);
     }
 
     /**
