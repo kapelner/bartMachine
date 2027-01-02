@@ -167,7 +167,7 @@ training data size: n = 80 and p = 5
 built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
 
 sigsq est for y beforehand: 0.664 
-avg sigsq estimate after burn-in: 16.45519 
+noise sd s(x) over 80 training rows: from 0.647 to 0.894, median 0.797 
 split R-hat for f(x), largest of 50 training rows: 1.812 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
 sampling error of the mean prediction: 0.02 of the variance of y (2 chains) 
 
@@ -186,7 +186,7 @@ bartMachine v2.4.0 for regression
 
 training data size: n = unknown (loaded from a model file) and p = 5 
 built on 2 chains, 10 trees, 100 post. samples 
-avg sigsq estimate after burn-in: 16.45519 
+noise sd s(x): NA (a loaded model has no training data; bart_machine_get_sd_posterior() gives it at any rows) 
 split R-hat for f(x): NA (a loaded model has no training data) 
 sampling error of the mean prediction: NA (a loaded model has no training data) 
 
@@ -202,7 +202,7 @@ training data size: n = 80 and p = 5
 built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
 
 sigsq est for y beforehand: 0.664 
-avg sigsq estimate after burn-in: 16.45519 
+noise sd s(x) over 80 training rows: from 0.729 to 0.89, median 0.814 
 split R-hat for f(x), largest of 50 training rows: 1.468 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
 sampling error of the mean prediction: 0.0059 of the variance of y (2 chains) 
 
@@ -222,7 +222,7 @@ bartMachine v2.4.0 for regression
 Prior of the noise: standard deviation of log s^2(x) = 0.5 
 training data size: n = unknown (loaded from a model file) and p = 5 
 built on 2 chains, 10 trees, 100 post. samples 
-avg sigsq estimate after burn-in: 16.45519 
+noise sd s(x): NA (a loaded model has no training data; bart_machine_get_sd_posterior() gives it at any rows) 
 split R-hat for f(x): NA (a loaded model has no training data) 
 sampling error of the mean prediction: NA (a loaded model has no training data) 
 
@@ -274,7 +274,7 @@ training data size: n = 80 and p = 1
 built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
 
 sigsq est for y beforehand: 1.263 
-avg sigsq estimate after burn-in: 35.05354 
+noise sd s(x) of log(y) over 80 training rows: from 0.651 to 1.5, median 1.16 
 split R-hat for f(x), largest of 50 training rows: 1.201 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
 sampling error of the mean prediction: 0.003 of the variance of y (2 chains) 
 
@@ -294,7 +294,7 @@ bartMachine v2.4.0 for regression
 Model of log(y): predictions are on the scale of y, the statistics below on that of log(y)
 training data size: n = unknown (loaded from a model file) and p = 1 
 built on 2 chains, 10 trees, 100 post. samples 
-avg sigsq estimate after burn-in: 35.05354 
+noise sd s(x) of log(y): NA (a loaded model has no training data; bart_machine_get_sd_posterior() gives it at any rows) 
 split R-hat for f(x): NA (a loaded model has no training data) 
 sampling error of the mean prediction: NA (a loaded model has no training data) 
 
