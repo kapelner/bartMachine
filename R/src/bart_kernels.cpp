@@ -690,6 +690,10 @@ const Kernels KERNELS = {"avx2", sum, sum_at, sum_of_squares, dot, subtract_mult
 #pragma GCC pop_options
 #endif
 
+// GCC 7 does not know "avx512vbmi2", which available() asks for
+#if defined(__clang__) || __GNUC__ >= 8
+#define BARTMACHINE_AVX512_KERNELS
+
 // The few loops that registers of 8 numbers make faster (cpp_tests/bench_candidates.cpp, metadata/compiled_code/DECISIONS.md); the others are those of AVX2. No
 // number is added to its neighbours here, so the width does not change the results.
 #if defined(__clang__)
@@ -795,6 +799,7 @@ constexpr Kernels KERNELS = {"avx512", avx2::sum, avx2::sum_at, avx2::sum_of_squ
 #pragma GCC pop_options
 #endif
 #endif
+#endif
 
 #endif
 
@@ -808,11 +813,13 @@ std::vector<const Kernels*> available() {
   __builtin_cpu_init();
   if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma")) {
     out.push_back(&avx2::KERNELS);
+#ifdef BARTMACHINE_AVX512_KERNELS
     // VBMI2 is not used: it tells the processors (Ice Lake, Zen 4 and later) that do not run much slower for a while after wide registers were used
     if (__builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512vl") && __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512dq") &&
         __builtin_cpu_supports("avx512vbmi2")) {
       out.push_back(&avx512::KERNELS);
     }
+#endif
   }
 #endif
   return out;

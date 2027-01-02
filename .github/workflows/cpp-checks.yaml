@@ -66,6 +66,10 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
+      # which kernels (bart_kernels.h) the job can test depends on the processor, which GitHub assigns by chance
+      - name: Processor
+        if: runner.os == 'Linux'
+        run: lscpu | grep -E '^(Model name|Flags)'
       - name: Install OpenMP for clang
         if: runner.os == 'Linux' && matrix.cxx == 'clang++'
         run: sudo apt-get update && sudo apt-get install -y libomp-dev
@@ -110,6 +114,8 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           working-directory: R
+      - name: Processor
+        run: lscpu | grep -E '^(Model name|Flags)'
       - if: matrix.mode == 'valgrind'
         run: sudo apt-get update && sudo apt-get install -y valgrind
       - run: scripts/sanitizer_valgrind_check.sh ${{ matrix.mode }}

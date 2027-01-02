@@ -1254,16 +1254,17 @@ void Chain::for_split_records(const Node* node, Write write) const {
 
 // Writes of(i) of the node's records to left or right, in their order, and returns how many go left: with the kernel for codes of 2 bytes, which nearly all are
 template <class T, class Of, class Kernel>
-int Chain::split_records(const Node* node, T* __restrict left, T* __restrict right, const Of& of, const Kernel& kernel) const {
+int Chain::split_records(const Node* node, T* left, T* right, const Of& of, const Kernel& kernel) const {
   return x_->with_codes(node->split_attribute, [&](const auto* codes) {
     if constexpr (std::is_same<decltype(codes), const std::uint16_t*>::value) {
       const std::uint16_t shift = node->missing_right ? 0 : 1;  // see for_split_records
       return kernel(codes, shift, static_cast<std::uint16_t>(node->split_rank + shift));
     } else {
+      T *__restrict to_left = left, *__restrict to_right = right;
       int l = 0, k = 0;
       // without a branch, which the processor could not predict: every record is written to both sides, and only the right one moves on
       for_split_records(node, [&](int i, int goes_left) {
-        left[l] = right[k] = of(i);
+        to_left[l] = to_right[k] = of(i);
         l += goes_left;
         k += 1 - goes_left;
       });

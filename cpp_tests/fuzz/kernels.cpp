@@ -31,7 +31,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     return v;
   }();
   const int n = in.ConsumeIntegralInRange<int>(0, 40), offset = in.ConsumeIntegralInRange<int>(0, 3);
-  const int num_in = in.ConsumeIntegralInRange<int>(4, 9), num_out = in.ConsumeIntegralInRange<int>(4, 9);
+  const int num_in = in.ConsumeIntegralInRange<int>(1, 20), num_out = in.ConsumeIntegralInRange<int>(1, 20);
   const auto numbers = [&](int size) {
     std::vector<double> v(size);
     for (double& x : v) {
@@ -40,7 +40,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     return v;
   };
   // exactly as long as the kernels may read, so that AddressSanitizer sees a step outside
-  const std::vector<double> y = numbers(n + offset), start = numbers(n + offset), in_value = numbers(num_in), out_value = numbers(num_out);
+  const std::vector<double> y = numbers(n + offset), start = numbers(n + offset), in_value = numbers(std::max(num_in, bart::LeafFit::MIN_VALUES)),
+                            out_value = numbers(std::max(num_out, bart::LeafFit::MIN_VALUES));
   std::vector<std::uint16_t> in_leaf(n + offset), out_leaf(n + offset);
   std::vector<int> at(n);
   for (int i = 0; i < n + offset; i++) {
@@ -91,6 +92,20 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     c = in.ConsumeIntegral<std::int16_t>();
   }
 
+  // the n records of a node: any of those with a code, and often the last one, which has no room after it
+  const int num_codes = n + in.ConsumeIntegralInRange<int>(0, 20);
+  std::vector<std::uint16_t> split_codes(num_codes);
+  for (std::uint16_t& c : split_codes) {
+    c = in.ConsumeBool() ? in.ConsumeIntegral<std::uint16_t>() : static_cast<std::uint16_t>(65535 - in.ConsumeIntegralInRange<int>(0, 2));  // 65535: missing
+  }
+  const std::vector<double> responses = numbers(num_codes);
+  std::vector<int> records(n);
+  for (int& i : records) {
+    i = in.ConsumeBool() ? in.ConsumeIntegralInRange<int>(0, num_codes - 1) : num_codes - 1;
+  }
+  const std::uint16_t shift = in.ConsumeBool() ? 1 : 0, last_left = in.ConsumeBool() ? in.ConsumeIntegral<std::uint16_t>() : std::uint16_t{65534};
+  std::vector<int> first_rows;
+
   std::vector<double> first;
   std::vector<std::int64_t> first_masks;
   for (const bart::Kernels& k : versions) {
@@ -110,10 +125,27 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     k.label_records(splits.data(), num_splits, codes.data(), label);
     k.add_fit(bart::BLOCK, tree_sums.data(), {label, leaf_values.data(), num_splits + 1});
     result.insert(result.end(), tree_sums.begin(), tree_sums.end());
+    double both_sums[2];
+    const int num_left_of_all = k.split_sums(num_codes, responses.data(), split_codes.data(), shift, last_left, both_sums);
+    const int room = n + bart::Kernels::MAX_OVERRUN;
+    std::vector<int> rows_left(room), rows_right(room);
+    std::vector<double> values_left(room), values_right(room);
+    const int l = k.split_rows(n, records.data(), split_codes.data(), shift, last_left, rows_left.data(), rows_right.data());
+    require(l >= 0 && l <= n, "a side has at most all records");
+    require(k.split_values(n, records.data(), responses.data(), split_codes.data(), shift, last_left, values_left.data(), values_right.data()) == l,
+            "as many numbers of records as responses go left");
+    std::vector<int> rows = {num_left_of_all, l};
+    rows.insert(rows.end(), rows_left.begin(), rows_left.begin() + l);
+    rows.insert(rows.end(), rows_right.begin(), rows_right.begin() + (n - l));
+    result.insert(result.end(), both_sums, both_sums + 2);
+    result.insert(result.end(), values_left.begin(), values_left.begin() + l);
+    result.insert(result.end(), values_right.begin(), values_right.begin() + (n - l));
     if (first.empty()) {
       first = result;
       first_masks = sides;
+      first_rows = rows;
     }
+    require(first_rows == rows, "the versions give the same records to either side");
     require(same(first, result), "the versions agree");
     require(first_masks == sides, "the versions split alike");
   }
