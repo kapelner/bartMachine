@@ -155,6 +155,43 @@ def test_errors_of_the_models_built_on_the_fits(stata):
     assert stata.call("predict", model="bartmachine", newvars="a b", options="mean").rc == 103
 
 
+@pytest.mark.parametrize("name, command, roles, own, predict", [
+    ("treatment", "causal", ("y", "z"), "", "cate"), ("propensity_score", "causal", ("y", "z"), "", "cate"), ("time", "survival", ("t", "event"), "", "rmst"),
+    ("time", "competing_risks", ("t", "cause"), "", "rmst"), ("num_previous", "recurrent", ("t", "event"), "id(who)", "expected"), ("propensity", "bcf", ("y", "z"), "num_effect_trees(5)", "cate")])
+def test_a_covariate_with_the_name_of_an_added_column(stata, name, command, roles, own, predict, tmp_path):
+    data = wrapper_data()
+    data.update(z=data.pop("treatment"), t=data.pop("time"), who=[float(i) for i in range(len(data["y"]))])
+    given = dict(depvar=roles[0], secondvar=roles[1], factorvars="", m_results="__res")
+    small = f"{own} num_trees(5) num_burn_in(10) num_samples(20) num_chains(1) seed(1) threads(1) nolog"
+
+    def fit(covariate, more=""):
+        """What the fit shows, and the predictions of the model and of its file"""
+        columns = {covariate if column == "x1" else column: values for column, values in data.items()}
+        stata.set_data(columns)
+        shown = stata.ok(command, indepvars=f"{covariate} x2", options=f"{small} {more}", **given).shown
+        out = []
+        (tmp_path / "m.bart").unlink(missing_ok=True)
+        stata.ok("save", model="bartmachine", file=str(tmp_path / "m.bart"), options="")
+        assert stata.ok("use", file=str(tmp_path / "m.bart"), options="name(loaded)", m_results="__res").shown == ""
+        for model in ("bartmachine", "loaded"):
+            stata.ok("predict", model=model, newvars=f"p_{model}", options=predict, clevel="95")
+            out.append(stata.column(f"p_{model}"))
+        return shown, out
+
+    plain, numbers = fit("x1")
+    shown, got = fit(name)
+    assert plain == "" and f'"{name}" is called "x_{name}"' in shown
+    assert got == numbers and got[0] == got[1]  # the name changes nothing but the name
+    if command != "bcf":  # in a constraint the name is the covariate, and 3, after the two covariates, the first column that the model adds
+        added = {"causal": "treatment", "survival": "time", "competing_risks": "time", "recurrent": "time"}[command]
+        assert fit(name, f"interaction_constraints({name} 3, x2)")[1] == fit("x1", f"interaction_constraints(x1 {added}, x2)")[1]
+    columns = {name if column == "x1" else column: values for column, values in data.items()}
+    stata.set_data(columns)
+    stata.ok(command, indepvars=f"{name} x2", options=f"{small} name(built) nowait", **given)
+    assert f'"{name}" is called "x_{name}"' in stata.ok("wait", options="name(built)", m_results="__res").shown
+    assert stata.ok("wait", options="name(built)", m_results="__res").shown == ""
+
+
 def multiclass_data():
     data = read(MULTICLASS / "data.csv", str)
     labels = sorted(set(data["y"]))

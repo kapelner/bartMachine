@@ -7,7 +7,8 @@
   program (VignetteRunner/Program.cs, written here) is run from docs/, and saves the figures into docs/vignette-figures/.
 - A block preceded by the line <!-- R: N --> prints numbers of R's vignette: those of the code block that starts at line N of
   R/vignettes/bartMachine.Rnw, as bindings/vignette/r_outputs.txt has them. Every number that the block prints must be one of them, printed
-  with the same digits, in the same order (R may print more). A block that prints the summary of a model (from its line "bartMachine v")
+  with the same digits, in the same order (R may print more). Several lines N M ... stand for these blocks together. A
+  block that prints no number must print R's names (the variables that a rule selects, the classes), all of them in R's order, or R's TRUE. A block that prints the summary of a model (from its line "bartMachine v")
   must print R's text exactly. How long a build took ("built in 0.1 secs") is left out of every comparison.
 
 Without arguments the program runs and its outputs are written into the vignette. Then, except on CI, the DocFX site docs/_site is rebuilt
@@ -108,21 +109,35 @@ def same_number(ours, r):
     return float(ours) == float(r)
 
 
+def r_words(text):
+    """the names in an output of R: its strings (a rule of selection as the packages name it, "local"), or the values of a factor"""
+    strings = re.findall(r'"([^"]+)"', text)
+    factor = re.search(r"^\[1\] (.*)\nLevels:", text, re.M)
+    return [re.sub(r"^important_vars_(\w+)_names$", r"\1", s) for s in strings] if strings else factor[1].split() if factor else []
+
+
+def words(printed):
+    """the names that a block prints; what stands before a colon is a label"""
+    return re.findall(r"[A-Za-z_]\w*", re.sub(r"^[^:\n]*:", "", printed, flags=re.M))
+
+
 def compare_with_r(text):
     """(compared, not yet in r_outputs.txt, failures)"""
     outputs = r_outputs()
     compared, missing, failures = 0, [], []
-    for m in re.finditer(r"<!-- R: (\d+) -->\n" + BLOCK.pattern, text, re.S):
-        line, printed = int(m.group(1)), m.group(3) or ""
-        if line not in outputs:
-            missing.append(line)
+    for m in re.finditer(r"<!-- R: ([\d ]+) -->\n" + BLOCK.pattern, text, re.S):
+        line, printed = m.group(1), m.group(3) or ""
+        unknown = [n for n in map(int, line.split()) if n not in outputs]
+        if unknown:
+            missing += unknown
             continue
+        r = "\n".join(outputs[int(n)] for n in line.split())
         if "bartMachine v" in printed:
             # a summary of a model: the whole text must be R's, from its first line on
-            ours, theirs = (masked(t[t.find("bartMachine v"):]).rstrip() for t in (printed, outputs[line]))
+            ours, theirs = (masked(t[t.find("bartMachine v"):]).rstrip() for t in (printed, r))
             if ours != theirs:
                 failures.append(f"line {line}: the summary is not R's:\n{ours}\n----- R:\n{theirs}")
-        ours, theirs = NUMBER.findall(masked(printed)), NUMBER.findall(masked(outputs[line]))
+        ours, theirs = NUMBER.findall(masked(printed)), NUMBER.findall(masked(r))
         at = 0
         for number in ours:
             while at < len(theirs) and not same_number(number, theirs[at]):
@@ -131,8 +146,9 @@ def compare_with_r(text):
                 failures.append(f"line {line}: {number} is not among R's numbers (in order) {' '.join(theirs)}")
                 break
             at += 1
-        if not ours:
-            failures.append(f"line {line}: the block prints no number")
+        if not ours and not (printed.strip().lower() in ("true", "bool(true)") and "TRUE" in r):  # R's identical(...)
+            if not words(printed) or words(printed) != r_words(r):
+                failures.append(f"line {line}: the block prints neither a number, nor R's names {' '.join(r_words(r))}, nor R's TRUE: {printed.strip()}")
         compared += 1
     return compared, missing, failures
 

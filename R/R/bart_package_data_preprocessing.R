@@ -49,6 +49,17 @@ without_matrix_columns = function(data){
 	data
 }
 
+##private: a plain data frame with memory of its own in place of a data.table, which its user can change in place (set(), :=): a model or the cache of the last new data would change with it
+own_data = function(data){
+	if (!inherits(data, "data.table")){
+		return(data)
+	}
+	data = unserialize(serialize(data, NULL))
+	attr(data, ".internal.selfref") = NULL
+	class(data) = "data.frame"
+	data
+}
+
 ##private: stops if a column has no name
 check_names_of_columns = function(data, what){
 	none = which(is.na(names(data)) | names(data) == "")

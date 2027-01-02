@@ -25,6 +25,10 @@ trait ModelChecks
     /**
      * R's check_calibration(): whether the predicted probabilities of classes, ordinal or not, are the shares that occur, or the responses of a regression, count or hurdle model are where their
      * predictive distributions have them. Small p-values speak against it.
+     * A check that is passed is an average over the records: prediction intervals that are too wide for small
+     * predictions and too narrow for large ones can pass it. If the noise may grow with the prediction, also compute
+     * the coverage on held-out records by the size of the prediction (by quarters of the predictions, say), or fit a
+     * heteroskedastic model, whose intervals follow the noise.
      *
      * @param ?list<int|float|string|bool|null> $newY the response of the rows of $newData: numbers, or labels
      * @param list<int|float>|float|null $newExposure of a count model: the exposure of every new row, or one for all

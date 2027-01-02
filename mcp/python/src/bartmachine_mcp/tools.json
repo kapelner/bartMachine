@@ -1,7 +1,7 @@
 [
 {
  "name": "fit_model",
- "description": "Fit a BART model (bartMachine) for regression or classification. Returns a model_id for the other tools and a summary (training fit, sigma). Character or boolean columns become factors; a response with two values gives a classification model, with more values a multiclass model (see multiclass_method), and with ordered_levels an ordinal model. Also: censored regression (e.g. of log survival times; then predict with times gives survival curves), heteroskedastic noise, a linear part, random intercepts and, for a positive right-skewed response, models of log(y) that predict y (response_transform), or of a quantile of y instead of its mean (quantile). For causal effects, survival and zero-inflated responses use fit_causal, fit_survival, fit_recurrent, fit_hurdle and fit_count.",
+ "description": "Fit a BART model (bartMachine) for regression or classification. Returns a model_id for the other tools and a summary (training fit, sigma). Character or boolean columns become factors; a response with two values gives a classification model, with more values a multiclass model (see multiclass_method), and with ordered_levels an ordinal model. Also: censored regression (e.g. of log survival times; then predict with times gives survival curves), heteroskedastic noise, a linear part, random intercepts, models of log(y) for a positive right-skewed response (response_transform), errors that are not normal (nonparametric_errors) and models of a quantile of y instead of its mean (quantile). For other questions: fit_causal (the effect of a treatment), fit_survival and fit_recurrent (times to events), fit_count (counts), fit_hurdle (amounts with many zeros).",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -85,7 +85,11 @@
    },
    "heteroskedastic": {
     "type": "boolean",
-    "description": "Regression: the noise variance varies with the predictors (a second forest)."
+    "description": "Regression: the noise variance varies with the predictors (a second forest), so the prediction intervals are wider where the noise is larger. To see whether it helps, compare log_density of cross_validate with and without it."
+   },
+   "variance_prior_sd": {
+    "type": "number",
+    "description": "With heteroskedastic: how much the noise may vary a priori, from 0.01 to 10 (default 1.5). Its standard deviation is within a factor of exp(variance_prior_sd) of the overall one with a probability of about 95%. Try 0.75 if a small group of rows with responses far from the rest is predicted badly."
    },
    "nonparametric_errors": {
     "type": "boolean",
@@ -124,7 +128,7 @@
    },
    "tune": {
     "type": "boolean",
-    "description": "Choose k, nu/q and the number of trees by cross-validation, also for multiclass and ordinal models; slower. Leave out k, nu and q then. With response_transform log the errors that choose are those of log(y)."
+    "description": "Choose k, nu/q and the number of trees by cross-validation, also for multiclass and ordinal models; slower. Leave out k, nu and q then. With response_transform log the errors that choose are those of log(y). Of the additions to the trees of a regression it takes only heteroskedastic."
    },
    "k_folds": {
     "type": "integer",
@@ -144,7 +148,7 @@
    },
    "num_chains": {
     "type": "integer",
-    "description": "Default 1. Use 4 to check convergence with convergence_diagnostics."
+    "description": "Default 1. With 4, convergence_diagnostics can check convergence (regression, binary and ordinal models)."
    },
    "seed": {
     "type": "integer",
@@ -187,7 +191,7 @@
 },
 {
  "name": "fit_causal",
- "description": "Estimate the causal effect of a binary treatment: the average effects ATE, ATT and ATC with credible intervals, flags for units without common support, and a model_id whose predict gives the effect at new covariates. Method s_learner (default) fits one BART model with the treatment as a covariate; bcf fits a Bayesian causal forest (a separate, more strongly shrunk forest for the effect; numeric response only).",
+ "description": "Estimate the causal effect of a binary treatment: the average effects ATE, ATT and ATC with credible intervals, flags for units without common support, and a model_id whose predict gives the effect at new covariates. num_flagged counts the units whose counterfactual is much more uncertain than the factual predictions are (little overlap); they stay in the averages unless exclude_flagged. Method s_learner (default) fits one BART model with the treatment as a covariate; bcf fits a Bayesian causal forest (a separate, more strongly shrunk forest for the effect; numeric response only).",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -263,7 +267,7 @@
    },
    "num_chains": {
     "type": "integer",
-    "description": "Default 1. Use 4 to check convergence with convergence_diagnostics."
+    "description": "Default 1. convergence_diagnostics does not take this kind of model: to see whether the sampler matters, compare fits with different seeds."
    },
    "seed": {
     "type": "integer",
@@ -342,7 +346,7 @@
    },
    "num_time_points": {
     "type": "integer",
-    "description": "Use this many quantiles of the times as the grid instead of every distinct time (smaller, faster)."
+    "description": "Use this many quantiles of the times as the grid instead of every distinct time (smaller, faster; fewer points if quantiles coincide)."
    },
    "conf_level": {
     "type": "number",
@@ -362,7 +366,7 @@
    },
    "num_chains": {
     "type": "integer",
-    "description": "Default 1. Use 4 to check convergence with convergence_diagnostics."
+    "description": "Default 1. convergence_diagnostics does not take this kind of model: to see whether the sampler matters, compare fits with different seeds."
    },
    "seed": {
     "type": "integer",
@@ -470,7 +474,7 @@
    },
    "num_chains": {
     "type": "integer",
-    "description": "Default 1. Use 4 to check convergence with convergence_diagnostics."
+    "description": "Default 1. convergence_diagnostics does not take this kind of model: to see whether the sampler matters, compare fits with different seeds."
    },
    "seed": {
     "type": "integer",
@@ -564,7 +568,7 @@
    },
    "num_chains": {
     "type": "integer",
-    "description": "Default 1. Use 4 to check convergence with convergence_diagnostics."
+    "description": "Default 1. convergence_diagnostics does not take this kind of model: to see whether the sampler matters, compare fits with different seeds."
    },
    "seed": {
     "type": "integer",
@@ -677,7 +681,7 @@
    },
    "num_chains": {
     "type": "integer",
-    "description": "Default 1. Use 4 to check convergence with convergence_diagnostics."
+    "description": "Default 1. convergence_diagnostics does not take this kind of model: to see whether the sampler matters, compare fits with different seeds."
    },
    "seed": {
     "type": "integer",
@@ -712,7 +716,7 @@
 },
 {
  "name": "predict",
- "description": "Predict with a model at new rows. Regression: posterior mean of f(x), optionally with credible intervals (for f(x)) or prediction intervals (for a new y), all on the scale of y also for a model of log(y); with times, a censored regression gives survival curves. Classification: probability of the target level, or the class; multiclass and ordinal: one probability per class, or the class. Causal: the effect at each row with its interval. Survival and competing risks: curves, median survival, RMST. Recurrent events: expected events (the rows need their histories). Hurdle: E(y | x) with intervals, P(y = 0) and the positive mean. Counts: the expected count with intervals and P(y = 0), for the exposures in exposure_column.",
+ "description": "Predict with a model at new rows. Regression: posterior mean of f(x), optionally with credible intervals (for f(x)) or prediction intervals (for a new y), all on the scale of y also for a model of log(y); with times, a censored regression gives survival curves. Classification: probability of the target level, or the class; multiclass and ordinal: one probability per class, or the class. Causal: the effect at each row with its interval. Survival and competing risks: curves, median survival and RMST per row, and the average curve over the rows with its interval (average_survival, average_incidence: for a population). The curves are steps: the value at a grid time holds until the next one. Recurrent events: expected events (the rows need their histories). Hurdle: E(y | x) with intervals, P(y = 0) and the positive mean. Counts: the expected count with intervals and P(y = 0), for the exposures in exposure_column.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -743,6 +747,15 @@
     ],
     "description": "Regression only. Default none."
    },
+   "summarize_posterior_via": {
+    "type": "string",
+    "enum": [
+     "mean",
+     "median",
+     "mode"
+    ],
+    "description": "Regression: what the prediction is of the posterior draws: their mean (default), median or mode. For a model of log(y) with heteroskedastic noise take the median: a few extreme draws can make the mean far too large."
+   },
    "type": {
     "type": "string",
     "enum": [
@@ -756,7 +769,7 @@
     "items": {
      "type": "number"
     },
-    "description": "Censored regression: the times at which to give the survival curve."
+    "description": "Censored regression only: the times at which to give the survival curve. A model of fit_survival has the grid of its fit."
    },
    "log_scale": {
     "type": "boolean",
@@ -794,7 +807,7 @@
    },
    "output_csv_path": {
     "type": "string",
-    "description": "Write the main table of predictions to this CSV file instead of returning it (for large data)."
+    "description": "Write the predictions of the rows to this CSV file instead of returning them (for large data): a line per row or, for survival curves, which are large, a line per row and time; the averages, medians and RMST are still returned."
    },
    "conf_level": {
     "type": "number",
@@ -851,7 +864,7 @@
 },
 {
  "name": "summarize_model",
- "description": "Everything about a model in one answer: its kind, settings, training fit (or causal estimates, event counts, ...), for a plain model the numbers of its summary by name and the share of the splits on each predictor, and the printed summary as text.",
+ "description": "Everything about a model in one answer: its kind, settings, training fit (or causal estimates, event counts, ...), for a plain model the numbers of its summary by name and the share of the splits on each predictor, and the printed summary as text. summary has sampling_error for two chains or more: the variance of the mean prediction between runs, as a share of the variance of the response; more samples or chains lower it.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -871,7 +884,7 @@
 },
 {
  "name": "variable_importance",
- "description": "How often each predictor is used in the trees (inclusion proportions, averaged over several short refits), highest first; of a multiclass model the average over its own forests.",
+ "description": "How often each predictor is used in the trees (inclusion proportions, averaged over several short refits), highest first; of a multiclass model the average over its own forests. A factor has a share per level (add them up for the column); a predictor that strong ones leave few splits can still matter: importance_test.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -895,7 +908,7 @@
 },
 {
  "name": "variable_selection",
- "description": "Select the important predictors by permutation: predictors used more often than under permuted responses. Slower: it refits the model many times.",
+ "description": "Select the important predictors by permutation: predictors used more often than under permuted responses. Not selected does not mean unimportant: a few strong predictors take most of the splits, and each level of a factor is judged alone. To ask whether a column matters use importance_test. Slower: it refits the model many times.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -1444,7 +1457,7 @@
 },
 {
  "name": "convergence_diagnostics",
- "description": "Convergence of the MCMC: split R-hat across chains, effective sample sizes and Geweke's z of sigma^2 (regression), k (if sampled), the number of leaves and f(x) at up to 50 training rows. converged and max_rhat are over all of them; diagnostics has the first 20. Needs a model fit with num_chains >= 2.",
+ "description": "Convergence of the MCMC: split R-hat across chains, effective sample sizes and Geweke's z of sigma^2 (regression), k (if sampled), the number of leaves and f(x) at up to 50 training rows. converged and max_rhat are over all of them; diagnostics has the first 20. For regression, binary classification and ordinal models fit with num_chains >= 2; not for causal, survival, recurrent, hurdle, count and multiclass models.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -1531,9 +1544,22 @@
     "type": "boolean",
     "description": "Regression: cross-validates the model with heteroskedastic noise of fit_model. The RMSE hardly tells it from others: compare log_density."
    },
+   "variance_prior_sd": {
+    "type": "number",
+    "description": "With heteroskedastic: as in fit_model (default 1.5)."
+   },
    "log_density": {
     "type": "boolean",
     "description": "Regression: also the mean log predictive density of the left-out responses (log_density; larger is better), which judges the whole predictive distribution, the noise included. The models of the folds then have other seeds."
+   },
+   "summarize_posterior_via": {
+    "type": "string",
+    "enum": [
+     "mean",
+     "median",
+     "mode"
+    ],
+    "description": "Regression: whether a left-out row is predicted by the mean (default), the median or the mode of its posterior draws; the errors are those of these predictions. For response_transform log with heteroskedastic take the median."
    },
    "ordered_levels": {
     "type": "array",

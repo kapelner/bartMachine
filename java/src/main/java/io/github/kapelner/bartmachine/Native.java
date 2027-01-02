@@ -102,7 +102,8 @@ final class Native {
             JAVA_LONG.withName("size"), JAVA_INT.withName("num_effect_trees"), MemoryLayout.paddingLayout(4), JAVA_DOUBLE.withName("effect_alpha"),
             JAVA_DOUBLE.withName("effect_beta"), JAVA_DOUBLE.withName("effect_k"), ADDRESS.withName("propensity_scores"),
             JAVA_INT.withName("overlap_chisq"), MemoryLayout.paddingLayout(4), JAVA_DOUBLE.withName("overlap_cut"),
-            JAVA_INT.withName("exclude_flagged"), MemoryLayout.paddingLayout(4), JAVA_DOUBLE.withName("conf_level"));
+            JAVA_INT.withName("exclude_flagged"), MemoryLayout.paddingLayout(4), JAVA_DOUBLE.withName("conf_level"),
+            JAVA_INT.withName("impute"), MemoryLayout.paddingLayout(4));
 
     /** bart_check_options */
     static final MemoryLayout CHECK_OPTIONS = MemoryLayout.structLayout(
@@ -155,6 +156,7 @@ final class Native {
     static final MethodHandle COLUMN_NAME = function("bart_column_name", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
     static final MethodHandle COLUMN_NUM_LEVELS = returnsInt("bart_column_num_levels", ADDRESS, JAVA_INT);
     static final MethodHandle COLUMN_LEVEL = function("bart_column_level", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT, JAVA_INT));
+    static final MethodHandle PREDICT_VIA = returnsInt("bart_predict_via", ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS);
     static final MethodHandle PREDICT = returnsInt("bart_predict", ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
     static final MethodHandle POSTERIOR = returnsInt("bart_posterior", ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
     static final MethodHandle CREDIBLE_INTERVALS = returnsInt("bart_credible_intervals", ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_INT, ADDRESS);
@@ -254,6 +256,7 @@ final class Native {
     static final MethodHandle WRAPPER_EVENT_LEVEL = function("bart_wrapper_event_level", FunctionDescriptor.of(ADDRESS, ADDRESS));
     static final MethodHandle WRAPPER_SUMMARY = returnsInt("bart_wrapper_summary", ADDRESS, ADDRESS);
     static final MethodHandle WRAPPER_SUMMARY_TEXT = returnsInt("bart_wrapper_summary_text", ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle WRAPPER_FIT_WARNING = returnsInt("bart_wrapper_fit_warning", ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle WRAPPER_FIT_RESULTS = returnsInt("bart_wrapper_fit_results", ADDRESS, ADDRESS);
     static final MethodHandle WRAPPER_CAUSAL_EFFECTS =
             returnsInt("bart_wrapper_causal_effects", ADDRESS, ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_INT, ADDRESS);
@@ -314,12 +317,13 @@ final class Native {
 
     static final MethodHandle FIT_MESSAGES = returnsInt("bart_fit_messages", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS);
     static final MethodHandle PERMUTATIONS_WARNING = returnsInt("bart_permutations_warning", JAVA_INT, JAVA_DOUBLE, ADDRESS, ADDRESS);
+    static final MethodHandle UNRELIABLE_MEANS_WARNING = returnsInt("bart_unreliable_means_warning", JAVA_INT, JAVA_INT, ADDRESS, ADDRESS);
     static final MethodHandle NEW_DATA_WARNING = returnsInt("bart_new_data_warning", ADDRESS, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle WRAPPER_NEW_DATA_WARNING = returnsInt("bart_wrapper_new_data_warning", ADDRESS, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle MULTICLASS_NEW_DATA_WARNING = returnsInt("bart_multiclass_new_data_warning", ADDRESS, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle MULTICLASS_FIT_MESSAGES = returnsInt("bart_multiclass_fit_messages", JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
-    static final MethodHandle K_FOLD_CV = returnsInt("bart_k_fold_cv", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_DOUBLE,
-            JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle K_FOLD_CV_VIA = returnsInt("bart_k_fold_cv_via", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_DOUBLE,
+            JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle CV_OPTIONS_DEFAULT = function("bart_cv_options_default", FunctionDescriptor.ofVoid(ADDRESS, JAVA_LONG));
     static final MethodHandle FIT_CV = returnsInt("bart_fit_cv", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle CV_MESSAGES = returnsInt("bart_cv_messages", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
@@ -383,8 +387,6 @@ final class Native {
             returnsInt("bart_fit_multiclass_cv_start", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
     static final MethodHandle FIT_REGRESSION_CV = returnsInt("bart_fit_regression_cv", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS,
             ADDRESS, ADDRESS, ADDRESS);
-    static final MethodHandle REGRESSION_K_FOLD_CV = returnsInt("bart_regression_k_fold_cv", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT,
-            JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle EXTENDED_FREE = function("bart_extended_free", FunctionDescriptor.ofVoid(ADDRESS));
     static final MethodHandle EXTENDED_SERIALIZE = returnsInt("bart_extended_serialize", ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle EXTENDED_DESERIALIZE = returnsInt("bart_extended_deserialize", ADDRESS, JAVA_LONG, ADDRESS);
@@ -404,7 +406,7 @@ final class Native {
     static final MethodHandle EXTENDED_NUM_GROUPS = returnsInt("bart_extended_num_groups", ADDRESS);
     static final MethodHandle EXTENDED_GROUP = function("bart_extended_group", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
     static final MethodHandle EXTENDED_TREES = returnsInt("bart_extended_trees", ADDRESS, ADDRESS);
-    static final MethodHandle EXTENDED_PREDICT = returnsInt("bart_extended_predict", ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_INT, JAVA_INT, ADDRESS);
+    static final MethodHandle EXTENDED_PREDICT_VIA = returnsInt("bart_extended_predict_via", ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS);
     static final MethodHandle EXTENDED_CONVERGENCE_DIAGNOSTICS = returnsInt("bart_extended_convergence_diagnostics", ADDRESS, ADDRESS, JAVA_INT, ADDRESS,
             JAVA_DOUBLE, JAVA_DOUBLE, JAVA_DOUBLE, JAVA_DOUBLE, JAVA_INT, ADDRESS);
     static final MethodHandle EXTENDED_LINEAR_PART = returnsInt("bart_extended_linear_part", ADDRESS, ADDRESS);
@@ -432,6 +434,7 @@ final class Native {
     static final MethodHandle BCF_FIT_RESULTS = returnsInt("bart_bcf_fit_results", ADDRESS, ADDRESS);
     static final MethodHandle BCF_EFFECTS = returnsInt("bart_bcf_effects", ADDRESS, ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_INT, ADDRESS);
     static final MethodHandle BCF_SUMMARY_TEXT = returnsInt("bart_bcf_summary_text", ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle BCF_FIT_WARNING = returnsInt("bart_bcf_fit_warning", ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle BCF_NEW_DATA_WARNING = returnsInt("bart_bcf_new_data_warning", ADDRESS, ADDRESS, ADDRESS, ADDRESS);
 
     static final MethodHandle SUMMARY_VALUES = returnsInt("bart_summary_values", ADDRESS, JAVA_DOUBLE, ADDRESS);

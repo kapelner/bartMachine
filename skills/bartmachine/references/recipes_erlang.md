@@ -1,4 +1,4 @@
-# bartMachine recipes in Erlang (the `bartmachine` application, 2.3.0)
+# bartMachine recipes in Erlang (the `bartmachine` application, 2.4.0)
 
 The Erlang application runs the engine of R's bartMachine in a NIF: for the same data, options and seed it gives R's numbers bit for bit, and its
 model files are those of R's `bart_machine_save()`. Names follow `bindings/LANGUAGES.md`: R's statistical names as keys of a map of options,
@@ -72,10 +72,18 @@ io:format("~p~n", [Stats]),                                                     
 true = TunedTrees == BestTrees,
 {ok, #{cv_trials := #{oos_error := TrialErrors}}} =
     bartmachine:bart_machine_cv(Xtr, Ytr, #{num_trees_cvs => [20, 50], k_cvs => [2, 5], k_folds => 3, search => random, search_budget => 4, seed => 1}),
-io:format("~p~n", [TrialErrors]).                                                   % also search => halving and bayesopt
+io:format("~p~n", [TrialErrors]),                                                   % also search => halving and bayesopt
+% choose by the whole predictive distribution, not by the mean alone: is the noise constant (heteroskedastic), and should k be drawn with the trees (sample_k)?
+{ok, #{cv_stats := DensityStats}} = bartmachine:bart_machine_cv(Xtr, Ytr, #{num_trees_cvs => [20], k_cvs => [2], nu_q_cvs => [{3, 0.9}],
+    sample_k_cvs => [false, true], heteroskedastic_cvs => [false, true], loss_function => log_density, k_folds => 3, seed => 1}),
+io:format("~p~n", [DensityStats]).                                                  % for prediction intervals: its RMSE can be worse
 ```
 
 ## 4. Which predictors matter
+
+Three questions. What do the trees split on most: `investigate_var_importance`, shares and no test, in which a factor's share is spread over its dummies. Which few predictors stand out from noise:
+`var_selection_by_permute`, a strict rule, so that *not selected does not mean unimportant*. Does this column matter, given the others: `cov_importance_test`, which permutes a factor as a whole. Use the last before
+you drop a column or say that it has no effect, and compare the held-out error without it.
 
 ```erlang
 {ok, Importance} = bartmachine:investigate_var_importance(Xtr, Ytr, #{num_replicates => 5, seed => 1}),    % R's investigate_var_importance
@@ -148,7 +156,11 @@ Observed = [A + T * (1 + 2 * B) || {A, T, B} <- lists:zip3(Y, Z, X2)],          
 {ok, #{estimates := [Ate, _Att, _Atc]}} = bartmachine:summary_values(Causal),      % each [Mean, Sd, Lower, Upper]
 io:format("ATE ~p~n", [Ate]),
 {ok, #{cate_mean := Effects}} = bartmachine:predict(Causal, Xte, #{}),
-50 = length(Effects).
+50 = length(Effects),
+% many covariates of which few matter, numeric response, not a randomized trial: the sparse prior, but not for the treatment
+{ok, Sparser} = bartmachine:bart_machine_causal(X, Z, Observed, #{sparse_covariates_only => true, seed => 1, num_trees => 50}),
+{ok, #{estimates := SparserEstimates}} = bartmachine:summary_values(Sparser),
+io:format("~p~n", [SparserEstimates]).
 ```
 
 ## 10. Survival, competing risks and recurrent events
@@ -186,16 +198,23 @@ true = lists:all(fun(V) -> V >= 0 andalso V =< 1 end, Zero).
 
 R's `linear_covariates`, `random_intercepts`, `censored` / `y_upper` and `heteroskedastic` of `bartMachine()`, which can be combined, and its ordered factors:
 
+`pd_plot` refuses these models, but the ordinal ones, and the functions of recipe 4 and `interaction_investigator` don't take these options either: use models without them there.
+Whether the noise varies: compare both models by `heteroskedastic_cvs` (recipe 3) or by the coverage in recipe 15. Not for a response with many equal values, such as zeros, and the RMSE can be worse.
+Its size at a row is in the draws of the standard deviation below, not in the `sigsq` of the summary.
+
 ```erlang
 {ok, Grouped} = bartmachine:bart_machine_extended(Xtr, Ytr, #{linear_covariates => [x2], random_intercepts => g, seed => 1, num_trees => 50}),
 {ok, #{beta := Beta, random_intercepts := _, tau_sq := _}} = bartmachine:get_linear_part(Grouped),
 io:format("coefficient of x2: ~.2f~n", [bartmachine:mean(lists:append(Beta))]),
 {ok, #{lower := Lower, prediction_lower := PredictionLower, sd_mean := _}} = bartmachine:predict(Grouped, Xte, #{}),
 true = lists:all(fun({A, B}) -> A =< B end, lists:zip(PredictionLower, Lower)),
-{ok, Aft} = bartmachine:bart_machine_extended(X, [math:log(T) || T <- ObservedTime],         % an accelerated failure time model
+{ok, Aft} = bartmachine:bart_machine_extended(X, [math:log(T) || T <- ObservedTime],         % an accelerated failure time model; y_upper for intervals
                                      #{censored => [E =:= 0 || E <- Event], seed => 1, num_trees => 50}),
 {ok, #{survival_mean := AftCurves}} = bartmachine:bart_machine_aft_survival(Aft, Xte, [5, 10, 20], #{}),
 3 = length(AftCurves),
+{ok, Noisy} = bartmachine:bart_machine_extended(Xtr, Ytr, #{heteroskedastic => true, seed => 1, num_trees => 50}),   % variance_prior_sd => 0.75 (default 1.5): varies less
+{ok, [NoiseDraws | _]} = bartmachine:bart_machine_get_sd_posterior(Noisy, Xte),      % for every row the draws of the noise's standard deviation
+io:format("noise at the first row ~.2f~n", [bartmachine:mean(NoiseDraws)]),
 {ok, Free} = bartmachine:bart_machine(Xtr, Ytr, #{nonparametric_errors => true, seed => 1, num_trees => 50}),    % errors of any distribution, the same at every x
 {ok, #{density := ErrorDensity}} = bartmachine:get_error_density(Free),                % at grid; the prediction intervals are of the same mixture
 201 = length(ErrorDensity),
@@ -203,7 +222,8 @@ true = lists:all(fun({A, B}) -> A =< B end, lists:zip(PredictionLower, Lower)),
 {ok, #{class_probs := LevelProbabilities}} = bartmachine:predict(Ordered, Xte, #{}),
 true = lists:all(fun(Row) -> abs(lists:sum(Row) - 1) < 1.0e-9 end, LevelProbabilities),
 {ok, Q90} = bartmachine:bart_machine(Xtr, Ytr, #{quantile => 0.9, seed => 1, num_trees => 50}),      % the 0.9 quantile of y instead of its mean; k is 5 by default here
-{ok, #{check_loss := CheckLoss}} = bartmachine:bart_predict_for_test_data(Q90, Xte, Yte),            % instead of rmse; no prediction intervals
+{ok, #{check_loss := CheckLoss}} = bartmachine:bart_predict_for_test_data(Q90, Xte, Yte),            % instead of rmse; no prediction intervals:
+% models of two quantiles give an interval for a new y, but check its coverage on held-out rows: with few rows it can be well below
 true = CheckLoss > 0.
 ```
 
@@ -228,7 +248,10 @@ Claims = [math:floor(T * math:exp(A + B) + rand:uniform()) || {T, A, B} <- lists
 true = lists:all(fun({M, U}) -> M =< U end, lists:zip(MeanCounts, Most)).
 ```
 
-## 15. Is the model any good? R's checks of a fitted model
+## 15. Checking a model before its numbers are reported
+
+A passed `check_calibration` is an average over the rows: intervals of constant noise can be too wide where the predictions are small and too narrow where they are large, and pass. So look at the
+coverage by quarter of the prediction too, with enough rows in each. If it is uneven, compare with a model of noise that varies (`heteroskedastic => true`, recipe 12).
 
 ```erlang
 OfNew = #{new_data => Xte, new_y => Yte, seed => 1},                                   % without new data: cross-validation
@@ -238,10 +261,130 @@ bartmachine:print(Calibration),                                                 
 Statistics = [mean, {largest, fun lists:max/1}],                                       % R's, and a function of your own
 {ok, Simulated} = bartmachine:check_posterior_predictive(Model, Xtr, #{statistics => Statistics, num_draws => 200, seed => 1}),
 {ok, Regions} = bartmachine:check_systematic_error_regions(Model, Xtr, OfNew),
+#{pit := Pit} = Calibration,
+#{errors := RegionErrors} = Regions,
+LowestFirst = lists:sort(lists:zip3([A - B || {A, B} <- lists:zip(Yte, RegionErrors)], Pit, lists:seq(1, 50))),         % by the prediction
+[begin                                                                                 % the share of y inside its 90% interval, by quarter of the prediction, from the lowest
+     Quarter = lists:sublist(LowestFirst, From, 13),
+     io:format("~.2f ", [length([P || {_, P, _} <- Quarter, abs(P - 0.5) =< 0.45]) / length(Quarter)])
+ end || From <- [1, 14, 27, 40]],
 {ok, #{table := #{flagged := Unlike}}} = bartmachine:check_extrapolation(Model, Xtr, Xte),    % rows unlike the training data
 io:format("~ts~n~ts~n~p~n", [maps:get(text, Simulated), maps:get(text, Regions), Unlike]),
 {ok, OfSurvival} = bartmachine:check_survival_predictions(Survival, X, #{new_data => X, new_time => ObservedTime, new_event => Event}),    % better: other data
 {ok, OfEffects} = bartmachine:check_causal_assumptions(Causal, X, #{propensity => model}),
 bartmachine:print(OfSurvival), bartmachine:print(OfEffects),                           % overlap, balance, sensitivity to an unobserved confounder
 {ok, _} = bartmachine:figure_png(maps:get(balance, maps:get(figures, OfEffects)), #{}).
+```
+
+## 16. Building in the background: progress, and stopping early
+
+For a fit of minutes or hours: `wait => false` gives a build at once, threads of the engine work on it, and your program goes on. The model is the one that waiting
+gives. After `bart_machine_stop` it has the draws made until then, as a shorter run with the same seed; stopped in the burn-in there is none, and `bart_machine_wait` fails.
+The other functions that build a model have it too. Here 1,000,000 draws are asked for, and the build is stopped once there are 1,000.
+
+```erlang
+{ok, Build} = bartmachine:bart_machine(Xtr, Ytr, #{num_samples => 1000000, num_chains => 2, seed => 1, num_threads => 2, wait => false}),
+Until = fun Loop(Wanted) ->                                                              % without the convergence, which takes longer
+            {ok, #{num_samples_completed := Done}} = bartmachine:bart_machine_progress(Build, #{convergence => false}),
+            Done >= Wanted orelse begin timer:sleep(10), Loop(Wanted) end                % or other work
+        end,
+Until(1000),
+bartmachine:print(Build),                                                                % how far it is, as text
+{ok, #{progress := Share, sampling_error := OfMean}} = bartmachine:bart_machine_progress(Build),    % also time_remaining_estimate (minutes), convergence, done
+io:format("~p ~p~n", [Share, OfMean]),
+ok = bartmachine:bart_machine_stop(Build),                                               % enough; leave it out for all draws
+{ok, Early} = bartmachine:bart_machine_wait(Build),                                      % waits for the end, and gives the model
+{ok, #{num_samples := Kept}} = bartmachine:info(Early),
+{ok, EarlyYhat} = bartmachine:predict(Early, Xte),
+true = Kept > 0 andalso Kept < 1000000 andalso length(EarlyYhat) =:= 50.
+```
+
+## 17. Missing predictor values: no imputation needed
+
+Don't impute and don't drop rows: a split sends missing values to one side, or splits on whether a value is missing. Without `use_missing_data` a missing value is an error, but in
+`bart_machine_bcf`, which has no such option and predicts missing covariates from the others by default.
+`missing_indicators` adds a column per predictor with missing values, for when being missing may itself say something about the response.
+
+```erlang
+Holed = [case rand:uniform() < 0.2 of true -> undefined; false -> V end || V <- X1],  % undefined, nil, null and nan are missing, also in a factor
+HoledX = [{x1, Holed}, {x2, X2}, {g, G}],
+{ok, OfMissing} = bartmachine:bart_machine(Rows(HoledX, 1, 150), Ytr, #{use_missing_data => true, missing_indicators => true, seed => 1, num_trees => 50}),
+{ok, MissingFeatures} = bartmachine:feature_names(OfMissing),
+io:format("~p~n", [MissingFeatures]),                                               % M_x1 is the indicator
+{ok, MissingYhat} = bartmachine:predict(OfMissing, Rows(HoledX, 151, 50)),          % new data may have missing values too
+true = lists:all(fun is_float/1, MissingYhat).
+```
+
+## 18. A positive response with multiplicative effects: a model of its logarithm
+
+For prices, costs or durations, where effects and noise are percentages. `response_transform => log` models `log(y)`, and predictions and intervals are of `y` itself: don't take
+`exp` of them, and don't model `log(y)` yourself and take `exp` of the prediction, which is no mean of `y`. Where effects add up it predicts worse, so compare.
+
+```erlang
+Price = [math:exp(1 + 2 * A + B + 0.3 * rand:normal()) || {A, B} <- lists:zip(X1, X2)],
+{ok, OfLog} = bartmachine:bart_machine(Xtr, lists:sublist(Price, 150), #{response_transform => log, seed => 1, num_trees => 50}),
+{ok, #{mean := PriceMean, prediction_lower := PriceLower}} = bartmachine:predict(OfLog, Xte, #{}),   % the mean of price, not of its logarithm; also lower, upper, ...
+true = lists:min(PriceMean) > 0 andalso lists:min(PriceLower) > 0,
+[begin                                                                              % both errors are on the scale of price
+     {ok, #{rmse := PriceRmse}} = bartmachine:k_fold_cv(X, Price, #{response_transform => Transform, k_folds => 3, seed => 1, num_trees => 50}),
+     io:format("~p ~p~n", [Transform, PriceRmse])
+ end || Transform <- [log, none]],
+{ok, #{y_hat := PriceMedian}} = bartmachine:predict(OfLog, Xte, #{summarize_posterior_via => median}),
+true = lists:min(PriceMedian) > 0.
+% with heteroskedastic => true as well always take the median of the draws, also in k_fold_cv and bart_predict_for_test_data: a few extreme draws can make the mean far too large
+```
+
+## 19. Interactions, constraints on them, and whether a linear model is enough
+
+Constraints and weights are for what you know before you see the data (an additive model, a predictor that must not interact), not for what a first fit suggested.
+
+```erlang
+{ok, #{features := PairFeatures, mean := PairMeans}} = bartmachine:interaction_investigator(Xtr, Ytr, #{num_replicates => 3, seed => 1}),
+PairCounts = [{V, A, B} || {A, Row} <- lists:zip(PairFeatures, PairMeans), {B, V} <- lists:zip(PairFeatures, Row), is_number(V)],   % the upper triangle; the rest is nan
+io:format("~p~n", [lists:sublist(lists:reverse(lists:sort(PairCounts)), 3)]),       % the pairs that are split on together most often. Counts, no test
+% x1 and x2 may interact, the others only add up; a group per column gives an additive model
+{ok, Constrained} = bartmachine:bart_machine(Xtr, Ytr, #{interaction_constraints => [[x1, x2], [x3], [g]], seed => 1, num_trees => 50}),
+% prior weights of the predictors in the splits, one per column of the data; the dummies of a factor share its weight (in R: one per dummy). By
+% default the data change them (sparse => true); sparse => false keeps them as they are
+{ok, Weighted} = bartmachine:bart_machine(Xtr, Ytr, #{cov_prior_vec => [3, 3, 1, 1], sparse => false, seed => 1, num_trees => 50}),
+[begin
+     {ok, #{rmse := PriorRmse}} = bartmachine:bart_predict_for_test_data(M, Xte, Yte),
+     io:format("test RMSE ~p~n", [PriorRmse])
+ end || M <- [Constrained, Weighted]],
+{ok, #{p_value := LinearP}} = bartmachine:linearity_test(Xtr, Ytr, #{num_permutations => 20, seed => 1}),
+io:format("~p~n", [LinearP]),                                                       % small: y depends on x in a way that a linear model misses. Large: a linear model may do
+true = LinearP > 0 andalso LinearP =< 1.
+```
+
+## 20. Posterior draws, averages of several models, and the training rows behind a prediction
+
+The draws answer what the intervals do not: an interval for a difference, or the probability that one row's mean is larger than another's. Don't subtract the ends of two intervals.
+
+```erlang
+{ok, [Draws1, Draws2 | _] = AllDraws} = bartmachine:bart_machine_get_posterior(Model, Xte),      % for every row the draws of f(x)
+Differences = lists:sort([A - B || {A, B} <- lists:zip(Draws1, Draws2)]),
+DrawCount = length(Differences),
+io:format("~p ~p~n", [lists:nth(ceil(P * DrawCount), Differences) || P <- [0.025, 0.975]]),      % a credible interval of f(row 1) - f(row 2)
+io:format("~p~n", [length([D || D <- Differences, D > 0]) / DrawCount]),            % the posterior probability that f(row 1) is the larger
+{ok, Several} = bartmachine:bart_machine_arr(Xtr, Ytr, 3, #{seed => 1, num_trees => 50}),        % 3 models of the same data: predictions that depend less on the seed
+{ok, Averaged} = bartmachine:predict_bart_machine_arr(Several, Xte),                % for intervals use num_chains => 4 instead: more draws of one model
+{ok, [OfFirst | _] = RowWeights} = bartmachine:get_projection_weights(Model, Xtr, Rows(X, 151, 3)),    % for every new row how much each training row counts
+io:format("~p~n", [lists:sublist(lists:reverse(lists:sort(lists:zip(OfFirst, lists:seq(1, 150)))), 5)]),   % {weight, training row} that the first leans on most
+{50, 50, 3, 150} = {length(AllDraws), length(Averaged), length(RowWeights), length(OfFirst)}.
+```
+
+## 21. Predicting on a GPU
+
+Only for predictions (also draws and credible intervals) of many rows: below 1,000 the CPU does it, and models are always fitted on the CPU. It needs a library that is not part of the
+package: `gpu/README.md` of the repository says how to build it, and the environment variable `BARTMACHINE_GPU_LIBRARY` is its path, set before the program starts. Whenever the GPU
+cannot be used, the CPU predicts and no error says so: look at the status.
+
+```erlang
+ok = bartmachine:set_bart_machine_gpu(auto),                                        % or nvidia, amd, intel, apple; for all models of the node
+io:format("~p~n", [bartmachine:bart_machine_gpu_devices()]),                        % the GPUs found: empty without the library
+{ok, YhatGpu} = bartmachine:predict(Model, Xte),
+io:format("~ts~n", [bartmachine:bart_machine_gpu_status()]),                        % the GPU that the last prediction used, or CPU and why: no library, no GPU, too few rows ...
+ok = bartmachine:set_bart_machine_gpu(off),                                         % the default
+{ok, YhatCpu} = bartmachine:predict(Model, Xte),
+true = lists:all(fun({A, B}) -> abs(A - B) < 1.0e-4 end, lists:zip(YhatGpu, YhatCpu)).
 ```

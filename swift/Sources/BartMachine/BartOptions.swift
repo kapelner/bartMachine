@@ -13,10 +13,12 @@ import Foundation
 public struct BartOptions: Sendable {
     /// From what the rough estimate of the error variance is computed, on which its prior is based.
     public enum VarianceEstimate: Int32, Sendable {
-        /// The residuals of a linear regression.
+        /// The mean squared residual of a linear regression or, if that leaves fewer than a fifth of the rows as degrees of freedom, the variance of the response.
         case ols = 0
         /// The variance of the response.
         case variance = 1
+        /// The squared residuals of a linear regression divided by its degrees of freedom.
+        case olsDf = 2
     }
 
     /// What a regression is fitted to (R's `response_transform`).
@@ -119,12 +121,12 @@ public struct BartOptions: Sendable {
     public var keepLeafYAvg: Bool
     /// `.log`: a regression of the logarithm of the response, for ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)``, which then needs none of its parts,
     /// ``Bart/bartMachineExtendedCV(_:_:options:extendedOptions:cvOptions:run:)`` and
-    /// ``Bart/kFoldCv(_:_:options:extendedOptions:grid:kFolds:foldsVec:lossFunction:probRuleClass:run:)``, whose errors are on the scale of the response. All other functions
+    /// ``Bart/kFoldCv(_:_:options:extendedOptions:grid:kFolds:foldsVec:lossFunction:probRuleClass:summarizePosteriorVia:run:)``, whose errors are on the scale of the response. All other functions
     /// refuse it: give them the logarithm as the response.
     public var responseTransform: ResponseTransform
     /// A probability strictly between 0 and 1: a regression of that quantile of the response instead of its mean, such as 0.5 for the median (quantile BART). `nil`: the mean.
     /// For ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)``, which then needs none of its parts, and
-    /// ``Bart/kFoldCv(_:_:options:extendedOptions:grid:kFolds:foldsVec:lossFunction:probRuleClass:run:)``, whose errors are then the check loss. All other functions refuse it. Not to be
+    /// ``Bart/kFoldCv(_:_:options:extendedOptions:grid:kFolds:foldsVec:lossFunction:probRuleClass:summarizePosteriorVia:run:)``, whose errors are then the check loss. All other functions refuse it. Not to be
     /// confused with ``q``.
     public var quantile: Double?
     /// R's `nonparametric_errors`: the errors of a regression are not assumed normal. Their distribution, the same at every x, is a Dirichlet-process mixture of normals,
@@ -141,6 +143,8 @@ public struct BartOptions: Sendable {
     /// of a factor share its weight. `nil`: equal weights.
     public var covPriorVec: [Double]?
     /// Groups of names of columns: columns interact only within groups. A column may be in several. Empty: no constraints.
+    /// A column that the model adds, such as `time`, can be named too; if a covariate has that name, the name is the covariate, and the added column is given by its
+    /// number from 0, after the covariates, as text (`"5"`).
     public var interactionConstraints: [[String]] = []
 
     /// The engine's defaults.
@@ -249,6 +253,9 @@ public struct BartOptions: Sendable {
                 if !data.names.contains(name), let at = added.firstIndex(of: name) {
                     return Int32(data.names.count + at)
                 }
+                if !data.names.contains(name), name.utf8.allSatisfy({ (48...57).contains($0) }), let at = Int32(name), at < data.names.count + added.count {
+                    return at
+                }
                 return try data.index(of: name)
             }
             starts.append(Int32(members.count))
@@ -324,6 +331,7 @@ public struct RunOptions {
     /// ``Bart/bartMachineClassesCV(_:_:options:extendedOptions:cvOptions:run:)`` and the functions that fit an ``ExtendedModel`` or a ``BcfModel`` to the standard output, and to the standard error the warning of
     /// ``Bart/varSelectionByPermute(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)`` and its cross-validated relative when the
     /// permutations are too few to select anything. Other calls print nothing, and neither does the building of a ``WrapperModel``.
+    /// Printed always, verbose or not: the warning that a covariate with the name of a column that the model adds, such as `time`, has another name in the trees.
     public var verbose: Bool
     /// Whether the trees of the model that ``Bart/bartMachine(_:_:options:run:)``, ``Bart/bartMachineCV(_:_:options:cvOptions:run:)``,
     /// ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)``, ``Bart/bartMachineExtendedCV(_:_:options:extendedOptions:cvOptions:run:)`` or ``Bart/bartMachineOrdinal(_:_:labels:options:extendedOptions:run:)`` builds are also drawn to PNG

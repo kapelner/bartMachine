@@ -214,7 +214,13 @@ class ExtendedTest {
                     .numbers("extra", new double[1]).build();
             assertTrue(StudiesTest.printed(() -> fitted.predict(extra, 0.95, false, TWO.withVerbose(true)))[1].contains("    extra"));
             assertArrayEquals(new String[] {"", ""}, StudiesTest.printed(() -> fitted.predict(extra, 0.95, false, TWO)));
-            assertArrayEquals(new String[] {"", ""}, StudiesTest.printed(() -> fitted.predict(all(), 0.95, false, TWO.withVerbose(true))));
+            String[] said = StudiesTest.printed(() -> fitted.predict(all(), 0.95, false, TWO.withVerbose(true)));
+            assertEquals("", said[0]);
+            if (name.equals("of_log_mixed")) { // a few extreme draws rule the means of two rows
+                assertTrue(said[1].startsWith("Warning: The predictions of 2 of the 80 rows are posterior means that a few extreme draws rule"), said[1]);
+            } else {
+                assertEquals("", said[1]);
+            }
         }
     }
 

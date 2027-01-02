@@ -13,6 +13,21 @@ with_missing$x3[1:15] = NA
 with_missing$b[10:20] = NA
 with_missing$g[30:40] = NA
 
+test_that("the models that impute do not keep the training data", {
+	size = function(n){
+		X = as.data.frame(matrix(rnorm(n * 20), n))
+		X$text = rep(c("u", "v"), n / 2)
+		X$text[n] = NA
+		for (j in 1:4) X[j, j] = NA
+		m = do.call(bart_machine_bcf, c(list(X = X, treatment = rep(0:1, n / 2), y = rnorm(n), num_effect_trees = 2, verbose = FALSE), few))
+		new = X[c(1:4, n), ]
+		new$text[2] = "w" #not in the training data
+		expect_length(suppressWarnings(bcf_effects(m, new))$cate, 5)
+		length(serialize(m$imputation, NULL))
+	}
+	expect_lt(size(6000), 1.5 * size(600)) #the trees of both have about the same size. The data alone would be 10 times as large
+})
+
 test_that("missing covariates are imputed from the other covariates, never from the treatment or the response", {
 	m = bcf_im(with_missing)
 	filled = bartMachine:::bcf_training_covariates(m)
@@ -33,6 +48,16 @@ test_that("missing covariates are imputed from the other covariates, never from 
 	expect_output(print(m), "missing values imputed: 11 of b, 15 of x3, 11 of g")
 })
 
+test_that("a factor of two levels is imputed by the level that the others point to, whatever its levels are called", {
+	for (levels in list(c("0", "1"), c("no", "yes"), c("b", "a"))){
+		X = data.frame(x1 = X_im$x1, f = factor(levels[1 + (X_im$x1 > 0.5)], levels = levels))
+		truth = X$f
+		X$f[1:20] = NA
+		filled = bartMachine:::bcf_training_covariates(bcf_im(X))$f
+		expect_gt(mean(as.character(filled[1:20]) == as.character(truth[1:20])), 0.85, label = paste("share of right imputations of", levels[1], "and", levels[2]))
+	}
+})
+
 test_that("new data are imputed by the same models", {
 	m = bcf_im(with_missing)
 	expect_equal(bcf_effects(m, with_missing[1:20, ])$cate_draws, m$cate_draws[1:20, ], tolerance = 1e-12)
@@ -51,6 +76,17 @@ test_that("new data are imputed by the same models", {
 	expect_equal(causal$cate_draws, m$cate_draws, tolerance = 1e-12)
 	expect_true(all(is.finite(predict(causal, with_missing[1:20, ])$cate$estimate)))
 	expect_s3_class(check_causal_assumptions(causal, plot = FALSE, k_folds = 2, seed = 1), "bartMachine_check")
+})
+
+test_that("the training rows have the same effects as new data, also with estimated propensity scores", {
+	for (seed in 1:12){
+		set.seed(seed)
+		X = data.frame(a = runif(60), b = rnorm(60))
+		z = rbinom(60, 1, pnorm(X$a - 0.5))
+		m = bart_machine_bcf(X, z, X$a + z * (1 + X$b) + rnorm(60, 0, 0.3), num_trees = 10, num_effect_trees = 5, num_burn_in = 20, num_samples = 20, num_chains = 1, seed = seed, verbose = FALSE)
+		expect_identical(unname(m$propensity), unname(predict(m$propensity_model, X, verbose = FALSE)))
+		expect_equal(unname(bcf_effects(m, X)$cate_draws), unname(m$cate_draws), tolerance = 1e-12)
+	}
 })
 
 test_that("what cannot be imputed is said, and the simple cases", {

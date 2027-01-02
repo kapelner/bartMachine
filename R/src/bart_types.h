@@ -7,7 +7,7 @@
 #include <vector>
 
 // The types that the engine shares with the interfaces for other languages (bindings/cpp/bart.hpp), with nothing but the standard library, so
-// that a binding does not compile Eigen and Boost
+// that a binding does not compile Boost
 namespace bart {
 
 constexpr double NaN = std::numeric_limits<double>::quiet_NaN();
@@ -17,10 +17,13 @@ struct Columns;
 
 // How the prior of sigma^2 is set from the data of a model (s_sq_y, sig_sq_est)
 struct PriorVariance {
-  enum class From { ols, variance, given };
+  // ols: the variance of the residuals of a regression on the predictors, or that of the response if the regression leaves few degrees of freedom; ols_df:
+  // the squares of the residuals over the degrees of freedom; variance: the variance of the response; given: an estimate of the user's
+  enum class From { ols, ols_df, variance, given };
   From from = From::ols;
   bool impute = true;  // ols: give missing predictors the column's mean, else leave the records out
   double given = NaN;  // an estimate on the scale of y
+  From s_sq_y = From::ols;  // from, but without the estimate that is given: for what else is taken from the regression (largest_residual())
   // on the scale of the transformed response, as Settings::sample_var_y
   double estimate(const Columns& x, const std::vector<double>& y, int num_threads = 1) const;
 };

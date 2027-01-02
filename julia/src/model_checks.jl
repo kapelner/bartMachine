@@ -189,8 +189,8 @@ model_type(::BartMulticlassModel) = 2
 model_type(::BartWrapperModel) = 3
 model_type(::BartBcfModel) = 4
 
-new_rows(X, model::BartModel) = Data(X, model)
-new_rows(X, _) = Data(X)
+new_rows(X, model) = Data(X, model)
+new_rows(X, ::BartExtendedModel) = Data(X)
 maybe_table(f, ::Nothing) = f(C_NULL)
 maybe_table(f, data::Data) = with_table(f, data)
 
@@ -232,7 +232,7 @@ function call_check(name::Symbol, model::CheckedModel, X; progress = nothing, st
         push!(vectors, names, pointers)
         given[k], given[:num_statistics] = address(pointers), Int32(length(names))
     end
-    training = X === nothing ? nothing : Data(X)
+    training = X === nothing ? nothing : new_rows(X, model)
     out = Ref{Ptr{Cvoid}}(C_NULL)
     GC.@preserve model vectors maybe_table(training) do table
         maybe_table(new_data === nothing ? nothing : new_rows(new_data, model)) do new_table
@@ -285,6 +285,10 @@ $CHECK_KEYWORDS- `num_bins`: the bins of the probabilities or of the histogram. 
 
 Returns a [`BartCheck`](@ref). Of classes: `table` (`level`, `test`, `statistic`, `df`, `p_value`, `n`), `bins`, `calibration_error` and `p_hat` (rows × `levels`). Of the others: `table`
 (without `level`), `histogram`, `coverage` (of the intervals of 99 levels) and `pit`, the predictive probability of a response at most the observed one. `folds`, if folds were used, and `figure`.
+
+A check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow
+for large ones can pass it. If the noise may grow with the prediction, also compute the coverage on held-out records by the size
+of the prediction (by quarters of the predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
 """
 function check_calibration(model::CheckedModel, X = nothing; new_data = nothing, new_y = nothing, new_exposure = nothing, new_y_upper = nothing, k_folds::Real = 5, folds_vec = nothing,
         num_bins::Integer = 10, conf_level::Real = 0.95, seed = nothing, plot::Bool = true, progress = nothing, stop = nothing)

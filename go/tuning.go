@@ -89,6 +89,31 @@ func PermutationsWarning(numPermutations int, alpha float64) (text string, err e
 
 // ---- k_fold_cv()
 
+// A SummarizePosteriorVia is how the posterior draws of a row become the one number that is predicted (R's summarize_posterior_via), for regression: the last argument of
+// Model.PredictVia and its relatives. Of a model of the logarithm of the response the draws are those of E(y | x), on the scale of y. For most models the three are close; for a model of
+// the logarithm whose noise depends on the predictors use the median, as a few extreme draws can make the mean far too large.
+type SummarizePosteriorVia int
+
+const (
+	// ViaMean is their mean, R's default.
+	ViaMean SummarizePosteriorVia = C.BART_SUMMARIZE_VIA_MEAN
+	// ViaMedian is their median: the middle draw, or the mean of the two in the middle.
+	ViaMedian SummarizePosteriorVia = C.BART_SUMMARIZE_VIA_MEDIAN
+	// ViaMode is their mode: the peak of a kernel density of the draws, which takes some milliseconds per row.
+	ViaMode SummarizePosteriorVia = C.BART_SUMMARIZE_VIA_MODE
+)
+
+// warnOfUnreliableMeans writes R's warning about means of a model of the logarithm of the response that a few extreme draws rule, if the results r have any.
+func (s *session) warnOfUnreliableMeans(r Results, numRows int) error {
+	most := 0.0
+	for _, count := range r.Values("unreliable_means") {
+		most = math.Max(most, count)
+	}
+	return s.warn(func(buffer *C.char, size *C.size_t) C.bart_status {
+		return C.bart_unreliable_means_warning(C.int32_t(most), C.int32_t(numRows), buffer, size)
+	})
+}
+
 // A Loss is the error that a choice among settings minimizes (R's loss_function).
 type Loss int
 
@@ -199,24 +224,26 @@ func KFoldCv(ctx context.Context, x *Table, y Response, opts *Options, grid []Gr
 // KFoldCvWith is KFoldCv with the error that the best point minimizes, and the probability above which a class is predicted (R's prob_rule_class, 0.5). With
 // LogDensityLoss the models of the folds have other seeds than with the others, as in R.
 func KFoldCvWith(ctx context.Context, x *Table, y Response, opts *Options, grid []GridPoint, folds Folds, lossFunction Loss, probRuleClass float64) (*CrossValidation, error) {
-	return kFoldCv(ctx, x, y, opts, nil, grid, folds, lossFunction, probRuleClass)
+	return KFoldCvVia(ctx, x, y, opts, nil, grid, folds, lossFunction, probRuleClass, ViaMean)
 }
 
 // KFoldCvExtended is KFoldCv for a regression whose noise has a standard deviation that depends on the predictors: Heteroskedastic, NumVarianceTrees and VariancePriorSD of e, whose
 // other parts are not cross-validated. Nu and Q have no effect on such models. lossFunction is DefaultLoss, RMSELoss or LogDensityLoss.
 func KFoldCvExtended(ctx context.Context, x *Table, y Response, opts *Options, e *ExtendedOptions, grid []GridPoint, folds Folds, lossFunction Loss) (*CrossValidation, error) {
-	if y.classification {
-		return nil, invalid("heteroskedastic needs a numeric response")
-	}
 	if e == nil {
 		e = DefaultExtendedOptions()
 	}
-	return kFoldCv(ctx, x, y, opts, e, grid, folds, lossFunction, 0.5)
+	return KFoldCvVia(ctx, x, y, opts, e, grid, folds, lossFunction, 0.5, ViaMean)
 }
 
-// kFoldCv is KFoldCvWith if e is nil, else KFoldCvExtended.
-func kFoldCv(ctx context.Context, x *Table, y Response, opts *Options, e *ExtendedOptions, grid []GridPoint, folds Folds, lossFunction Loss,
-	probRuleClass float64) (*CrossValidation, error) {
+// KFoldCvVia is KFoldCv with every argument of R's. e is as for KFoldCvExtended, or nil. summarizePosteriorVia says whether the prediction of a row of a regression is the mean, the median or
+// the mode of its posterior draws; the errors are those of these predictions. With Options.Verbose, R's warning is written to the standard error if a few extreme draws rule some
+// means of models of the logarithm of the response.
+func KFoldCvVia(ctx context.Context, x *Table, y Response, opts *Options, e *ExtendedOptions, grid []GridPoint, folds Folds, lossFunction Loss,
+	probRuleClass float64, summarizePosteriorVia SummarizePosteriorVia) (*CrossValidation, error) {
+	if e != nil && y.classification {
+		return nil, invalid("heteroskedastic needs a numeric response")
+	}
 	if opts == nil {
 		opts = DefaultOptions()
 	}
@@ -257,11 +284,12 @@ func kFoldCv(ctx context.Context, x *Table, y Response, opts *Options, e *Extend
 			}
 		}
 		r, err = s.resultsWithProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer, out **C.bart_results) C.bart_status {
-			if extended != nil {
-				return C.bart_regression_k_fold_cv(p.table, p.y, p.options, extended, c, s.integers(fold), numFolds, lossFunction.or(BrierLoss), p.numThreads, progress, user, out)
-			}
-			return C.bart_k_fold_cv(p.table, p.y, p.options, c, s.integers(fold), numFolds, lossFunction.or(BrierLoss), C.double(probRuleClass), p.numThreads, progress, user, out)
+			return C.bart_k_fold_cv_via(p.table, p.y, p.options, extended, c, s.integers(fold), numFolds, lossFunction.or(BrierLoss), C.double(probRuleClass),
+				C.int32_t(summarizePosteriorVia), p.numThreads, progress, user, out)
 		})
+		if err == nil && opts.Verbose {
+			err = s.warnOfUnreliableMeans(r, x.numRows)
+		}
 		return err
 	})
 	if err != nil {

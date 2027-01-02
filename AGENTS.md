@@ -10,10 +10,10 @@ a change, from setup to pull request, is in [`CONTRIBUTING.md`](CONTRIBUTING.md)
   claimed paths alone, or message the claiming session first. Before a large piece of work, write your own claim.
 - **One release line per checkout.** This checkout follows the line under development. Work on an older line (1.4.x, the last
   Java release) goes in its own worktree, from its tag or commit, never by switching this checkout.
-- **Never stage, commit or revert files you did not change.** Stage by name, never `git add -A`. Commit or push only when asked.
+- **Never stage, commit or revert files you did not change.** Stage by name, never `git add -A`. Commit or push only when asked; your own branch you may commit to and push, to test it on GitHub.
 - **Merge locally.** A finished branch is merged into the release branch (such as `v2.4.0`) in the main checkout
   (`git -C <main checkout> merge <branch>`), one session at a time and with a clean working tree. Only that checkout pushes the
-  release branch, and only when the maintainer asks. Worktrees push only their own branch, for example to test it on GitHub.
+  release branch, and only when the maintainer asks. Worktrees push only their own branch, to test it on GitHub ("Tests" below), without asking.
 - **Turn the hooks on once per clone**: `git config core.hooksPath scripts`. `pre-push` runs the static checks and the tests
   against a private install; `post-merge` and `post-rewrite` refresh the graft index after pulls. No hook reinstalls the package.
 
@@ -103,21 +103,35 @@ Use these instead of calling `R CMD INSTALL`, `cmake` or `testthat` by hand. Eac
 
 ## Tests
 
-- R: `scripts/dev/run test` (all) or `scripts/dev/run test test-foo.R`. The helper sets `options(warn = 2)`, so any warning
+Full test runs belong on GitHub, not on this machine, whose two compute slots are needed for other work. Commit, push your own branch (you may, for testing; never the release
+branch, tags or someone else's branch, and delete the branch on GitHub once it is merged), and start by hand what your change needs, with `gh workflow run FILE --ref BRANCH`; then
+`gh run list --branch BRANCH`. Ask for no more than that, and give the numbers of the runs when you hand back.
+
+| What | Workflow |
+|---|---|
+| R's whole test suite, on Linux, macOS and Windows | `R-tests.yml` |
+| The same seeded fits at two commits | `R-tests.yml -f checks=bit-identity` (`-f before=COMMIT`, by default where the branch left `v*`) |
+| The recipes of `skills/`: R's; the other languages' run with their tests (one file alone here: `scripts/dev/run_recipes.sh LANG`) | `languages.yml -f languages=r`, or `R-tests.yml -f checks=skill-recipes`; `languages.yml` |
+| What R prints for its vignette (`bindings/vignette/r_outputs.txt`) | `R-tests.yml -f checks=vignette-outputs`, then `gh run download RUN -n r_outputs` |
+| Whether the sampler draws from the right posterior | `R-tests.yml -f checks=exact-check` (`-f only=REGEX`) |
+| The engine with gcc, clang and on a Mac, both sanitizers, fuzzing, the static checks | `cpp-checks.yaml` |
+| The other languages and the C interface | `languages.yml` (`-f languages="python go"`: only these) |
+| The languages' vignettes; Julia's, with its manual | `language-vignettes.yml`; `julia-docs.yml` |
+| The MCP servers | `release-mcp.yml` (publishes on a tag only) |
+| `R CMD check --as-cran`; the reverse dependencies, before a release | `R-CMD-check.yaml`; `revdep-check.yaml` |
+
+Here, while you work: a syntax or type check, a compile, the test file of what you change, `scripts/dev/run test-cpp` (under a minute) and `checks`. Only here: real Stata, a GPU, and timings,
+as GitHub's machines vary.
+
+- R: `scripts/dev/run test test-foo.R` (without a file: all). The helper sets `options(warn = 2)`, so any warning
   fails a test. `NOT_CRAN=true` runs the full suite; `N_TEST`, `P_TEST`, `N_CLASS_TEST` and `P_CLASS_TEST` change the size of
   the test data.
-- C++: `scripts/dev/run test-cpp`. Run `sanitize` and `checks` before handing back an engine change.
-- The other languages: on GitHub, not on this machine, whose two compute slots are needed for other work. Push your branch (when asked or allowed to push) and start
-  the workflow by hand: `gh workflow run languages.yml --ref BRANCH -f languages="python go"` (without `-f`: all 13 and the C interface), then `gh run list
-  --workflow languages.yml --branch BRANCH`. It also starts by itself on pushes to `master` and `v*`. Locally only what GitHub does not run: the recipes of `skills/`,
-  real Stata, and one quick test file while you work on it. Every engine change reaches all 13 packages: see
-  "Engine changes and the bindings" below.
-- Whether the sampler draws from the right posterior: `calibration/stationarity/exact_check.R`.
+- An engine change: `cpp-checks.yaml` (its sanitizers) before handing it back. It reaches all 13 packages: see "Engine changes and the bindings" below.
 
 ## Invariants
 
 - Every new option is off by default, and with it off, results for a fixed seed are bit-identical. Check with
-  `scripts/dev/run bit-identity HEAD tree`, and add a fit to `scripts/dev/bit_identity_fits.R` when an option needs guarding.
+  `R-tests.yml -f checks=bit-identity` ("Tests"; here `scripts/dev/run bit-identity HEAD tree`), and add a fit to `scripts/dev/bit_identity_fits.R` when an option needs guarding.
 - Seeded results may change only for documented correctness fixes, listed in NEWS.md. `test-fingerprints.R` compares seeded fits
   with stored results bit for bit; regenerate its fixture (`fixtures/make_fingerprints.R`) only together with that NEWS entry.
 - **Parity**: every function that R's package exports has a counterpart in all 13 languages, or a row in `bindings/parity.csv` with the reason or, as `missing`, with an open

@@ -7,14 +7,20 @@ import math
 import sfi
 
 # the variables, e(), r() and local macros that vignette_run.record_all reads (the names it uses)
-VARIABLES = ["oof1", "yhat_cv", "ci_lo", "ci_hi", "pi_lo", "pi_hi", "covered", "covered_y", "lo", "hi", "yhat_demo", "pr", "c", "median", "rmst",
-             "rmst_lo", "rmst_hi", "yhat", "pzero", "pmean", "cate"] + [f"s{j}" for j in range(1, 7)]
+VARIABLES = ["oof1", "yhat_cv", "ci_lo", "ci_hi", "pi_lo", "pi_hi", "covered", "covered_y", "lo", "hi", "yhat_demo", "pr", "c", "yhat", "pzero", "pmean", "cate",
+             "ate", "beta_x1", "dispersion", "aft", "naive", "sd_hat", "f", "yhat_plain", "yhat_het", "inside_plain", "inside_het", "third", "below", "above",
+             "below_any_shape", "above_any_shape", "below_normal", "above_normal", "q05", "true_q05", "q95", "true_q95", "grid", "truth", "density",
+             "ci_lower_bd", "ci_upper_bd", "y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero", "setosa", "versicolor", "virginica",
+             "poor", "fair", "good", "excellent", "effect", "feature", "w2", "c_rmst_mean", "c_rmst_sd", "c_rmst_lower", "c_rmst_upper",
+             "x", "end_time", "observed", "expected", "lower", "upper"]
+VARIABLES += [f"s{j}" for j in range(1, 7)] + [f"c_s{j}" for j in range(1, 5)] + [f"c_median_{what}" for what in ("estimate", "lower", "upper")]
+VARIABLES += [f"cutpoint{j}" for j in range(1, 4)] + [f"r_i{cause}_{j}" for cause in (1, 2) for j in (5, 10, 15)]
 E_NAMES = ["rhat", "ess_bulk", "ess_tail", "num_treated", "num_flagged", "estimates", "times", "sigsq_mean", "N", "num_classes"]
 R_NAMES = ["p", "importance", "selection", "cv", "best_loss", "N", "filelen", "L1_err", "L2_err", "rmse", "PseudoRsq", "misclassification_error",
            "brier_score", "log_loss", "counts", "best_options", "tests", "table", "log_density", "se", "mean", "balance", "sensitivity", "benchmarks", "summary",
-           "risk_groups"]
+           "risk_groups", "pd", "rho", "sampling_error", "best_method", "important_vars", "estimate", "median", "lower", "upper"]
 LOCALS = ["best", "new"]
-MATRICES = ["PD"]
+MATRICES = ["PD", "C", "S"]
 
 DUMP = {"blocks": {}}
 STATE = {}
@@ -110,12 +116,12 @@ def after_line(block, encoded):
     if line.startswith("bart_predict_for_test_data"):
         STATE["errors"] = snapshot("r", R_NAMES)
         STATE["last_rmse"] = STATE["errors"]["rmse"]
-        if block == "1151":
+        if block == "1155":
             STATE["held_out_rmse"] = STATE.get("held_out_rmse", []) + [STATE["errors"]["rmse"]]
         STATE["brier"], STATE["logloss"] = STATE["errors"]["brier_score"], STATE["errors"]["log_loss"]
     if line.startswith("log_predictive_density"):
         STATE["log_densities"] = STATE.get("log_densities", []) + [[returned("r", value) for value in ("log_density", "se", "mean", "N")]]
-    if line.startswith("cov_importance_test") and block == "2137":
+    if line.startswith("cov_importance_test") and block == "2163":
         STATE["permtest_p"] = STATE.get("permtest_p", []) + [returned("r", "p")]
     if line.startswith("predict lo_m hi_m"):
         lo, hi = variable("lo_m"), variable("hi_m")

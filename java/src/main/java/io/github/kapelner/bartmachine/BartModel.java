@@ -505,6 +505,21 @@ public final class BartModel implements SavedModel {
         return predict(data, run.numThreads());
     }
 
+    /**
+     * The mean, the median or the mode of the posterior draws at every row of a regression (R's {@code summarize_posterior_via}); classification takes only the mean.
+     *
+     * @param data new data
+     * @param summarizePosteriorVia what is given of the draws
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return a value per row
+     */
+    public double[] predict(DataTable data, SummarizePosteriorVia summarizePosteriorVia, RunOptions run) {
+        warnOfNewData(data, run);
+        int via = summarizePosteriorVia.ordinal();
+        return results(data, 1, (model, table, arena, out) ->
+                (int) Native.PREDICT_VIA.invokeExact(model, table, via, run.numThreads(), out));
+    }
+
     private void warnOfNewData(DataTable data, RunOptions run) {
         if (run.verbose()) {
             use(model -> {
@@ -572,10 +587,23 @@ public final class BartModel implements SavedModel {
      * @return {@code yHat} and {@code regressionErrors}
      */
     public TestPredictions bartPredictForTestData(DataTable newData, double[] newY, RunOptions run) {
+        return bartPredictForTestData(newData, newY, SummarizePosteriorVia.MEAN, run);
+    }
+
+    /**
+     * The same with the mean, the median or the mode of the posterior draws as the predictions. The errors are those of these predictions.
+     *
+     * @param newData new data
+     * @param newY their response
+     * @param summarizePosteriorVia what the predictions are of the draws
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return {@code yHat} and {@code regressionErrors}
+     */
+    public TestPredictions bartPredictForTestData(DataTable newData, double[] newY, SummarizePosteriorVia summarizePosteriorVia, RunOptions run) {
         if (classification) {
             throw new IllegalArgumentException("the response of a classification model is an array of labels");
         }
-        double[] yHat = predict(newData, run);
+        double[] yHat = predict(newData, summarizePosteriorVia, run);
         RegressionErrors errors = Bart.regressionErrors(newY, yHat);
         double[] e = IntStream.range(0, yHat.length).mapToDouble(i -> newY[i] - yHat[i]).toArray();
         return new TestPredictions(yHat, null, null, e, errors, null);
@@ -963,6 +991,10 @@ public final class BartModel implements SavedModel {
 
     /**
      * R's {@code bart_machine_convergence_diagnostics()} and its {@code print()}.
+     * R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically 1.3 to
+     * 1.8 in regressions on real data and 1.15 in binary classification. No value separates good fits from bad ones.
+     * Worry if the predictions, or their error out of sample, change from seed to seed; then use more chains or
+     * draws.
      *
      * @param training the data the model was fitted to, or null when f(x) is not checked ({@code numRows} 0)
      * @param options the rows, thresholds and Geweke fractions

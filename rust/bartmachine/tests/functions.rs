@@ -156,6 +156,7 @@ fn every_option_reaches_the_engine() {
     other("num_warm_start", b().num_warm_start(3));
     other("factor_orders", b().factor_orders(4));
     other("s_sq_y", b().s_sq_y(VarianceEstimate::Variance));
+    other("s_sq_y", b().s_sq_y(VarianceEstimate::OlsDf));
     other("sig_sq_est", b().sig_sq_est(2.0));
     other("seed", b().seed(4));
     other("use_missing_data", b().use_missing_data(true));

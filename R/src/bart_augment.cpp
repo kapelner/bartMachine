@@ -1020,6 +1020,23 @@ std::vector<double> mixture_intervals(const std::vector<double>& means, const st
         hi = std::max(hi, row[s] + 10 * sds[s]);
         widest = std::max(widest, sds[s]);
       }
+      // The tolerances below are for a response of ordinary size. Draws that are tiny, or far from 0 for their width, are put on such a scale first; by a power of 2 and
+      // a difference, so that (nearly) nothing is rounded
+      double shift = 0;
+      int power = 0;
+      if (widest > 0 && (widest < 1e-6 || std::fabs(row[0]) > 1e7 * widest)) {
+        shift = row[0];
+        std::frexp(widest, &power);
+        lo = INF, hi = -INF;
+        for (int s = 0; s < num_samples; s++) {
+          row[s] = std::ldexp(row[s] - shift, -power);
+          sds[s] = std::ldexp(sds[s], -power);
+          precisions[s] = 1 / std::max(sds[s], 1e-150);
+          lo = std::min(lo, row[s] - 10 * sds[s]);
+          hi = std::max(hi, row[s] + 10 * sds[s]);
+        }
+        widest = std::ldexp(widest, -power);
+      }
       const auto cdf = [&](double y) {
         double sum = 0;
         for (int s = 0; s < num_samples; s++) {
@@ -1044,7 +1061,7 @@ std::vector<double> mixture_intervals(const std::vector<double>& means, const st
           const double mid = 0.5 * (a + b);
           (mid <= below || (mid < above && cdf(mid) < probs[e]) ? a : b) = mid;
         }
-        out[static_cast<std::size_t>(e) * n + i] = 0.5 * (a + b);
+        out[static_cast<std::size_t>(e) * n + i] = power == 0 && shift == 0 ? 0.5 * (a + b) : shift + std::ldexp(0.5 * (a + b), power);
       }
     };
   });

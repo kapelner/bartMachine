@@ -161,10 +161,10 @@ bart::FitOptions options(const bart_options* given, int num_columns) {
   out.factor_orders = o->factor_orders;
   out.use_missing_data = o->use_missing_data != 0;
   out.missing_indicators = o->missing_indicators != 0;
-  require(o->s_sq_y == BART_OLS || o->s_sq_y == BART_VARIANCE, "s_sq_y must be BART_OLS or BART_VARIANCE");
-  if (o->s_sq_y == BART_VARIANCE) {
-    out.prior_variance.from = bart::PriorVariance::From::variance;
-  }
+  require(o->s_sq_y == BART_OLS || o->s_sq_y == BART_OLS_DF || o->s_sq_y == BART_VARIANCE, "s_sq_y must be BART_OLS, BART_OLS_DF or BART_VARIANCE");
+  out.prior_variance.from = out.prior_variance.s_sq_y = o->s_sq_y == BART_VARIANCE ? bart::PriorVariance::From::variance
+                                                        : o->s_sq_y == BART_OLS_DF ? bart::PriorVariance::From::ols_df
+                                                                                   : bart::PriorVariance::From::ols;
   if (!std::isnan(o->sig_sq_est)) {
     out.prior_variance.from = bart::PriorVariance::From::given;
     out.prior_variance.given = o->sig_sq_est;
@@ -707,6 +707,15 @@ const char* bart_feature_name(const bart_model* m, int32_t feature) {
 
 bart_status bart_predict(const bart_model* model, const bart_table* data, int32_t num_threads, double* out) {
   return guarded([&] { checked(model, out).predict(table(data), num_threads, out); });
+}
+
+static bart::SummarizePosteriorVia via_given(int32_t via) {
+  require(via >= BART_SUMMARIZE_VIA_MEAN && via <= BART_SUMMARIZE_VIA_MODE, "summarize_posterior_via must be one of BART_SUMMARIZE_VIA_...");
+  return static_cast<bart::SummarizePosteriorVia>(via);
+}
+
+bart_status bart_predict_via(const bart_model* model, const bart_table* data, int32_t summarize_posterior_via, int32_t num_threads, double* out) {
+  return guarded([&] { checked(model, out).predict(table(data), num_threads, out, via_given(summarize_posterior_via)); });
 }
 
 bart_status bart_average_prediction(const bart_model* const* models, int32_t num_models, const bart_table* data, int32_t num_threads, double* out) {
@@ -2092,6 +2101,30 @@ bart_status bart_regression_k_fold_cv(const bart_table* data, const double* y, c
   });
 }
 
+bart_status bart_k_fold_cv_via(const bart_table* data, const double* y, const bart_options* o, const bart_extended_options* eo, const bart_grid* grid, const int32_t* fold,
+                               int32_t num_folds, int32_t loss, double prob_rule, int32_t summarize_posterior_via, int32_t num_threads, bart_progress progress, void* user,
+                               bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    require(out != nullptr, "there is nowhere to put the results");
+    const bart::Table& t = table(data);
+    const bart::SummarizePosteriorVia via = via_given(summarize_posterior_via);
+    if (eo == nullptr) {
+      const bart::FitOptions given = options(o, static_cast<int>(t.columns.size()));
+      put_results(bart::k_fold_cv(t, y, given, grid_given(grid, given.k), folds_given(fold, t.num_rows), num_folds, loss_given(loss), prob_rule, num_threads,
+                                  share_done(progress, user), via), out);
+      return;
+    }
+    const bart::ExtendedFitOptions given = extended_given(o, eo, nullptr, 2, t);
+    put_results(bart::regression_k_fold_cv(t, y, given, grid_given(grid, given.k), folds_given(fold, t.num_rows), num_folds, loss_given(loss), num_threads,
+                                           share_done(progress, user), via), out);
+  });
+}
+
+bart_status bart_unreliable_means_warning(int32_t num_unreliable, int32_t num_rows, char* buffer, size_t* size) {
+  return guarded([&] { give_text(bart::unreliable_means_warning(num_unreliable, num_rows), buffer, size); });
+}
+
 void bart_extended_free(bart_extended* model) { delete model; }
 
 bart_status bart_extended_save(const bart_extended* model, const char* path) {
@@ -2151,6 +2184,14 @@ bart_status bart_extended_predict(const bart_extended* model, const bart_table* 
   return guarded([&] {
     clear(out);
     put_results(checked_extended(model, out).predict(table(data), conf_level, keep_draws != 0, num_threads), out);
+  });
+}
+
+bart_status bart_extended_predict_via(const bart_extended* model, const bart_table* data, double conf_level, int32_t keep_draws, int32_t summarize_posterior_via,
+                                      int32_t num_threads, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    put_results(checked_extended(model, out).predict(table(data), conf_level, keep_draws != 0, num_threads, via_given(summarize_posterior_via)), out);
   });
 }
 

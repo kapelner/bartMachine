@@ -274,7 +274,7 @@ class Chain {
   const std::vector<int>& nearest_list(const Node* node) const;
   const std::vector<int>& split_predictors(Node* node);
   void tabulate_split_predictors(Node* node, std::vector<int>& out);
-  bool allowed_by_constraints(const Node* node);  // fills allowed_; false: no restriction
+  bool allowed_by_constraints(const Node* node);  // true: allowed_ says which predictors; false: no restriction
   bool can_split(const Node* node, int j) const;
   int num_split_predictors(Node* node);
   double effective_num_predictors(Node* node);  // 1 / the prior probability of the node's split predictor
@@ -374,8 +374,8 @@ class Chain {
   std::vector<double> ln_prior_of_theta_;  // of every value of the concentration on its grid, with the factors that do not depend on the probabilities
   std::vector<double> scratch_weights_;
   std::vector<char> allowed_;
-  std::vector<std::vector<char>> in_group_;  // group by predictor
-  std::vector<char> constrained_;
+  std::vector<std::vector<int>> groups_with_;  // by predictor, ascending; empty: it is in none, so not constrained
+  std::vector<int> path_groups_;               // scratch
 
   ForestArrays kept_;
   int num_kept_so_far_ = 0;

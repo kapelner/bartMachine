@@ -95,7 +95,7 @@ Typed without arguments, {cmd:bart_machine} shows the last model again.
 {synopt:{opt sample_k}}draw the shrinkage along with the trees; {opt k(#)} is the start. By default the engine draws it for classifications only; {opt nosample_k} never{p_end}
 {synopt:{opt q(#)}}quantile of the prior of sigma^2 at which the estimate from the data is put (regression){p_end}
 {synopt:{opt nu(#)}}degrees of freedom of the prior of sigma^2 (regression){p_end}
-{synopt:{opt s_sq_y(string)}}the estimate for the prior of sigma^2: {cmd:mse} of a linear regression, or {cmd:var}, the variance of {depvar}{p_end}
+{synopt:{opt s_sq_y(string)}}the estimate for the prior of sigma^2: {cmd:mse} of a linear regression ({cmd:var} if that leaves fewer than a fifth of the rows as degrees of freedom), {cmd:mse_df}, its squared residuals divided by the degrees of freedom, or {cmd:var}, the variance of {depvar}{p_end}
 {synopt:{opt sig_sq_est(#)}}that estimate itself, on the scale of {depvar}{p_end}
 
 {syntab:Splits}

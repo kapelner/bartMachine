@@ -197,25 +197,27 @@ public final class BartModel: @unchecked Sendable {
         try RunOptions(threads: threads).threadCount()
     }
 
-    /// The posterior mean at every row.
+    /// The posterior mean at every row or, of a regression, the median or the mode of its posterior draws.
     /// - Parameters:
     ///   - data: new data
+    ///   - summarizePosteriorVia: what is given of the draws; classification takes only the mean
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
     ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
-    public func predict(_ data: DataTable, threads: Int? = nil, stop: StopFlag? = nil, verbose: Bool = false) throws -> [Double] {
+    public func predict(_ data: DataTable, summarizePosteriorVia: SummarizePosteriorVia = .mean, threads: Int? = nil, stop: StopFlag? = nil,
+                        verbose: Bool = false) throws -> [Double] {
         try warnOfNewData(data, verbose)
         let n = try Self.threadCount(threads)
-        return try results(data, count: data.rowCount, stop: stop) { bart_predict(self.model, $0, n, $1) }
+        return try results(data, count: data.rowCount, stop: stop) { bart_predict_via(self.model, $0, summarizePosteriorVia.rawValue, n, $1) }
     }
 
-    /// The class of every row: the positive one if its probability is above `probRuleClass` (R's `prob_rule_class`). `verbose` is as for ``predict(_:threads:stop:verbose:)``.
+    /// The class of every row: the positive one if its probability is above `probRuleClass` (R's `prob_rule_class`). `verbose` is as for ``predict(_:summarizePosteriorVia:threads:stop:verbose:)``.
     public func predictClass(_ data: DataTable, probRuleClass: Double = 0.5, threads: Int? = nil, verbose: Bool = false) throws -> [String] {
         let labels = try labelsOfClassification()
         return try predict(data, threads: threads, verbose: verbose).map { $0 > probRuleClass ? labels.positive : labels.negative }
     }
 
-    /// Every posterior draw at every row: a row per row of the data and a column per draw. `verbose` is as for ``predict(_:threads:stop:verbose:)``.
+    /// Every posterior draw at every row: a row per row of the data and a column per draw. `verbose` is as for ``predict(_:summarizePosteriorVia:threads:stop:verbose:)``.
     public func bartMachineGetPosterior(_ data: DataTable, threads: Int? = nil, stop: StopFlag? = nil, verbose: Bool = false) throws -> Matrix {
         try warnOfNewData(data, verbose)
         let n = try Self.threadCount(threads)
@@ -224,7 +226,7 @@ public final class BartModel: @unchecked Sendable {
     }
 
     /// Central intervals for the expected response (or the probability), which say how well the model knows it. `verbose` is as
-    /// for ``predict(_:threads:stop:verbose:)``.
+    /// for ``predict(_:summarizePosteriorVia:threads:stop:verbose:)``.
     public func calcCredibleIntervals(_ data: DataTable, confLevel: Double = 0.95, threads: Int? = nil, stop: StopFlag? = nil,
                                   verbose: Bool = false) throws -> Intervals {
         try warnOfNewData(data, verbose)
@@ -283,14 +285,16 @@ public final class BartModel: @unchecked Sendable {
     /// - Parameters:
     ///   - newData: new data
     ///   - newY: the response of every row
+    ///   - summarizePosteriorVia: what the predictions are of the posterior draws; the errors are those of these predictions
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
     ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
-    public func bartPredictForTestData(_ newData: DataTable, _ newY: [Double], threads: Int? = nil, stop: StopFlag? = nil,
+    public func bartPredictForTestData(_ newData: DataTable, _ newY: [Double], summarizePosteriorVia: SummarizePosteriorVia = .mean, threads: Int? = nil,
+                                       stop: StopFlag? = nil,
                                        verbose: Bool = false) throws -> TestPredictions {
         guard !isClassification else { throw BartError.invalidArgument("the model is one of classification: give the classes of the rows") }
         guard newY.count == newData.rowCount else { throw BartError.invalidArgument("newY has \(newY.count) values, the data \(newData.rowCount) rows") }
-        let yHat = try predict(newData, threads: threads, stop: stop, verbose: verbose)
+        let yHat = try predict(newData, summarizePosteriorVia: summarizePosteriorVia, threads: threads, stop: stop, verbose: verbose)
         return TestPredictions(yHat: yHat, yHatLabels: nil, pHat: nil, e: zip(newY, yHat).map { $0 - $1 },
                                regressionErrors: try Bart.regressionErrors(newY, yHat), classificationErrors: nil)
     }
@@ -410,6 +414,10 @@ public final class BartModel: @unchecked Sendable {
 
     /// R's `bart_machine_convergence_diagnostics()` and its `print()`. Without the training data f(x) is not checked; a model that was loaded has
     /// the kept draws only, as in R.
+    /// R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically 1.3 to
+    /// 1.8 in regressions on real data and 1.15 in binary classification. No value separates good fits from bad ones.
+    /// Worry if the predictions, or their error out of sample, change from seed to seed; then use more chains or
+    /// draws.
     /// - Parameters:
     ///   - training: the data the model was fitted to (a model does not keep them), to check f(x) at training rows; `nil` not to
     ///   - numRows: the number of evenly spaced training rows checked (R's `num_rows`)

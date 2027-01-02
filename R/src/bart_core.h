@@ -2,16 +2,13 @@
 #define BARTMACHINE_CORE_H
 
 // The first header of every .cpp of the package. It and everything it includes is free of R and Rcpp (checked by
-// scripts/check_core_no_rcpp.py): Eigen and the standard library only, so that the engine can be compiled and tested
-// without R (see cpp_tests/) and later bound to other languages.
+// scripts/check_core_no_rcpp.py): the standard library only, so that the engine can be compiled and tested
+// without R (see cpp_tests/) and bound to other languages.
 
 // R's CXXFLAGS carry -UNDEBUG, which cancels a -DNDEBUG on the command line. Without this source-level define, before
-// any Eigen header, Eigen's internal asserts call abort() on numerical edge cases and end the R session.
+// any other header, a failed assert() (Boost.Random has some) calls abort() and ends the R session.
 #ifndef NDEBUG
 #define NDEBUG
-#endif
-#ifndef EIGEN_NO_DEBUG
-#define EIGEN_NO_DEBUG
 #endif
 
 // The results must be the same on every platform, so no multiply-add may be fused behind our back (GCC does it by
@@ -23,9 +20,8 @@
 #pragma GCC optimize("fp-contract=off")
 #endif
 
-#include <Eigen/Core>
-
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -35,12 +31,5 @@
 #include <vector>
 
 #include "bart_types.h"
-
-namespace bart {
-
-using ArrayMap = Eigen::Map<Eigen::ArrayXd>;
-using ConstArrayMap = Eigen::Map<const Eigen::ArrayXd>;
-
-}  // namespace bart
 
 #endif

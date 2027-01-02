@@ -65,7 +65,8 @@ model(Name, #{quantile := Quantile} = Given) ->
          ?assertEqual({ok, File}, bartmachine:to_binary(M)),
          {ok, Info} = bartmachine:extended_info(M),
          ?assertMatch(#{kind := quantile, quantile := Quantile, log_response := false}, Info),
-         {ok, P} = bartmachine:predict(M, New, #{keep_draws => true}),
+         {ok, #{y_hat := Predicted, mean := Predicted} = All} = bartmachine:predict(M, New, #{keep_draws => true}),
+         P = maps:remove(y_hat, All),
          ?assertEqual([draws, lower, mean, upper], lists:sort(maps:keys(P))),
          [same(Want, atom_to_binary(Key), Values) || Key := Values <- P],
          Name =:= "mixed" andalso begin

@@ -123,6 +123,10 @@ R's plot of the residuals (`'Plot', false`: no plot). `summaryValues(model)` has
 are R's checks of a fitted model (`check_calibration()` and so on), for every kind of model that R's take. `X` is the training data, not needed with `'NewData'` and `'NewY'`. Each gives a `bartmachine.ModelCheck`: R's
 tables as properties, R's text when it is shown, R's figures (`plot(check)`). `help bartmachine.CheckedModel` has the options.
 
+A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
+predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+
 ## Linear parts, random intercepts, censored and ordinal responses, causal forests
 
 `bartmachine.bartMachineExtended` is R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `quantile` or `nonparametric_errors`;
@@ -222,4 +226,4 @@ runs every test in MATLAB or Octave, the reference models of `../bindings/refere
 Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical Software*,
 70(4), 1-40. [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04)
 
-MIT license. The compiled engine contains parts of Eigen (MPL 2.0), Boost (BSL 1.0) and xoshiro (public domain): see `engine/LICENSES`.
+MIT license. The compiled engine contains parts of Boost (BSL 1.0) and xoshiro (public domain): see `engine/LICENSES`.

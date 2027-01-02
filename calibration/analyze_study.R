@@ -12,7 +12,7 @@
 # limitation of BART's single sigma, not a bug), credible-interval coverage of f (known to under-cover somewhat),
 # classification calibration, and the approximate SBC ranks.
 # A fit that errored (metric "error") in a repository dataset or simulation also fails the run, since it usually
-# means a crash or out-of-memory regression; errors in the downloaded collections (ctr23, pmlb) are reported only,
+# means a crash or out-of-memory regression; errors in the downloaded collections (ctr23, pmlb, tabarena, genes) are reported only,
 # since they can be network failures. Exits with status 1 when the run fails.
 
 args <- commandArgs(trailingOnly = TRUE)
@@ -154,11 +154,12 @@ if (nrow(sbc)) {
   emit("")
 }
 
-is_downloaded <- function(comp) startsWith(comp, "bench-ctr23-") | startsWith(comp, "bench-pmlb-")
+is_downloaded <- function(comp) grepl("^bench-(ctr23|pmlb|tabarena|genes)-", comp)
 real_sections <- list(
   list(title = "Repository datasets", match = function(comp) comp %in% c("bench-small", "bench-large", "bench-highdim", "bench-missing", "bench-letters")),
   list(title = "OpenML-CTR23 (35 curated regression tasks)", match = function(comp) startsWith(comp, "bench-ctr23-")),
-  list(title = "PMLB binary classification", match = function(comp) startsWith(comp, "bench-pmlb-"))
+  list(title = "PMLB binary classification", match = function(comp) startsWith(comp, "bench-pmlb-")),
+  list(title = "More predictors than records: gene expression, mass spectra, spectra of soil", match = function(comp) startsWith(comp, "bench-genes-"))
 )
 for (section in real_sections) {
   sub <- d[section$match(d$component) & d$metric != "error", ]
@@ -177,6 +178,10 @@ for (section in real_sections) {
   table_of(sub, c("rel_rmse_lm", "rel_rmse_rf", "rel_rmse_ranger", "cov_pi_y"), by = c("setting", "n"))
   table_of(sub, c("brier", "brier_const", "brier_ranger", "log_loss", "log_loss_const", "log_loss_ranger", "ece"), by = c("setting", "n"))
 }
+
+# TabArena, against its published results: written by calibration/study_tabarena.R
+tabarena_file <- file.path(dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1]))), "study_tabarena.R")
+if (file.exists(tabarena_file)) { source(tabarena_file); report_tabarena(d) }
 
 # The models built on the fits (2.3.0): their section is written by calibration/study_wrappers.R
 wrappers_file <- file.path(dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1]))), "study_wrappers.R")
@@ -212,7 +217,7 @@ if (nrow(conv)) {
       " (folds) whose largest R-hat is at most 1.01, 1.05 and 1.1:")
     emit("")
     collection_of <- function(comp) ifelse(startsWith(comp, "bench-ctr23-"), "OpenML-CTR23",
-      ifelse(startsWith(comp, "bench-pmlb-"), "PMLB binary classification", "Repository datasets"))
+      ifelse(startsWith(comp, "bench-pmlb-"), "PMLB binary classification", ifelse(startsWith(comp, "bench-genes-"), "More predictors than records", "Repository datasets")))
     real_conv$collection <- collection_of(real_conv$component)
     emit("| collection | datasets | fits | ", paste(conv_metrics, collapse = " | "),
       " | rhat_max <= 1.01 | <= 1.05 | <= 1.1 |")

@@ -45,8 +45,8 @@ wrapper_settings = function(dots, X, added = character(), own_defaults = list())
 	assert_flag(a$keep_leaf_y_avg)
 	assert_flag(a$mem_cache_for_speed)
 	assert_int(a$seed, null.ok = TRUE)
-	assert_choice(a$s_sq_y, c("mse", "var"))
-	assert_number(a$sig_sq_est, lower = .Machine$double.eps, null.ok = TRUE)
+	assert_choice(a$s_sq_y, c("mse", "mse_df", "var"))
+	assert_number(a$sig_sq_est, lower = .Machine$double.eps, finite = TRUE, null.ok = TRUE)
 	assert_flag(a$impute_for_lm)
 	assert_numeric(a$cov_prior_vec, lower = .Machine$double.eps, finite = TRUE, any.missing = FALSE, min.len = 1, null.ok = TRUE, .var.name = "cov_prior_vec")
 	assert_flag(a$use_missing_data)
@@ -150,6 +150,9 @@ wrapper_columns = function(X, what = "X", allow_missing = FALSE){
 		column = X[[j]]
 		if (is.character(column)){
 			column = as.factor(column)
+		}
+		if (length(dim(column)) == 2 && ncol(column) == 1){ #as scale() makes them
+			column = column[, 1]
 		}
 		if (!(is.numeric(column) || is.logical(column) || is.factor(column)) || length(dim(column)) == 2){
 			stop("The column ", names(X)[j], " of ", what, " must be numeric, logical, character or a factor.", call. = FALSE)

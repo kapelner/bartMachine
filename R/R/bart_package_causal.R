@@ -157,6 +157,7 @@ bart_machine_causal = function(X, treatment, y, propensity = TRUE, event_level =
 		}
 		return(causal_bcf(X, treatment, y, propensity, event_level, conf_level, overlap_rule, overlap_cut, exclude_flagged, list(...), wait))
 	}
+	X = own_data(X)
 	settings = wrapper_settings(list(...), X, if (isFALSE(propensity)) "treatment" else c("treatment", "propensity_score"),
 		#the sparse prior shrinks small average effects (calibration/causal/small_effects), unless it is for the covariates only (treatment_outside_sparse); the
 		#engine refuses sparse = FALSE with it
@@ -209,6 +210,7 @@ causal_bcf = function(X, treatment, y, propensity, event_level, conf_level, over
 		stop("With method = \"bcf\", ... takes the arguments of bart_machine_bcf(): ", paste(BCF_ARGUMENTS, collapse = ", "), ".", call. = FALSE)
 	}
 	assert_data_frame(X, min.rows = 2, min.cols = 1)
+	X = own_data(X)
 	n = nrow(X)
 	z = binary_treatment(treatment, n)
 	if (!is.numeric(y) || !is.null(event_level)){

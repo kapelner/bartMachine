@@ -309,6 +309,44 @@ TEST_CASE("cross-validation over a grid gives what each point gives by itself") 
   }
 }
 
+TEST_CASE("cross-validation with the median or the mode of the draws") {
+  const bart::TrainingData d = data(100, 3, false);
+  const std::vector<int> fold = bart::random_folds(100, 4, 7);
+  const bart::GridPoint a{2, 3, 0.58, 0.95, 5}, same_trees{2, 10, 6.7, 0.95, 5};
+  const auto validate = [&](const bart::ModelSpec& s, const std::vector<bart::GridPoint>& grid, int threads, bart::PosteriorSummary summary, const bart::CvNoise& noise = bart::CvNoise()) {
+    return bart::cross_validate(s, d, fold, 4, grid, threads, SILENT, bart::LEAST_SHARE, noise, nullptr, summary);
+  };
+  const bart::ModelSpec s = spec(d, false, 2);
+  for (const int variance_trees : {0, 5}) {
+    bart::CvNoise noise;
+    noise.variance_trees = variance_trees;
+    const std::vector<double> mean = validate(s, {a}, 1, bart::PosteriorSummary::mean, noise);
+    CHECK(mean == bart::cross_validate(s, d, fold, 4, {a}, 2, SILENT, bart::LEAST_SHARE, noise));
+    for (const bart::PosteriorSummary summary : {bart::PosteriorSummary::median, bart::PosteriorSummary::mode}) {
+      const std::vector<double> one = validate(s, {a}, 1, summary, noise);
+      CHECK(one != mean);
+      CHECK(one == validate(s, {a}, 4, summary, noise));
+      double distance = 0;
+      for (int i = 0; i < 100; i++) {
+        distance = std::max(distance, std::fabs(one[i] - mean[i]));
+      }
+      CHECK(distance < 1);
+      // points that would share their models with the mean have their own, those that they have alone
+      const std::vector<double> both = validate(s, {a, same_trees}, 3, summary, noise), other = validate(s, {same_trees}, 1, summary, noise);
+      CHECK(std::equal(one.begin(), one.end(), both.begin()));
+      CHECK(std::equal(other.begin(), other.end(), both.begin() + 100));
+    }
+  }
+  // of one draw, all three are this draw
+  bart::ModelSpec single = spec(d, false, 1);
+  single.num_samples = 1;
+  const std::vector<double> draw = validate(single, {a}, 1, bart::PosteriorSummary::mean);
+  CHECK(draw == validate(single, {a}, 1, bart::PosteriorSummary::median));
+  CHECK(draw == validate(single, {a}, 1, bart::PosteriorSummary::mode));
+  const bart::TrainingData classes = data(100, 3, true);
+  CHECK_THROWS(bart::cross_validate(spec(classes, true, 1), classes, fold, 4, {a}, 1, SILENT, 2, bart::CvNoise(), nullptr, bart::PosteriorSummary::median));
+}
+
 TEST_CASE("draws of sigma^2 reweighted to another prior are draws under that prior") {
   // sigma^2 given 30 residuals with sum of squares 12, under nu lambda / chi^2_nu: the posterior is inverse gamma, whose mean is known
   const bart::SigsqPrior from{3, 0.6}, to{10, 5};

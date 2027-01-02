@@ -3,11 +3,14 @@ namespace BartMachine;
 /// <summary>From what the rough estimate of the error variance is computed, on which its prior is based.</summary>
 public enum VarianceEstimate
 {
-    /// <summary>The residuals of a linear regression.</summary>
+    /// <summary>The mean squared residual of a linear regression or, if that leaves fewer than a fifth of the rows as degrees of freedom, the variance of the response.</summary>
     Ols = 0,
 
     /// <summary>The variance of the response.</summary>
     Variance = 1,
+
+    /// <summary>The squared residuals of a linear regression divided by its degrees of freedom.</summary>
+    OlsDf = 2,
 }
 
 /// <summary>What a regression models (R's response_transform).</summary>
@@ -216,7 +219,9 @@ public sealed unsafe record BartOptions
     /// factor share its weight. Null: equal weights.</summary>
     public IReadOnlyList<double>? CovPriorVec { get => covPriorVec; init => covPriorVec = value?.ToArray(); }
 
-    /// <summary>Groups of names of columns: columns interact only within groups. A column may be in several. Null: no constraints.</summary>
+    /// <summary>Groups of names of columns: columns interact only within groups. A column may be in several. Null: no constraints.
+    /// A column that the model adds, such as "time", can be named too; if a covariate has that name, the name is the covariate, and the added column is given by its number
+    /// from 0, after the covariates, as text ("5").</summary>
     public IReadOnlyList<IReadOnlyList<string>>? InteractionConstraints
     {
         get => interactionConstraints;
@@ -236,8 +241,11 @@ public sealed unsafe record BartOptions
             throw new ArgumentException($"CovPriorVec has {covPriorVec.Length} weights, the data {data.NumColumns} columns");
         }
         string[][] groups = interactionConstraints ?? [];
-        int[] members = groups.SelectMany(g => g.Select(name => data.Names.Contains(name) || !added.Contains(name) ? data.IndexOf(name)
-            : data.NumColumns + added.ToList().IndexOf(name))).Append(0).ToArray(); // never empty, so that there is an address
+        int Member(string name) => data.Names.Contains(name) ? data.IndexOf(name)
+            : added.Contains(name) ? data.NumColumns + added.ToList().IndexOf(name)
+            : name.All(char.IsAsciiDigit) && int.TryParse(name, out int at) && at < data.NumColumns + added.Count ? at
+            : data.IndexOf(name); // which refuses it
+        int[] members = groups.SelectMany(g => g.Select(Member)).Append(0).ToArray(); // never empty, so that there is an address
         int[] starts = new int[groups.Length + 1];
         for (int g = 0; g < groups.Length; g++)
         {

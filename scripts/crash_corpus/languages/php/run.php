@@ -13,7 +13,7 @@ require __DIR__ . '/../../../../php/vendor/autoload.php';
 [, $corpus, $resultsFile] = $argv;
 $first = (int) ($argv[3] ?? 0);
 $out = fopen($resultsFile, 'a');
-set_error_handler(static fn (int $level, string $text) => throw new ErrorException($text, 0, $level)); // a warning of PHP is an error of the package
+set_error_handler(static fn (int $level, string $text) => $level === E_USER_WARNING ? true : throw new ErrorException($text, 0, $level)); // PHP's own warnings are errors
 
 function say(mixed ...$fields): void // not buffered: a crash loses nothing
 {
@@ -101,6 +101,13 @@ function options(string $class, array &$a): object
     return new $class(...$mine);
 }
 
+function refuseUnknown(array $a): void
+{
+    if ($a !== []) {
+        throw new Error('there is no option ' . implode(', ', array_keys($a)));
+    }
+}
+
 function fit(object $c, DataTable $x, int $threads): object
 {
     $a = [];
@@ -108,7 +115,7 @@ function fit(object $c, DataTable $x, int $threads): object
         $a[lcfirst(str_replace('_', '', ucwords($name, '_')))] = $value;
     }
     if (isset($a['sSqY'])) {
-        $a['varianceEstimate'] = ['mse' => VarianceEstimate::Ols, 'var' => VarianceEstimate::Variance][$a['sSqY']];
+        $a['varianceEstimate'] = ['mse' => VarianceEstimate::Ols, 'mse_df' => VarianceEstimate::OlsDf, 'var' => VarianceEstimate::Variance][$a['sSqY']];
     }
     if (isset($a['responseTransform'])) {
         $a['responseTransform'] = ['none' => ResponseTransform::None, 'log' => ResponseTransform::Log][$a['responseTransform']];
@@ -125,18 +132,23 @@ function fit(object $c, DataTable $x, int $threads): object
     $f = $c->function;
     if ($f === 'bart_machine_bcf') {
         $b = options(BcfOptions::class, $given);
+        $known = $given;
+        options(Options::class, $known); // those of it are taken away
+        refuseUnknown($known);
         return Bart::bartMachineBcf($x, $a['treatment'], $y, BcfModel::defaultOptions()->with(...$given), $b, $threads);
+    }
+    if (is_bool($a['propensity'] ?? null)) {
+        $given['propensity'] = $a['propensity'] ? WrapperOptions::PROPENSITY_ESTIMATED : WrapperOptions::PROPENSITY_NONE;
     }
     $o = options(Options::class, $given);
     $more = match ($f) { 'bart_machine' => null, 'bart_machine_cv' => CvOptions::class, 'bart_machine_multiclass' => MulticlassOptions::class,
         'bart_machine_extended', 'bart_machine_ordinal' => ExtendedOptions::class, default => WrapperOptions::class };
     $w = $more === null ? null : options($more, $given);
-    if ($given !== []) {
-        throw new LogicException('the runner does not know ' . implode(', ', array_keys($given)));
-    }
+    $e = $f === 'bart_machine_cv' && $given !== [] ? options(ExtendedOptions::class, $given) : null;
+    refuseUnknown($given);
     return match ($f) {
         'bart_machine' => Bart::bartMachine($x, isset($c->classes['y']) ? Response::classes($y, $c->classes['y'][0]) : $y, $o, $threads), // R predicts the first level
-        'bart_machine_cv' => Bart::bartMachineCV($x, $y, $o, $w, $threads)->model,
+        'bart_machine_cv' => Bart::bartMachineCV($x, $y, $o, $w, $threads, extendedOptions: $e)->model,
         'bart_machine_multiclass' => Bart::bartMachineMulticlass($x, $y, $o, $w, $threads),
         'bart_machine_extended' => Bart::bartMachineExtended($x, $y, $o, $w, $threads),
         'bart_machine_ordinal' => Bart::bartMachineOrdinal($x, $y, $c->classes['y'], $o, $w, $threads),

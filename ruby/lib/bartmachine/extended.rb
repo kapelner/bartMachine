@@ -84,16 +84,22 @@ module BartMachine
 
     # The predictions at the rows of x. A group that the training data did not have has the intercept 0, and the variance of the intercepts as further noise.
     # @param keep_draws [Boolean] also give the draws
-    # @param verbose [Boolean] warn as R does (`warn`) of features of x that the training data did not have, which are ignored
+    # @param summarize_posterior_via [String, Symbol] what y_hat of a regression is of the posterior draws of a row: "mean", "median" or "mode", the peak of a kernel density of them, as in
+    #   R. For a model of log(y) whose noise depends on the predictors (`response_transform: "log"`, `heteroskedastic: true`) use the median: a few extreme draws can make the mean far too large
+    # @param verbose [Boolean] warn as R does (`warn`) of features of x that the training data did not have, which are ignored, and of means that a few extreme draws rule
     # @return [Hash{String => Array}] mean (the response, the probability of the last of {#classes}, or the latent mean of an ordinal model), lower and upper
-    #   (its credible interval); for a regression prediction_lower and prediction_upper (the interval of a new response) and sd_mean (the
+    #   (its credible interval); for a regression y_hat (the prediction), of a model of log(y) with "mean" also unreliable_means (one number: of how many rows a few extreme draws
+    #   rule the mean), prediction_lower and prediction_upper (the interval of a new response) and sd_mean (the
     #   posterior mean of the standard deviation of the noise), but not for a {#quantile}: for an interval that contains a new response with probability 0.9, fit two models,
     #   with `quantile: 0.05` and `quantile: 0.95`, and take the predictions of both; for an ordinal model class_probs (a row per row, a column per level) and class (the number
     #   of the most probable level, from 0). With keep_draws also draws (a row of draws per row), sd_draws (regression) and class_draws (ordinal:
     #   num_samples columns per level).
-    def predict(x, conf_level: 0.95, keep_draws: false, num_threads: nil, verbose: false)
+    def predict(x, conf_level: 0.95, keep_draws: false, summarize_posterior_via: "mean", num_threads: nil, verbose: false)
+      via = BartMachine.summary_code(summarize_posterior_via)
       data, rows = table(x, verbose)
-      WrapperModel.results(@core.predict(data, rows, Float(conf_level), keep_draws ? true : false, BartMachine.threads(num_threads)))
+      results = WrapperModel.results(@core.predict(data, rows, Float(conf_level), keep_draws ? true : false, BartMachine.threads(num_threads), via))
+      BartMachine.warn_unreliable_means(results, rows) if verbose
+      results
     end
 
     # @return [Array] the class of each row: of an ordinal model the most probable level, of a classification the last of {#classes} where its probability is
@@ -108,19 +114,22 @@ module BartMachine
     # R's `bart_predict_for_test_data()` of a quantile model: the predictions at the rows of new_data, and their errors for the responses new_y. Those of the other models
     # are in {#summary_values} with new_data and new_y.
     # @param new_y [Array<Numeric>]
+    # @param summarize_posterior_via [String, Symbol] as for {#predict}, of the draws of the quantile
     # @return [Hash{String => Object}] "y_hat" (the predicted quantiles), "e" (the errors new_y - y_hat), "check_loss" (the mean check loss), "PseudoR1" (1 minus its ratio to
     #   that of the sample quantile of new_y) and "share_below" (the share of the responses at most their predictions, about {#quantile} for a good model)
-    def bart_predict_for_test_data(new_data, new_y, num_threads: nil, verbose: false)
+    def bart_predict_for_test_data(new_data, new_y, summarize_posterior_via: "mean", num_threads: nil, verbose: false)
       raise ArgumentError, "bart_predict_for_test_data is for quantile models here: summary_values(new_data:, new_y:) has the errors of the others" if quantile.nil?
 
       new_y = new_y.to_a.map { |v| Float(v) }
-      y_hat = predict(new_data, num_threads: num_threads, verbose: verbose)["mean"]
+      y_hat = predict(new_data, summarize_posterior_via: summarize_posterior_via, num_threads: num_threads, verbose: verbose)["y_hat"]
       errors = Core.quantile_errors(new_y.pack("d*"), y_hat.pack("d*"), quantile).unpack("d*")
       { "y_hat" => y_hat, "e" => new_y.zip(y_hat).map { |v, fitted| v - fitted }, **%w[check_loss PseudoR1 share_below].zip(errors).to_h }
     end
 
     # R's `bart_machine_get_sd_posterior()` of a heteroskedastic model: the posterior draws of the standard deviation of the noise. R's `sd_hat` is the mean over
     # the draws, which {#predict} gives as sd_mean.
+    # This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the
+    # responses, so it can be far above their variance.
     # @return [Array<Array<Float>>] a row of draws per row of x
     def bart_machine_get_sd_posterior(x, num_threads: nil, verbose: false)
       raise ArgumentError, "This model was not built with heteroskedastic: true." unless heteroskedastic?
@@ -446,19 +455,24 @@ module BartMachine
 
     # A Bayesian causal forest (R: bart_machine_bcf()): the effect of a binary treatment by a forest of its own.
     #
-    # @param x the covariates, as for {bart_machine}, without missing values
+    # @param x the covariates, as for {bart_machine}. Missing values are imputed (see impute). A column of numbers called "propensity", as the column that the model adds, is called
+    #   "x_propensity" in the trees, with a warning; new data keep the name
     # @param treatment [Array<Numeric>] 0 or 1 per row (both must occur)
     # @param y [Array<Numeric>] the response
     # @param propensity [Array<Float>, nil] the propensity scores of the rows; nil: estimated by a probit model of the treatment
     # @param num_effect_trees [Integer, nil] of the effect (50), with their prior effect_alpha (0.25), effect_beta (3) and effect_k (2)
     # @param overlap_rule [String, nil] which units lack overlap, as in {bart_machine_causal}, with overlap_cut and exclude_flagged
     # @param conf_level [Float, nil] of the intervals at the training rows (0.95)
+    # @param impute [Boolean, nil] true (the default): each covariate that has missing values is predicted from the other covariates by a {bart_machine} model of the rows that have it, a
+    #   number by its posterior mean and a factor by its most probable level; never from the treatment or the response, which would bias the effects. These models also impute new data. The
+    #   uncertainty of the imputed values is not part of that of the effects. They are in the model, not in its file: a model that was loaded needs new data without missing values.
+    #   false: missing values are an error
     # @param options those of {bart_machine}, for mu, whose defaults are here those of {default_bcf_options}. `verbose: true` says that the propensity scores are
     #   estimated, if they are, as R.
     # @param wait as in {bart_machine}: false returns a {BartMachineBuild} at once
     # @return [BcfModel, BartMachineBuild]
     def bart_machine_bcf(x, treatment, y, propensity: nil, num_effect_trees: nil, effect_alpha: nil, effect_beta: nil, effect_k: nil, overlap_rule: nil,
-                overlap_cut: nil, exclude_flagged: nil, conf_level: nil, num_threads: nil, progress: nil, wait: true, **options)
+                overlap_cut: nil, exclude_flagged: nil, conf_level: nil, impute: nil, num_threads: nil, progress: nil, wait: true, **options)
       refuse_in_background(wait, progress)
       raise ArgumentError, 'overlap_rule must be "sd" or "chisq"' unless [nil, "sd", "chisq"].include?(overlap_rule&.to_s)
 
@@ -466,13 +480,13 @@ module BartMachine
       bcf = { "propensity_scores" => propensity && WrapperModel.vector("propensity", propensity, rows), "num_effect_trees" => num_effect_trees,
               "effect_alpha" => effect_alpha, "effect_beta" => effect_beta, "effect_k" => effect_k,
               "overlap_chisq" => overlap_rule && overlap_rule.to_s == "chisq", "overlap_cut" => overlap_cut, "exclude_flagged" => exclude_flagged,
-              "conf_level" => conf_level }.compact
+              "conf_level" => conf_level, "impute" => impute }.compact
       said = options[:verbose] ? Core.bcf_fit_messages(given, bcf) : ""
       say(said) unless said.empty?
       arguments = [table, WrapperModel.vector("treatment", treatment, rows), WrapperModel.vector("y", y, rows), given, bcf, threads(num_threads)]
-      return BartMachineBuild.new(Core::Build.fit_bcf(*arguments)) { |core| BcfModel.new(core) } unless wait
+      return BartMachineBuild.new(Core::Build.fit_bcf(*arguments)) { |core| just_fitted(BcfModel, core) } unless wait
 
-      BcfModel.new(Core::Bcf.fit(*arguments, progress))
+      just_fitted(BcfModel, Core::Bcf.fit(*arguments, progress))
     end
 
     private

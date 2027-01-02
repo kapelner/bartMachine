@@ -1,12 +1,11 @@
 # Reverse-dependency check before a CRAN release, by hand only.
 #
-# revdepcheck (r-lib) runs R CMD check on every CRAN package that depends on bartMachine twice: once against the
-# bartMachine currently on CRAN ("old") and once against this checkout ("new"), and reports what differs. The 1.4.4
-# release had 7 reverse dependencies: bartMan, bartXViz, condvis2, evalITR, MachineShop, SuperLearner and vivid.
+# The job "revdep" runs R CMD check on the sources of every package on CRAN and Bioconductor (IntegratedLearner) that uses bartMachine, twice: with the bartMachine on CRAN
+# ("old") and with this checkout ("new") (scripts/revdep/check_packages.sh), one job per package, and prints what differs. A check that did
+# not run fails the job. (Until January 2027 revdepcheck did this; it took the Linux binaries of Posit's package manager for
+# sources, so that it checked nothing and the run was green all the same.)
 #
-# Results: the run's summary page (revdep/README.md and revdep/problems.md) and the revdep-results artifact (those
-# files, failures.md, cran.md and every 00check.log / 00install.out). problems.md lists only checks that got worse
-# with this checkout; that is what cran-comments.md must report.
+# Results: the run's summary page, and an artifact revdep-PACKAGE with both logs.
 #
 # Java: by default the checks see no java.parameters option and no JAVA_TOOL_OPTIONS, as on CRAN's machines, so the
 # results match what CRAN will see. The java_opts input sets JAVA_TOOL_OPTIONS for every check (for example
@@ -27,13 +26,9 @@
 on:
   workflow_dispatch:
     inputs:
-      num_workers:
-        description: 'Packages checked in parallel (each check may start a JVM)'
-        default: '2'
-        type: string
-      timeout_minutes:
-        description: 'Timeout of one package check, in minutes'
-        default: '60'
+      packages:
+        description: 'The packages to check, as JSON; without vivid the direct runs are left out'
+        default: '["bartMan", "bartXViz", "condvis2", "evalITR", "IntegratedLearner", "MachineShop", "SuperLearner", "tidytreatment", "vivid"]'
         type: string
       java_opts:
         description: 'JAVA_TOOL_OPTIONS for the checks (empty = as on CRAN)'
@@ -47,13 +42,17 @@ permissions:
 
 jobs:
   revdep:
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(inputs.packages) }}
     runs-on: ubuntu-latest
-    name: revdep-check
-    timeout-minutes: 360  # GitHub's maximum for hosted runners
+    name: R CMD check of ${{ matrix.package }}
+    timeout-minutes: 180
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       NOT_CRAN: false
-      R_KEEP_PKG_SOURCE: yes
+      PACKAGE: ${{ matrix.package }}
 
     steps:
       - uses: actions/checkout@v7
@@ -65,8 +64,7 @@ jobs:
 
       - uses: r-lib/actions/setup-pandoc@v2
 
-      # Public Posit Package Manager: Linux binaries for the reverse dependencies' own dependencies, which keeps
-      # the install time and the system libraries needed down
+      # Public Posit Package Manager: Linux binaries of the dependencies. The package itself is checked from CRAN's sources
       - uses: r-lib/actions/setup-r@v2
         with:
           r-version: release
@@ -80,65 +78,65 @@ jobs:
           working-directory: R
           extra-packages: |
             any::bartMachineJARs
-            github::r-lib/revdepcheck
-          needs: check
+            any::bartMachine
+            any::${{ matrix.package == 'IntegratedLearner' && 'SuperLearner' || matrix.package }}
+            any::BiocManager
 
-      - name: Run revdepcheck
-        working-directory: R
-        env:
-          JAVA_TOOL_OPTIONS: ${{ inputs.java_opts }}
+      # and those in LinkingTo, which a binary does not need but its sources do
+      - name: Suggested packages, as far as they can be had
         run: |
-          revdepcheck::revdep_check(
-            num_workers = as.integer("${{ inputs.num_workers }}"),
-            timeout = as.difftime(as.numeric("${{ inputs.timeout_minutes }}"), units = "mins"),
-            quiet = FALSE,
-            bioc = FALSE
-          )
-          revdepcheck::revdep_report(all = TRUE)
-          revdepcheck::revdep_report_cran()
+          package <- Sys.getenv("PACKAGE")
+          db <- available.packages(repos = c("https://cloud.r-project.org", BiocManager::repositories()[c("BioCsoft", "BioCann", "BioCexp")]))
+          bioc <- package == "IntegratedLearner"  # pak does not find it, so BiocManager installs what it needs
+          which <- c("LinkingTo", "Suggests", if (bioc) "Imports")
+          wanted <- setdiff(intersect(tools::package_dependencies(package, db, which = which)[[1]], rownames(db)), c("bartMachine", rownames(installed.packages())))
+          if (bioc) BiocManager::install(wanted, ask = FALSE, update = FALSE, Ncpus = 4)
+          if (!requireNamespace("pak", quietly = TRUE)) install.packages("pak")
+          ok <- bioc || tryCatch({ pak::pkg_install(wanted, upgrade = FALSE, ask = FALSE); TRUE }, error = function(e) { message(conditionMessage(e)); FALSE })
+          if (!ok) for (one in wanted) try(pak::pkg_install(one, upgrade = FALSE, ask = FALSE))
+          cat("Not installed:", setdiff(wanted, rownames(installed.packages())), "\n")
         shell: Rscript {0}
 
-      - name: Summary
-        if: always()
-        working-directory: R/revdep
+      - name: The bartMachine on CRAN (old) and this checkout (new) in libraries of their own, and the package's sources
         run: |
-          for f in README.md problems.md failures.md; do
-            if [ -f "$f" ]; then
-              echo "## $f" >> "$GITHUB_STEP_SUMMARY"
-              cat "$f" >> "$GITHUB_STEP_SUMMARY"
-              echo "" >> "$GITHUB_STEP_SUMMARY"
-            fi
-          done
-          # A new problem is flagged on the run, which stays green: whether it matters is for whoever prepares the
-          # release to judge (and report in cran-comments.md)
-          if [ -f problems.md ] && ! grep -q "no problems" problems.md; then
-            echo "::warning::revdepcheck found checks that are worse with this checkout; see problems.md"
-          fi
-          # revdepcheck writes "*Wow, no problems at all. :)*" into problems.md and failures.md when there are none
-          if [ -f failures.md ] && ! grep -q "no problems" failures.md; then
-            echo "::warning::some reverse dependencies could not be checked; see failures.md"
-          fi
+          mkdir -p "$LIB_OLD" "$LIB_NEW" sources revdep-results
+          Rscript -e 'install.packages("bartMachine", lib = Sys.getenv("LIB_OLD"), dependencies = FALSE)'
+          R CMD INSTALL --no-test-load -l "$LIB_NEW" R
+          for l in "$LIB_OLD" "$LIB_NEW"; do R_LIBS="$l" Rscript -e 'cat(format(packageVersion("bartMachine")), dirname(find.package("bartMachine")), "\n")'; done | tee revdep-results/versions.txt
+          Rscript -e 'download.packages(Sys.getenv("PACKAGE"), "sources", repos = c("https://cloud.r-project.org", BiocManager::repositories()["BioCsoft"]), type = "source")'
+          if tar -xOzf sources/*.tar.gz "$PACKAGE/DESCRIPTION" | grep '^Built:'; then echo "::error::this is a built package, not its sources"; exit 1; fi
+        env:
+          LIB_OLD: ${{ runner.temp }}/lib_old
+          LIB_NEW: ${{ runner.temp }}/lib_new
 
-      - name: Collect logs
-        if: always()
+      - name: R CMD check with both
+        env:
+          LIB_OLD: ${{ runner.temp }}/lib_old
+          LIB_NEW: ${{ runner.temp }}/lib_new
+          JAVA_OPTS: ${{ inputs.java_opts }}
         run: |
-          mkdir -p revdep-results
-          cp R/revdep/*.md revdep-results/ 2>/dev/null || true
-          # each package's check logs, old and new, without the libraries revdepcheck installed
-          if [ -d R/revdep/checks ]; then
-            cd R/revdep/checks
-            find . \( -name 00check.log -o -name 00install.out \) -print0 |
-              while IFS= read -r -d '' f; do mkdir -p "../../../revdep-results/checks/$(dirname "$f")"; cp "$f" "../../../revdep-results/checks/$f"; done
-          fi
+          # set but empty, Java would say "Picked up JAVA_TOOL_OPTIONS:" in the checks, which count that as notes and warnings
+          if [ -n "$JAVA_OPTS" ]; then export JAVA_TOOL_OPTIONS="$JAVA_OPTS"; fi
+          TMPDIR="$PWD/revdep-results" scripts/revdep/check_packages.sh sources "$LIB_OLD" "$LIB_NEW" | tee revdep-results/summary.txt
+          { echo "### $PACKAGE"; echo '```'; cat revdep-results/versions.txt revdep-results/summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(grep -cE "^$PACKAGE, (old|new): Status" revdep-results/summary.txt)" != 2 ]; then echo "::error::a check did not finish"; exit 1; fi
+          for l in $(find revdep-results -name "$PACKAGE.out"); do grep -q "checking tests\|checking examples" "$l" || { echo "::error::$l ended before the examples and tests"; exit 1; }; done
+          if [ "$(grep -oE 'Status.*' revdep-results/summary.txt | sort -u | wc -l)" != 1 ]; then echo "::warning::the results with the two versions differ"; fi
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: revdep-results
-          path: revdep-results
+          name: revdep-${{ matrix.package }}
+          path: |
+            revdep-results/versions.txt
+            revdep-results/summary.txt
+            revdep-results/**/*.out
+            revdep-results/**/00install.out
+            revdep-results/**/*.Rout.fail
           retention-days: 30
 
   direct:
+    if: contains(inputs.packages, 'vivid')
     runs-on: ubuntu-latest
     name: revdep-direct
     timeout-minutes: 120

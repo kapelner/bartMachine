@@ -638,9 +638,11 @@ class Model : public Napi::ObjectWrap<Model> {
         [=](Napi::Env env) { return array_of(env, *out); });
   }
 
-  // (table, rows, threads)
+  // (table, rows, threads, summarize_posterior_via)
   Napi::Value predict(const Napi::CallbackInfo& info) {
-    return fill(info, 1, [threads = integer(info[2])](const bart::BartModel& m, const bart::Table& t, double* to) { m.predict(t, threads, to); });
+    return fill(info, 1, [threads = integer(info[2]), via = info[3].ToString().Utf8Value()](const bart::BartModel& m, const bart::Table& t, double* to) {
+      m.predict(t, threads, to, bart::summarize_posterior_via_of(via));
+    });
   }
   Napi::Value posterior(const Napi::CallbackInfo& info) {
     return fill(info, model().num_samples(),
@@ -881,6 +883,7 @@ class Wrapper : public Napi::ObjectWrap<Wrapper> {
                        {InstanceMethod("free", &Wrapper::free), InstanceMethod("check", &Wrapper::check), InstanceMethod("info", &Wrapper::info), InstanceMethod("serialize", &Wrapper::serialize),
                         InstanceMethod("summary", &Wrapper::summary), InstanceMethod("summary_text", &Wrapper::summary_text),
                         InstanceMethod("fit_results", &Wrapper::fit_results), InstanceMethod("new_data_warning", &Wrapper::new_data_warning),
+                        InstanceMethod("fit_warning", &Wrapper::fit_warning),
                         InstanceMethod("causal_effects", &Wrapper::causal_effects), InstanceMethod("event_curves", &Wrapper::event_curves),
                         InstanceMethod("hazard_ratio", &Wrapper::hazard_ratio), InstanceMethod("recurrent", &Wrapper::recurrent),
                         InstanceMethod("hurdle", &Wrapper::hurdle), InstanceMethod("count", &Wrapper::count)});
@@ -942,6 +945,7 @@ class Wrapper : public Napi::ObjectWrap<Wrapper> {
   Napi::Value summary(const Napi::CallbackInfo& info) { return results_of(info.Env(), model().summary()); }
   // R's print() of the model
   Napi::Value summary_text(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), model().summary_text()); }
+  Napi::Value fit_warning(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), model().fit_warning()); }
   Napi::Value fit_results(const Napi::CallbackInfo& info) { return results_of(info.Env(), model().fit_results()); }
 
   // (table, rows): as the Model's
@@ -1253,6 +1257,7 @@ bart::BcfFitOptions bcf_options_of(const Napi::Value& v, const Napi::Value& b) {
   if (given.Has("overlap_cut")) set("overlap_cut", o.overlap_cut, given.Get("overlap_cut"));
   if (given.Has("exclude_flagged")) set("exclude_flagged", o.exclude_flagged, given.Get("exclude_flagged"));
   if (given.Has("conf_level")) set("conf_level", o.conf_level, given.Get("conf_level"));
+  if (given.Has("impute")) set("impute", o.impute, given.Get("impute"));
   return o;
 }
 
@@ -1312,15 +1317,17 @@ class Extended : public Napi::ObjectWrap<Extended> {
   }
   Napi::Value serialize(const Napi::CallbackInfo& info) { return bytes_of(info.Env(), model().serialize()); }
   Napi::Value trees(const Napi::CallbackInfo& info) { return Model::make(info.Env(), model().trees()); }
-  // (table, rows, threads, conf_level, whether the draws are kept)
+  // (table, rows, threads, conf_level, whether the draws are kept, summarize_posterior_via)
   Napi::Value predict(const Napi::CallbackInfo& info) {
     const auto data = std::make_shared<Data>(info[0], integer(info[1]));
     const int threads = integer(info[2]);
     const double conf_level = number(info[3]);
     const bool keep = info[4].ToBoolean();
+    const std::string via = info[5].ToString().Utf8Value();
     const auto out = std::make_shared<bart::Results>();
     return Job::start(
-        info.Env(), info.Env().Null(), [=, m = model()](const bart::ShareDone&) { *out = m.predict(data->table, conf_level, keep, threads); },
+        info.Env(), info.Env().Null(),
+        [=, m = model()](const bart::ShareDone&) { *out = m.predict(data->table, conf_level, keep, threads, bart::summarize_posterior_via_of(via)); },
         [=](Napi::Env env) { return results_of(env, *out); });
   }
   // (table, rows, threads, feature, values): of an ordinal model
@@ -1394,7 +1401,8 @@ class Bcf : public Napi::ObjectWrap<Bcf> {
     return DefineClass(env, "Bcf",
                        {InstanceMethod("free", &Bcf::free), InstanceMethod("check", &Bcf::check), InstanceMethod("info", &Bcf::info), InstanceMethod("serialize", &Bcf::serialize),
                         InstanceMethod("summary", &Bcf::summary), InstanceMethod("fit_results", &Bcf::fit_results), InstanceMethod("effects", &Bcf::effects),
-                        InstanceMethod("summary_text", &Bcf::summary_text), InstanceMethod("new_data_warning", &Bcf::new_data_warning)});
+                        InstanceMethod("summary_text", &Bcf::summary_text), InstanceMethod("new_data_warning", &Bcf::new_data_warning),
+                        InstanceMethod("fit_warning", &Bcf::fit_warning)});
   }
   static Napi::Value make(Napi::Env env, bart::BcfModel model) {
     const Napi::Object o = env.GetInstanceData<Classes>()->bcf.New({});
@@ -1449,6 +1457,7 @@ class Bcf : public Napi::ObjectWrap<Bcf> {
         [=](Napi::Env env) { return results_of(env, *out); });
   }
   Napi::Value summary_text(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), model().summary_text()); }
+  Napi::Value fit_warning(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), model().fit_warning()); }
   Napi::Value new_data_warning(const Napi::CallbackInfo& info) {
     return guarded(info, [&] { return Napi::String::New(info.Env(), model().new_data_warning(Data(info[0], integer(info[1])).table)); });
   }
@@ -1516,7 +1525,7 @@ bart::Grid grid_of(const Napi::Value& v, int num_points) {
   return grid;
 }
 
-// (..., grid, points, folds, number of folds, loss, prob_rule): R's k_fold_cv() at every point, as results
+// (..., grid, points, folds, number of folds, loss, prob_rule, summarize_posterior_via): R's k_fold_cv() at every point, as results
 Napi::Value k_fold_cv(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
     const auto p = std::make_shared<Problem>(info);
@@ -1525,14 +1534,14 @@ Napi::Value k_fold_cv(const Napi::CallbackInfo& info) {
     return Job::start(
         info.Env(), info[5],
         [=, fold = numbers_of<std::int32_t>(info[8]), num_folds = integer(info[9]), loss = static_cast<bart::CvLoss>(integer(info[10])),
-         prob_rule = number(info[11])](const bart::ShareDone& report) {
-          *out = bart::k_fold_cv(p->data.table, p->y.data(), p->options, grid, fold, num_folds, loss, prob_rule, p->num_threads, report);
+         prob_rule = number(info[11]), via = bart::summarize_posterior_via_of(info[12].ToString().Utf8Value())](const bart::ShareDone& report) {
+          *out = bart::k_fold_cv(p->data.table, p->y.data(), p->options, grid, fold, num_folds, loss, prob_rule, p->num_threads, report, via);
         },
         [=](Napi::Env env) { return results_of(env, *out); });
   });
 }
 
-// (..., extended options, grid, points, folds, number of folds, loss): the same for a regression that may be heteroskedastic
+// (..., extended options, grid, points, folds, number of folds, loss, summarize_posterior_via): the same for a regression that may be heteroskedastic
 Napi::Value regression_k_fold_cv(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
     const auto p = std::make_shared<Problem>(info);
@@ -1542,8 +1551,9 @@ Napi::Value regression_k_fold_cv(const Napi::CallbackInfo& info) {
     return Job::start(
         info.Env(), info[5],
         [=, fold = numbers_of<std::int32_t>(info[9]), num_folds = integer(info[10]),
-         loss = static_cast<bart::CvLoss>(integer(info[11]))](const bart::ShareDone& report) {
-          *out = bart::regression_k_fold_cv(p->data.table, p->y.data(), o, grid, fold, num_folds, loss, p->num_threads, report);
+         loss = static_cast<bart::CvLoss>(integer(info[11])),
+         via = bart::summarize_posterior_via_of(info[12].ToString().Utf8Value())](const bart::ShareDone& report) {
+          *out = bart::regression_k_fold_cv(p->data.table, p->y.data(), o, grid, fold, num_folds, loss, p->num_threads, report, via);
         },
         [=](Napi::Env env) { return results_of(env, *out); });
   });
@@ -1660,6 +1670,9 @@ Napi::Value fit_messages(const Napi::CallbackInfo& info) {
 }
 
 // (number of permutations, alpha): R's warning when nothing can be selected; "": none
+Napi::Value unreliable_means_warning(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] { return Napi::String::New(info.Env(), bart::unreliable_means_warning(integer(info[0]), integer(info[1]))); });
+}
 Napi::Value permutations_warning(const Napi::CallbackInfo& info) {
   return guarded(info, [&] { return Napi::String::New(info.Env(), bart::permutations_warning(integer(info[0]), number(info[1]))); });
 }
@@ -2643,6 +2656,7 @@ Napi::Object init(Napi::Env env, Napi::Object exports) {
   exports.Set("fit_regression_cv", Napi::Function::New(env, fit_regression_cv));
   exports.Set("cv_try_messages", Napi::Function::New(env, cv_try_messages));
   exports.Set("fit_messages", Napi::Function::New(env, fit_messages));
+  exports.Set("unreliable_means_warning", Napi::Function::New(env, unreliable_means_warning));
   exports.Set("permutations_warning", Napi::Function::New(env, permutations_warning));
   exports.Set("select_variables_cv", Napi::Function::New(env, select_variables_cv));
   exports.Set("fit_multiclass_cv", Napi::Function::New(env, fit_multiclass_cv));

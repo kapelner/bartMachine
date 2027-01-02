@@ -59,6 +59,14 @@ final class BcfModel
         return new self($model);
     }
 
+    /** @internal takes over a model that was just fitted, with R's warning (E_USER_WARNING) of a covariate that has the name of the column that the model adds */
+    public static function fitted(CData $model): self
+    {
+        $made = new self($model);
+        Native::warning(true, static fn (?CData $buffer, CData $size): int => Library::ffi()->bart_bcf_fit_warning($model, $buffer, $size));
+        return $made;
+    }
+
     /**
      * The settings of the forest of mu and of the sampler that the engine starts from, R's of bart_machine_bcf() (200 trees, 500 iterations of burn-in, 1000
      * samples), which are not those of new Options(). Change them by `BcfModel::defaultOptions()->with(seed: 1)`.

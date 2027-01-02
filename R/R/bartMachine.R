@@ -22,11 +22,14 @@
 #'   The default is 2, and 5 when \code{quantile} is given (see the section ``Quantile regression''). A \code{k} that you give is always used as it is.
 #' @param q Quantile of the prior on the error variance at which the data-based estimate is placed. Note that the larger the value of \code{q}, the more aggressive the fit as you are placing more prior weight on values lower than the data-based estimate. Not used for classification.
 #' @param nu Degrees of freedom for the inverse \eqn{\chi^2} prior. Not used for classification.
-#' @param prob_rule_class Threshold for classification. Any observation with a conditional probability greater than \code{prob_class_rule} is assigned the ``positive'' outcome. Note that the first level of the response is treated as the ``positive'' outcome and the second is treated as the ``negative'' outcome.
+#' @param prob_rule_class Threshold for classification. Any observation with a conditional probability greater than \code{prob_rule_class} is assigned the ``positive'' outcome. Note that the first level of the response is treated as the ``positive'' outcome and the second is treated as the ``negative'' outcome.
 #' @param mh_prob_steps Vector of prior probabilities for proposing changes to the tree structures: (GROW, PRUNE, CHANGE)
 #' @param debug_log Ignored (with a warning when \code{TRUE}): the Java engine of 1.x wrote a log file with it.
 #' @param run_in_sample If TRUE, in-sample statistics such as \eqn{\hat{f}(x)}, Pseudo-\eqn{R^2}, and RMSE are computed. Setting this to FALSE when not needed can decrease computation time.
-#' @param s_sq_y If ``mse'', a data-based estimated of the error variance is computed as the MSE from ordinary least squares regression. If ``var''., the data-based estimate is computed as the variance of the response. Not used in classification.
+#' @param s_sq_y How the data-based estimate of the error variance, on which its prior is based, is computed. \code{"mse"} (the default): the mean squared residual of an ordinary least
+#'   squares regression on the predictors or, if that leaves fewer than a fifth of its rows as degrees of freedom, the variance of the response. With almost as many predictors (columns of the model matrix) as
+#'   rows, the residuals are small whatever the noise is, and prediction intervals would be too narrow. \code{"mse_df"}: the sum of the squared residuals divided by the degrees of freedom of the regression
+#'   (the textbook estimate), however few they are. \code{"var"}: the variance of the response, which the other two also use if there are as many predictors as rows or more. Not used in classification.
 #' @param sig_sq_est Pass in an estimate of the maximum sig_sq of the model, on the scale of the response (as the \code{sig_sq_est} of a built model is). It is then used instead of the estimate described in \code{s_sq_y} to set the prior on the error variance (before version 1.4.5 it was stored but not used). This is useful to cache somewhere and then pass in during cross-validation since the default method of estimation is a linear model. In large dimensions, linear model estimation is slow. Not used in classification.
 #' @param print_tree_illustrations If \code{TRUE}, the trees of every posterior sample are drawn side by side to a PNG file in the working
 #'   directory (\code{BART_sample_00001.png}, ...) after the model is built. This is slow; use it with few trees and samples.
@@ -209,6 +212,7 @@
 #'   assumptions, tests, variable importance, partial dependence and the errors of \code{\link{bartMachineCV}}. It helps when effects and noise are
 #'   multiplicative and hurts when the mean is additive on the scale of \code{y}, so compare it with \code{"none"} out of sample. It cannot
 #'   be combined with censoring.
+#'   With \code{heteroskedastic = TRUE} as well, predict with \code{summarize_posterior_via = "median"} (see \code{\link{predict.bartMachine}}): a few extreme draws can make the posterior mean far too large.
 #' @param quantile For regression: a probability strictly between 0 and 1 to model that quantile of the response given the predictors instead of its mean, e.g.
 #'   0.5 for the median (quantile BART; see the section ``Quantile regression'' below). Not to be confused with \code{q}, which sets the prior of the
 #'   error variance. Default \code{NULL}: the mean.
@@ -331,7 +335,7 @@
 #'     (\code{sig_sq_est}) with probability \code{q}. The prior is tighter than that of normal errors (3 and 0.9), as several clusters can make up a wide distribution;
 #'     its median of \eqn{\sigma^2} is 0.42 times the estimate, instead of 0.25. \code{nu} must be above 2.
 #'   \item \code{mean_scale} (10), which sets \eqn{\kappa}: \eqn{\sqrt{\lambda / \kappa}}, the scale of the t distribution of \eqn{\mu}, is the largest absolute residual of
-#'     the linear regression on the predictors (of the mean if \code{s_sq_y = "var"} or there are not more records than predictors) divided by \code{mean_scale}.
+#'     the linear regression on the predictors (of the mean if \code{s_sq_y} leads to the variance of the response) divided by \code{mean_scale}.
 #'   \item \code{max_clusters} (a tenth of the number of records, rounded down, at least 2) and \code{power} (0.5): the prior of \eqn{\alpha} is proportional to
 #'     \eqn{(1 - (\alpha - \alpha_{min}) / (\alpha_{max} - \alpha_{min}))^{power}} on a grid of 100 values from \eqn{\alpha_{min}} to \eqn{\alpha_{max}}, with which about 1 and
 #'     about \code{max_clusters} clusters are the most likely number.
@@ -517,7 +521,7 @@ bartMachine = function(
     mh_prob_steps = c(2.5, 2.5, 4) / 9, #only the first two matter
     debug_log = FALSE,
     run_in_sample = TRUE,
-    s_sq_y = "mse", # "mse" or "var"
+    s_sq_y = "mse", # "mse", "mse_df" or "var"
 	sig_sq_est = NULL,
     print_tree_illustrations = FALSE, #POWER USERS ONLY
     cov_prior_vec = NULL,
@@ -577,10 +581,10 @@ bartMachine = function(
   assert_numeric(mh_prob_steps, len = 3, lower = .Machine$double.eps)
   assert_flag(debug_log)
   assert_flag(run_in_sample)
-  assert_choice(s_sq_y, c("mse", "var"))
-  assert_number(sig_sq_est, lower = .Machine$double.eps, null.ok = TRUE)
+  assert_choice(s_sq_y, c("mse", "mse_df", "var"))
+  assert_number(sig_sq_est, lower = .Machine$double.eps, finite = TRUE, null.ok = TRUE)
   assert_flag(print_tree_illustrations)
-  assert_numeric(cov_prior_vec, lower = .Machine$double.eps, null.ok = TRUE)
+  assert_numeric(cov_prior_vec, lower = .Machine$double.eps, finite = TRUE, any.missing = FALSE, min.len = 1, null.ok = TRUE)
   assert_list(interaction_constraints, null.ok = TRUE)
   assert_flag(use_missing_data)
   assert_flag(missing_indicators)

@@ -88,7 +88,7 @@ export function extendedSuite(name, bart, { threaded }) {
           assert.deepEqual(m.columns.map((c) => c.name).sort(), ["g", "x1", "x2"]);
           const all = await m.predict(fresh, { keepDraws: true, numThreads: 2 });
           check("", all);
-          assert.deepEqual(Object.keys(all).filter((key) => !(key in want) && key !== "class_draws"), []);
+          assert.deepEqual(Object.keys(all).filter((key) => !(key in want) && !["class_draws", "y_hat", "unreliable_means"].includes(key)), []);
           if (m.heteroskedastic) same((await m.bartMachineGetSdPosterior(fresh, { numThreads: 2 })).data, want.sd_draws, "bartMachineGetSdPosterior");
           else await refused(m.bartMachineGetSdPosterior(fresh), /not built with heteroskedastic = true/);
           assert.ok(!("draws" in (await m.predict(fresh))));
@@ -269,8 +269,7 @@ export function extendedSuite(name, bart, { threaded }) {
 
     test("refusals, stopping a fit, and the defaults", async () => {
       await refused(bart.bartMachineBcf(X, treatment.map(() => 1), Y, OPTIONS), /both values/);
-      await refused(bart.bartMachineBcf({ ...X, x1: [NaN, ...X.x1.slice(1)] }, treatment, Y, OPTIONS), /missing/);
-      await refused(bart.bartMachineBcf({ ...X, propensity: X.x1 }, treatment, Y, OPTIONS), /propensity/);
+      await refused(bart.bartMachineBcf({ ...X, x1: [NaN, ...X.x1.slice(1)] }, treatment, Y, { ...OPTIONS, impute: false }), /missing/);
       await refused(fit(true, { overlapRule: "max" }), /overlapRule/);
       await refused(fit(true, { effectK: "2" }), /effectK must be a number/, TypeError);
       await refused(fit(true, { numSamples: 100000, onProgress: () => false }), /stopped/, "INTERRUPTED");

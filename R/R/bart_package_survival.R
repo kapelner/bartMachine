@@ -77,6 +77,7 @@ bart_machine_competing_risks = function(X, time, event, conf_level = 0.95, ..., 
 
 fit_event_model = function(X, time, event, num_time_points, conf_level, dots, type, wait){
 	assert_flag(wait)
+	X = own_data(X)
 	settings = wrapper_settings(dots, X, "time")
 	warn_of_added_columns(X, "time")
 	columns = wrapper_columns(X, allow_missing = settings$arguments$use_missing_data)
@@ -288,6 +289,7 @@ print.bartMachineSurvival = function(x, ...){
 #' @export
 bart_machine_recurrent = function(X, event_times, end_time, conf_level = 0.95, ..., num_time_points = NULL, wait = TRUE){
 	assert_flag(wait)
+	X = own_data(X)
 	settings = wrapper_settings(list(...), X, c("time", "num_previous", "time_since"))
 	warn_of_added_columns(X, c("time", "num_previous", "time_since"))
 	columns = wrapper_columns(X, allow_missing = settings$arguments$use_missing_data)

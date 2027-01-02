@@ -17,8 +17,8 @@ from . import plots as _plots
 from ._background import BartMachineBuild, refuse_in_background
 from ._checks import AssumptionCheck, draw_or_warn, error_normality, glance_of, summary_values_of
 from ._data import Table, _is_frame, _pandas, new_table, training_table
-from ._model import (BartMachine, ConvergenceDiagnostics, Options, PartialDependence, Progress, _both_given, _codes_of_two_classes, _column_number, _diagnose,
-                     _illustrate, _known_labels, _label, _numbers, _options, _Problem, _say, _threads, _warn_of_new_data)
+from ._model import (BartMachine, ConvergenceDiagnostics, Options, PartialDependence, Progress, _both_given, _codes_of_two_classes, _column_number, _diagnose, _fitted,
+                     _illustrate, _known_labels, _label, _numbers, _options, _Problem, _say, _threads, _warn_of_new_data, _warn_of_unreliable_means)
 from ._model_checks import ModelChecks
 from ._wrappers import Results, _vector, augment_effects, tidy_effects
 
@@ -201,7 +201,11 @@ class ExtendedModel(ModelChecks):
     ) -> ConvergenceDiagnostics:
         """R's ``bart_machine_convergence_diagnostics()``; ``print()`` of the result is R's text. The arguments are those of
         :meth:`bartmachine.BartMachine.bart_machine_convergence_diagnostics`. f(x) is that of the whole model, with the linear part and the random intercepts (so X
-        needs their columns), unlike that of :attr:`trees`: the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y)."""
+        needs their columns), unlike that of :attr:`trees`: the latent mean of an ordinal model, and on the scale of log(y) for a model of log(y).
+
+        The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of
+        f(x).
+        """
         return ConvergenceDiagnostics(_diagnose(self._core, lambda X: self._new.table(X, False), X, num_rows, rows, rhat_threshold, geweke_frac1, geweke_frac2,
                                                 geweke_z_threshold, num_threads))
 
@@ -278,44 +282,59 @@ class ExtendedModel(ModelChecks):
             return None
         return (0, 1) if self._classes is None else self._classes
 
-    def predict(self, X: Any, *, conf_level: float = 0.95, keep_draws: bool = False, num_threads: int | None = None, verbose: bool = False) -> Results:
+    def predict(
+        self, X: Any, *, conf_level: float = 0.95, keep_draws: bool = False, summarize_posterior_via: str = "mean", num_threads: int | None = None, verbose: bool = False
+    ) -> Results:
         """At the rows of X: ``mean`` (the response, the probability of ``classes[1]``, or the latent mean of an ordinal model) and its credible interval
-        ``lower``, ``upper``. Regression: ``prediction_lower``, ``prediction_upper``, the interval of a new response, and ``sd_mean``, the posterior mean of the
+        ``lower``, ``upper``. Regression: ``y_hat``, the prediction, which is the mean unless ``summarize_posterior_via`` says otherwise; ``prediction_lower``, ``prediction_upper``, the interval of a new response, and ``sd_mean``, the posterior mean of the
         standard deviation of the noise. A quantile model has none of these three: for an interval that contains a new response with probability 0.9, fit two models,
         with ``quantile=0.05`` and ``quantile=0.95``, and take the predictions of both. Ordinal: ``class_probs`` (rows x levels) and ``class`` (the most probable level, from 0).
 
         :param keep_draws: also ``draws`` (rows x ``num_samples``), ``sd_draws`` (regression, the same shape) and ``class_draws`` (ordinal, rows x
             (``num_samples`` * levels), level after level).
+        :param summarize_posterior_via: of a regression, what ``y_hat`` is of the posterior draws of a row: ``"mean"``, ``"median"`` or ``"mode"``, the peak of a kernel density of
+            them, as in R. For a model of log(y) whose noise depends on the predictors (``response_transform="log"``, ``heteroskedastic=True``) use the median: a few extreme draws
+            can make the mean far too large. ``unreliable_means``, of a model of log(y) with ``"mean"``, is the number of rows where they do, and a
+            ``RuntimeWarning`` says so.
         :param verbose: warn, as R does, of columns and levels that the training data did not have."""
-        return _results(self._core.predict(*self._new.table(X, verbose), float(conf_level), bool(keep_draws), _threads(num_threads)))
+        r = _results(self._core.predict(*self._new.table(X, verbose), float(conf_level), bool(keep_draws), _threads(num_threads), summarize_posterior_via))
+        if "unreliable_means" in r:
+            _warn_of_unreliable_means(r["unreliable_means"][0], len(r["mean"]))
+        return r
 
     def predict_class(self, X: Any, *, prob_rule_class: float = 0.5, num_threads: int | None = None, verbose: bool = False) -> NDArray[Any]:
         """The label of each row: the most probable level of an ordinal model or, for two classes, ``classes[1]`` where its probability is above
         ``prob_rule_class``."""
         if self._classes is None:
             raise ValueError("the model is a regression")
-        r = _results(self._core.predict(*self._new.table(X, verbose), 0.95, False, _threads(num_threads)))
+        r = _results(self._core.predict(*self._new.table(X, verbose), 0.95, False, _threads(num_threads), "mean"))
         labels: NDArray[Any] = np.array(self._classes)[(r["class"] if self.ordinal else r["mean"] > prob_rule_class).astype(int)]
         return labels
 
-    def bart_predict_for_test_data(self, new_data: Any, new_y: Any, *, num_threads: int | None = None, verbose: bool = False) -> dict[str, Any]:
+    def bart_predict_for_test_data(
+        self, new_data: Any, new_y: Any, *, summarize_posterior_via: str = "mean", num_threads: int | None = None, verbose: bool = False
+    ) -> dict[str, Any]:
         """R's ``bart_predict_for_test_data()`` of a quantile model: ``y_hat``, the predicted quantile at rows whose response is known; ``check_loss``, the mean check loss;
         ``PseudoR1``, 1 minus its ratio to that of the sample quantile of new_y (Koenker and Machado 1999); ``share_below``, the share of the responses at most their
         prediction, about :attr:`quantile` for a good model; and ``e``, the errors ``new_y - y_hat``. The errors of the other models are those of
-        :meth:`summary_values` with new_data and new_y."""
+        :meth:`summary_values` with new_data and new_y. ``summarize_posterior_via``: as in :meth:`predict`, of the draws of the quantile."""
         if self.quantile is None:
             raise ValueError("bart_predict_for_test_data is for quantile models here: summary_values(new_data=, new_y=) has the errors of the others")
         y = _numbers(new_y, "new_y")
-        predicted = self.predict(new_data, num_threads=num_threads, verbose=verbose)["mean"]
+        predicted = self.predict(new_data, summarize_posterior_via=summarize_posterior_via, num_threads=num_threads, verbose=verbose)["y_hat"]
         errors = _core.quantile_errors(y, predicted, self.quantile)
         return {"y_hat": predicted, **dict(zip(("check_loss", "PseudoR1", "share_below"), errors)), "e": y - predicted}
 
     def bart_machine_get_sd_posterior(self, new_data: Any, *, num_threads: int | None = None, verbose: bool = False) -> Floats:
         """R's ``bart_machine_get_sd_posterior()``: the posterior draws of the standard deviation of the noise of a heteroskedastic model at each row, rows x
-        ``num_samples``. Their mean over the draws is R's ``sd_hat``."""
+        ``num_samples``. Their mean over the draws is R's ``sd_hat``.
+
+        This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared
+        range of the responses, so it can be far above their variance.
+        """
         if not self.heteroskedastic:
             raise ValueError("This model was not built with heteroskedastic = True.")
-        return self.predict(new_data, keep_draws=True, num_threads=num_threads, verbose=verbose)["sd_draws"]
+        return _results(self._core.predict(*self._new.table(new_data, verbose), 0.95, True, _threads(num_threads), "mean"))["sd_draws"]
 
     def check_assumption_error_normality(self, *, plot: bool = True) -> AssumptionCheck:
         """The tests of R's ``check_assumption_error_normality()`` of a regression, as :meth:`bartmachine.BartMachine.check_assumption_error_normality`."""
@@ -667,7 +686,7 @@ class BcfModel(ModelChecks):
 
     def bcf_effects(self, X: Any, *, propensity: Sequence[float] | Floats | None = None, conf_level: float = 0.95, num_threads: int | None = None,
                 verbose: bool = False) -> Results:
-        """The effects b(x) at the rows of X (R's ``bcf_effects()``): ``ate_draws``, the draws of their average, and as :meth:`bartmachine.CausalModel.predict`
+        """The effects b(x) at the rows of X (R's ``bcf_effects()``), whose missing values are imputed if the fit imputed those of the same covariates: ``ate_draws``, the draws of their average, and as :meth:`bartmachine.CausalModel.predict`
         ``cate_draws`` (rows x draws), ``cate_mean``, ``cate_sd``, ``cate_lower``, ``cate_upper``, ``mu_0``, ``mu_1``, ``sd_0``, ``sd_1``.
 
         :param propensity: the propensity scores of the rows, if the model was given scores when it was fitted (and only then).
@@ -699,6 +718,7 @@ def bart_machine_bcf(
     overlap_cut: float | None = None,
     exclude_flagged: bool | None = None,
     conf_level: float | None = None,
+    impute: bool = True,
     num_threads: int | None = None,
     progress: Progress | None = None,
     verbose: bool = False,
@@ -708,7 +728,8 @@ def bart_machine_bcf(
     """A Bayesian causal forest (R: ``bart_machine_bcf()``): the effect of a binary treatment has a forest of its own, with a prior of shallower trees, and
     the rest a forest mu of the covariates and the propensity score.
 
-    :param X: the covariates, as for :func:`bartmachine.bart_machine`, without missing values and without a column called "propensity".
+    :param X: the covariates, as for :func:`bartmachine.bart_machine`. One of numbers called ``propensity``, as the column that the model adds, is called
+        ``x_propensity`` in the trees, with a warning; new data keep the name.
     :param treatment: 0 or 1 per row (both must occur).
     :param propensity: the propensity scores of the rows; by default a probit model of the treatment estimates them.
     :param num_effect_trees: the trees of the effect (50).
@@ -719,6 +740,11 @@ def bart_machine_bcf(
     :param overlap_cut: the cut of that rule; by default 1 for sd and 0.05 for chisq.
     :param exclude_flagged: leave the units without overlap out of the averages.
     :param conf_level: of the intervals at fitting time (0.95).
+    :param impute: if True, missing values of a covariate are imputed: each covariate that has some is predicted from the other covariates by a model (of 250 samples) of the rows that have
+        it, a number by its posterior mean and a factor by its most probable level among the 10 most frequent. Never from the treatment or the response, which would bias the effects. These models also
+        impute new data. The uncertainty of the imputed values is not part of that of the effects. If False, missing values are an error. The models are in the object, not in
+        its file (nor in a pickle or a copy): a model read from it needs new data without missing values. (:func:`bartmachine.bart_machine_causal` can also let the trees use
+        the missing values: ``use_missing_data=True``.)
     :param verbose: print, as R, that the propensity scores are estimated, if they are.
     :param wait: as for :func:`bart_machine_extended`.
     :param options: those of :func:`bartmachine.bart_machine`, for mu. Their defaults are R's of this model: 200 trees, 500 iterations of burn-in, 1000 samples."""
@@ -728,10 +754,10 @@ def bart_machine_bcf(
         raise ValueError('overlap_rule must be "sd" or "chisq"')
     bcf = {"num_effect_trees": num_effect_trees, "effect_alpha": effect_alpha, "effect_beta": effect_beta, "effect_k": effect_k,
            "overlap_chisq": None if overlap_rule is None else overlap_rule == "chisq", "overlap_cut": overlap_cut, "exclude_flagged": exclude_flagged,
-           "conf_level": conf_level, "propensity_scores": None if propensity is None else _vector("propensity", propensity, rows).tolist()}
+           "conf_level": conf_level, "impute": bool(impute), "propensity_scores": None if propensity is None else _vector("propensity", propensity, rows).tolist()}
     z, response = _vector("treatment", treatment, rows), _vector("y", y, rows)
     given, bcf = _options(options, [c[0] for c in table]), {name: value for name, value in bcf.items() if value is not None}
     if verbose:
         _say(_core.BcfModel.fit_messages(given, bcf))
     args = (table, rows, z, response, given, bcf, _threads(num_threads))
-    return BcfModel(_core.BcfModel.fit(*args, progress)) if wait else BartMachineBuild(_core.ModelBuild.fit_bcf(*args), BcfModel)
+    return _fitted(BcfModel)(_core.BcfModel.fit(*args, progress)) if wait else BartMachineBuild(_core.ModelBuild.fit_bcf(*args), _fitted(BcfModel))

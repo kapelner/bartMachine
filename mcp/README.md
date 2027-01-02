@@ -5,7 +5,7 @@ without writing code. There are three, with the same tools on the same engine, a
 
 | Server | Start | Needs | Has |
 |---|---|---|---|
-| R | `Rscript -e "bartMachine::mcp_serve()"` | R, bartMachine (>= 2.3.0), jsonlite | every tool |
+| R | `Rscript -e "bartMachine::mcp_serve()"` | R, bartMachine (>= 2.4.0), jsonlite | every tool |
 | Python (`python/`) | `uvx bartmachine-mcp` | [uv](https://docs.astral.sh/uv/) | every tool, but no RDS files (see below); several threads |
 | JavaScript (`javascript/`) | `npx -y bartmachine-mcp` | Node 20 or later | the same as Python; one thread, nothing to compile (WebAssembly) |
 
@@ -15,17 +15,17 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 
 | Tool | What it does |
 |---|---|
-| `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. Also censored regression (`censored_column`, `upper_column`), heteroskedastic noise, errors that are not normal (`nonparametric_errors`, with `error_prior`), a linear part, random intercepts and models of a quantile of y (`quantile`, see below) and of log(y) (`response_transform: "log"`, see below). With `tune: true` the settings are chosen by cross-validation, multiclass and ordinal included |
-| `fit_causal` | Effect of a binary treatment: ATE, ATT and ATC with credible intervals and overlap flags (`bart_machine_causal`), as an S-learner or a Bayesian causal forest (`method: "bcf"`) |
-| `fit_survival` | Discrete-time survival, or competing risks when the event column has several types of event |
+| `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. Also censored regression (`censored_column`, `upper_column`), heteroskedastic noise (`heteroskedastic`, with `variance_prior_sd`), errors that are not normal (`nonparametric_errors`, with `error_prior`), a linear part, random intercepts and models of a quantile of y (`quantile`, see below) and of log(y) (`response_transform: "log"`, see below). With `tune: true` the settings are chosen by cross-validation, multiclass, ordinal and heteroskedastic models included |
+| `fit_causal` | Effect of a binary treatment: ATE, ATT and ATC with credible intervals and overlap flags (`bart_machine_causal`), as an S-learner or a Bayesian causal forest (`method: "bcf"`). `num_flagged` counts the units whose counterfactual is much more uncertain than the factual predictions are |
+| `fit_survival` | Discrete-time survival, or competing risks when the event column has several types of event. The grid is the distinct times, or `num_time_points` quantiles of them (fewer if some coincide) |
 | `fit_recurrent` | Recurrent events: each row's event times (`event_times`, or a `;`-separated column) and end of follow-up |
 | `fit_hurdle` | Two-part model of a non-negative response with many zeros |
 | `fit_count` | Counts, Poisson or negative binomial (`family`), with exposures (`exposure_column`) |
-| `predict` | Predictions for every kind of model: credible or prediction intervals (regression), probabilities or classes, effects at new rows (causal), survival curves, median survival and RMST (survival, and censored regression with `times`), expected events (recurrent), E(y), P(y = 0) and intervals (hurdle, and counts with their exposures in `exposure_column`). Can write a CSV file |
+| `predict` | Predictions for every kind of model: credible or prediction intervals (regression), probabilities or classes, effects at new rows (causal), survival curves, median survival and RMST (survival, and censored regression with `times`), expected events (recurrent), E(y), P(y = 0) and intervals (hurdle, and counts with their exposures in `exposure_column`). Can write the rows' predictions to a CSV file |
 | `hazard_ratio` | Hazard ratio of two groups of rows under a survival or competing-risks model |
-| `summarize_model` | Kind, settings, training fit or estimates, and the printed summary as text |
-| `variable_importance` | Inclusion proportions per predictor |
-| `variable_selection` | Permutation-based selection, with three thresholds |
+| `summarize_model` | Kind, settings, training fit or estimates, R-hat of f(x) and the sampling error of the mean prediction (`sampling_error`, for two chains or more), and the printed summary as text |
+| `variable_importance` | Inclusion proportions per predictor; those of a factor are per level: add them up |
+| `variable_selection` | Permutation-based selection, with three thresholds. Not selected does not mean unimportant, above all beside a few strong predictors: `importance_test` asks whether a column matters |
 | `importance_test` | Permutation test of whether some predictors (or all, the omnibus test) matter (`cov_importance_test`) |
 | `linearity_test` | Permutation test of whether a linear model misses structure (`linearity_test`) |
 | `check_assumption_homoskedasticity` | Tests of whether the residuals' variance changes with the predictors or the fit: Breusch-Pagan (Koenker), White's special form and a permutation test with BART |
@@ -41,15 +41,22 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 | `check_extrapolation` | New rows that are unlike the training data, whose predictions are extrapolations |
 | `convergence_diagnostics` | R-hat, effective sample sizes and Geweke's z of sigma^2, k, the number of leaves, the variance of random intercepts and f(x) at training rows (for models fit with `num_chains` >= 2; f(x) with the linear part and the random intercepts, if the model has them) |
 | `partial_dependence` | The average prediction across quantiles of one predictor, with a band; of an ordinal model the average probability of every level, and the latent mean |
-| `cross_validate` | k-fold out-of-sample error; with `response_transform: "log"` that of a model of log(y), on the scale of y; with `quantile` the check loss of a quantile model; with `heteroskedastic` that of a model of varying noise, and with `log_density` the mean log predictive density too; with `ordered_levels` that of an ordinal model, also with a linear part and random intercepts |
+| `cross_validate` | k-fold out-of-sample error; with `response_transform: "log"` that of a model of log(y), on the scale of y; with `quantile` the check loss of a quantile model; with `heteroskedastic` (and `variance_prior_sd`) that of a model of varying noise, and with `log_density` the mean log predictive density too; with `ordered_levels` that of an ordinal model, also with a linear part and random intercepts |
 | `save_model`, `load_model`, `list_models` | Keep models between sessions, by default in the engine's model file, which every language of bartMachine reads |
+
+### Survival curves
+
+`predict` gives a curve, a median and an RMST per row, and for a population (all rows treated, say) `average_survival` and `average_rmst`, the averages over the rows with
+their intervals. The curves are steps: the value at a grid time holds until the next one, so for month 24 take the last grid time up to 24. Only a censored
+regression takes `times`. Hundreds of rows with hundreds of grid times are megabytes: `output_csv_path` puts the curves of the rows in a file, a line per row
+and time, and returns only the averages, medians and RMSTs; `num_time_points` at the fit makes the grid smaller.
 
 ### Checks of a model
 
 There is a tool per check, under R's name, instead of one tool with a `check` argument: each check answers a question of its own for some kinds of models, and takes arguments that the others
 do not have, so an agent finds the right one by its description and cannot give it an argument that means nothing there. They have few of the options of R's functions. `check_calibration`,
 `log_predictive_density`, `check_survival_predictions` and `check_systematic_error_regions` judge a model by 5 folds of its training data, which takes about 5 fits, or by rows given in `data`; a loaded
-model can only be judged by such rows. `check_extrapolation` lists only the rows that are flagged or outside a range.
+model can only be judged by such rows. `convergence_diagnostics` is for regression, binary and ordinal models: for the others, compare fits with different seeds. `check_extrapolation` lists only the rows that are flagged or outside a range.
 
 ### Quantile models
 
@@ -63,10 +70,12 @@ probability 0.9, fit two models, with 0.05 and 0.95. The tools about the mean of
 
 `fit_model` with `response_transform: "log"` models log(y) for a response above 0 and predicts on the scale of y. It wins when effects and noise are
 multiplicative and loses when they are additive: compare the two with `cross_validate`, whose errors are on the scale of y either way.
+With `heteroskedastic` too, give `predict` and `cross_validate` `summarize_posterior_via: "median"`: a few extreme draws can make the posterior mean of such a model far too large, and the
+`warnings` of `predict` then say at how many rows they do.
 
 | Tool | Scale of its numbers for a model of log(y) |
 |---|---|
-| `predict` | y: the posterior mean of E(y \| x), its credible intervals, and prediction intervals for a new y |
+| `predict` | y: the posterior mean (or median or mode, `summarize_posterior_via`) of E(y \| x), its credible intervals, and prediction intervals for a new y |
 | `cross_validate` with `response_transform: "log"` | y |
 | `summarize_model` with `plot: true` | the plot: y; the numbers: log(y) |
 | the summaries of `fit_model`, `load_model` and `list_models` (training RMSE and pseudo-R^2, sigma) | log(y) |
@@ -122,7 +131,7 @@ installs Python and the package with uv).
 
 ### R
 
-Install R, then the package and jsonlite. That is the whole setup: the server comes with the package (bartMachine >= 2.3.0) and is
+Install R, then the package and jsonlite. That is the whole setup: the server comes with the package (bartMachine >= 2.4.0) and is
 started by `bartMachine::mcp_serve()`; there is nothing to clone or download.
 
 ```r
@@ -173,6 +182,9 @@ bartMachine in the image is under the MIT license; R, the R packages and the Lin
 - `BARTMACHINE_MCP_THREADS` sets the engine's threads (default 2; the JavaScript server has one). Results for a given `seed` are the same for any
   number and in all three servers, but for `variable_selection` of an ordinal model: as in R's `var_selection_by_permute`, the models it fits have
   one chain per thread, so its result depends on the number. For binary classification that is so in R's server only: the others take `num_chains` chains.
+- A tool answers when its work is done, and a client may stop waiting before (the limit is the client's). The time of a fit grows with rows x trees x iterations x chains;
+  `tune`, `cross_validate`, the permutation tests and most checks refit the model many times. For large data give the server more threads, and begin with fewer rows, trees or folds.
+  Building in the background (R's `wait = FALSE`) is not among the tools.
 - For large data, pass `data_csv_path` instead of inline rows, and use `predict` with `output_csv_path`.
 - The server's code is `R/inst/mcp/bartmachine_mcp.R` (installed with the package). `mcp/bartmachine_mcp.R` only calls
   `bartMachine::mcp_serve()`, for configurations that name that file.

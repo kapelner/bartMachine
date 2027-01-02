@@ -58,6 +58,7 @@ A quantile of the response instead of its mean (`Options::$quantile`) is for `Ba
 $mixed = Bart::bartMachineExtended($x, $y, $options, new ExtendedOptions(linearCovariates: ['age'], randomIntercepts: 'clinic'));
 $mean = $mixed->predict($newData)['mean'];
 $bcf = Bart::bartMachineBcf($x, $treatment, $y, BcfModel::defaultOptions()->with(seed: 1));                // R's defaults for causal forests: 200 trees
+                                                                          // missing covariates are imputed: BcfOptions::$impute
 $effects = $bcf->summaryValues()['estimates'];                             // a Matrix: ATE, ATT, ATC by mean, sd, lower, upper
 ```
 
@@ -212,7 +213,7 @@ The tests compare with the reference models in `../bindings/reference`, so they 
 
 ## License and citation
 
-MIT, as bartMachine. The native library contains code of Eigen (MPL 2.0) and Boost (BSL 1.0); see `THIRD_PARTY`.
+MIT, as bartMachine. The native library contains code of Boost (BSL 1.0); see `THIRD_PARTY`.
 
 Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical Software*,
 70(4), 1-40. [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04)

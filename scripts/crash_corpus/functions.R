@@ -31,7 +31,7 @@ FUNCTIONS <- list(
   k_fold_cv = function(m, X, y, rows) little(k_fold_cv, X, y, k_folds = 2, use_missing_data = anyNA(X, recursive = TRUE)),
   rmse_by_num_trees = function(m, X, y, rows) rmse_by_num_trees(m, num_trees = c(2, 5), num_replicates = 1, verbose = FALSE),
   extract_raw_node_data = function(m, X, y, rows) extract_raw_node_data(m, g = 1),
-  node_prediction_training_data_indices = function(m, X, y, rows) list(node_prediction_training_data_indices(m), node_prediction_training_data_indices(m, X[rows, , drop = FALSE])),
+  node_prediction_training_data_indices = function(m, X, y, rows) list(if (nrow(X) <= 200) node_prediction_training_data_indices(m), node_prediction_training_data_indices(m, X[rows, , drop = FALSE])),
   get_projection_weights = function(m, X, y, rows) get_projection_weights(m, X[rows, , drop = FALSE]),
   bart_machine_get_posterior = function(m, X, y, rows) bart_machine_get_posterior(m, X[rows, , drop = FALSE], verbose = FALSE),
   bart_machine_get_sd_posterior = function(m, X, y, rows) bart_machine_get_sd_posterior(m, X[rows, , drop = FALSE]),

@@ -78,7 +78,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "bindings"))
 import vendor  # noqa: E402
 licenses = vendor.LICENSES.read_text(encoding="utf-8")
 font = (vendor.ROOT / "bindings" / "cpp" / "bart_font.h").read_text(encoding="utf-8")
-bsd = licenses[licenses.index("Copyright (c) 2010, Intel Corp."):]
+bsd = licenses[licenses.index("Copyright (c) 2016 Wenzel Jakob"):]  # pybind11's
 bsd = "/*\n" + bsd[:bsd.index("SUCH DAMAGE.") + 12] + "\n*/\n"
 mpl = "// Copyright (C) 2030 A. Person\n// This Source Code Form is subject to the terms of the Mozilla\n// Public License v. 2.0. If a copy\n"
 boost = "// Copyright A. Person 2030. Distributed under the Boost\n// Software License, Version 1.0. (See accompanying file\n"
@@ -86,15 +86,13 @@ for name, header, text, should_fail, label in (
         ("cpp/bart_font.h", font, licenses, False, "the font with its license"),
         ("cpp/bart_font.h", font, licenses.replace("Arev Fonts Copyright", ""), True, "LICENSES with a part of the font's"),
         ("cpp/bart_font.h", font[font.index("#ifndef"):], licenses, True, "a font's header without its license"),
-        ("include/Eigen/a.h", mpl, licenses, False, "a header under the MPL"),
-        ("include/Eigen/a.h", "#pragma once\n", licenses, False, "a header of Eigen that says nothing"),
+        ("include/new/a.h", mpl, licenses, True, "a header under the MPL, which LICENSES does not have"),
         ("include/boost/a.hpp", boost, licenses, False, "a header under Boost's license"),
         ("include/boost/a.hpp", boost, licenses.replace("Permission is hereby granted, free of charge, to any person or organization", ""), True,
          "LICENSES with a part of Boost's"),
-        ("include/Eigen/a.h", mpl, licenses.replace("3.2. Distribution of Executable Form", ""), True, "LICENSES with a part of the MPL"),
-        ("include/Eigen/a.h", bsd, licenses, False, "a header with a BSD license that LICENSES has"),
-        ("include/Eigen/a.h", bsd.replace("Intel Corporation", "Somebody"), licenses, True, "a header with another BSD license"),
-        ("include/Eigen/a.h", bsd.replace("2010, Intel Corp.", "2030, Somebody"), licenses, True, "a BSD header of another owner"),
+        ("include/new/a.h", bsd, licenses, False, "a header with a BSD license that LICENSES has"),
+        ("include/new/a.h", bsd.replace("copyright holder nor", "Somebody nor"), licenses, True, "a header with another BSD license"),
+        ("include/new/a.h", bsd.replace("2016 Wenzel Jakob", "2030 Somebody"), licenses, True, "a BSD header of another owner"),
         ("include/new/a.h", "// Copyright 2030 Somebody. All rights reserved.\n", licenses, True, "a header with an unknown license"),
         ("include/new/a.h", "#pragma once\n", licenses, True, "a new project's header that says nothing"),
         ("include/new/a.h", mpl + "// or the GNU Lesser General Public License\n", licenses, True, "a header that names the GPL")):

@@ -17,7 +17,7 @@
 #' @param treatment A vector of 0 and 1 (or \code{FALSE} and \code{TRUE}), one per row of \code{X}.
 #' @param y A numeric response.
 #' @param propensity The propensity scores of the rows, or \code{NULL} to estimate them with a probit bartMachine of the treatment on \code{X}
-#'   (its in-sample posterior means).
+#'   (its predictions for these rows).
 #' @param num_trees,alpha,beta,k The number of trees and the prior of the trees of \eqn{\mu}, as in \code{\link{build_bart_machine}}.
 #' @param num_effect_trees,effect_alpha,effect_beta,effect_k The same for the treatment effect \eqn{b(x)}.
 #' @param num_burn_in,num_samples,q,nu,num_chains,seed,verbose,keep_leaf_y_avg As in \code{\link{build_bart_machine}}.
@@ -62,6 +62,11 @@ bart_machine_bcf = function(X, treatment, y, propensity = NULL, num_trees = 200,
 	assert_numeric(propensity, len = nrow(X), lower = 0, upper = 1, any.missing = FALSE, null.ok = TRUE)
 	assert_int(num_trees, lower = 1)
 	assert_int(num_effect_trees, lower = 1)
+	assert_number(alpha, lower = .Machine$double.eps, upper = 1)
+	assert_number(beta, lower = 0, finite = TRUE)
+	assert_number(k, lower = .Machine$double.eps, finite = TRUE)
+	assert_number(q, lower = .Machine$double.eps, upper = 1 - .Machine$double.eps)
+	assert_number(nu, lower = .Machine$double.eps, finite = TRUE)
 	assert_int(num_burn_in, lower = 0)
 	assert_int(num_samples, lower = 1)
 	assert_number(effect_alpha, lower = .Machine$double.eps, upper = 1)
@@ -74,7 +79,7 @@ bart_machine_bcf = function(X, treatment, y, propensity = NULL, num_trees = 200,
 	assert_flag(wait)
 	assert_flag(impute)
 	check_names_of_columns(X, "X")
-	X = without_matrix_columns(X)
+	X = without_matrix_columns(own_data(X))
 	covariate_names = names(X)
 	imputation = NULL
 	if (any(vapply(X, function(column) any(is_missing(column)), NA))){
@@ -93,7 +98,7 @@ bart_machine_bcf = function(X, treatment, y, propensity = NULL, num_trees = 200,
 		if (wait){
 			if (verbose) cat("estimating the propensity scores...\n")
 			propensity_model = do.call(build_bart_machine, scores_arguments)
-			propensity = propensity_model$p_hat_train
+			propensity = predict(propensity_model, X, verbose = FALSE) #as bcf_effects() computes those of new rows, to the last bit: p_hat_train differs there, and a row at a split would go the other way
 		} else { #the engine fits both models, and puts the scores where these are
 			scores_plan = do.call(plan_of_build, scores_arguments)
 			propensity = rep(0.5, nrow(X))
@@ -141,7 +146,7 @@ bart_machine_bcf = function(X, treatment, y, propensity = NULL, num_trees = 200,
 		as.integer(num_cores))
 	new_background_fit(started, function(fit, built, seconds){
 		propensity_model <<- scores_plan$complete(list(fit = fit$scores_fit, num_chains = scores$settings$num_chains, num_samples = scores$settings$num_samples), seconds)
-		propensity <<- propensity_model$p_hat_train
+		propensity <<- predict(propensity_model, X, verbose = FALSE)
 		Xp[[ncol(Xp)]] <<- propensity
 		settings$sample_var_y <<- fit$sample_var_y
 		complete(fit$fit, built)
@@ -183,10 +188,26 @@ imputation_models = function(X, seed, num_chains){
 				return(out)
 			}
 		}
-		out$model = tryCatch(build_bart_machine(as_given(X, -j, !missing), y, num_samples = SAMPLES_TO_IMPUTE, use_missing_data = TRUE, seed = seed, num_chains = num_chains, verbose = FALSE),
-			error = function(e) stop("The missing values of the covariate \"", name, "\" cannot be imputed: ", conditionMessage(e), call. = FALSE))
+		if (length(out$levels) == 2){ #by neutral names, so that the probability is that of the first level: of the levels "0" and "1", bartMachine() predicts the probability of "1"
+			y = factor(ifelse(y == out$levels[1], "first", "second"), levels = c("first", "second"))
+		}
+		out$model = without_training_data(tryCatch(build_bart_machine(as_given(X, -j, !missing), y, num_samples = SAMPLES_TO_IMPUTE, use_missing_data = TRUE, seed = seed, num_chains = num_chains,
+				run_in_sample = FALSE, verbose = FALSE),
+			error = function(e) stop("The missing values of the covariate \"", name, "\" cannot be imputed: ", conditionMessage(e), call. = FALSE)))
 		out
 	})
+}
+
+##private: the model with what predict() needs of its training data, the names and the levels of the covariates. A causal forest keeps an imputation model for every covariate that has
+##missing values, and each would hold a copy of all the others
+without_training_data = function(bart_machine){
+	X = bart_machine$X
+	for (j in which(vapply(X, is.character, NA))){
+		X[[j]] = as.factor(X[[j]])
+	}
+	bart_machine$X = as_given(X, seq_along(X), 0L)
+	bart_machine[c("y", "model_matrix_training_data")] = NULL
+	bart_machine
 }
 
 ##private: columns of a data frame, and rows of them, with the names that the columns have
@@ -290,6 +311,7 @@ bcf_effects = function(object, new_data = NULL, propensity = NULL, conf_level = 
 			}
 			propensity = predict(object$propensity_model, new_data, verbose = FALSE)
 		}
+		assert_numeric(propensity, len = nrow(new_data), lower = 0, upper = 1, any.missing = FALSE)
 		m = pre_process_new_data(cbind(new_data, propensity = propensity), object)
 	}
 	storage.mode(m) = "double"

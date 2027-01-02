@@ -92,8 +92,11 @@ export interface ModelOptions {
   useMissingData?: boolean | null;
   /** With `useMissingData`, also add a feature that says where each feature is missing */
   missingIndicators?: boolean | null;
-  /** The estimate for the prior of sigma^2: "mse" of a linear regression, or "var", the variance of y */
-  sSqY?: "mse" | "var" | null;
+  /**
+   * The estimate for the prior of sigma^2: "mse" of a linear regression ("var" if that leaves fewer than a fifth of the rows as degrees of freedom),
+   * "mse_df", its squared residuals divided by the degrees of freedom, or "var", the variance of y
+   */
+  sSqY?: "mse" | "mse_df" | "var" | null;
   /**
    * "log": a regression of log(y), y above 0, whose predictions, intervals and errors of {@link kFoldCv} are on the scale of y. For {@link bartMachine},
    * {@link bartMachineExtended}, {@link bartMachineCV} and {@link kFoldCv}; an error elsewhere. "none" (the default): a model of y
@@ -157,6 +160,9 @@ export interface PredictOptions extends CallOptions {
    */
   verbose?: boolean;
 }
+
+/** What the prediction at a row is of its posterior draws (R's `summarize_posterior_via`): their mean, their median, or the peak of a kernel density of them */
+export type SummarizePosteriorVia = "mean" | "median" | "mode";
 
 /** Of everything that fits models */
 export interface VerboseOptions {
@@ -456,6 +462,9 @@ export class BartMachine {
   /**
    * R's `bart_machine_convergence_diagnostics()`, with R's defaults. x: the training data, needed to check f(x) at its rows (a model does not keep
    * them); without it (null) f(x) is not checked. `String()` of the result is R's `print()`.
+   * R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically 1.3 to 1.8
+   * in regressions on real data and 1.15 in binary classification. No value separates good fits from bad ones. Worry
+   * if the predictions, or their error out of sample, change from seed to seed; then use more chains or draws.
    */
   bartMachineConvergenceDiagnostics(x?: Data | null, options?: ConvergenceOptions): Promise<ConvergenceDiagnostics>;
   /** The leaf that every row of x reaches in every tree, by its position in the tree (the `node` of {@link extractRawNodeData}, from 0 at the root): rows x numSamples x numTrees */
@@ -516,8 +525,11 @@ export class BartMachine {
    * The result has the normal QQ plot of the residuals as `figure`, unless `plot` is false.
    */
   checkAssumptionErrorNormality(options?: { plot?: boolean }): AssumptionCheck;
-  /** The posterior mean at each row: of the response or, for classification, of the probability of `classes[1]` */
-  predict(x: Data, options?: PredictOptions): Promise<Float64Array>;
+  /**
+   * The posterior mean at each row: of the response or, for classification, of the probability of `classes[1]`. summarizePosteriorVia ("mean"), for a regression: "median" or
+   * "mode" of the posterior draws instead, as in R. The three are close for these models; they can differ much for one of log(y) ({@link ExtendedModel.predict}).
+   */
+  predict(x: Data, options?: PredictOptions & { summarizePosteriorVia?: SummarizePosteriorVia }): Promise<Float64Array>;
   /** The label of each row: `classes[1]` where its probability is above `probRuleClass` (0.5) */
   predictClass(x: Data, options?: PredictOptions & { probRuleClass?: number }): Promise<Label[]>;
   /** R's `bart_machine_get_posterior()`: every posterior draw of f, or of the probability: rows x draws */
@@ -536,9 +548,12 @@ export class BartMachine {
   pdPlot(x: Data, j: string | number, values: ArrayLike<number>, options?: PdPlotOptions): Promise<PartialDependence>;
   /**
    * R's `bart_predict_for_test_data()`: the predictions for data whose response is known, and their errors. newY: the responses; for classification the labels of
-   * `classes`, or 1 and 0 if the model has none (1 is the class whose probability is predicted). probRuleClass: as in {@link predictClass}.
+   * `classes`, or 1 and 0 if the model has none (1 is the class whose probability is predicted). probRuleClass: as in {@link predictClass}. summarizePosteriorVia: as in
+   * {@link predict}; the errors are those of these predictions.
    */
-  bartPredictForTestData(newData: Data, newY: ArrayLike<Label>, options?: PredictOptions & { probRuleClass?: number }): Promise<TestPredictions>;
+  bartPredictForTestData(
+    newData: Data, newY: ArrayLike<Label>, options?: PredictOptions & { probRuleClass?: number; summarizePosteriorVia?: SummarizePosteriorVia },
+  ): Promise<TestPredictions>;
   /** The depth of the deepest leaf of every tree: draws x trees */
   treeDepths(): Matrix<Int32Array>;
   /** The number of nodes of every tree: draws x trees */
@@ -878,6 +893,10 @@ export interface ModelChecks {
   /**
    * R's `check_calibration()`: whether the predicted probabilities of classes, ordinal or not, are the shares that occur, or the predictive distributions of a regression, count or hurdle model
    * have the responses where they should. Small p-values speak against it.
+   * A check that is passed is an average over the records: prediction intervals that are too wide for small
+   * predictions and too narrow for large ones can pass it. If the noise may grow with the prediction, also compute
+   * the coverage on held-out records by the size of the prediction (by quarters of the predictions, say), or fit a
+   * heteroskedastic model, whose intervals follow the noise.
    */
   checkCalibration(x: Data | null, options?: CalibrationOptions): Promise<CalibrationCheck>;
   /** R's `log_predictive_density()`: the log density (or probability) of the held-out responses, to compare models of the same response. Larger is better. */
@@ -1157,6 +1176,8 @@ export interface WrapperFitOptions extends ModelOptions, CallOptions, VerboseOpt
 /**
  * Of {@link bartMachineCausal}; every option of the engine's default when it is left out (`sparse`: false). The groups of `interactionConstraints` may name the columns that a
  * model adds ("treatment", "propensity_score"; "time"; "time", "num_previous", "time_since"), or number them after the covariates.
+ * A covariate of numbers may have the name of such a column: it is called "x_<name>" in the features of the model, with a warning (`console.warn`), and new data keep the name. In
+ * `interactionConstraints` the name is then the covariate, and the added column is given by its number.
  */
 export interface CausalFitOptions extends WrapperFitOptions {
   /** y is 0/1 and the effects are differences of P(y = 1). */
@@ -1401,12 +1422,13 @@ export interface OrdinalResponse extends PartOptions {
  * default at random. lossFunction ("brier"): what decides the best point of a classification; probRuleClass (0.5): the class is predicted where its probability is above
  * it. For a regression it is "rmse" (the default) or "log_density" ({@link RegressionLoss}), and heteroskedastic: true makes the standard deviation of the noise
  * depend on the predictors by a forest of numVarianceTrees (50) trees with the prior variancePriorSd (1.5), as in {@link bartMachineExtended}; nu and q have no effect then. As in R, the models of the folds of a regression have one chain unless numChains is given. {@link bartMachineCV} also builds the model with the best setting.
+ * summarizePosteriorVia ("mean"), for a regression: what the prediction of a row is of its posterior draws, as in {@link BartMachine.predict}; the errors are those of these predictions.
  */
 export function kFoldCv(
   x: Data,
   y: ArrayLike<Label>,
   grid?: Grid | { [K in keyof Grid]?: number }[],
-  options?: FitOptions & { kFolds?: number; foldsVec?: ArrayLike<number>; lossFunction?: Loss | RegressionLoss; probRuleClass?: number; heteroskedastic?: boolean; numVarianceTrees?: number; variancePriorSd?: number },
+  options?: FitOptions & { kFolds?: number; foldsVec?: ArrayLike<number>; lossFunction?: Loss | RegressionLoss; probRuleClass?: number; heteroskedastic?: boolean; numVarianceTrees?: number; variancePriorSd?: number; summarizePosteriorVia?: SummarizePosteriorVia },
 ): Promise<CrossValidation>;
 /** Of an ordinal response: the grid has no nu and q, and lossFunction is "rps" by default */
 export function kFoldCv(
@@ -1615,6 +1637,9 @@ export interface VarImportance {
  * How much of the splits each feature gets, in several models of the data. numReplicates: 5; numTrees: 20, as few trees make the features compete;
  * type "trees": count the trees that use a feature and not its splits. Of an ordinal response ({@link OrdinalResponse}) linear covariates and random intercepts are no
  * features.
+ * The proportions say how the trees use the features, not whether a feature matters: a factor has a proportion per
+ * level (add them up for the column), and strong features take splits from the others. To ask whether a column
+ * matters, use `covImportanceTest`.
  */
 export function investigateVarImportance(
   x: Data,
@@ -1669,6 +1694,8 @@ export interface PermutationTest {
  * response is permuted, which tests all of them. numPermutations: 100 by default. stopAlpha (R's `stop_alpha`; null: all permutations): stop early once so
  * many permutations fit at least as well that the p-value cannot fall below it (the sequential p-value of Besag and Clifford 1991); the result does not
  * depend on the number of threads.
+ * This is the test for whether a column matters given the others; a factor is permuted as a whole. The p-value does
+ * not say how much it matters: for that, compare the error out of sample (`kFoldCv`) with and without the column.
  */
 export function covImportanceTest(
   x: Data,
@@ -1765,6 +1792,9 @@ export interface SelectionOptions extends WorkOptions {
  * is a property of the procedures, not of their implementation (run with the models of the R package dbarts they found the same): the
  * global rules guard against any false selection, which costs power for weak effects, so the local rule is the one to use when weak
  * effects matter.
+ * Not selected does not mean unimportant. The proportions sum to 1, so a few strong features, which take most of the
+ * splits, push the others below their own proportions under permuted responses, however much they matter; and every
+ * level of a factor is judged by itself. To ask whether a column matters, use `covImportanceTest`.
  */
 export function varSelectionByPermute(x: Data, y: ArrayLike<Label>, options?: SelectionOptions): Promise<SelectedVariables>;
 
@@ -1842,6 +1872,12 @@ export interface ExtendedPredictOptions extends PredictOptions {
   confLevel?: number;
   /** Also the draws */
   keepDraws?: boolean;
+  /**
+   * Of a regression: what `y_hat` is of the posterior draws of a row ("mean"). For a model of log(y) whose noise depends on the predictors (`responseTransform: "log"`,
+   * `heteroskedastic: true`) use "median": a few extreme draws can make the mean far too large. `unreliable_means`, of a model of log(y) with "mean", is the number of rows where
+   * they do; with `verbose` R's warning says so.
+   */
+  summarizePosteriorVia?: SummarizePosteriorVia;
 }
 
 /**
@@ -1897,6 +1933,7 @@ export class ExtendedModel {
    * R's `bart_machine_convergence_diagnostics()`, with the options of {@link BartMachine.bartMachineConvergenceDiagnostics}. f(x) is that of the whole model, with
    * the linear part and the random intercepts (x needs their columns), unlike that of {@link trees}: the latent mean of an ordinal model, and on the scale of
    * log(y) for a model of log(y), which the result `log_response` (1 or 0) says.
+   * The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of f(x).
    */
   bartMachineConvergenceDiagnostics(x?: Data | null, options?: ConvergenceOptions): Promise<ConvergenceDiagnostics>;
   /**
@@ -1926,7 +1963,7 @@ export class ExtendedModel {
   glance(): Glance;
   /**
    * At the rows of x: `mean` (the response, the probability of `classes[1]`, or the latent mean of an ordinal model) and its credible interval `lower`, `upper`.
-   * Regression: `prediction_lower`, `prediction_upper`, the interval of a new response, and `sd_mean`, the posterior mean of the standard deviation of the
+   * Regression: `y_hat`, the prediction, which is the mean unless `summarizePosteriorVia` says otherwise; `prediction_lower`, `prediction_upper`, the interval of a new response, and `sd_mean`, the posterior mean of the standard deviation of the
    * noise; a quantile model has none of these three: for an interval that contains a new response with probability 0.9, fit two models, with `quantile` 0.05 and 0.95, and
    * take the predictions of both. Ordinal: `class_probs` (rows x levels) and `class` (the most probable level, from 0). With `keepDraws` also `draws` (rows x numSamples), `sd_draws`
    * (regression, the same shape) and `class_draws` (ordinal, rows x (numSamples * levels), level after level).
@@ -1937,10 +1974,12 @@ export class ExtendedModel {
    * ratio to that of the sample quantile of newY; `share_below`, the share of the responses at most their prediction. The errors of the other models are those of
    * {@link summaryValues} with newData and newY.
    */
-  bartPredictForTestData(newData: Data, newY: ArrayLike<number>, options?: PredictOptions): Promise<QuantileTestPredictions>;
+  bartPredictForTestData(newData: Data, newY: ArrayLike<number>, options?: PredictOptions & { summarizePosteriorVia?: SummarizePosteriorVia }): Promise<QuantileTestPredictions>;
   /**
    * R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise of a heteroskedastic model at each row, rows x numSamples. Their
    * mean over the draws is R's `sd_hat`.
+   * This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the
+   * responses, so it can be far above their variance.
    */
   bartMachineGetSdPosterior(newData: Data, options?: PredictOptions): Promise<Matrix>;
   /** The label of each row: the most probable level of an ordinal model or, for two classes, `classes[1]` where its probability is above `probRuleClass` (0.5) */
@@ -1997,6 +2036,13 @@ export interface BcfFitOptions extends ModelOptions, CallOptions, VerboseOptions
   excludeFlagged?: boolean;
   /** Of the intervals at fitting time (0.95) */
   confLevel?: number;
+  /**
+   * true (the default): missing values of a covariate are imputed. Each covariate that has some is predicted from the other covariates by a {@link bartMachine} model of the rows that have
+   * it, a number by its posterior mean and a factor by its most probable level; never from the treatment or the response, which would bias the effects. These models also impute new data.
+   * The uncertainty of the imputed values is not part of that of the effects. They are in the model, not in its file: a model that was loaded needs new data without missing values.
+   * false: missing values are an error.
+   */
+  impute?: boolean;
 }
 /**
  * A Bayesian causal forest (Hahn, Murray and Carvalho 2020; R: `bart_machine_bcf()`), y = mu(x, propensity) + b(x) treatment + noise, made by {@link bartMachineBcf},
@@ -2040,7 +2086,8 @@ export class BcfModel {
   bartMachineSave(path: string): Promise<void>;
   free(): void;
 }
-/** A Bayesian causal forest. treatment: 0 or 1 per row (both must occur). x: without missing values and without a column called "propensity". */
+/** A Bayesian causal forest. treatment: 0 or 1 per row (both must occur). x: missing values are imputed (see `impute`), and a
+ * covariate of numbers called "propensity", as the column that the model adds, is called "x_propensity" in the trees, with a warning; new data keep the name. */
 export function bartMachineBcf(x: Data, treatment: ArrayLike<number>, y: ArrayLike<number>, options: BcfFitOptions & { wait: false }): Promise<BartMachineBuild<BcfModel>>;
 export function bartMachineBcf(x: Data, treatment: ArrayLike<number>, y: ArrayLike<number>, options?: BcfFitOptions): Promise<BcfModel>;
 

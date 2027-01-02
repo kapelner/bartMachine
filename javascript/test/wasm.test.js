@@ -11,12 +11,14 @@ import { multiclassSuite } from "./multiclass.js";
 import { diagnosticsSuite } from "./diagnostics.js";
 import { studiesSuite } from "./studies.js";
 import { extendedSuite } from "./extended.js";
+import { posteriorSummarySuite } from "./posterior_summary.js";
 import { quantileSuite } from "./quantile.js";
 import { checksSuite } from "./checks.js";
 import { nonparametricErrorsSuite } from "./nonparametric_errors.js";
 import { ordinalSuite } from "./ordinal.js";
 import { logLinearSuite } from "./log_linear.js";
 import { modelChecksSuite } from "./model_checks.js";
+import { addedColumnsSuite } from "./added_columns.js";
 
 if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
   const bart = await import("../lib/browser.js");
@@ -28,6 +30,7 @@ if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
   studiesSuite("wasm", bart, { threaded: false });
   extendedSuite("wasm", bart, { threaded: false });
   quantileSuite("wasm", bart, { threaded: false });
+  posteriorSummarySuite("wasm", bart);
   checksSuite("wasm", bart);
   ordinalSuite("wasm", bart);
   nonparametricErrorsSuite("wasm", bart, { threaded: false });
@@ -42,6 +45,7 @@ if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
     for (const make of Object.values(BACKGROUND_KINDS)) assert.equal((await make(bart, { numSamples: 5, wait: true })).numSamples, 5);
   });
   modelChecksSuite("wasm", bart, { threaded: false });
+  addedColumnsSuite("wasm", bart, { threaded: false });
 } else {
   test("wasm", { skip: "wasm/ was not built" }, () => {});
 }

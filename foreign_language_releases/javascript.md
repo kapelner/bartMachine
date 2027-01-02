@@ -86,7 +86,7 @@ notes were written on has npm 9.2.0, which is too old for trusted publishing, `n
 
 ### What the script does for JavaScript
 
-`ready_releases.sh javascript` copies the engine into `javascript/engine` (`bindings/vendor.py`, which needs python3, g++ and R with RcppEigen,
+`ready_releases.sh javascript` copies the engine into `javascript/engine` (`bindings/vendor.py`, which needs python3, g++ and R with
 BH and dqrng, or `BART_INCLUDE_DIRS`: see the top of `bindings/vendor.py`), runs `npm install`, `npm run build` (the addon with node-gyp),
 `npm run build:wasm` (needs Emscripten's `emcc`) and `npm run prebuild` (`prebuildify --napi --strip`, this platform only), with `--check` also
 `npm test` and `npm publish --dry-run`, and finally `npm pack`. It does not run `npm run test:types` (step 1).

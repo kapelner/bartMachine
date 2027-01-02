@@ -858,7 +858,8 @@ final class Bart
     /**
      * R's bart_machine_bcf(): builds a Bayesian causal forest.
      *
-     * @param DataTable $covariates the covariates, without missing values and without a column named "propensity"
+     * @param DataTable $covariates the covariates. Missing values are imputed: see BcfOptions::$impute. A column of numbers named "propensity", as the column that the model adds,
+     *     is called "x_propensity" in the trees, with a warning (E_USER_WARNING); new data keep the name
      * @param array<int|float> $treatment 0 or 1 per row, both present
      * @param array<int|float> $y the response
      * @param ?Options $options the settings of the forest of mu and of the sampler; null: BcfModel::defaultOptions(), from which others should start
@@ -895,7 +896,7 @@ final class Bart
             static fn () => Native::message($verbose, static fn (?CData $buffer, CData $size): int =>
                 Library::ffi()->bart_bcf_fit_messages(FFI::addr($b), $buffer, $size)));
         unset($keep);
-        return $wait ? BcfModel::of($out) : new BartMachineBuild($out, static fn (CData $build): BcfModel => BcfModel::of(BartMachineBuild::made($build, 'bcf')));
+        return $wait ? BcfModel::fitted($out) : new BartMachineBuild($out, static fn (CData $build): BcfModel => BcfModel::fitted(BartMachineBuild::made($build, 'bcf')));
     }
 
     /**
@@ -970,6 +971,9 @@ final class Bart
      *     bartMachineOrdinal()
      * @param ?ExtendedOptions $extendedOptions of an ordinal response, as in bartMachineOrdinal(). For regression, with $heteroskedastic the models have a noise whose standard
      *     deviation depends on the predictors, by a forest of $numVarianceTrees trees with the prior $variancePriorSd; nu and q have no effect on them. The other parts are not cross-validated
+     * @param string $summarizePosteriorVia for regression: whether the prediction of a row is the "mean", the "median" or the "mode" of its posterior draws, as for Model::predict(). The
+     *     errors are those of these predictions
+     * @param bool $verbose whether to raise R's warning (E_USER_WARNING) if a few extreme draws rule some of the means of models of log(y)
      */
     public static function kFoldCv(
         DataTable $data,
@@ -985,7 +989,10 @@ final class Bart
         ?array $foldsVec = null,
         ?array $labels = null,
         ?ExtendedOptions $extendedOptions = null,
+        string $summarizePosteriorVia = 'mean',
+        bool $verbose = false,
     ): CrossValidation {
+        $via = Native::summarizePosteriorVia($summarizePosteriorVia);
         $parts = $grid !== [] && array_is_list($grid) ? $grid : [$grid];
         $points = [];
         foreach ($parts as $part) {
@@ -1009,6 +1016,9 @@ final class Bart
         [$fold, $numFolds] = $foldsVec !== null ? Native::folds($foldsVec, $data->rows) : [null, $kFolds];
         $lossCode = CvOptions::lossCode($lossFunction ?? ($labels === null ? 'brier' : 'rps'));
         if ($labels !== null) {
+            if ($via !== 0) {
+                throw new \InvalidArgumentException('summarizePosteriorVia is for regression: the predictions of this model are the posterior means of class probabilities');
+            }
             return (new OrdinalFits($data, $response, $labels, $options, $extendedOptions))->kFoldCv($g, $points, $fold, $numFolds, $lossCode, $numThreads, $progress, $timeLimit);
         }
         $response = self::response($response);
@@ -1020,13 +1030,13 @@ final class Bart
         if ($extendedOptions !== null && $response->labels === null) {
             [$e, $keep[]] = $extendedOptions->forCall($response->values, $data->rows);
         }
-        self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int => $e !== null
-            ? $ffi->bart_regression_k_fold_cv($table, $y, FFI::addr($o), FFI::addr($e), FFI::addr($g), $fold, $numFolds, $lossCode, Native::threads($numThreads), $callback,
-                null, FFI::addr($out))
-            : $ffi->bart_k_fold_cv($table, $y, FFI::addr($o), FFI::addr($g), $fold, $numFolds, $lossCode, $probRuleClass, Native::threads($numThreads), $callback,
-                null, FFI::addr($out)));
+        self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
+            $ffi->bart_k_fold_cv_via($table, $y, FFI::addr($o), $e === null ? null : FFI::addr($e), FFI::addr($g), $fold, $numFolds, $lossCode, $probRuleClass, $via,
+                Native::threads($numThreads), $callback, null, FFI::addr($out)));
         unset($keep);
-        return CrossValidation::of(new Results($out), $response->labels, array_map(static fn (array $point): Options => $options->with(...$point), $points));
+        $results = new Results($out);
+        Native::warnOfUnreliableMeans($results, $data->rows, $verbose);
+        return CrossValidation::of($results, $response->labels, array_map(static fn (array $point): Options => $options->with(...$point), $points));
     }
 
     /**
@@ -1062,6 +1072,9 @@ final class Bart
     /**
      * R's cov_importance_test(): tests whether some columns help to predict the response: the model is compared with models of data whose rows of these columns are permuted
      * together.
+     * This is the test for whether a column matters given the others; a factor is permuted as a whole. The p-value
+     * does not say how much it matters: for that, compare the error out of sample (kFoldCv) with and without the
+     * column.
      *
      * @param Response|array<int|float> $response
      * @param list<string> $covariates the names of the columns to test; none for all of them, by permuting the response
@@ -1218,6 +1231,9 @@ final class Bart
      * classification 40-65%, where the local rule found 60-90%. The error rates kept to $alpha in every setting. This is a property of the
      * procedures, not of their implementation (run with the models of the R package dbarts they found the same): the global rules guard against any
      * false selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter.
+     * Not selected does not mean unimportant. The proportions sum to 1, so a few strong features, which take most of
+     * the splits, push the others below their own proportions under permuted responses, however much they matter; and
+     * every level of a factor is judged by itself. To ask whether a column matters, use covImportanceTest.
      *
      * @param Response|array<int|float> $response
      * @param Options $options the settings of the models, except for the number of trees
@@ -1347,6 +1363,9 @@ final class Bart
 
     /**
      * How much models of the same data use each feature (R's investigate_var_importance()).
+     * The proportions say how the trees use the features, not whether a feature matters: a factor has a proportion
+     * per level (add them up for the column), and strong features take splits from the others. To ask whether a
+     * column matters, use covImportanceTest.
      *
      * @param Response|array<int|float> $response
      * @param ?Options $options the settings of the models, except for the number of trees; null: the defaults

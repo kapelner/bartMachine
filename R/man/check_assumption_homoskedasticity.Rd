@@ -42,7 +42,7 @@ out-of-fold fitted values.}
 }
 \value{
 A data frame with a row per test and the columns \code{test}, \code{statistic} (\eqn{nR^2}, or the pseudo-\eqn{R^2} of the BART
-  model of the squared residuals), \code{df} (\code{NA} for \code{"bart"}), \code{p_value} and \code{n} (the rows used), with the
+  model of the squared residuals), \code{df} (\code{NA} for \code{"bart"}), \code{p_value} and \code{n} (the rows used: the regression of \code{"breusch_pagan"} leaves out rows with missing predictors), with the
   attributes \code{"residuals"}, the residuals tested, and \code{"plot"}, the residual plot (a \pkg{ggplot2} object). A small \code{p_value} is evidence that the variance is not constant, and that
   \code{heteroskedastic = TRUE} may give better intervals.
 }

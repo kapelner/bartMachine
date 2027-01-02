@@ -459,3 +459,34 @@ fn the_kinds_have_the_names_of_the_engine() {
     let kinds = [Kind::LinearPart, Kind::RandomIntercepts, Kind::Ordinal, Kind::Heteroskedastic, Kind::Bcf, Kind::Censored, Kind::LogResponse, Kind::Quantile];
     assert_eq!(kinds.map(Kind::name), ["linear_part", "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored", "log_response", "quantile"]);
 }
+
+#[test]
+fn a_causal_forest_imputes_missing_covariates() {
+    let data = Data::new();
+    let (treatment, y) = (data.numbers("treatment"), data.numbers("y"));
+    let x1: Vec<f64> = data.numbers("x1").iter().enumerate().map(|(i, &v)| if i % 7 == 0 { f64::NAN } else { v }).collect();
+    let g: Vec<Option<&str>> = data.columns["g"].iter().enumerate().map(|(i, v)| (i % 9 != 0).then_some(v.as_str())).collect();
+    let table = |rows: usize| {
+        let x = Table::new().numbers("x1", x1[..rows].to_vec()).unwrap().numbers("x2", data.numbers("x2")[..rows].to_vec()).unwrap();
+        x.factor_with_missing("g", &g[..rows]).unwrap()
+    };
+    let (x, options) = (table(data.n), Options::for_bcf().num_trees(10).num_burn_in(50).num_samples(20).num_chains(1).num_threads(2).seed(7));
+    // given, as the last bits of estimated scores differ between the fit and its rows as new data
+    let scores: Vec<f64> = data.numbers("x1").iter().map(|v| 0.3 + 0.4 * v).collect();
+    let bcf = BcfOptions::new().num_effect_trees(5).propensity(scores.clone());
+    assert!(bcf.impute);
+    let model = options.bart_machine_bcf(&x, &treatment, &y, &bcf).unwrap();
+    let missing = (x1.iter().filter(|v| v.is_nan()).count(), g.iter().filter(|v| v.is_none()).count());
+    assert!(model.summary().unwrap().contains(&format!("missing values imputed: {} of x1, {} of g", missing.0, missing.1)));
+    let effects = model.bcf_effects(&table(9), Some(&scores[..9]), 0.95).unwrap();
+    assert!(effects["cate_mean"].values.iter().zip(&model.fit_results().unwrap()["cate_mean"].values).all(|(a, b)| (a - b).abs() < 1e-10));
+    let gap = Table::new().numbers("x1", vec![0.5]).unwrap().numbers("x2", vec![f64::NAN]).unwrap().factor("g", &["a"]).unwrap();
+    assert!(message(model.bcf_effects(&gap, Some(&scores[..1]), 0.95)).contains("\"x2\" has missing values here and had none"));
+    let check = model.check_causal_assumptions(&x, &CausalAssumptionsOptions::new().k_folds(2)).unwrap();
+    assert!(check.to_string().contains("x1"));
+    let loaded = BcfModel::from_bytes(&model.to_bytes().unwrap()).unwrap();
+    assert!(message(loaded.bcf_effects(&table(9), Some(&scores[..9]), 0.95)).contains("no models to impute"));
+    let whole = data.first(9);
+    assert_eq!(loaded.bcf_effects(&whole, Some(&scores[..9]), 0.95).unwrap(), model.bcf_effects(&whole, Some(&scores[..9]), 0.95).unwrap());
+    assert!(message(options.bart_machine_bcf(&x, &treatment, &y, &bcf.impute(false))).contains("missing"));
+}

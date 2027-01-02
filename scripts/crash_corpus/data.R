@@ -110,6 +110,17 @@ GENERATED <- c(GENERATED, list(
   many_rows = function() with_X(plain_X(5000)),
   square = function() with_X(as.data.frame(matrix(stats::rnorm(900), 30))),
   one_column_fewer_than_rows = function() with_X(as.data.frame(matrix(stats::rnorm(870), 30))), # a linear regression leaves no residuals
+  # almost as many columns as rows: the regression behind the prior of sigma^2 has few degrees of freedom, or one
+  few_degrees_of_freedom = function() with_X(as.data.frame(matrix(stats::rnorm(30 * 26), 30))),
+  one_degree_of_freedom = function() with_X(as.data.frame(matrix(stats::rnorm(30 * 28), 30))),
+  # correlated covariates: 0.99 between any two, all but equal, one the sum of others, and more of them than rows with only 3 dimensions
+  correlated = function() { z <- stats::rnorm(60); with_X(as.data.frame(z + 0.1 * matrix(stats::rnorm(60 * 8), 60))) },
+  nearly_equal_columns = function() { X <- plain_X(); with_X(cbind(X, near = X$x1 + 1e-9 * stats::rnorm(60), nearer = X$x1 * (1 + 4 * .Machine$double.eps * sample(0:1, 60, TRUE)))) },
+  sum_of_columns = function() { X <- plain_X(); with_X(cbind(X, total = X$x1 + X$x2 + X$x3, share = X$x1 / 3 - X$x2)) },
+  correlated_wide = function() { z <- stats::rnorm(25); with_X(as.data.frame(z + 0.1 * matrix(stats::rnorm(25 * 100), 25))) },
+  wide_of_low_rank = function() with_X(as.data.frame(matrix(stats::rnorm(75), 25) %*% matrix(stats::rnorm(300), 3))),
+  correlated_with_missing = function() { z <- stats::rnorm(60); X <- as.data.frame(z + 0.1 * matrix(stats::rnorm(60 * 8), 60)); X[matrix(stats::runif(480) < 0.2, 60)] <- NA; with_X(X) },
+  nested_factors = function() { city <- sample(12, 60, TRUE); plus(city = factor(city), state = factor((city - 1) %/% 3), country = factor(city > 6)) },
   only_factors = function() with_X(as.data.frame(lapply(stats::setNames(2:25, paste0("f", 2:25)), function(k) factor(sample(seq_len(k), 80, TRUE), levels = seq_len(k))))),
   one_factor = function() with_X(plain_X()["g"]),
   one_binary_column = function() with_X(data.frame(b = rep(0:1, 30))),
@@ -165,7 +176,7 @@ GENERATED <- c(GENERATED, list(
 ), stats::setNames(rep(list(random_data), 30), sprintf("random_%02d", 1:30)))
 
 # Real data that come with R and its recommended packages: package, data set, response. Capped at REAL_MAX_N rows
-REAL_MAX_N <- 300L
+REAL_MAX_N <- 1000L
 REAL <- list(
   c("datasets", "airquality", "Ozone"), c("datasets", "attenu", "accel"), c("datasets", "esoph", "ncases"), c("datasets", "infert", "age"),
   c("datasets", "ChickWeight", "weight"), c("datasets", "CO2", "uptake"), c("datasets", "longley", "Employed"), c("datasets", "npk", "yield"),
@@ -192,4 +203,25 @@ read_real <- function(d) {
   list(X = data[setdiff(names(data), d[3])], y = as.numeric(data[[d[3]]]))
 }
 
-DATASETS <- c(GENERATED, lapply(REAL, function(d) function() read_real(d)))
+# Large data, which have jobs of their own (--datasets large): a case takes minutes, and its limit must be longer. A fifth of the columns in blocks of 20 that are
+# correlated at about 0.9, as genes are
+blocks_of <- function(n, p) {
+  X <- matrix(stats::rnorm(n * p), n)
+  for (b in seq_len(p %/% 100)) { j <- (b - 1) * 20 + 1:20; X[, j] <- 0.95 * X[, j[1]] + 0.3 * X[, j] }
+  as.data.frame(X)
+}
+few_matter <- function(X) X[[1]] + X[[2]] * X[[ncol(X)]] + (X[[3]] > 0) + stats::rnorm(nrow(X), 0, 0.5)
+LARGE <- list(
+  thousand_by_ten_thousand = function() { X <- blocks_of(1000, 10000); with_X(X, few_matter(X)) },
+  hundred_by_ten_thousand = function() { X <- blocks_of(100, 10000); with_X(X, few_matter(X)) },
+  ten_thousand_missing = function() { X <- blocks_of(300, 10000); y <- few_matter(X); for (j in seq(1, 10000, 3)) X[sample(300, 60), j] <- NA; with_X(X, y) },
+  thousand_by_nine_hundred = function() { X <- blocks_of(1000, 900); with_X(X, few_matter(X)) },
+  fifty_thousand_rows = function() { X <- cbind(plain_X(50000), blocks_of(50000, 20)); with_X(X) },
+  two_thousand_levels = function() { X <- plain_X(10000); X$h <- factor(sample(paste0("L", 1:2000), 10000, TRUE)); with_X(X) },
+  real_flchain = function() { d <- getExportedValue("survival", "flchain"); with_X(d[setdiff(names(d), "futime")], as.numeric(d$futime)) } # 7,874 rows
+)
+
+# Real data of OpenML (openml.R), downloaded: only with --datasets cc18 or genes
+OPENML <- lapply(c(CC18, GENES), function(id) { force(id); function() read_openml(id) })
+
+DATASETS <- c(GENERATED, lapply(REAL, function(d) function() read_real(d)), LARGE, OPENML)

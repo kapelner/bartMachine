@@ -152,6 +152,9 @@ class CoreWrapper {
   summary_text() {
     return unwrap(this.#model.summary_text());
   }
+  fit_warning() {
+    return unwrap(this.#model.fit_warning());
+  }
   fit_results() {
     return this.#model.fit_results();
   }
@@ -323,6 +326,9 @@ class CoreBcf {
   summary_text() {
     return unwrap(this.#model.summary_text());
   }
+  fit_warning() {
+    return unwrap(this.#model.fit_warning());
+  }
   new_data_warning(table, rows) {
     return unwrap(this.#model.new_data_warning(table, rows));
   }
@@ -381,6 +387,7 @@ export function createWasmApi(module, io) {
     cv_try_messages: (...args) => unwrap(module.cv_try_messages(...args)),
     multiclass_fit_messages: (...args) => unwrap(module.multiclass_fit_messages(...args)),
     multiclass_cv_try_messages: (...args) => unwrap(module.multiclass_cv_try_messages(...args)),
+    unreliable_means_warning: (...args) => unwrap(module.unreliable_means_warning(...args)),
     permutations_warning: (...args) => unwrap(module.permutations_warning(...args)),
     permutation_test: (...args) => job(() => module.permutation_test(...args)),
     multiclass_permutation_test: (...args) => job(() => module.multiclass_permutation_test(...args)),

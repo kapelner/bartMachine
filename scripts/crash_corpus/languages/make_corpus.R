@@ -9,6 +9,7 @@ option <- function(name, default = NULL) { at <- match(paste0("--", name), argum
 out <- arguments[1]
 seed <- as.integer(option("seed", "1"))
 here <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])))
+source(file.path(dirname(here), "openml.R"), encoding = "UTF-8")
 source(file.path(dirname(here), "data.R"), encoding = "UTF-8")
 source(file.path(dirname(here), "models.R"), encoding = "UTF-8")
 suppressMessages(library(bartMachine))
@@ -21,10 +22,10 @@ NOT_FOR_LANGUAGES <- c("types", "matrix_column", "list_column", "missing_as_leve
   "classed_data_frame", "named_response", "matrix_response", "empty_name", "missing_name", "factor_all_missing", "names_with_breaks", "levels_with_breaks", "many_rows")
 portable <- function(X) {
   X[] <- lapply(X, function(column) {
-    if (is.factor(column) || is.character(column)) {
+    if ((is.factor(column) || is.character(column)) && !all(is.na(column))) { # without any value, a column has no type in some languages: numbers here
       column <- enc2utf8(as.character(column))
       factor(column, levels = sort(unique(column), method = "radix"))
-    } else as.numeric(column)
+    } else if (is.character(column) || is.factor(column)) rep(NA_real_, length(column)) else as.numeric(column)
   })
   rownames(X) <- NULL
   X
@@ -172,13 +173,14 @@ table_lines <- function(X, what) c(line(what, nrow(X)), vapply(seq_along(X), fun
   column <- X[[j]]
   if (is.factor(column)) line("factor", names(X)[j], nlevels(column), levels(column), ifelse(is.na(column), -1L, as.integer(column) - 1L)) else line("number", names(X)[j], number(column))
 }, ""))
+VECTORS <- c("y", "time", "event", "treatment", "end_time", "exposure", "censored", "num_trees_cvs", "k_cvs", "nu_cvs", "q_cvs", "folds_vec", "cov_prior_vec", "mh_prob_steps") # also if they have one value
 argument_lines <- function(a) unlist(lapply(names(a), function(name) {
   v <- a[[name]]
   if (name == "event_times") return(c(line("events", name, length(v)), vapply(v, function(t) line("of", number(t)), "")))
   if (name == "interaction_constraints") return(c(line("groups", name, length(v)), vapply(v, function(g) line("of", g), "")))
   if (!is.null(attr(v, "levels"))) return(line("classes", name, length(attr(v, "levels")), attr(v, "levels"), as.integer(v)))
   type <- if (is.character(v)) "text" else if (is.logical(v)) "flag" else if (is.integer(v)) "integer" else "real"
-  line(paste0(type, if (length(v) > 1 || name %in% c("y", "num_trees_cvs", "k_cvs", "nu_cvs", "q_cvs", "folds_vec")) "s"), name,
+  line(paste0(type, if (length(v) > 1 || name %in% VECTORS) "s"), name,
     if (is.character(v)) v else if (is.logical(v)) as.integer(v) else number(as.numeric(v)))
 }))
 
@@ -191,8 +193,9 @@ run <- function(case) {
   missing <- anyNA(X)
   options <- SMALL
   picked <- Filter(Negate(is.null), Map(function(values, i) values[[i]], OPTIONS, case$picks[[1]]))
-  picked <- picked[setdiff(names(picked), c(NOT_IN_LANGUAGES, if (spec$fun == "bart_machine_cv") c("num_trees", "sample_k", "sparse", "num_cuts")))]
+  picked <- picked[setdiff(names(picked), c(NOT_IN_LANGUAGES, if (spec$fun == "bart_machine_cv") c("num_trees", "sample_k", "sparse", "num_cuts", "k", "q", "nu", "alpha")))]
   options[names(picked)] <- picked
+  if (options$num_burn_in < 5) options$num_warm_start <- NULL # which is a part of it
   if (spec$fun == "bart_machine_cv") options$num_trees <- NULL
   if (!is.null(options$sample_k)) options$sample_k <- isTRUE(options$sample_k)
   if (!is.null(options$interaction_constraints)) options$interaction_constraints <- if (case$model == "linear_and_groups") NULL else as.list(names(X))
@@ -237,7 +240,7 @@ run <- function(case) {
   list(text = text, analyses = analyses, expected = c(expected, "end"))
 }
 
-DATASETS_HERE <- lapply(DATASETS[setdiff(names(DATASETS), NOT_FOR_LANGUAGES)], identity)
+DATASETS_HERE <- lapply(DATASETS[setdiff(names(DATASETS), c(NOT_FOR_LANGUAGES, names(LARGE), names(OPENML)))], identity)
 chosen <- function(name, all) { v <- option(name); if (is.null(v)) all else intersect(all, strsplit(v, ",")[[1]]) }
 DATASETS_HERE <- DATASETS_HERE[chosen("datasets", names(DATASETS_HERE))]
 for (i in seq_along(DATASETS_HERE)) {

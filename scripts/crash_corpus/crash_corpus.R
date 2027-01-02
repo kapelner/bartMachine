@@ -5,7 +5,7 @@
 #   Rscript scripts/crash_corpus/crash_corpus.R [options]      (with the bartMachine under test in R_LIBS; needs jsonlite and processx)
 #     --suite S       data (the default, described below), or one of the other files of suites/: arguments, together, stopping, tuning, old_files
 #     --seed N        the case set (default 1): the same seed gives the same cases, data and fits
-#     --datasets A,B  only these data sets; "generated" and "real" are all of a group (default: both)
+#     --datasets A,B  only these data sets; "generated", "real", "large", "cc18" and "genes" are all of a group (default: the first two, or any with --case)
 #     --models A,B    only these models
 #     --shard I/K     only cases I, I + K, ... of the set
 #     --case N[,N]    only these cases of the set, by number, to repeat a failure
@@ -13,6 +13,8 @@
 #     --timeout S     limit of a case in seconds (default 120)
 #     --out FILE      the results, one row per step of a case (default crash_corpus.csv)
 #     --from A,B      no run: read these results files, write the report of all of them, and compare the numbers of the systems that they come from
+#     --jobs N        with --from: the number of files there should be; fewer is a failure, as cases are missing
+#     --batch N       cases in a process (default 20); 1 for data so large that a process has a limit of memory
 #     --report FILE   the report in Markdown (default: $GITHUB_STEP_SUMMARY, else the console)
 #
 # The cases run in worker processes of R, BATCH cases in each. If one crashes or takes too long, the case that it was at has failed, and another process goes on with the rest. What a
@@ -30,6 +32,10 @@
 #   print      print() and summary() work
 #   doubled    fitted again with every number of X twice as large, and for some models y times 2^-40: the predictions are exactly the same, or 2^-40 of them, the intervals nearly, and the p-values
 #              of check_assumption_independence() too. Only without the linear regression of s_sq_y = "mse", whose last bits change, and for data that are neither huge nor tiny
+#   xy         for one case in CHECKED_EVERY: fitted to one data frame Xy, with the response first: exactly the same (class bartMachine)
+#   printing   for another: fitted with verbose, serialize and debug_log on, and the pictures of the trees: exactly the same (class bartMachine)
+#   impute     causal forests with impute = FALSE: a refusal if values are missing, else exactly the same
+#   classes    the predicted classes of a two-class model are those of its probabilities and prob_rule_class
 #   background built with wait = FALSE: exactly the same
 #   fn:<name>  three of the functions that analyse a model (functions.R), chosen at random for every case, so that over the cases all meet all kinds of data and models
 #   threads    fitted again on one thread, the predictions are exactly the same
@@ -51,17 +57,19 @@ listed <- function(text) if (is.null(text)) NULL else strsplit(text, ",", fixed 
 FAILURES <- c("memory_error", "crash", "timeout", "error", "internal_warning", "not_finite", "mismatch", "bad_interval", "refused_plain", "refused_later", "accepted", "systems_differ")
 SEED <- as.integer(option("seed", "1"))
 SUITE <- option("suite", "data")
-BATCH <- 20L
+BATCH <- as.integer(option("batch", "20"))
 SYSTEM <- option("system", paste(Sys.info()[["sysname"]], Sys.info()[["machine"]]))
 invisible(Sys.setlocale("LC_COLLATE", "C")) # the order of the levels of a factor made from texts is that of the locale
 FRESH_SESSION_EVERY <- 10L
+CHECKED_EVERY <- 5L
 here <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])))
+source(file.path(here, "openml.R"), encoding = "UTF-8")
 source(file.path(here, "data.R"), encoding = "UTF-8")
 source(file.path(here, "models.R"), encoding = "UTF-8")
 source(file.path(here, "functions.R"), encoding = "UTF-8")
 # a suite: cases(seed), a data frame with id, dataset, model and options (text), and run(case, note)
 SUITES <- list(data = list(
-  cases = function(seed) { cases <- make_cases(seed); cases$options <- vapply(cases$picks, function(p) text_of(options_of(p)), ""); cases },
+  cases = function(seed) { cases <- make_cases(seed); cases$options <- mapply(function(picks, model, id) text_of(c(options_of(picks), own_arguments(MODELS[[model]], SEED * 10000L + id, picks))), cases$picks, cases$model, cases$id); cases },
   run = function(case, note) run_steps(case, case$picks[[1]], note)))
 if (SUITE != "data") source(file.path(here, "suites", paste0(SUITE, ".R")), encoding = "UTF-8")
 
@@ -101,7 +109,14 @@ make_cases <- function(seed) {
 }
 
 options_of <- function(picks) Filter(Negate(is.null), Map(function(values, i) values[[i]], OPTIONS, picks))
-text_of <- function(args) paste(names(args), vapply(args, function(a) paste(deparse(a), collapse = ""), ""), sep = " = ", collapse = ", ")
+text_of <- function(args) paste(names(args), vapply(args, function(a) if (is.function(a)) "<made of the data>" else paste(deparse(a), collapse = ""), ""), sep = " = ", collapse = ", ")
+
+# The arguments that only this kind of model has: each with a value other than its default in about a third of the cases, none where all options are at their defaults
+own_arguments <- function(model, seed, picks) {
+  if (is.null(model$own) || all(picks == 1L)) return(NULL)
+  set.seed(seed + 1L)
+  Filter(Negate(is.null), lapply(model$own, function(values) if (stats::runif(1) < 0.35) values[[sample.int(length(values), 1L)]]))
+}
 
 # The arguments of a fit. Missing values need use_missing_data, and constraints name the columns
 arguments_of <- function(args, X, model, seed) {
@@ -121,7 +136,7 @@ arguments_of <- function(args, X, model, seed) {
 
 INTERNAL_WARNING <- "NaNs produced|NAs introduced|longer object length|number of items to replace|not a multiple|out-of-range|no non-missing arguments|partial match|the condition has length"
 INTERNAL_MESSAGE <- paste0("^object '|^argument \"|could not find function|subscript|non-conformable|undefined columns|std::|vector::|basic_string|bad_alloc|bad allocation|",
-  "Eigen|index out of|Index out of|not compatible with requested type|Not compatible|[Ee]xpecting a|Not a matrix|[Ii]nternal error|invalid '|missing value where|argument is of length zero|",
+  "index out of|Index out of|not compatible with requested type|Not compatible|[Ee]xpecting a|Not a matrix|[Ii]nternal error|invalid '|missing value where|argument is of length zero|",
   "non-numeric argument|non-character argument|cannot allocate|cannot coerce|is not subsettable|must be atomic|cannot open|matched by multiple actual arguments")
 
 # Whether an error is a message that the package wrote for the user: stop(call. = FALSE), stop() in one of its functions, or checkmate's
@@ -175,7 +190,8 @@ odd_rows <- function(X, rows, missing, complete = NULL) {
 }
 
 # The ways to keep a model: the file of all languages, which documents that it does not have factor_orders, and for the classes that it takes R's own export
-formats_of <- function(m, args) Filter(Negate(is.null), list(
+# a causal model of method "bcf" is kept as its forest, which the models bcf and bcf_confounded test
+formats_of <- function(m, args) if (!identical(m$method, "bcf")) Filter(Negate(is.null), list(
   file = if (is.null(args$factor_orders)) list(write = bart_machine_save, read = bart_machine_load),
   export = if (inherits(m, c("bartMachine", "bartMachineBCF"))) list(write = bart_machine_export, read = bart_machine_import)))
 
@@ -291,8 +307,8 @@ check_model <- function(step, case, model, m, X, args, rows) {
         data_file <- tempfile()
         result <- tempfile()
         on.exit(unlink(c(data_file, result)), add = TRUE)
-        saveRDS(list(X = training, bcf = inherits(m, "bartMachineBCF"), exposure = case$model == "negative_binomial"), data_file)
-        code <- sprintf("suppressMessages(library(bartMachine)); d <- readRDS('%s'); m <- %s('%s'); p <- if (d$bcf) bcf_effects(m, d$X) else if (d$exposure) predict(m, d$X, exposure = rep(1, nrow(d$X))) else if (inherits(m, 'bartMachine')) predict(m, d$X, verbose = FALSE) else predict(m, d$X); saveRDS(p, '%s')",
+        saveRDS(list(X = training, bcf = inherits(m, "bartMachineBCF"), exposure = case$model == "negative_binomial", scores = given_scores(m, training)), data_file)
+        code <- sprintf("suppressMessages(library(bartMachine)); d <- readRDS('%s'); m <- %s('%s'); p <- if (d$bcf) bcf_effects(m, d$X, propensity = d$scores) else if (!is.null(d$scores)) predict(m, d$X, new_propensity = d$scores) else if (d$exposure) predict(m, d$X, exposure = rep(1, nrow(d$X))) else if (inherits(m, 'bartMachine')) predict(m, d$X, verbose = FALSE) else predict(m, d$X); saveRDS(p, '%s')",
           data_file, if (name == "file") "bart_machine_load" else "bart_machine_import", file, result)
         script <- tempfile()
         writeLines(gsub("\\", "/", code, fixed = TRUE), script)
@@ -332,7 +348,9 @@ run_steps <- function(case, picks, note) {
   set.seed(seed)
   data <- data_of(case$dataset)
   X <- data$X
-  args <- arguments_of(options_of(picks), X, model, seed)
+  own <- own_arguments(model, seed, picks)
+  with_own <- function(args, X, y) c(args, lapply(own, function(value) if (is.function(value)) value(X, y) else value))
+  args <- with_own(arguments_of(options_of(picks), X, model, seed), X, data$y)
   fit <- function() { set.seed(seed); model$fit(X, data$y, args) }
   rows <- unique(round(seq(1, nrow(X), length.out = min(5, nrow(X)))))
   is_bart <- identical(model$kind, "bart")
@@ -341,7 +359,7 @@ run_steps <- function(case, picks, note) {
   refit <- function() { # refused options are refused on plain data too
     set.seed(seed)
     plain <- DATASETS$plain()
-    e <- tryCatch({ model$fit(plain$X, plain$y, arguments_of(options_of(picks), plain$X, model, seed)); NULL }, error = identity)
+    e <- tryCatch({ model$fit(plain$X, plain$y, with_own(arguments_of(options_of(picks), plain$X, model, seed), plain$X, plain$y)); NULL }, error = identity)
     !is.null(e) && is_refusal(e)
   }
   step <- stepper(note, function(name) {
@@ -358,7 +376,7 @@ run_steps <- function(case, picks, note) {
   sizes <- abs(as.numeric(unlist(lapply(X, function(column) if (is.numeric(column)) as.numeric(column)), use.names = FALSE)))
   ordinary <- all(sizes[is.finite(sizes)] < 1e100) && all(sizes[is.finite(sizes) & sizes > 0] > 1e-100) && max(abs(data$y)) < 1e100 && max(abs(data$y)) > 1e-100
   scales <- isTRUE(model$scales)
-  if (!is.null(all) && is_bart && ordinary && is.null(args$sig_sq_est) && is.null(model$linear) && case$model != "cv" &&
+  if (!is.null(all) && is_bart && ordinary && is.null(args$sig_sq_est) && is.null(model$linear) && !startsWith(case$model, "cv") &&
       (identical(args$s_sq_y, "var") || identical(m$pred_type, "classification") || identical(m$pred_type, "multiclass") || identical(m$pred_type, "ordinal"))) step("doubled", {
     twice <- function(X) { for (j in seq_along(X)) if (is.double(X[[j]]) && is.null(attributes(X[[j]]))) X[[j]] <- 2 * X[[j]]; X }
     set.seed(seed)
@@ -375,7 +393,36 @@ run_steps <- function(case, picks, note) {
       }
     }
   })
-  if (!is.null(all) && case$model != "cv") step("background", {
+  again <- function(change = list()) { now <- args; now[names(change)] <- change; set.seed(seed); model$fit(X, data$y, now) }
+  if (!is.null(all) && is_bart && case$id %% CHECKED_EVERY == 0L) step("xy", {
+    GIVEN_AS_XY <<- TRUE
+    of_Xy <- tryCatch(again(), finally = GIVEN_AS_XY <<- FALSE)
+    must_be_same(model$predict(of_Xy, X, seq_len(nrow(X))), all, "fitted to Xy and to X and y")
+  })
+  if (!is.null(all) && is_bart && case$id %% CHECKED_EVERY == 1L) step("printing", {
+    flags <- if (startsWith(case$model, "cv")) list(verbose = TRUE) else list(verbose = TRUE, debug_log = TRUE, serialize = TRUE)
+    if (!startsWith(case$model, "cv") && !identical(m$pred_type, "multiclass") && !isTRUE(args$soft_splits) && case$model != "soft_splits") flags$print_tree_illustrations <- TRUE
+    folder <- tempfile("pictures")
+    dir.create(folder)
+    before <- setwd(folder)
+    tryCatch(utils::capture.output(loud <- again(flags)), finally = setwd(before))
+    must_be_same(model$predict(loud, X, seq_len(nrow(X))), all, "printing and silent")
+    if (isTRUE(flags$print_tree_illustrations) && length(list.files(folder, "^BART_sample_")) == 0) failure("mismatch", "no pictures of the trees")
+    unlink(folder, recursive = TRUE)
+  })
+  if (!is.null(all) && startsWith(case$model, "bcf")) step("impute", {
+    refusal <- NULL
+    plain_fit <- tryCatch(again(list(impute = FALSE)), error = function(e) { if (!is_refusal(e)) stop(e); refusal <<- conditionMessage(e); NULL })
+    if (any(vapply(X, function(v) any(bartMachine:::is_missing(v)), NA))) { if (is.null(refusal)) failure("mismatch", "missing values were accepted with impute = FALSE") }
+    else if (!is.null(refusal)) failure("mismatch", "impute = FALSE was refused without missing values: ", refusal)
+    else must_be_same(model$predict(plain_fit, X, seq_len(nrow(X))), all, "with impute and without, nothing missing")
+  })
+  if (!is.null(all) && identical(m$pred_type, "classification")) step("classes", {
+    classes <- predict(m, X, type = "class", verbose = FALSE)
+    by_rule <- ifelse(as.numeric(all) > m$prob_rule_class, m$y_levels[1], m$y_levels[2])
+    if (!identical(as.character(classes), as.character(by_rule))) failure("mismatch", sum(as.character(classes) != by_rule), " classes are not those of the probabilities")
+  })
+  if (!is.null(all) && !startsWith(case$model, "cv")) step("background", {
     build <- { set.seed(seed); model$fit(X, data$y, c(args, list(wait = FALSE))) }
     must_be_same(model$predict(bart_machine_wait(build), X, seq_len(nrow(X))), all, "built in the background")
   })
@@ -523,6 +570,7 @@ report_of_suite <- function(results, seed) {
     grouped(results[results$status == "refused", ]), "", "## Options that a model does not take", "", grouped(results[results$status == "conflict", ]))
 }
 
+lost <- 0L
 # The same case must give the same numbers on every system. If the data differ already, as the random numbers of R may in their last bits, there is nothing to compare
 compare_systems <- function(results) {
   told <- results[nzchar(results$checksum), ]
@@ -536,6 +584,7 @@ compare_systems <- function(results) {
 }
 
 if (!is.null(option("from"))) {
+  lost <- max(0L, as.integer(option("jobs", "0")) - length(listed(option("from"))))
   results <- compare_systems(do.call(rbind, lapply(listed(option("from")), utils::read.csv, encoding = "UTF-8", na.strings = character(), colClasses = c(checksum = "character"))))
 } else if (!is.null(option("worker"))) { # run_all() starts these
   suppressMessages(library(bartMachine))
@@ -553,7 +602,8 @@ if (!is.null(option("from"))) {
   message("bartMachine ", utils::packageVersion("bartMachine"), " in ", dirname(find.package("bartMachine")))
   cases <- SUITES[[SUITE]]$cases(SEED)
   wanted <- listed(option("datasets"))
-  wanted <- c(setdiff(wanted, c("generated", "real")), if ("generated" %in% wanted) names(GENERATED), if ("real" %in% wanted) names(REAL))
+  if (is.null(wanted) && is.null(option("case"))) wanted <- c("generated", "real")
+  wanted <- c(setdiff(wanted, c("generated", "real", "large", "cc18", "genes")), if ("cc18" %in% wanted) names(CC18), if ("genes" %in% wanted) names(GENES), if ("large" %in% wanted) names(LARGE), if ("generated" %in% wanted) names(GENERATED), if ("real" %in% wanted) names(REAL))
   only <- function(name, among, chosen) {
     if (length(unknown <- setdiff(chosen, among))) stop("unknown ", name, ": ", paste(unknown, collapse = ", "))
     if (length(chosen)) chosen else among
@@ -568,9 +618,11 @@ if (!is.null(option("from"))) {
   utils::write.csv(results, option("out", "crash_corpus.csv"), row.names = FALSE, fileEncoding = "UTF-8")
 }
 target <- option("report", Sys.getenv("GITHUB_STEP_SUMMARY"))
-text <- enc2utf8(unlist(lapply(split(results, factor(results$suite, unique(results$suite))), report_of_suite, seed = SEED)))
+text <- enc2utf8(c(if (lost > 0) c(sprintf("**INCOMPLETE: %d of the jobs handed in no results, so their cases are missing here.**", lost), ""),
+  unlist(lapply(split(results, factor(results$suite, unique(results$suite))), report_of_suite, seed = SEED))))
 if (nzchar(target)) cat(text, file = target, sep = "\n", append = TRUE) else writeLines(text)
 number_of <- function(d) length(unique(paste(d$suite, d$case)))
 failures <- number_of(results[results$status %in% FAILURES, ])
 message(failures, " of ", number_of(results), " cases failed")
-quit(status = if (failures > 0) 1L else 0L)
+if (lost > 0) message(lost, " jobs handed in no results")
+quit(status = if (failures > 0 || lost > 0) 1L else 0L)

@@ -98,7 +98,8 @@ class BartModelTest {
                 base.toBuilder().thin(2).build(), base.toBuilder().numCuts(5).build(), base.toBuilder().dispersedStarts(true).build(),
                 base.toBuilder().changeAnyNode(true).build(), base.toBuilder().sampleK(true).build(), base.toBuilder().sparse(false).build(),
                 base.toBuilder().numWarmStart(3).build(), base.toBuilder().factorOrders(4).build(),
-                base.toBuilder().varianceEstimate(BartOptions.VarianceEstimate.VARIANCE).build(), base.toBuilder().sigSqEst(9).build(),
+                base.toBuilder().varianceEstimate(BartOptions.VarianceEstimate.VARIANCE).build(),
+                base.toBuilder().varianceEstimate(BartOptions.VarianceEstimate.OLS_DF).build(), base.toBuilder().sigSqEst(9).build(),
                 base.toBuilder().seed(3).build(), base.toBuilder().covPriorVec(1, 1, 50).build(),
                 base.toBuilder().interactionConstraints(List.of(List.of("x1"), List.of("x2", "group"))).build())) {
             try (BartModel other = Bart.bartMachine(regression.data, regression.response, changed, RUN)) {

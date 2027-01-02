@@ -476,16 +476,35 @@ func (m *ExtendedModel) results(ctx context.Context, x *Table, f func(s *session
 
 // Predict returns the predictions at the rows of x, which needs every column of the training data. A group that the training data did not have has the
 // intercept 0, and the variance of the intercepts as further noise. The results: mean (the response, the probability of the second class, or the latent mean
-// of an ordinal model), lower, upper (its credible interval); regression: prediction_lower, prediction_upper (the interval of a new response), sd_mean
+// of an ordinal model), lower, upper (its credible interval); regression: y_hat (the prediction, here the mean) and, of a model of the logarithm of the response, unreliable_means (one
+// number: of how many rows a few extreme draws rule the mean, which can then be far too large, see PredictVia), prediction_lower, prediction_upper (the interval of a new response), sd_mean
 // (the posterior mean of the standard deviation of the noise), but not of a Quantile; ordinal: class_probs (rows x levels), class (the number of the most probable level, from
 // 0). With keepDraws also draws (rows x draws), sd_draws (regression) and class_draws (ordinal, rows x (draws * levels), level after level).
 func (m *ExtendedModel) Predict(ctx context.Context, x *Table, confLevel float64, keepDraws bool) (Results, error) {
+	return m.PredictVia(ctx, x, confLevel, keepDraws, ViaMean)
+}
+
+// PredictVia is Predict where the prediction y_hat of a regression is the mean, the median or the mode of the posterior draws (R's summarize_posterior_via). For a model of the logarithm of
+// the response whose noise depends on the predictors take the median: the posterior mean of such a model does not exist, and a few extreme draws can make the average far too large.
+// unreliable_means says at how many rows they do (only with the mean), and a model that is verbose (SetVerbose) writes R's warning to the standard error. Classification and ordinal
+// models take only the mean.
+func (m *ExtendedModel) PredictVia(ctx context.Context, x *Table, confLevel float64, keepDraws bool, summarizePosteriorVia SummarizePosteriorVia) (Results, error) {
 	if x == nil {
 		return nil, errNil
 	}
-	return m.results(ctx, x, func(_ *session, table *C.bart_table, threads C.int32_t, out **C.bart_results) C.bart_status {
-		return C.bart_extended_predict(m.model, table, C.double(confLevel), flag(keepDraws), threads, out)
+	r, err := m.results(ctx, x, func(_ *session, table *C.bart_table, threads C.int32_t, out **C.bart_results) C.bart_status {
+		return C.bart_extended_predict_via(m.model, table, C.double(confLevel), flag(keepDraws), C.int32_t(summarizePosteriorVia), threads, out)
 	})
+	if err != nil {
+		return nil, err
+	}
+	err = m.use(ctx, func(s *session) error {
+		if !m.verbose {
+			return nil
+		}
+		return s.warnOfUnreliableMeans(r, x.numRows)
+	})
+	return r, err
 }
 
 // QuantileTestPredictions are the predictions of a model of a quantile for data whose response is known, and their errors: what ExtendedModel.BartPredictForTestData returns.
@@ -498,6 +517,12 @@ type QuantileTestPredictions struct {
 // BartPredictForTestData is R's bart_predict_for_test_data() of a model of a Quantile: it predicts at the rows of newData, compares with their response newY, made by Values, and
 // returns both. SummaryValues with HeldOutData has the errors of the other models.
 func (m *ExtendedModel) BartPredictForTestData(ctx context.Context, newData *Table, newY Response) (*QuantileTestPredictions, error) {
+	return m.BartPredictForTestDataVia(ctx, newData, newY, ViaMean)
+}
+
+// BartPredictForTestDataVia is BartPredictForTestData with the mean, the median or the mode of the posterior draws of the quantile as the predictions. The errors are those of these
+// predictions.
+func (m *ExtendedModel) BartPredictForTestDataVia(ctx context.Context, newData *Table, newY Response, summarizePosteriorVia SummarizePosteriorVia) (*QuantileTestPredictions, error) {
 	if newY.err != nil {
 		return nil, newY.err
 	}
@@ -511,11 +536,11 @@ func (m *ExtendedModel) BartPredictForTestData(ctx context.Context, newData *Tab
 	if err := sameRows("newY", len(newY.y), newData); err != nil {
 		return nil, err
 	}
-	r, err := m.Predict(ctx, newData, 0.95, false)
+	r, err := m.PredictVia(ctx, newData, 0.95, false, summarizePosteriorVia)
 	if err != nil {
 		return nil, err
 	}
-	out := &QuantileTestPredictions{YHat: r.Values("mean")}
+	out := &QuantileTestPredictions{YHat: r.Values("y_hat")}
 	for i, v := range out.YHat {
 		out.E = append(out.E, newY.y[i]-v)
 	}
@@ -525,6 +550,8 @@ func (m *ExtendedModel) BartPredictForTestData(ctx context.Context, newData *Tab
 
 // BartMachineGetSdPosterior returns R's bart_machine_get_sd_posterior(): the posterior draws of the standard deviation of the noise at the rows of x, which only
 // a model with Heteroskedastic noise has: a row per row of x and a column per draw. R's sd_hat is the mean over the draws.
+// This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the
+// responses, so it can be far above their variance.
 func (m *ExtendedModel) BartMachineGetSdPosterior(ctx context.Context, x *Table) (*Matrix[float64], error) {
 	if !m.IsHeteroskedastic() && m.Kind() != 0 { // 0: the model is closed, which Predict says
 		return nil, invalid("This model was not built with Heteroskedastic = true.")
@@ -671,6 +698,11 @@ type BCFOptions struct {
 	ExcludeFlagged bool
 	// ConfLevel of the intervals at the training rows
 	ConfLevel float64
+	// Impute (the default): missing values of a covariate are imputed: each covariate that has some is predicted from the other covariates by a model (of 250 samples) of the rows that have
+	// it, a number by its posterior mean and a factor by its most probable level among the 10 most frequent. Never from the treatment or the response, which would bias the effects. These models also
+	// impute new data. The uncertainty of the imputed values is not part of that of the effects. If false, missing values are an error. The models are in the BCFModel, not in
+	// its file: a model read from it needs new data without missing values. (BartMachineCausal can also let the trees use the missing values: Options.UseMissingData.)
+	Impute bool
 }
 
 func bcfDefaults() (o C.bart_options, b C.bart_bcf_options) {
@@ -682,7 +714,7 @@ func bcfDefaults() (o C.bart_options, b C.bart_bcf_options) {
 func DefaultBCFOptions() *BCFOptions {
 	_, c := bcfDefaults()
 	b := &BCFOptions{NumEffectTrees: int(c.num_effect_trees), EffectAlpha: float64(c.effect_alpha), EffectBeta: float64(c.effect_beta), EffectK: float64(c.effect_k),
-		OverlapCut: float64(c.overlap_cut), ExcludeFlagged: c.exclude_flagged != 0, ConfLevel: float64(c.conf_level)}
+		OverlapCut: float64(c.overlap_cut), ExcludeFlagged: c.exclude_flagged != 0, ConfLevel: float64(c.conf_level), Impute: c.impute != 0}
 	if c.overlap_chisq != 0 {
 		b.OverlapRule = OverlapChisq
 	}
@@ -723,7 +755,7 @@ func bcfProblem(ctx context.Context, x *Table, treatment, y []float64, opts *Opt
 		c.effect_alpha, c.effect_beta, c.effect_k = C.double(b.EffectAlpha), C.double(b.EffectBeta), C.double(b.EffectK)
 		c.propensity_scores = s.numbers(b.Propensity)
 		c.overlap_chisq, c.overlap_cut = flag(b.OverlapRule == OverlapChisq), C.double(b.OverlapCut)
-		c.exclude_flagged, c.conf_level = flag(b.ExcludeFlagged), C.double(b.ConfLevel)
+		c.exclude_flagged, c.conf_level, c.impute = flag(b.ExcludeFlagged), C.double(b.ConfLevel), flag(b.Impute)
 		if opts.Verbose {
 			if err := s.say(func(buffer *C.char, size *C.size_t) C.bart_status { return C.bart_bcf_fit_messages(c, buffer, size) }); err != nil {
 				return err
@@ -735,7 +767,8 @@ func bcfProblem(ctx context.Context, x *Table, treatment, y []float64, opts *Opt
 
 // BartMachineBcf builds a Bayesian causal forest (R's bart_machine_bcf(); Hahn, Murray and Carvalho 2020): y = mu(x, propensity) + b(x) treatment + noise, with a
 // forest for mu, whose settings are opts (nil: DefaultBCFModelOptions, from which to start), and one of shallower trees for the effect b. treatment is 0 or
-// 1 per row, and x must not have missing values. Contexts and Options.Progress work as for BartMachine.
+// 1 per row. Missing values of x are imputed (BCFOptions.Impute). A covariate of numbers called "propensity", as the column that the model adds, is called "x_propensity" in the
+// trees, with a warning on the standard error; new data keep the name. Contexts and Options.Progress work as for BartMachine.
 func BartMachineBcf(ctx context.Context, x *Table, treatment, y []float64, opts *Options, b *BCFOptions) (*BCFModel, error) {
 	if opts == nil {
 		opts = DefaultBCFModelOptions()
@@ -747,12 +780,18 @@ func BartMachineBcf(ctx context.Context, x *Table, treatment, y []float64, opts 
 			return C.bart_fit_bcf(p.table, treatment, p.y, p.options, c, p.numThreads, progress, user, &model)
 		})
 		if err == nil {
-			m = new(BCFModel)
-			m.set(model, opts.NumThreads, opts.Verbose)
+			m, err = s.fittedBCF(model, opts)
 		}
 		return err
 	})
 	return m, err
+}
+
+// fittedBCF takes the model of a fit, and gives its warning.
+func (s *session) fittedBCF(model *C.bart_bcf, opts *Options) (*BCFModel, error) {
+	m := new(BCFModel)
+	m.set(model, opts.NumThreads, opts.Verbose)
+	return m, s.warn(m.fitWarning)
 }
 
 // A BCFModel is a Bayesian causal forest, made by BartMachineBcf. Several goroutines can use it at once; Close or the garbage collector frees it.
@@ -889,6 +928,20 @@ func (m *BCFModel) SetVerbose(verbose bool) {
 	m.verbose = verbose
 }
 
+// FitWarning returns what a fit warns of on the standard error, always: a covariate of numbers with the name of a column that the model adds is called x_<name> in the trees;
+// new data keep the name. "": there is none.
+func (m *BCFModel) FitWarning() (text string, err error) {
+	err = m.use(context.Background(), func(s *session) error {
+		text, err = s.text(m.fitWarning)
+		return err
+	})
+	return text, err
+}
+
+func (m *BCFModel) fitWarning(buffer *C.char, size *C.size_t) C.bart_status {
+	return C.bart_bcf_fit_warning(m.model, buffer, size)
+}
+
 func (m *BCFModel) newDataWarning(table *C.bart_table) func(buffer *C.char, size *C.size_t) C.bart_status {
 	return func(buffer *C.char, size *C.size_t) C.bart_status {
 		return C.bart_bcf_new_data_warning(m.model, table, buffer, size)
@@ -940,7 +993,7 @@ func (m *BCFModel) FitResults() (Results, error) {
 	return m.results(func(out **C.bart_results) C.bart_status { return C.bart_bcf_fit_results(m.model, out) })
 }
 
-// BcfEffects returns the effects at the rows of x (R's bcf_effects()): ate_draws (the draws of the mean effect over them), cate_draws (rows x draws), cate_mean,
+// BcfEffects returns the effects at the rows of x (R's bcf_effects()), whose missing values are imputed if the fit imputed those of the same covariates: ate_draws (the draws of the mean effect over them), cate_draws (rows x draws), cate_mean,
 // cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1. propensity: the rows' if the model was given scores, else nil.
 func (m *BCFModel) BcfEffects(ctx context.Context, x *Table, propensity []float64, confLevel float64) (Results, error) {
 	if propensity != nil {

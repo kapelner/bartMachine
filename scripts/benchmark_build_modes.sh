@@ -10,7 +10,7 @@ modes=("$@")
 [ ${#modes[@]} -eq 0 ] && modes=(portable native native-lto)
 work="$(mktemp -d)"
 echo "building in $work"
-printf 'CXXFLAGS=-g -O2 -Wno-ignored-attributes\nCXX17FLAGS=$(CXXFLAGS)\nCXX20FLAGS=$(CXXFLAGS)\nMAKEFLAGS=-j4\n' > "$work/Makevars"
+printf 'CXXFLAGS=-g -O2\nCXX17FLAGS=$(CXXFLAGS)\nCXX20FLAGS=$(CXXFLAGS)\nMAKEFLAGS=-j4\n' > "$work/Makevars"
 libs=()
 number=0
 for mode in "${modes[@]}"; do

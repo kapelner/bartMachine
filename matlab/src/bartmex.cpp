@@ -641,6 +641,7 @@ bart::BcfFitOptions bcf_options_of(const bart::FitOptions& base, const mxArray* 
   if (const mxArray* v = field(given, "overlap_cut")) o.overlap_cut = scalar_of(v);
   if (const mxArray* v = field(given, "exclude_flagged")) o.exclude_flagged = scalar_of(v) != 0;
   if (const mxArray* v = field(given, "conf_level")) o.conf_level = scalar_of(v);
+  if (const mxArray* v = field(given, "impute")) o.impute = scalar_of(v) != 0;
   return o;
 }
 
@@ -850,6 +851,16 @@ std::string new_data_warning(const mxArray* number, const bart::Table& data) {
     return b->second.new_data_warning(data);
   }
   return model_of(number).new_data_warning(data);
+}
+
+// The warning about covariates with the name of a column that the model adds, which only some classes of models have
+std::string fit_warning(const mxArray* number) {
+  const double id = scalar_of(number);
+  if (const auto w = wrappers().find(id); w != wrappers().end()) {
+    return w->second.fit_warning();
+  }
+  const auto b = causal_forests().find(id);
+  return b != causal_forests().end() ? b->second.fit_warning() : std::string();
 }
 
 // ---- The checks of models (bart_model_checks.hpp)
@@ -1325,16 +1336,16 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       out[1] = texts(features);
     }
   } else if (command == "predict" || command == "posterior" || command == "credible" || command == "prediction" || command == "partial") {
-    // (model, data, threads, ...): conf_level; conf_level and number of draws per row; the number of the feature and the values
+    // (model, data, threads, ...): what is predicted of the draws (summarize_posterior_via); nothing; conf_level; conf_level and number of draws per row; the number of the feature and the values
     require(nrhs >= 4, "the number of arguments is wrong");
     const bart::BartModel m = model_of(in[1]);  // a copy, which shares the trees
     const Data data(in[2]);
     const int threads = integer_of(in[3], "num_threads"), n = data.table.num_rows;
     watched(nullptr, [&](const bart::ShareDone&) {
       if (command == "predict") {
-        arguments(3);
+        arguments(4);
         out[0] = mxCreateDoubleMatrix(n, 1, mxREAL);
-        m.predict(data.table, threads, mxGetPr(out[0]));
+        m.predict(data.table, threads, mxGetPr(out[0]), bart::summarize_posterior_via_of(text_of(in[4])));
       } else if (command == "posterior") {
         arguments(3);
         out[0] = mxCreateDoubleMatrix(n, m.num_samples(), mxREAL);
@@ -1378,10 +1389,16 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     arguments(5);
     const Problem p(in[1], in[2], in[3]);
     out[0] = text(bart::fit_messages(p.data.table, p.call.options, text_of(in[4]), scalar_of(in[5]) != 0));
+  } else if (command == "fit_warning") {  // (model of any class): the warning to give after fitting, or an empty text
+    arguments(1);
+    out[0] = text(fit_warning(in[1]));
   } else if (command == "new_data_warning") {  // (model of any class, new data): R's warning, or an empty text
     arguments(2);
     const Data data(in[2]);
     out[0] = text(new_data_warning(in[1], data.table));
+  } else if (command == "unreliable_means_warning") {  // (rows whose mean a few draws rule, rows): R's warning, or an empty text
+    arguments(2);
+    out[0] = text(bart::unreliable_means_warning(integer_of(in[1], "the number of rows"), integer_of(in[2], "the number of rows")));
   } else if (command == "permutations_warning") {  // (permutations, alpha): R's warning, or an empty text
     arguments(2);
     out[0] = text(bart::permutations_warning(integer_of(in[1], "NumPermutations"), scalar_of(in[2])));
@@ -1454,9 +1471,9 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       out[1] = features_of(p);
     });
   } else if (command == "cv" || command == "xcv") {
-    // (data, y, options, grid, folds, number of folds, loss, prob rule): R's k_fold_cv() at every point of the grid; xcv: that of a regression that may be
+    // (data, y, options, grid, folds, number of folds, loss, prob rule, summarize_posterior_via): R's k_fold_cv() at every point of the grid; xcv: that of a regression that may be
     // heteroskedastic, with the extended options instead of the prob rule
-    arguments(8);
+    arguments(9);
     const Problem p(in[1], in[2], in[3]);
     require(mxIsStruct(in[4]), "the grid must be a struct");
     bart::Grid grid;
@@ -1480,9 +1497,10 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     const bool may_vary = command == "xcv";
     const bart::ExtendedFitOptions o = may_vary ? extended_options_of(p.call.options, in[8], p.data.table.num_rows) : bart::ExtendedFitOptions();
     const double prob_rule = may_vary ? 0.5 : scalar_of(in[8]);
+    const bart::SummarizePosteriorVia via = bart::summarize_posterior_via_of(text_of(in[9]));
     watched(p.call.progress, [&](const bart::ShareDone& report) {
-      out[0] = results_of(may_vary ? bart::regression_k_fold_cv(p.data.table, p.y.data(), o, grid, fold, num_folds, loss, p.call.num_threads, report)
-                                   : bart::k_fold_cv(p.data.table, p.y.data(), p.call.options, grid, fold, num_folds, loss, prob_rule, p.call.num_threads, report));
+      out[0] = results_of(may_vary ? bart::regression_k_fold_cv(p.data.table, p.y.data(), o, grid, fold, num_folds, loss, p.call.num_threads, report, via)
+                                   : bart::k_fold_cv(p.data.table, p.y.data(), p.call.options, grid, fold, num_folds, loss, prob_rule, p.call.num_threads, report, via));
     });
   } else if (command == "permutation") {  // (data, y, options, columns, permutations, stop_after: 0 for none)
     arguments(6);
@@ -2053,14 +2071,15 @@ void run_more(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
   } else if (command == "xtrees") {  // (model): its trees as a model of their own
     arguments(1);
     out[0] = keep(found_in(extended_models(), in[1]).trees());
-  } else if (command == "xpredict") {  // (model, data, conf_level, keep draws, threads)
-    arguments(5);
+  } else if (command == "xpredict") {  // (model, data, conf_level, keep draws, threads, summarize_posterior_via)
+    arguments(6);
     const bart::ExtendedModel m = found_in(extended_models(), in[1]);  // a copy, which shares the trees
     const Data data(in[2]);
     const double conf_level = scalar_of(in[3]);
     const bool keep_draws = scalar_of(in[4]) != 0;
     const int threads = integer_of(in[5], "NumThreads");
-    watched(nullptr, [&](const bart::ShareDone&) { out[0] = results_of(m.predict(data.table, conf_level, keep_draws, threads)); });
+    const bart::SummarizePosteriorVia via = bart::summarize_posterior_via_of(text_of(in[6]));
+    watched(nullptr, [&](const bart::ShareDone&) { out[0] = results_of(m.predict(data.table, conf_level, keep_draws, threads, via)); });
   } else if (command == "xaft") {  // (model, data, times, log scale, horizon, conf_level, keep draws, threads)
     arguments(8);
     const bart::ExtendedModel m = found_in(extended_models(), in[1]);

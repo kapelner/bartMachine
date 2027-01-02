@@ -158,7 +158,7 @@ The default is 2, and 5 when \code{quantile} is given (see the section ``Quantil
 
 \item{nu}{Degrees of freedom for the inverse \eqn{\chi^2} prior. Not used for classification.}
 
-\item{prob_rule_class}{Threshold for classification. Any observation with a conditional probability greater than \code{prob_class_rule} is assigned the ``positive'' outcome. Note that the first level of the response is treated as the ``positive'' outcome and the second is treated as the ``negative'' outcome.}
+\item{prob_rule_class}{Threshold for classification. Any observation with a conditional probability greater than \code{prob_rule_class} is assigned the ``positive'' outcome. Note that the first level of the response is treated as the ``positive'' outcome and the second is treated as the ``negative'' outcome.}
 
 \item{mh_prob_steps}{Vector of prior probabilities for proposing changes to the tree structures: (GROW, PRUNE, CHANGE)}
 
@@ -166,7 +166,10 @@ The default is 2, and 5 when \code{quantile} is given (see the section ``Quantil
 
 \item{run_in_sample}{If TRUE, in-sample statistics such as \eqn{\hat{f}(x)}, Pseudo-\eqn{R^2}, and RMSE are computed. Setting this to FALSE when not needed can decrease computation time.}
 
-\item{s_sq_y}{If ``mse'', a data-based estimated of the error variance is computed as the MSE from ordinary least squares regression. If ``var''., the data-based estimate is computed as the variance of the response. Not used in classification.}
+\item{s_sq_y}{How the data-based estimate of the error variance, on which its prior is based, is computed. \code{"mse"} (the default): the mean squared residual of an ordinary least
+  squares regression on the predictors or, if that leaves fewer than a fifth of its rows as degrees of freedom, the variance of the response. With almost as many predictors (columns of the model matrix) as
+  rows, the residuals are small whatever the noise is, and prediction intervals would be too narrow. \code{"mse_df"}: the sum of the squared residuals divided by the degrees of freedom of the regression
+  (the textbook estimate), however few they are. \code{"var"}: the variance of the response, which the other two also use if there are as many predictors as rows or more. Not used in classification.}
 
 \item{sig_sq_est}{Pass in an estimate of the maximum sig_sq of the model, on the scale of the response (as the \code{sig_sq_est} of a built model is). It is then used instead of the estimate described in \code{s_sq_y} to set the prior on the error variance (before version 1.4.5 it was stored but not used). This is useful to cache somewhere and then pass in during cross-validation since the default method of estimation is a linear model. In large dimensions, linear model estimation is slow. Not used in classification.}
 
@@ -378,7 +381,8 @@ credible intervals and \code{\link{calc_prediction_intervals}} intervals for a n
 \code{y}, \code{y_hat_train} and \code{residuals} and the in-sample statistics of the model, \code{\link{get_sigsqs}}, the checks of the
 assumptions, tests, variable importance, partial dependence and the errors of \code{\link{bartMachineCV}}. It helps when effects and noise are
 multiplicative and hurts when the mean is additive on the scale of \code{y}, so compare it with \code{"none"} out of sample. It cannot
-be combined with censoring.}
+be combined with censoring.
+With \code{heteroskedastic = TRUE} as well, predict with \code{summarize_posterior_via = "median"} (see \code{\link{predict.bartMachine}}): a few extreme draws can make the posterior mean far too large.}
 
 \item{quantile}{For regression: a probability strictly between 0 and 1 to model that quantile of the response given the predictors instead of its mean, e.g.
 0.5 for the median (quantile BART; see the section ``Quantile regression'' below). Not to be confused with \code{q}, which sets the prior of the
@@ -470,7 +474,7 @@ With \code{nonparametric_errors = TRUE} the pairs \eqn{(\mu_i, \sigma_i^2)} come
     (\code{sig_sq_est}) with probability \code{q}. The prior is tighter than that of normal errors (3 and 0.9), as several clusters can make up a wide distribution;
     its median of \eqn{\sigma^2} is 0.42 times the estimate, instead of 0.25. \code{nu} must be above 2.
   \item \code{mean_scale} (10), which sets \eqn{\kappa}: \eqn{\sqrt{\lambda / \kappa}}, the scale of the t distribution of \eqn{\mu}, is the largest absolute residual of
-    the linear regression on the predictors (of the mean if \code{s_sq_y = "var"} or there are not more records than predictors) divided by \code{mean_scale}.
+    the linear regression on the predictors (of the mean if \code{s_sq_y} leads to the variance of the response) divided by \code{mean_scale}.
   \item \code{max_clusters} (a tenth of the number of records, rounded down, at least 2) and \code{power} (0.5): the prior of \eqn{\alpha} is proportional to
     \eqn{(1 - (\alpha - \alpha_{min}) / (\alpha_{max} - \alpha_{min}))^{power}} on a grid of 100 values from \eqn{\alpha_{min}} to \eqn{\alpha_{max}}, with which about 1 and
     about \code{max_clusters} clusters are the most likely number.

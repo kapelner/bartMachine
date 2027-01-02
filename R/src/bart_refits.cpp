@@ -473,11 +473,15 @@ double reweight_sigsq_prior(const std::vector<double>& sigsqs, const SigsqPrior&
 
 std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& data, const std::vector<int>& fold, int num_folds,
                                    const std::vector<GridPoint>& grid, int num_threads, const Progress& between_slices, double least_share,
-                                   const CvNoise& noise, std::vector<double>* ln_density) {
+                                   const CvNoise& noise, std::vector<double>* ln_density, PosteriorSummary summary) {
   const int n = data.x->n(), p = data.x->p(), num_points = static_cast<int>(grid.size());
   const bool heteroskedastic = noise.variance_trees > 0;
   if (spec.settings.classification && (heteroskedastic || ln_density != nullptr)) {
     throw std::invalid_argument("a variance forest and the log predictive density are for regression");
+  }
+  const bool of_mean = summary == PosteriorSummary::mean;
+  if (spec.settings.classification && !of_mean) {
+    throw std::invalid_argument("summarize_posterior_via is for regression: the prediction of a classification model is the mean of its probabilities");
   }
   Folds folds(data, fold, num_folds, spec.settings.classification);
   // the seeds of a fold are the same for every point; they are drawn here as an unseeded model has fresh ones
@@ -502,7 +506,7 @@ std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& da
       while (end < num_points && key(order[end]) == key(order[first])) {
         end++;
       }
-      if (spec.settings.classification || heteroskedastic || least_share > 1) {
+      if (spec.settings.classification || heteroskedastic || least_share > 1 || !of_mean) {
         end = first + 1;
       }
       std::vector<int> members(order.begin() + first, order.begin() + end);
@@ -568,6 +572,11 @@ std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& da
                 out[static_cast<std::size_t>(g) * n + data_of_fold->test[i]] = mean[i];
               }
             };
+            const auto store_summary = [&](const std::vector<double>& draws) {
+              std::vector<double> predicted(num_test);
+              summarize_draws(draws_in_matrix(draws.data(), num_test, spec.num_samples), num_test, spec.num_samples, summary, 1, predicted.data());
+              store(task.point, predicted);
+            };
             if (plan) {
               const CpuOnly same_bits;
               const AugmentedFit fit = plan->fit_of(r);
@@ -575,21 +584,29 @@ std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& da
               const ForestView second = {spec.num_samples, noise.variance_trees, p, a.tree_start.data(), a.split_attribute.data(), a.value.data(), a.left_child.data(),
                                          a.missing_right.data()};
               const AugmentedPosterior q = augmented_posterior(r.view(spec, p), &second, fit, data_of_fold->x_test.data(), num_test, nullptr, nullptr, false, 1);
-              store(task.point, q.mean);
+              if (of_mean) {
+                store(task.point, q.mean);
+              } else {
+                store_summary(q.draws);
+              }
               if (ln_density != nullptr) {
                 store_density(task.point, normal_scores(q.draws, q.noise_variance, data_of_fold->y_test, {}, spec.num_samples, 1).ln_density);
               }
               return;
             }
             const bool alone = task.group < 0 || groups[task.group].others.empty();
-            if (alone && ln_density == nullptr) {
+            if (alone && ln_density == nullptr && of_mean) {
               store(task.point, posterior_mean(r, spec, p, data_of_fold->x_test, num_test));
               return;
             }
             std::vector<double> draws(static_cast<std::size_t>(num_test) * spec.num_samples), mean(num_test), weights;
             const CpuOnly same_bits;
             predict(r.view(spec, p), r.scale, data_of_fold->x_test.data(), num_test, 1, draws.data(), mean.data());
-            store(task.point, mean);
+            if (of_mean) {
+              store(task.point, mean);
+            } else {
+              store_summary(draws);
+            }
             if (ln_density != nullptr) {
               store_density(task.point, normal_ln_density(draws, r.kept_sigsqs, data_of_fold->y_test, {}, 1));
             }

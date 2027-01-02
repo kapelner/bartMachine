@@ -5,9 +5,15 @@
 The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor: every 2.4.x holds the
 engine of 2.4, gives the same results for a given seed and reads and writes R 2.4's model file; the patch number is this package's own.
 
+- `summarize_posterior_via` (`"mean"`, `"median"` or `"mode"`), as in R: whether the prediction of a regression is the mean (the default), the median or the mode of the
+  posterior draws of a row, for `predict`, `bart_predict_for_test_data` and `k_fold_cv`, whose errors are then those of these predictions. Use the median for a
+  model of log(y) with heteroskedastic noise, of which a few extreme draws can make the mean far too large: `unreliable_means` of the results counts the rows where they
+  do, and a `RuntimeWarning` says so, always, as in R.
 - Models built in the background, as in R: `wait=False` of all the functions that build a model (`bart_machine` and its relatives, `bart_machine_cv`, and those for causal effects, survival,
   competing risks, recurrent events, hurdle models and counts) returns a `BartMachineBuild` at once. Its `bart_machine_progress` tells how far it is, with the convergence of the chains and the
   sampling error of the mean prediction so far, `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` returns the model.
+- `bart_machine_bcf` imputes missing values of the covariates, also of new rows, from the other covariates (`impute=True`, the default), as in R.
+- A covariate of numbers with the name of a column that the model adds (`time`, `treatment`, `propensity`, ...) is called `x_<name>` in the trees, with a warning, as in R.
 - `bart_machine_watch` of a `BartMachineBuild`, R's `bart_machine_watch()`: plots sigma^2 (or the number of leaves) of every chain with matplotlib while the model is built, and renews the plot
   every `time_delay_in_seconds` until the build has ended; with `None` it plots once.
 - The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `summary_values()` has the number, `sampling_error`.

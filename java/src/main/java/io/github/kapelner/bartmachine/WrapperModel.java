@@ -129,7 +129,17 @@ public final class WrapperModel implements SavedModel {
     }
 
     private static BartMachineBuild<WrapperModel> building(MemorySegment build, RunOptions run) {
-        return new BartMachineBuild<>(build, run.verbose(), done -> new WrapperModel(BartModel.modelOf(done, Native.BUILD_WRAPPER)));
+        return new BartMachineBuild<>(build, run.verbose(), done -> fitted(BartModel.modelOf(done, Native.BUILD_WRAPPER)));
+    }
+
+    /** A model that was fitted here, not loaded: warns of a covariate that has another name in the trees. */
+    private static WrapperModel fitted(MemorySegment fit) {
+        WrapperModel done = new WrapperModel(fit);
+        done.use(model -> {
+            Native.warning((buffer, size) -> (int) Native.WRAPPER_FIT_WARNING.invokeExact(model, buffer, size));
+            return null;
+        });
+        return done;
     }
 
     /** The engine's model or, with start, its build. */
@@ -157,7 +167,7 @@ public final class WrapperModel implements SavedModel {
 
     /** {@link Bart#bartMachineCausal}. */
     static WrapperModel fitCausal(DataTable covariates, double[] treatment, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
-        return new WrapperModel(causal(covariates, treatment, y, options, wrapperOptions, run, false));
+        return fitted(causal(covariates, treatment, y, options, wrapperOptions, run, false));
     }
 
     /** {@link Bart#bartMachineCausalNoWait}. */
@@ -181,7 +191,7 @@ public final class WrapperModel implements SavedModel {
 
     /** {@link Bart#bartMachineSurvival}. */
     static WrapperModel fitSurvival(DataTable covariates, double[] time, int[] event, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
-        return new WrapperModel(survival(covariates, time, event, options, wrapperOptions, run, false));
+        return fitted(survival(covariates, time, event, options, wrapperOptions, run, false));
     }
 
     /** {@link Bart#bartMachineSurvivalNoWait}. */
@@ -201,7 +211,7 @@ public final class WrapperModel implements SavedModel {
 
     /** {@link Bart#bartMachineCompetingRisks}. */
     static WrapperModel fitCompetingRisks(DataTable covariates, double[] time, int[] event, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
-        return new WrapperModel(competingRisks(covariates, time, event, options, wrapperOptions, run, false));
+        return fitted(competingRisks(covariates, time, event, options, wrapperOptions, run, false));
     }
 
     /** {@link Bart#bartMachineCompetingRisksNoWait}. */
@@ -236,7 +246,7 @@ public final class WrapperModel implements SavedModel {
 
     /** {@link Bart#bartMachineRecurrent}. */
     static WrapperModel fitRecurrent(DataTable covariates, double[][] eventTimes, double[] endTime, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
-        return new WrapperModel(recurrent(covariates, eventTimes, endTime, options, wrapperOptions, run, false));
+        return fitted(recurrent(covariates, eventTimes, endTime, options, wrapperOptions, run, false));
     }
 
     /** {@link Bart#bartMachineRecurrentNoWait}. */
@@ -261,7 +271,7 @@ public final class WrapperModel implements SavedModel {
 
     /** {@link Bart#bartMachineHurdle}. */
     static WrapperModel fitHurdle(DataTable covariates, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
-        return new WrapperModel(hurdle(covariates, y, options, wrapperOptions, run, false));
+        return fitted(hurdle(covariates, y, options, wrapperOptions, run, false));
     }
 
     /** {@link Bart#bartMachineHurdleNoWait}. */
@@ -280,7 +290,7 @@ public final class WrapperModel implements SavedModel {
 
     /** {@link Bart#bartMachineCount}. */
     static WrapperModel fitCount(DataTable covariates, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
-        return new WrapperModel(count(covariates, y, options, wrapperOptions, run, false));
+        return fitted(count(covariates, y, options, wrapperOptions, run, false));
     }
 
     /** {@link Bart#bartMachineCountNoWait}. */

@@ -71,6 +71,9 @@ struct Kernels {
   void (*add_vectors)(double* total, const double* const* x, int num, int n);
   // Which of the BLOCK codes are at most rank: bit i for code i
   std::uint64_t (*at_most)(const std::int16_t* codes, std::int16_t rank);
+  // Copies the numbers of x from low to high, both included, to kept, which has room for n, in their order, and returns how many they are; below: how many are
+  // less than low. -1 if one of x is NaN (then kept and below mean nothing).
+  int (*keep_between)(const double* x, int n, double low, double high, double* kept, int* below);
 };
 
 constexpr int BLOCK = 64;

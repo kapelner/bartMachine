@@ -384,16 +384,36 @@ public final class ExtendedModel implements SavedModel {
      * @param keepDraws whether to return the draws too
      * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
      * @return {@code mean} (the response, the probability of the positive class, or the latent mean of an ordinal model), {@code lower} and {@code upper}
-     *     (its credible interval); regression: {@code prediction_lower}, {@code prediction_upper} (the interval of a new response) and {@code sd_mean} (the
+     *     (its credible interval); regression: {@code y_hat} (the prediction, here the mean) and, of a model of log(y), {@code unreliable_means} (one number: of how many rows a few
+     *     extreme draws rule the mean, which can then be far too large; take the median for such a model), {@code prediction_lower}, {@code prediction_upper} (the interval of a new response) and {@code sd_mean} (the
      *     standard deviation of the noise), but not of a {@link #quantile()}; ordinal: {@code class_probs} (rows x labels) and {@code class} (the place of the most probable label in
      *     {@link #labels()}, from 0). With {@code keepDraws} also {@code draws} (rows x draws), {@code sd_draws}, {@code class_draws} (rows x (draws *
      *     labels), label after label)
      */
     public Results predict(DataTable data, double confLevel, boolean keepDraws, RunOptions run) {
+        return predict(data, confLevel, keepDraws, SummarizePosteriorVia.MEAN, run);
+    }
+
+    /**
+     * The same, where the prediction {@code y_hat} of a regression is the mean, the median or the mode of the posterior draws (R's {@code summarize_posterior_via}). Classification and ordinal
+     * models take only the mean.
+     *
+     * @param data new data with every column of the training data
+     * @param confLevel the probability of the intervals, such as 0.95
+     * @param keepDraws whether to return the draws too
+     * @param summarizePosteriorVia what {@code y_hat} is of the draws
+     * @param run the number of threads and whether R's warnings are printed ({@link RunOptions#withVerbose}): about new columns and levels, and, of a model of log(y), about means that a
+     *     few extreme draws rule
+     * @return as {@link #predict(DataTable, double, boolean, RunOptions)}; {@code unreliable_means} only with the mean
+     */
+    public Results predict(DataTable data, double confLevel, boolean keepDraws, SummarizePosteriorVia summarizePosteriorVia, RunOptions run) {
         handle.warnOfNewData(data, run, Native.EXTENDED_NEW_DATA_WARNING);
         int keep = keepDraws ? 1 : 0;
-        return handle.results(data, (model, table, out, arena) ->
-                (int) Native.EXTENDED_PREDICT.invokeExact(model, table, confLevel, keep, run.numThreads(), out));
+        int via = summarizePosteriorVia.ordinal();
+        Results results = handle.results(data, (model, table, out, arena) ->
+                (int) Native.EXTENDED_PREDICT_VIA.invokeExact(model, table, confLevel, keep, via, run.numThreads(), out));
+        Bart.warnOfUnreliableMeans(results, data.rows(), run);
+        return results;
     }
 
     /**
@@ -417,13 +437,26 @@ public final class ExtendedModel implements SavedModel {
      * @return the predicted quantiles and their errors
      */
     public QuantileTestPredictions bartPredictForTestData(DataTable newData, double[] newY, RunOptions run) {
+        return bartPredictForTestData(newData, newY, SummarizePosteriorVia.MEAN, run);
+    }
+
+    /**
+     * The same with the mean, the median or the mode of the posterior draws of the quantile as the predictions. The errors are those of these predictions.
+     *
+     * @param newData new data
+     * @param newY the responses, one per row
+     * @param summarizePosteriorVia what the predictions are of the draws
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return the predicted quantiles and their errors
+     */
+    public QuantileTestPredictions bartPredictForTestData(DataTable newData, double[] newY, SummarizePosteriorVia summarizePosteriorVia, RunOptions run) {
         if (Double.isNaN(quantile)) {
             throw new IllegalStateException("bartPredictForTestData is for quantile models here: summaryValues with HeldOutData has the errors of the others");
         }
         if (newY.length != newData.rows()) {
             throw new IllegalArgumentException("there are " + newY.length + " responses and " + newData.rows() + " rows");
         }
-        double[] yHat = predict(newData, 0.95, false, run).get("mean");
+        double[] yHat = predict(newData, 0.95, false, summarizePosteriorVia, run).get("y_hat");
         double[] e = new double[newY.length];
         Arrays.setAll(e, i -> newY[i] - yHat[i]);
         return new QuantileTestPredictions(yHat, e, Bart.quantileErrors(newY, yHat, quantile));
@@ -432,6 +465,8 @@ public final class ExtendedModel implements SavedModel {
     /**
      * R's {@code bart_machine_get_sd_posterior()} of a heteroskedastic model: every posterior draw of the standard deviation of the noise at every row.
      * R returns their mean over the draws as {@code sd_hat} too: {@link Matrix#rowMeans()}.
+     * This is the noise of such a model. The sigsq of its summary is not: it is a constant, the squared range of the
+     * responses, so it can be far above their variance.
      *
      * @param data new data
      * @return a row per row of the data and a column per draw
@@ -472,6 +507,7 @@ public final class ExtendedModel implements SavedModel {
      * R's {@code bart_machine_convergence_diagnostics()} and its {@code print()}, as of a {@link BartModel}, with f(x) of the whole model: the linear part and
      * the random intercepts are in it, unlike in that of {@link #trees()}. It is the latent mean of an ordinal model, and on the scale of log(y) for a model of
      * log(y), for which the result {@code log_response} is 1.
+     * The sigsq of a heteroskedastic model is a constant, so it has no R-hat (not a number); look at that of f(x).
      *
      * @param training the data the model was fitted to with all their columns, or null when f(x) is not checked ({@code numRows} 0)
      * @param options the rows, thresholds and Geweke fractions

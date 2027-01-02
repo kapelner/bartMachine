@@ -728,7 +728,7 @@ WrapperModel WrapperModel::counts(const Table& covariates, const double* y, cons
   };
   refuse(options.q != defaults.q, "q");
   refuse(options.nu != defaults.nu, "nu");
-  refuse(options.prior_variance.from == PriorVariance::From::variance, "s_sq_y");
+  refuse(options.prior_variance.s_sq_y != PriorVariance::From::ols, "s_sq_y");
   refuse(options.prior_variance.from == PriorVariance::From::given, "sig_sq_est");
   wrapper_require(no_effect.empty(), no_effect + (num_no_effect > 1 ? " are" : " is") + " for the error variance of a regression, which a count model does not have.");
   refuse_log_linear_settings(options, "A count model");

@@ -4,7 +4,7 @@ bartMachine 2.4.0, the first 2.x version on CRAN; it follows 1.4.5 directly (2.0
 engine is replaced by a C++ engine. The package no longer needs Java, rJava or bartMachineJARs.
 
 * Imports: Rcpp instead of rJava and bartMachineJARs; randomForest and missForest are no longer needed. LinkingTo: Rcpp,
-  RcppEigen, BH and dqrng. Of dqrng (AGPL-3) only the header `xoshiro.h` is included, which is under CC0 (see inst/COPYRIGHTS).
+  BH and dqrng. Of dqrng (AGPL-3) only the header `xoshiro.h` is included, which is under CC0 (see inst/COPYRIGHTS).
 * Two reverse dependencies are affected, bartMan and bartXViz (below).
   <!-- TODO before submission: send the notes in metadata/maintainer_notes/ at least two weeks ahead, then add:
   "Their maintainers were told on DATE, with a fix." -->

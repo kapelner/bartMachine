@@ -258,15 +258,19 @@ Rcpp::NumericMatrix draws_at(const Rcpp::RObject& draws, const Rcpp::List& fores
   return d;
 }
 
-// prior: s_sq_y ("mse" or "var"), impute and sig_sq_est (NULL unless the user gave it), as build_bart_machine takes them
+// s_sq_y as R names its values
+bart::PriorVariance::From s_sq_y_of(const std::string& name) {
+  return name == "var" ? bart::PriorVariance::From::variance : name == "mse_df" ? bart::PriorVariance::From::ols_df : bart::PriorVariance::From::ols;
+}
+
+// prior: s_sq_y ("mse", "mse_df" or "var"), impute and sig_sq_est (NULL unless the user gave it), as build_bart_machine takes them
 bart::PriorVariance prior_variance(const Rcpp::List& prior) {
   bart::PriorVariance out;
+  out.from = out.s_sq_y = s_sq_y_of(Rcpp::as<std::string>(prior["s_sq_y"]));
   const Rcpp::RObject given = optional_setting(prior, "sig_sq_est");
   if (!given.isNULL()) {
     out.from = bart::PriorVariance::From::given;
     out.given = Rcpp::as<double>(given);
-  } else if (Rcpp::as<std::string>(prior["s_sq_y"]) == "var") {
-    out.from = bart::PriorVariance::From::variance;
   }
   out.impute = Rcpp::as<bool>(prior["impute"]);
   return out;
@@ -572,6 +576,34 @@ Rcpp::NumericVector bart_draws_mean_cpp(Rcpp::NumericMatrix draws) {
   }
   return mean;
 }
+
+// The median or the mode of every row (summarize_posterior_via), from a matrix of posterior draws or, if draws is NULL, from the trees at the rows of x
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_summarize_draws_cpp(Rcpp::RObject draws, Rcpp::RObject forest, Rcpp::RObject x, std::string summarize_posterior_via, int num_cores) {
+  const bart::PosteriorSummary summary = bart::posterior_summary_of(summarize_posterior_via);
+  if (draws.isNULL()) {
+    const Rcpp::List trees(forest);
+    const Rcpp::NumericMatrix at(x);
+    const RForest f(trees);
+    check_columns(f, at);
+    Rcpp::NumericVector out(at.nrow());
+    bart::summarize_draws(bart::draws_of_forest(f.view(), response_scale(trees), at.begin(), at.nrow()), at.nrow(), f.view().num_samples, summary, num_cores, out.begin());
+    return out;
+  }
+  const Rcpp::NumericMatrix d(draws);
+  Rcpp::NumericVector out(d.nrow());
+  bart::summarize_draws(bart::draws_in_matrix(d.begin(), d.nrow(), d.ncol()), d.nrow(), d.ncol(), summary, num_cores, out.begin());
+  return out;
+}
+
+// How many rows of a matrix of draws of E(y | x) > 0 have a mean that a few draws rule, and what the user is told of them
+// [[Rcpp::export]]
+int bart_unreliable_means_cpp(Rcpp::NumericMatrix draws, int num_cores) {
+  return bart::count_unreliable_means(draws.begin(), draws.nrow(), draws.ncol(), num_cores);
+}
+
+// [[Rcpp::export]]
+std::string bart_unreliable_means_warning_cpp(int num_unreliable, int num_rows) { return bart::unreliable_means_warning(num_unreliable, num_rows); }
 
 // The intervals from a matrix of posterior draws or, if draws is NULL, from the trees at the rows of x without holding the draws
 // [[Rcpp::export]]
@@ -939,16 +971,17 @@ Rcpp::NumericMatrix out_of_fold_to_r(const std::vector<double>& y_hat, const std
 
 // grid: a matrix with the columns k, nu, the quantile of the prior of sigma^2, alpha and the number of trees. variance_trees: 0, or of heteroskedastic models,
 // variance_prior_sd: then the prior of their variance forest.
-// density: the result has the log predictive densities too, as its attribute ln_density; log_response: y is the logarithm of the response, whose density they are of
+// density: the result has the log predictive densities too, as its attribute ln_density; log_response: y is the logarithm of the response, whose density they are of.
+// summarize_posterior_via: what the predictions are of the draws
 // [[Rcpp::export]]
 Rcpp::NumericMatrix bart_cross_validate_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior,
                                             std::vector<int> fold, int num_folds, Rcpp::NumericMatrix grid, bool share_models,
                                             int num_cores, bool verbose, int variance_trees = 0, bool log_response = false, bool density = false,
-                                            double variance_prior_sd = 1.5) {
+                                            double variance_prior_sd = 1.5, std::string summarize_posterior_via = "mean") {
   std::vector<double> ln_density;
   const std::vector<double> y_hat = bart::cross_validate(model_spec(settings), training_data(x, y, prior, num_cores), fold, num_folds, grid_points(grid), num_cores,
                                                          dots(verbose), share_models ? bart::LEAST_SHARE : 2, {variance_trees, log_response, variance_prior_sd},
-                                                         density ? &ln_density : nullptr);
+                                                         density ? &ln_density : nullptr, bart::posterior_summary_of(summarize_posterior_via));
   return out_of_fold_to_r(y_hat, density ? &ln_density : nullptr, x.nrow(), grid.nrow());
 }
 
@@ -1033,8 +1066,8 @@ Rcpp::NumericVector bart_ols_residuals_cpp(Rcpp::NumericMatrix x, Rcpp::NumericV
 
 // The largest absolute residual for the prior of nonparametric errors (see bart::largest_residual)
 // [[Rcpp::export]]
-double bart_largest_residual_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, bool impute, bool variance_only) {
-  return bart::largest_residual({x.begin(), x.nrow(), x.ncol()}, to_vector(y), impute, variance_only);
+double bart_largest_residual_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, bool impute, std::string s_sq_y) {
+  return bart::largest_residual({x.begin(), x.nrow(), x.ncol()}, to_vector(y), impute, s_sq_y_of(s_sq_y));
 }
 
 // The settings of the engine from the options as a user gives them. matrix: the result of bart_model_matrix_cpp. interaction_constraints:
@@ -2805,14 +2838,13 @@ Rcpp::List bart_hurdle_scores_cpp(Rcpp::List zero_model, Rcpp::List positive_mod
 // Out-of-fold predictions of a regression or binary classification model. augment: as for bart_build_augmented_cpp, or an empty list; soft_bandwidth: NA for hard splits;
 // num_replicates: 0 for none; times: of survival, or none
 // [[Rcpp::export]]
-Rcpp::List bart_held_out_cpp(Rcpp::NumericMatrix x, std::vector<double> y, Rcpp::List settings, Rcpp::List prior, bool variance_only, Rcpp::List augment,
+Rcpp::List bart_held_out_cpp(Rcpp::NumericMatrix x, std::vector<double> y, Rcpp::List settings, Rcpp::List prior, Rcpp::List augment,
                              bool log_response, double soft_bandwidth, std::vector<int> fold, int num_folds, int num_replicates, int seed, std::vector<double> times,
                              bool log_time, int num_cores, bool verbose) {
   bart::HeldOutData data;
   data.x = predictors(x, num_cores);
   data.y = y;
   data.prior_variance = prior_variance(prior);
-  data.variance_only = variance_only;
   data.parts = *augmentation(augment);
   data.log_response = log_response;
   data.soft_bandwidth = ISNAN(soft_bandwidth) ? bart::NaN : soft_bandwidth;

@@ -29,6 +29,18 @@ bart_draws_mean_cpp <- function(draws) {
     .Call(`_bartMachine_bart_draws_mean_cpp`, draws)
 }
 
+bart_summarize_draws_cpp <- function(draws, forest, x, summarize_posterior_via, num_cores) {
+    .Call(`_bartMachine_bart_summarize_draws_cpp`, draws, forest, x, summarize_posterior_via, num_cores)
+}
+
+bart_unreliable_means_cpp <- function(draws, num_cores) {
+    .Call(`_bartMachine_bart_unreliable_means_cpp`, draws, num_cores)
+}
+
+bart_unreliable_means_warning_cpp <- function(num_unreliable, num_rows) {
+    .Call(`_bartMachine_bart_unreliable_means_warning_cpp`, num_unreliable, num_rows)
+}
+
 bart_credible_intervals_cpp <- function(draws, forest, x, coverage, num_cores) {
     .Call(`_bartMachine_bart_credible_intervals_cpp`, draws, forest, x, coverage, num_cores)
 }
@@ -117,8 +129,8 @@ bart_ols_leverages_cpp <- function(x) {
     .Call(`_bartMachine_bart_ols_leverages_cpp`, x)
 }
 
-bart_cross_validate_cpp <- function(x, y, settings, prior, fold, num_folds, grid, share_models, num_cores, verbose, variance_trees = 0L, log_response = FALSE, density = FALSE, variance_prior_sd = 1.5) {
-    .Call(`_bartMachine_bart_cross_validate_cpp`, x, y, settings, prior, fold, num_folds, grid, share_models, num_cores, verbose, variance_trees, log_response, density, variance_prior_sd)
+bart_cross_validate_cpp <- function(x, y, settings, prior, fold, num_folds, grid, share_models, num_cores, verbose, variance_trees = 0L, log_response = FALSE, density = FALSE, variance_prior_sd = 1.5, summarize_posterior_via = "mean") {
+    .Call(`_bartMachine_bart_cross_validate_cpp`, x, y, settings, prior, fold, num_folds, grid, share_models, num_cores, verbose, variance_trees, log_response, density, variance_prior_sd, summarize_posterior_via)
 }
 
 bart_search_hyperparameters_cpp <- function(x, y, settings, prior, fold, num_folds, ranges, method, budget, loss, prob_rule, seed, share_models, num_cores, verbose, variance_trees = 0L, log_response = FALSE, variance_prior_sd = 1.5) {
@@ -141,8 +153,8 @@ bart_ols_residuals_cpp <- function(x, y) {
     .Call(`_bartMachine_bart_ols_residuals_cpp`, x, y)
 }
 
-bart_largest_residual_cpp <- function(x, y, impute, variance_only) {
-    .Call(`_bartMachine_bart_largest_residual_cpp`, x, y, impute, variance_only)
+bart_largest_residual_cpp <- function(x, y, impute, s_sq_y) {
+    .Call(`_bartMachine_bart_largest_residual_cpp`, x, y, impute, s_sq_y)
 }
 
 bart_settings_cpp <- function(options, matrix, classification, sample_var_y, num_cores) {
@@ -417,8 +429,8 @@ bart_hurdle_scores_cpp <- function(zero_model, positive_model, log_transform, fe
     .Call(`_bartMachine_bart_hurdle_scores_cpp`, zero_model, positive_model, log_transform, features, columns, n, y, num_cores)
 }
 
-bart_held_out_cpp <- function(x, y, settings, prior, variance_only, augment, log_response, soft_bandwidth, fold, num_folds, num_replicates, seed, times, log_time, num_cores, verbose) {
-    .Call(`_bartMachine_bart_held_out_cpp`, x, y, settings, prior, variance_only, augment, log_response, soft_bandwidth, fold, num_folds, num_replicates, seed, times, log_time, num_cores, verbose)
+bart_held_out_cpp <- function(x, y, settings, prior, augment, log_response, soft_bandwidth, fold, num_folds, num_replicates, seed, times, log_time, num_cores, verbose) {
+    .Call(`_bartMachine_bart_held_out_cpp`, x, y, settings, prior, augment, log_response, soft_bandwidth, fold, num_folds, num_replicates, seed, times, log_time, num_cores, verbose)
 }
 
 bart_multiclass_held_out_cpp <- function(x, y, settings, num_classes, method, class_order, reference_class, fold, num_mc, num_cores) {

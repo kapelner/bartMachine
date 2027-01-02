@@ -162,6 +162,13 @@ function oneOf(value, known, name) {
   return known.indexOf(value);
 }
 
+// How the posterior draws of a row become its prediction (R's summarize_posterior_via)
+function summaryOf(options) {
+  const value = options.summarizePosteriorVia ?? "mean";
+  oneOf(value, ["mean", "median", "mode"], "summarizePosteriorVia");
+  return value;
+}
+
 function lossOf(value, known) {
   oneOf(value, known, "lossFunction");
   return LOSS_CODES.indexOf(value);
@@ -350,7 +357,10 @@ export function createApi(core, io) {
         throw new TypeError(`there is no option ${name}; the options are ${Object.keys(defaults).map(camel).join(", ")}`);
       }
       if (value === null || value === undefined) continue;
-      if (key === "mh_prob_steps" || key === "cov_prior_vec") out[key] = Float64Array.from(value, Number);
+      if (key === "mh_prob_steps" || key === "cov_prior_vec") {
+        if (typeof value !== "object" || value === null || !(Symbol.iterator in value)) throw invalid(`${name} must be an array of numbers`); // Float64Array.from(1) is an empty array
+        out[key] = Float64Array.from(value, Number);
+      }
       else if (key === "interaction_constraints") out[key] = Array.from(value, (group) => Int32Array.from(group, (c) => indexOf(c, names)));
       else if (key === "s_sq_y" || key === "response_transform") out[key] = String(value);
       else if (key === "error_prior") {
@@ -435,6 +445,11 @@ export function createApi(core, io) {
       if (given !== null) warn(guardedCore(() => coreModel.new_data_warning(...given)));
     }
     return table;
+  }
+
+  // With verbose, R's warning about posterior means of a model of log(y) that a few extreme draws rule. r: the results, which then have unreliable_means
+  function warnOfUnreliableMeans(r, rows, options) {
+    if (options.verbose && "unreliable_means" in r) warn(guardedCore(() => core.unreliable_means_warning(Math.max(...r.unreliable_means), rows)));
   }
 
   // R's bart_machine_convergence_diagnostics() of a model ({@link BartMachine.bartMachineConvergenceDiagnostics}); its text is R's print()
@@ -858,7 +873,7 @@ export function createApi(core, io) {
       return [run(options, () => coreModel[method](table, rows, threads(options), ...more)), rows];
     }
     async predict(x, options = {}) {
-      return this.#predictions("predict", x, options)[0];
+      return this.#predictions("predict", x, options, summaryOf(options))[0];
     }
     async predictClass(x, options = {}) {
       if (!this.classification) throw invalid("the model is a regression");
@@ -1105,12 +1120,11 @@ export function createApi(core, io) {
   }
 
   // The covariates and options of a fit; `own`: the names of the options of this kind
-  // added: the columns the model adds after the covariates, which interactionConstraints may name (or number, after the covariates)
+  // added: the columns the model adds after the covariates, which interactionConstraints may name (or number, after the covariates; a name that a covariate has too is
+  // the covariate)
   function wrapperProblem(x, options, own, added = []) {
     const [table, rows] = trainingTable(x);
     const names = table.map((c) => c[0]);
-    const clash = added.find((name) => names.includes(name));
-    if (clash) throw invalid(`a covariate is called "${clash}", as a column that the model adds: rename it`);
     const special = ["propensity", "overlapRule", "family", "exposure", "dispersionPrior"];
     const engine = engineOptions(options, [...names, ...added], [...Object.keys(WRAPPER_OPTIONS), ...special, "wait"]);
     const wrapper = {};
@@ -1312,6 +1326,13 @@ export function createApi(core, io) {
     }
   }
 
+  // What makes a model of the core that was just fitted one of the class `Kind`. The warning is R's, of covariates with the name of a column that the model adds
+  const fittedAs = (Kind) => (coreModel) => {
+    const model = new Kind(coreModel);
+    warn(guardedCore(() => coreModel.fit_warning()));
+    return model;
+  };
+
   const WRAPPER_CLASSES = { causal: CausalModel, survival: SurvivalModel, competing_risks: SurvivalModel, recurrent: RecurrentModel, hurdle: HurdleModel, count: CountModel };
 
   async function bartMachineCausal(x, treatment, y, options = {}) {
@@ -1330,7 +1351,7 @@ export function createApi(core, io) {
     }
     const z = vector("treatment", treatment, p.rows), response = vector("y", y, p.rows);
     const args = [p.table, p.rows, z, response, p.engine, p.wrapper, p.threads];
-    return fitOrStart(options, (report) => core.fit_causal(...args, report), () => core.start_causal(...args), (model) => new CausalModel(model));
+    return fitOrStart(options, (report) => core.fit_causal(...args, report), () => core.start_causal(...args), fittedAs(CausalModel));
   }
 
   async function fitEvents(x, time, event, options, competing) {
@@ -1343,7 +1364,7 @@ export function createApi(core, io) {
     if (competing && Math.max(0, ...codes) < 2) throw invalid("competing risks need at least two types of event (codes 1 and 2): for one, use bartMachineSurvival");
     const t = vector("time", time, p.rows);
     const args = [p.table, p.rows, t, Int32Array.from(codes), p.engine, p.wrapper, p.threads];
-    return fitOrStart(options, (report) => core.fit_events(...args, report), () => core.start_events(...args), (model) => new SurvivalModel(model));
+    return fitOrStart(options, (report) => core.fit_events(...args, report), () => core.start_events(...args), fittedAs(SurvivalModel));
   }
 
   const bartMachineSurvival = (x, time, event, options = {}) => fitEvents(x, time, event, options, false);
@@ -1354,7 +1375,7 @@ export function createApi(core, io) {
     const p = wrapperProblem(x, options, ["numTimePoints", "confLevel", "addedWeights"], ["time", "num_previous", "time_since"]);
     const h = histories(eventTimes, endTime, p.rows);
     const args = [p.table, p.rows, ...h, p.engine, p.wrapper, p.threads];
-    return fitOrStart(options, (report) => core.fit_recurrent(...args, report), () => core.start_recurrent(...args), (model) => new RecurrentModel(model));
+    return fitOrStart(options, (report) => core.fit_recurrent(...args, report), () => core.start_recurrent(...args), fittedAs(RecurrentModel));
   }
 
   async function bartMachineHurdle(x, y, options = {}) {
@@ -1741,12 +1762,15 @@ export function createApi(core, io) {
     async predict(x, options = {}) {
       const coreModel = this.#alive();
       const table = this.#table(x, options);
-      return results(await run(options, () => coreModel.predict(...table, threads(options), options.confLevel ?? 0.95, options.keepDraws ?? false)));
+      const via = summaryOf(options);
+      const r = results(await run(options, () => coreModel.predict(...table, threads(options), options.confLevel ?? 0.95, options.keepDraws ?? false, via)));
+      warnOfUnreliableMeans(r, r.mean.length, options);
+      return r;
     }
     // R's bart_predict_for_test_data() of a quantile model: the predicted quantiles for data whose response is known, and their errors
     async bartPredictForTestData(newData, newY, options = {}) {
       if (this.quantile === null) throw invalid("bartPredictForTestData is for quantile models here: summaryValues({ newData, newY }) has the errors of the others");
-      const y = floats(newY, "newY"), yHat = (await this.predict(newData, { ...options, keepDraws: false })).mean;
+      const y = floats(newY, "newY"), yHat = (await this.predict(newData, { ...options, keepDraws: false })).y_hat;
       const [check_loss, PseudoR1, share_below] = guardedCore(() => core.quantile_errors(y, yHat, this.quantile));
       return { yHat, check_loss, PseudoR1, share_below, e: y.map((v, i) => v - yHat[i]) };
     }
@@ -2079,7 +2103,7 @@ export function createApi(core, io) {
   // R's bart_machine_bcf(): the options of bartMachine() are those of mu, whose defaults are the engine's for this model
   async function bartMachineBcf(x, treatment, y, options = {}) {
     waits(options);
-    const own = { numEffectTrees: "number", effectAlpha: "number", effectBeta: "number", effectK: "number", overlapCut: "number", excludeFlagged: "boolean", confLevel: "number" };
+    const own = { numEffectTrees: "number", effectAlpha: "number", effectBeta: "number", effectK: "number", overlapCut: "number", excludeFlagged: "boolean", confLevel: "number", impute: "boolean" };
     const [table, rows] = trainingTable(x);
     const engine = engineOptions(options, table.map((c) => c[0]), [...Object.keys(own), "propensity", "overlapRule", "wait"]);
     const bcf = {};
@@ -2093,7 +2117,7 @@ export function createApi(core, io) {
     const z = vector("treatment", treatment, rows), response = vector("y", y, rows);
     if (options.verbose) say(guardedCore(() => core.bcf_fit_messages(engine, bcf)));
     const args = [table, rows, z, response, engine, bcf, threads(options)];
-    return fitOrStart(options, (report) => core.fit_bcf(...args, report), () => core.start_bcf(...args), (model) => new BcfModel(model));
+    return fitOrStart(options, (report) => core.fit_bcf(...args, report), () => core.start_bcf(...args), fittedAs(BcfModel));
   }
 
   function fromBytes(bytes, options = {}) {
@@ -2184,10 +2208,12 @@ export function createApi(core, io) {
   }
 
   async function kFoldCv(x, y, grid = {}, options = {}) {
-    const own = ["kFolds", "foldsVec", "lossFunction", "probRuleClass", "heteroskedastic", "numVarianceTrees", "variancePriorSd"];
+    const own = ["kFolds", "foldsVec", "lossFunction", "probRuleClass", "heteroskedastic", "numVarianceTrees", "variancePriorSd", "summarizePosteriorVia"];
+    const via = summaryOf(options);
     const ordinal = isOrdinal(options), forest = varianceForest(options);
     const ofNoise = forest.heteroskedastic || forest.variance_prior_sd !== undefined; // the engine refuses the prior without heteroskedastic models
     if (ordinal && ofNoise) throw invalid("heteroskedastic needs a numeric response");
+    if (ordinal && via !== "mean") throw invalid("summarizePosteriorVia is for regression: the predictions of this model are the posterior means of class probabilities");
     let names, points;
     if (Array.isArray(grid)) {
       // a list of points, e.g. to pair nu and q as R's nu_q_cvs
@@ -2229,8 +2255,9 @@ export function createApi(core, io) {
     if (ofNoise && p.classes !== null) throw invalid("heteroskedastic needs a numeric response");
     const given = [columns, points.length, foldsOf(options.foldsVec, kFolds), kFolds, lossOf(options.lossFunction ?? "brier", LOSSES)];
     const [folds, r] = withoutFolds(await run(options, (report) => (ofNoise
-      ? core.regression_k_fold_cv(...p.args, report, forest, ...given)
-      : core.k_fold_cv(...p.args, report, ...given, Number(options.probRuleClass ?? 0.5)))));
+      ? core.regression_k_fold_cv(...p.args, report, forest, ...given, via)
+      : core.k_fold_cv(...p.args, report, ...given, Number(options.probRuleClass ?? 0.5), via))));
+    warnOfUnreliableMeans(r, folds.length, options);
     const kinds = "check_loss" in r ? ["check_loss", "PseudoR1", "share_below"] : p.classes === null ? ["L1_err", "L2_err", "rmse", "PseudoRsq"] : ["misclassification_error", "brier_score", "log_loss"];
     if ("log_density" in r) kinds.push("log_density");
     return {

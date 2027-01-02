@@ -676,7 +676,7 @@ public final class Bart {
     /**
      * Builds a Bayesian causal forest, R's {@code bart_machine_bcf()}.
      *
-     * @param covariates the covariates, without missing values and without a column named {@code propensity}
+     * @param covariates the covariates; missing values are imputed unless {@link BcfOptions.Builder#impute} says otherwise
      * @param treatment 0 or 1 per row, both present
      * @param y the response
      * @param options the settings of the forest of mu and of the sampler: {@link BcfModel#defaultOptions()}, changed as needed
@@ -693,7 +693,7 @@ public final class Bart {
      * {@link #bartMachineBcf} in the background, as {@link #bartMachineNoWait}.
      * A stop while the propensity scores are estimated leaves no model; one after that only shortens the outcome model.
      *
-     * @param covariates the covariates, without missing values and without a column named {@code propensity}
+     * @param covariates the covariates; missing values are imputed unless {@link BcfOptions.Builder#impute} says otherwise
      * @param treatment 0 or 1 per row, both present
      * @param y the response
      * @param options the settings of the forest of mu and of the sampler: {@link BcfModel#defaultOptions()}, changed as needed
@@ -815,7 +815,7 @@ public final class Bart {
      */
     public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, Grid grid, int kFolds, CvOptions.Loss lossFunction,
             double probRuleClass, RunOptions run) {
-        return runFolds(data, response, options, null, grid, null, kFolds, lossFunction, probRuleClass, run);
+        return runFolds(data, response, options, null, grid, null, kFolds, lossFunction, probRuleClass, SummarizePosteriorVia.MEAN, run);
     }
 
     /**
@@ -835,7 +835,7 @@ public final class Bart {
     public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, Grid grid, int[] foldsVec, CvOptions.Loss lossFunction,
             double probRuleClass, RunOptions run) {
         int[] fromOne = foldsFromOne(foldsVec, data.rows());
-        return runFolds(data, response, options, null, grid, fromOne, numFolds(fromOne), lossFunction, probRuleClass, run);
+        return runFolds(data, response, options, null, grid, fromOne, numFolds(fromOne), lossFunction, probRuleClass, SummarizePosteriorVia.MEAN, run);
     }
 
     /**
@@ -854,7 +854,7 @@ public final class Bart {
      */
     public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, Grid grid, int kFolds,
             CvOptions.Loss lossFunction, RunOptions run) {
-        return runFolds(data, response, options, extendedOptions, grid, null, kFolds, lossFunction, 0.5, run);
+        return runFolds(data, response, options, extendedOptions, grid, null, kFolds, lossFunction, 0.5, SummarizePosteriorVia.MEAN, run);
     }
 
     /**
@@ -873,12 +873,56 @@ public final class Bart {
     public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, Grid grid, int[] foldsVec,
             CvOptions.Loss lossFunction, RunOptions run) {
         int[] fromOne = foldsFromOne(foldsVec, data.rows());
-        return runFolds(data, response, options, extendedOptions, grid, fromOne, numFolds(fromOne), lossFunction, 0.5, run);
+        return runFolds(data, response, options, extendedOptions, grid, fromOne, numFolds(fromOne), lossFunction, 0.5, SummarizePosteriorVia.MEAN, run);
+    }
+
+    /**
+     * The same with random folds and every argument of R's: the predictions of a regression can also be the medians or the modes of the posterior draws (R's
+     * {@code summarize_posterior_via}), and the errors are those of these predictions.
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings that the grid does not change
+     * @param extendedOptions {@code heteroskedastic}, {@code numVarianceTrees} and {@code variancePriorSd} of a regression, or {@code null}
+     * @param grid the settings to compare
+     * @param kFolds the number of folds, such as 5
+     * @param lossFunction the error that decides ({@link CvOptions.Loss#BRIER}: the default of the kind of response)
+     * @param probRuleClass the probability above which the positive class is predicted, such as 0.5
+     * @param summarizePosteriorVia what the predictions of a regression are of the draws; classification takes only the mean
+     * @param run the number of threads, the progress function and whether R's warning about means of models of log(y) that a few extreme draws rule is printed
+     *     ({@link RunOptions#withVerbose})
+     * @return the predictions and their errors
+     */
+    public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, Grid grid, int kFolds,
+            CvOptions.Loss lossFunction, double probRuleClass, SummarizePosteriorVia summarizePosteriorVia, RunOptions run) {
+        return runFolds(data, response, options, extendedOptions, grid, null, kFolds, lossFunction, probRuleClass, summarizePosteriorVia, run);
+    }
+
+    /**
+     * The same with given folds.
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings that the grid does not change
+     * @param extendedOptions {@code heteroskedastic}, {@code numVarianceTrees} and {@code variancePriorSd} of a regression, or {@code null}
+     * @param grid the settings to compare
+     * @param foldsVec the fold of every row, from 0 to the number of folds - 1
+     * @param lossFunction the error that decides ({@link CvOptions.Loss#BRIER}: the default of the kind of response)
+     * @param probRuleClass the probability above which the positive class is predicted, such as 0.5
+     * @param summarizePosteriorVia what the predictions of a regression are of the draws; classification takes only the mean
+     * @param run the number of threads, the progress function and whether R's warning about means of models of log(y) that a few extreme draws rule is printed
+     *     ({@link RunOptions#withVerbose})
+     * @return the predictions and their errors
+     */
+    public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, Grid grid, int[] foldsVec,
+            CvOptions.Loss lossFunction, double probRuleClass, SummarizePosteriorVia summarizePosteriorVia, RunOptions run) {
+        int[] fromOne = foldsFromOne(foldsVec, data.rows());
+        return runFolds(data, response, options, extendedOptions, grid, fromOne, numFolds(fromOne), lossFunction, probRuleClass, summarizePosteriorVia, run);
     }
 
     /** The folds are numbered from 1; extendedOptions is null for plain models. */
     private static CrossValidation runFolds(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, Grid grid, int[] folds,
-            int numFolds, CvOptions.Loss loss, double probRuleClass, RunOptions run) {
+            int numFolds, CvOptions.Loss loss, double probRuleClass, SummarizePosteriorVia summarizePosteriorVia, RunOptions run) {
         if (extendedOptions != null && response.isClassification()) {
             throw new IllegalArgumentException("heteroskedastic needs a numeric response");
         }
@@ -887,15 +931,13 @@ public final class Bart {
             MemorySegment g = grid.forCall(arena);
             MemorySegment fold = folds == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_INT, folds);
             MemorySegment out = arena.allocate(ADDRESS);
-            if (extendedOptions != null) {
-                MemorySegment e = extendedOptions.forCall(response.values(), data.rows(), arena);
-                Native.call(() -> (int) Native.REGRESSION_K_FOLD_CV.invokeExact(table, y, o, e, g, fold, numFolds, loss.ordinal(), run.numThreads(), stub,
-                        MemorySegment.NULL, out), progress);
-            } else {
-                Native.call(() -> (int) Native.K_FOLD_CV.invokeExact(table, y, o, g, fold, numFolds, loss.ordinal(), probRuleClass, run.numThreads(), stub,
-                        MemorySegment.NULL, out), progress);
-            }
-            result[0] = CrossValidation.of(Results.take(out.get(ADDRESS, 0)), response);
+            MemorySegment e = extendedOptions == null ? MemorySegment.NULL : extendedOptions.forCall(response.values(), data.rows(), arena);
+            int via = summarizePosteriorVia.ordinal();
+            Native.call(() -> (int) Native.K_FOLD_CV_VIA.invokeExact(table, y, o, e, g, fold, numFolds, loss.ordinal(), probRuleClass, via, run.numThreads(), stub,
+                    MemorySegment.NULL, out), progress);
+            Results results = Results.take(out.get(ADDRESS, 0));
+            warnOfUnreliableMeans(results, data.rows(), run);
+            result[0] = CrossValidation.of(results, response);
         });
         return result[0];
     }
@@ -943,6 +985,9 @@ public final class Bart {
     /**
      * Tests whether some columns help to predict the response: the model is compared with models of data whose rows of these columns are permuted
      * together.
+     * This is the test for whether a column matters given the others; a factor is permuted as a whole. The p-value
+     * does not say how much it matters: for that, compare the error out of sample (kFoldCv) with and without the
+     * column.
      *
      * @param data the predictors
      * @param response what to predict
@@ -1130,6 +1175,9 @@ public final class Bart {
      * in classification 40-65%, where the local rule found 60-90%. The error rates kept to {@code alpha} in every setting. This is a property of
      * the procedures, not of their implementation (run with the models of the R package dbarts they found the same): the global rules guard
      * against any false selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter.
+     * Not selected does not mean unimportant. The proportions sum to 1, so a few strong features, which take most of
+     * the splits, push the others below their own proportions under permuted responses, however much they matter; and
+     * every level of a factor is judged by itself. To ask whether a column matters, use covImportanceTest.
      *
      * @param data the predictors
      * @param response what to predict
@@ -1204,6 +1252,15 @@ public final class Bart {
                 features, r.get("inclusion"), chosen);
     }
 
+    /** R's warning about means of a model of log(y) that a few extreme draws rule. */
+    static void warnOfUnreliableMeans(Results results, int rows, RunOptions run) {
+        double[] counts = results.getOrNull("unreliable_means");
+        if (run.verbose() && counts != null) {
+            int numUnreliable = (int) Arrays.stream(counts).max().orElse(0);
+            Native.warning((buffer, size) -> (int) Native.UNRELIABLE_MEANS_WARNING.invokeExact(numUnreliable, rows, buffer, size));
+        }
+    }
+
     static void warnOfPermutations(int numPermutations, double alpha, RunOptions run) {
         if (run.verbose()) {
             Native.warning((buffer, size) -> (int) Native.PERMUTATIONS_WARNING.invokeExact(numPermutations, alpha, buffer, size));
@@ -1251,6 +1308,9 @@ public final class Bart {
 
     /**
      * How much models of the same data use each feature, by their splits, with R's 20 trees in every model.
+     * The proportions say how the trees use the features, not whether a feature matters: a factor has a proportion
+     * per level (add them up for the column), and strong features take splits from the others. To ask whether a
+     * column matters, use covImportanceTest.
      *
      * @param data the predictors
      * @param response what to predict

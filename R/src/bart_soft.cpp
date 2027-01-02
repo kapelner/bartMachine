@@ -936,7 +936,7 @@ void predict_soft(const SoftForest& f, const ResponseScale& scale, const double*
   }
   parallel_blocks((n - 1) / ROWS_AT_ONCE + 1, num_threads, [&]() {
     std::vector<double> u(static_cast<std::size_t>(ROWS_AT_ONCE) * p), weights(static_cast<std::size_t>(ROWS_AT_ONCE) * most_nodes), sums(ROWS_AT_ONCE);
-    return [&, u, weights, sums](int block) mutable {
+    return [&, u = std::move(u), weights = std::move(weights), sums = std::move(sums)](int block) mutable {
       const int first = block * ROWS_AT_ONCE, num = std::min(ROWS_AT_ONCE, n - first);
       for (int j = 0; j < p; j++) {
         for (int i = 0; i < num; i++) {

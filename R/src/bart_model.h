@@ -136,7 +136,8 @@ class VarianceEstimator {
   double estimate_with(const Columns& x, const std::vector<int>& columns, const std::vector<double>& y) const;
 
  private:
-  double estimate_by(const std::vector<double>& y, const std::function<double(const std::vector<double>&)>& residual_squares) const;
+  // residual_squares: of the transformed response; its second argument becomes the rank of the design
+  double estimate_by(const std::vector<double>& y, const std::function<double(const std::vector<double>&, int&)>& residual_squares) const;
   PriorVariance prior_;
   std::shared_ptr<const LeastSquares> design_;  // null where the sample variance of the response is used
 };
@@ -186,8 +187,8 @@ struct BuildSeeds {
 ModelSpec seeded(const ModelSpec& spec, std::int32_t seed);
 
 // The largest absolute residual of y on the scale of the transformed response, for the prior of nonparametric errors (ErrorPrior::largest_residual): of the
-// regression on the predictors where the prior of sigma^2 could use one (more records than predictors), else, or if variance_only, of the mean of y
-double largest_residual(const Columns& x, const std::vector<double>& y, bool impute, bool variance_only);
+// regression on the predictors where the prior of sigma^2 by s_sq_y uses one, else of the mean of y
+double largest_residual(const Columns& x, const std::vector<double>& y, bool impute, PriorVariance::From s_sq_y);
 
 // What the OLS regression of y on the predictors leaves unexplained, for every record; NaN for the records it leaves out (see LeastSquares)
 std::vector<double> ols_residuals(const Columns& x, const std::vector<double>& y, bool impute);

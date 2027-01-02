@@ -189,6 +189,10 @@ those of responses that the model simulates. `checkSystematicErrorRegions()` loo
 that are unlike the training data, and `logPredictiveDensity()` compares models. `checkSurvivalPredictions()` and `checkCausalAssumptions()` are for models of survival and of causal effects.
 `echo` prints a check as R does; its tables are lists of rows, and `figure` is R's plot.
 
+A calibration check that is passed is an average over the records: prediction intervals that are too wide for small predictions and too narrow for large
+ones can pass it. Where that matters, also compute the coverage on held-out records by the size of the prediction (by quarters of the
+predictions, say), or fit a heteroskedastic model, whose intervals follow the noise.
+
 ```php
 echo $model->checkCalibration($x, seed: 1, numThreads: 4);
 $spread = static fn (array $y): float => max($y) - min($y);

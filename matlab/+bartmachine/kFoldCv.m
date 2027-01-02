@@ -30,6 +30,9 @@ function result = kFoldCv(X, y, grid, varargin)
 %     'Heteroskedastic'  true for regressions with a noise whose standard deviation depends on the predictors, by a forest of 'NumVarianceTrees' (50)
 %                     trees with the prior 'VariancePriorSd' (1.5), as in bartmachine.bartMachineExtended; Nu and Q have no effect on them
 %     'ProbRuleClass'  the probability above which the class is predicted (0.5)
+%     'SummarizePosteriorVia'  for regression: whether the prediction of a row is the 'mean' (the default), the 'median' or the 'mode' of its posterior draws,
+%                     as in predict of bartmachine.BartModel. The errors are those of these predictions
+%                     (a warning, bartmachine:unreliableMeans, says if a few extreme draws rule some of the means of models of log(y): use the median)
 %
 %   An ordinal response is an ordinal categorical, or any y with its values from the lowest to the highest as 'Levels'; the options of
 %   bartmachine.bartMachineOrdinal ('OrdinalLink', 'LinearCovariates', 'RandomIntercepts') may then be given too. The grid then has no Nu
@@ -40,7 +43,7 @@ function result = kFoldCv(X, y, grid, varargin)
 if nargin < 3 || isempty(grid), grid = struct(); end
 if ~isstruct(grid) || isempty(grid), error('bartmachine:type', 'the grid must be a struct'); end
 own = struct('KFolds', 5, 'FoldsVec', [], 'LossFunction', 'brier', 'ProbRuleClass', 0.5, 'Heteroskedastic', false, 'NumVarianceTrees', [], ...
-             'VariancePriorSd', []);
+             'VariancePriorSd', [], 'SummarizePosteriorVia', 'mean');
 ordinal = bartmachine.internal.isOrdinal(y, varargin);
 if ordinal
     own.LossFunction = 'rps';
@@ -51,6 +54,9 @@ end
 heteroskedastic = ~isempty(call.Heteroskedastic) && logical(call.Heteroskedastic);
 ofNoise = heteroskedastic || ~isempty(call.VariancePriorSd);  % the engine refuses the prior without heteroskedastic models
 if ofNoise && (ordinal || ~isempty(classes)), bartmachine.internal.fail('Heteroskedastic needs a numeric response'); end
+if ordinal && ~strcmp(call.SummarizePosteriorVia, 'mean')
+    bartmachine.internal.fail('SummarizePosteriorVia is for regression: the predictions of this model are the posterior means of class probabilities');
+end
 allowed = {'K', 'Q', 'Nu', 'Alpha', 'NumTrees'};
 names = fieldnames(grid);
 points = struct();
@@ -114,7 +120,8 @@ if ofNoise
     if ~isempty(call.VariancePriorSd), last.variance_prior_sd = double(call.VariancePriorSd); end
 end
 r = bartmachine.internal.bartmex(command, columns, numbers, engine, given, double(call.FoldsVec(:)'), call.KFolds, ...
-                                 bartmachine.internal.lossCode(call.LossFunction, false), last);
+                                 bartmachine.internal.lossCode(call.LossFunction, false), last, char(call.SummarizePosteriorVia));
+bartmachine.internal.warnOfUnreliableMeans(r, numel(r.folds));
 result = struct('Points', {points}, 'Predictions', r.y_hat, 'Folds', r.folds);
 errors = {'L1_err', 'L2_err', 'rmse', 'PseudoRsq'};
 if isfield(r, 'check_loss'), errors = {'check_loss', 'PseudoR1', 'share_below'}; end

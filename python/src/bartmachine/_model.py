@@ -3,6 +3,7 @@ from __future__ import annotations
 import itertools
 import math
 import os
+import sys
 import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -50,7 +51,7 @@ class Options(TypedDict, total=False):
     factor_orders: int | None  #: split a factor of many levels by so many random orders of its levels; 0: an indicator per level
     use_missing_data: bool | None  #: let the trees send missing values left or right; without it they are an error
     missing_indicators: bool | None  #: with use_missing_data, also add a column that says where each column is missing
-    s_sq_y: str | None  #: the estimate for the prior of sigma^2: "mse" of a linear regression, or "var", the variance of y
+    s_sq_y: str | None  #: the estimate for the prior of sigma^2: "mse" of a linear regression ("var" if that leaves fewer than a fifth of the rows as degrees of freedom), "mse_df", its squared residuals divided by the degrees of freedom, or "var", the variance of y
     sig_sq_est: float | None  #: that estimate itself, on the scale of y
     #: ``"none"`` (the default), or ``"log"``: a regression of log(y), y > 0, whose predictions, intervals and errors of :func:`k_fold_cv` are on the scale of y. For
     #: :func:`bart_machine`, :func:`bart_machine_extended`, :func:`bart_machine_cv` and :func:`k_fold_cv`; elsewhere give log(y) as the response
@@ -143,10 +144,33 @@ def _warn_of_new_data(core: Any, X: Any) -> None:
         warnings.warn(text, stacklevel=4)
 
 
+def _fitted(make: Callable[[Any], Any], stacklevel: int = 3) -> Callable[[Any], Any]:
+    """What makes the model of one that the engine just fitted, with its warning about covariates that are called as a column that the model adds"""
+
+    def complete(core: Any) -> Any:
+        text = core.fit_warning()
+        if text:
+            warnings.warn(text, stacklevel=stacklevel)
+        return make(core)
+
+    return complete
+
+
 def _warn_of_few_permutations(num_permutations: int, alpha: float) -> None:
     text = _core.permutations_warning(num_permutations, alpha)
     if text:
         warnings.warn(text, stacklevel=3)
+
+
+def _warn_of_unreliable_means(num_unreliable: float, num_rows: int) -> None:
+    """R's warning about posterior means of a model of log(y) that a few extreme draws rule, always and not only with verbose, as in R: such a mean can be wrong by many orders
+    of magnitude. At the first line outside the package, which may have called it through another of its functions."""
+    text = _core.unreliable_means_warning(int(num_unreliable), num_rows)
+    if text:
+        frame, level = sys._getframe(1), 2
+        while frame.f_back is not None and str(frame.f_globals.get("__name__")).partition(".")[0] == __package__:
+            frame, level = frame.f_back, level + 1
+        warnings.warn(text, RuntimeWarning, stacklevel=level)
 
 
 #: What the choice among classification models minimizes (R's ``loss_function``), and the searches, by the engine's numbers
@@ -509,6 +533,11 @@ class BartMachine(ModelChecks):
     ) -> ConvergenceDiagnostics:
         """R's ``bart_machine_convergence_diagnostics()``, with R's defaults; ``print()`` of the result is R's text.
 
+        R-hat above 1.01 is usual for BART: with 4 chains of the default length, the largest one was typically
+        1.3 to 1.8 in regressions on real data and 1.15 in binary classification. No value separates good fits
+        from bad ones. Worry if the predictions, or their error out of sample, change from seed to seed; then
+        use more chains or draws.
+
         :param X: the training data, needed to check f(x) at its rows (a model does not keep them); without it f(x) is not checked.
         :param num_rows: so many evenly spaced rows of X to check (R's default 50, and 0 without X).
         :param rows: the row numbers to check instead, from 0 (as in the results; the printed text numbers them from 1, as R's)."""
@@ -632,12 +661,14 @@ class BartMachine(ModelChecks):
             return None
         return (0, 1) if self._classes is None else self._classes
 
-    def predict(self, X: Any, *, num_threads: int | None = None, verbose: bool = False) -> Floats:
+    def predict(self, X: Any, *, summarize_posterior_via: str = "mean", num_threads: int | None = None, verbose: bool = False) -> Floats:
         """The posterior mean at each row: of the response or, for classification, of the probability of ``classes[1]``.
 
+        :param summarize_posterior_via: of a regression, what is given of the posterior draws of each row: ``"mean"``, ``"median"`` or ``"mode"``, the peak of a kernel density
+            of them, as in R. The three are close for these models; they can differ much for one of log(y) (:meth:`ExtendedModel.predict`).
         :param verbose: here and in the other predictions, warn as R does of columns, and levels of factors, that the training data did not have.
             They are ignored in any case."""
-        return self._core.predict(*self._table(X, verbose), _threads(num_threads))
+        return self._core.predict(*self._table(X, verbose), _threads(num_threads), summarize_posterior_via)
 
     def predict_class(self, X: Any, *, prob_rule_class: float = 0.5, num_threads: int | None = None, verbose: bool = False) -> NDArray[Any]:
         """The label of each row: ``classes[1]`` where its probability is above ``prob_rule_class``."""
@@ -645,7 +676,7 @@ class BartMachine(ModelChecks):
             raise ValueError("the model is a regression")
         if self._classes is None:
             raise ValueError("the file of the model has no labels of its classes: give them to bart_machine_load() or from_bytes()")
-        probabilities = self._core.predict(*self._table(X, verbose), _threads(num_threads))
+        probabilities = self._core.predict(*self._table(X, verbose), _threads(num_threads), "mean")
         labels: NDArray[Any] = np.array(self._classes)[(probabilities > prob_rule_class).astype(int)]
         return labels
 
@@ -665,7 +696,8 @@ class BartMachine(ModelChecks):
         return self._core.prediction_intervals(*self._table(X, verbose), conf_level, num_draws_per_row, _threads(num_threads))
 
     def bart_predict_for_test_data(
-        self, new_data: Any, new_y: Any, *, prob_rule_class: float = 0.5, num_threads: int | None = None, verbose: bool = False
+        self, new_data: Any, new_y: Any, *, prob_rule_class: float = 0.5, summarize_posterior_via: str = "mean", num_threads: int | None = None,
+        verbose: bool = False
     ) -> dict[str, Any]:
         """R's ``bart_predict_for_test_data()``: the predictions for data whose response is known, and their errors. Regression: ``y_hat``, what
         :func:`regression_errors` gives and ``e``, the errors ``new_y - y_hat``. Classification: ``y_hat`` (the labels predicted), ``p_hat`` (the probabilities of ``classes[1]``) and what
@@ -673,8 +705,9 @@ class BartMachine(ModelChecks):
 
         :param new_y: the responses; for classification the labels of :attr:`classes`, or 1 and 0 if the model has none (1 is the class
             whose probability is predicted).
-        :param prob_rule_class: as in :meth:`predict_class`."""
-        predicted = self.predict(new_data, num_threads=num_threads, verbose=verbose)
+        :param prob_rule_class: as in :meth:`predict_class`.
+        :param summarize_posterior_via: as in :meth:`predict`; the errors are those of these predictions."""
+        predicted = self.predict(new_data, summarize_posterior_via=summarize_posterior_via, num_threads=num_threads, verbose=verbose)
         if not self.classification:
             return {"y_hat": predicted, **regression_errors(new_y, predicted), "e": _numbers(new_y, "new_y") - predicted}
         classes = (0, 1) if self._classes is None else self._classes
@@ -927,7 +960,7 @@ def _numbers(x: Any, name: str) -> Floats:
 @dataclass(frozen=True)
 class CrossValidation:
     points: list[dict[str, float]]  #: the combinations of hyperparameters
-    #: rows x points: the predictions of models that did not see the row; ordinal: rows x levels x points, the probabilities of the levels (R's ``phat``)
+    #: rows x points: the predictions of models that did not see the row (of two classes: the probability of ``confusion_labels[0]``, by default the second in sorted order); ordinal: rows x levels x points, the probabilities of the levels (R's ``phat``)
     predictions: Floats
     folds: Ints  #: the fold of every row, from 0
     #: per point, by R's names: ``L1_err``, ``L2_err``, ``rmse``, ``PseudoRsq`` or, for classification, ``misclassification_error`` (rounded to 3
@@ -956,6 +989,7 @@ def k_fold_cv(
     heteroskedastic: bool = False,
     num_variance_trees: int | None = None,
     variance_prior_sd: float | None = None,
+    summarize_posterior_via: str = "mean",
     classification: bool | None = None,
     positive_class: Any = None,
     num_threads: int | None = None,
@@ -965,7 +999,7 @@ def k_fold_cv(
     """Out-of-fold predictions and their errors for every combination of values of hyperparameters (R's ``k_fold_cv()`` at each). As in R, the models
     of the folds of a regression have one chain unless ``num_chains`` is given. :func:`bart_machine_cv` also builds the model with the best setting.
 
-    :param grid: lists of values for any of ``k``, ``q``, ``nu``, ``alpha`` and ``num_trees``, whose every combination is a point (the first
+    :param grid: None: one point, the options as they are. Or lists of values for any of ``k``, ``q``, ``nu``, ``alpha`` and ``num_trees``, whose every combination is a point (the first
         name varies slowest), or a list of points, each a dict of such values (e.g. to pair ``nu`` and ``q``, as R's ``nu_q_cvs``); the others are as
         in the options.
     :param folds_vec: the fold, 0, ..., ``k_folds`` - 1, of every row; by default at random.
@@ -979,6 +1013,9 @@ def k_fold_cv(
     :param variance_prior_sd: the prior of that forest, as in :func:`bart_machine_extended` (1.5).
     :param prob_rule_class: the class is predicted where its probability is above this, for the confusion matrix and the misclassification error (not
         of an ordinal response, whose most probable level is predicted).
+    :param summarize_posterior_via: for regression: whether the prediction of a row is the ``"mean"``, the ``"median"`` or the ``"mode"`` of its posterior draws, as in
+        :meth:`BartMachine.predict`. The errors are those of these predictions. A ``RuntimeWarning`` says if a few extreme draws rule some of the means
+        of models of log(y), which can then be far too large: use the median.
     :param options: those of the models. An ordinal response (an ordered pandas categorical with three or more categories, or any labels with ``levels``) takes those of
         :func:`bart_machine_ordinal` too, and has no ``nu`` and ``q`` in the grid."""
     from ._extended import ordinal_problem
@@ -1005,6 +1042,8 @@ def k_fold_cv(
     if ordinal is not None:
         if heteroskedastic:
             raise ValueError("heteroskedastic needs a numeric response")
+        if summarize_posterior_via != "mean":
+            raise ValueError("summarize_posterior_via is for regression: the predictions of this model are the posterior means of class probabilities")
         r = dict(_core.ordinal_k_fold_cv(*ordinal.args, columns, len(points), _folds(folds_vec, k_folds), k_folds,
                                          _one_of("rps" if loss_function is None else loss_function, LOSSES, "loss"), _threads(num_threads), progress))
         return CrossValidation(points, r["phat"].reshape((len(ordinal.codes), len(ordinal.labels), len(points)), order="F"), _folds_of(r),
@@ -1018,10 +1057,12 @@ def k_fold_cv(
             raise ValueError("heteroskedastic needs a numeric response")
         table, response, _, model_options = problem.args
         results = dict(_core.regression_k_fold_cv(table, response, model_options, _variance_forest(heteroskedastic, num_variance_trees, variance_prior_sd), columns, len(points),
-                                                  _folds(folds_vec, k_folds), k_folds, loss, _threads(num_threads), progress))
+                                                  _folds(folds_vec, k_folds), k_folds, loss, _threads(num_threads), progress, summarize_posterior_via))
     else:
         results = dict(_core.k_fold_cv(*problem.args, columns, len(points), _folds(folds_vec, k_folds), k_folds, loss, float(prob_rule_class), _threads(num_threads),
-                                       progress))
+                                       progress, summarize_posterior_via))
+    if "unreliable_means" in results:
+        _warn_of_unreliable_means(results["unreliable_means"].max(), len(results["folds"]))
     best = float(results["best"][0])
     of_kind = (("misclassification_error", "brier_score", "log_loss") if problem.classes is not None
                else ("L1_err", "L2_err", "rmse", "PseudoRsq") if problem.options.get("quantile") is None else ("check_loss", "PseudoR1", "share_below"))
@@ -1293,6 +1334,10 @@ def cov_importance_test(
     the fits are the in-sample ranked probability scores, small for a good fit, the options may also be those of :func:`bart_machine_ordinal`, and the covariates
     also the linear ones and the column of the random intercepts.
 
+    This is the test for whether a column matters given the others; a factor is permuted as a whole. The
+    p-value does not say how much it matters: for that, compare the error out of sample (``k_fold_cv``) with
+    and without the column.
+
     :param stop_alpha: R's ``stop_alpha``: stop early once so many permutations fit at least as well that the p-value cannot fall below it
         (the sequential p-value of Besag and Clifford 1991); ``permuted_fits`` is shorter then. None: all permutations."""
     from ._extended import ordinal_problem
@@ -1425,6 +1470,11 @@ def var_selection_by_permute(
     classification 40-65%, where the local rule found 60-90%. The error rates kept to ``alpha`` in every setting. This is a property of the
     procedures, not of their implementation (run with the models of the R package dbarts they found the same): the global rules guard against any
     false selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter.
+
+    Not selected does not mean unimportant. The proportions sum to 1, so a few strong features, which take
+    most of the splits, push the others below their own proportions under permuted responses, however much
+    they matter; and every level of a factor is judged by itself. To ask whether a column matters, use
+    ``cov_importance_test``.
     :func:`var_selection_by_permute_cv` chooses the rule by cross-validation.
 
     As in R, the models have one chain for a regression and one per thread for a classification, whatever ``num_chains`` says, at most 250
@@ -1556,6 +1606,10 @@ def investigate_var_importance(
 ) -> VarImportance:
     """How much of the splits each feature gets, in several models of the data (R: ``investigate_var_importance``). An ordinal response (an ordered pandas
     categorical, or any labels with ``levels``) takes the options of :func:`bart_machine_ordinal` too; its linear covariates and random intercepts are no features.
+
+    The proportions say how the trees use the features, not whether a feature matters: a factor has a
+    proportion per level (add them up for the column), and strong features take splits from the others. To ask
+    whether a column matters, use ``cov_importance_test``.
 
     :param type: ``"splits"``, or ``"trees"`` to count the trees that use a feature.
     :param options: as in :func:`bart_machine`, but ``num_trees`` is 20 by default here: few trees make the features compete for the splits."""

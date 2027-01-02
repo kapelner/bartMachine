@@ -339,12 +339,14 @@ end
 
 # ---- predictions
 
-# New data in the form of the training data: a column in which everything is missing is a column of numbers if it was one.
-function Data(X, model::BartModel)
-    data = Data(X)
+# New data in the form of the training data: a column in which everything is missing is of the type that it had there. The other kinds of model that have training_columns() have this method too.
+Data(X, model::BartModel) = as_in_training(Data(X), model)
+function as_in_training(data::Data, model)
     was_factor = Dict(name => !isempty(levels) for (name, levels) in training_columns(model))
     columns = map(data.columns) do c
-        c.is_factor && isempty(c.levels) && !get(was_factor, c.name, true) ? Column(c.name, fill(NaN, data.num_rows), Int32[], String[], false) : c
+        nothing_there = c.is_factor ? isempty(c.levels) : all(isnan, c.numbers)
+        nothing_there && get(was_factor, c.name, c.is_factor) != c.is_factor || return c
+        return c.is_factor ? Column(c.name, fill(NaN, data.num_rows), Int32[], String[], false) : Column(c.name, Float64[], fill(Int32(-1), data.num_rows), String[], true)
     end
     return Data(data.num_rows, columns)
 end
@@ -366,18 +368,30 @@ function at_rows(f, model::BartModel, X, per_row::Integer, stop, verbose::Bool)
     return out
 end
 
+# How the posterior draws of a row become its prediction (R's summarize_posterior_via): BART_SUMMARIZE_VIA_...
+const POSTERIOR_SUMMARIES = (mean = 0, median = 1, mode = 2)
+
+# R's warning about posterior means of a model of log(y) that a few extreme draws rule, always, as in R: such a mean can be wrong by many orders of magnitude; num_unreliable: unreliable_means of the results
+warn_unreliable_means(num_unreliable, num_rows::Integer) = show_warning(engine_text((buffer, size) -> ccall(sym(:bart_unreliable_means_warning), Int32,
+    (Int32, Int32, Ptr{UInt8}, Ref{Csize_t}), Int32(maximum(num_unreliable)), num_rows, buffer, size)))
+
 """
-    predict(model, X; stop = nothing, verbose = false)
+    predict(model, X; summarize_posterior_via = :mean, stop = nothing, verbose = false)
 
 The posterior mean at every row of `X`: of the response or, for classification, of the probability of the target class. `X` needs the columns of the
 training data, by name and in any order; others are ignored. For a model of a matrix, a matrix.
 
+For a regression, `summarize_posterior_via` can also be `:median` or `:mode`, the peak of a kernel density of the posterior draws of a row, as in R. For most models the three are close. For a
+model of log(y) whose noise depends on the predictors (`response_transform = :log` and `heteroskedastic = true`, see [`extended_predictions`](@ref)) use the median: a few extreme draws can make
+the mean far too large, which a warning says, always, as in R.
+
 With `verbose = true`, here and in every other function that predicts at new data, a warning names the columns and the levels of factors that the
 training data did not have, which predictions ignore, as R's `predict()` does.
 """
-function StatsAPI.predict(model::BartModel, X; stop = nothing, verbose::Bool = false)
+function StatsAPI.predict(model::BartModel, X; summarize_posterior_via::Symbol = :mean, stop = nothing, verbose::Bool = false)
+    via = code_of(:summarize_posterior_via, POSTERIOR_SUMMARIES, summarize_posterior_via)
     out = at_rows(model, X, 1, stop, verbose) do m, table, threads, out
-        ccall(sym(:bart_predict), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Int32, Ptr{Float64}), m, table, threads, out)
+        ccall(sym(:bart_predict_via), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Int32, Int32, Ptr{Float64}), m, table, via, threads, out)
     end
     return vec(out)
 end
@@ -487,17 +501,19 @@ function pd_plot(model::BartModel, X, j, values::AbstractVector{<:Real}; conf_le
 end
 
 """
-    bart_predict_for_test_data(model::BartModel, new_data, new_y; prob_rule_class = 0.5, verbose = false)
+    bart_predict_for_test_data(model::BartModel, new_data, new_y; prob_rule_class = 0.5, summarize_posterior_via = :mean, verbose = false)
     bart_predict_for_test_data(model::BartMulticlassModel, new_data, new_y; verbose = false)
 
 R's `bart_predict_for_test_data()`: the predictions at the rows of `new_data` and their errors for the responses `new_y`, as one `NamedTuple`. Of a
 regression `y_hat`, `e` (the errors `new_y - y_hat`) and what [`regression_errors`](@ref) gives (`L1`, `L2`, `rmse`, `pseudo_rsq`); of a classification `y_hat`, the predicted classes, `p_hat`,
 the probabilities of the target class, and what [`classification_errors`](@ref) gives with the cut-off `prob_rule_class` (`counts`, with the target class
 first, `misclassified`, `brier`, `log_loss`); of three or more classes `p_hat` is the matrix of the probabilities, and `y_hat` the most probable classes.
+`summarize_posterior_via` is that of [`predict`](@ref), for a regression; the errors are those of these predictions.
 """
-function bart_predict_for_test_data(model::BartModel, new_data, new_y::AbstractVector; prob_rule_class::Real = 0.5, verbose::Bool = false)
+function bart_predict_for_test_data(model::BartModel, new_data, new_y::AbstractVector; prob_rule_class::Real = 0.5, summarize_posterior_via::Symbol = :mean,
+        verbose::Bool = false)
     if !is_classification(model)
-        y_hat = predict(model, new_data; verbose)
+        y_hat = predict(model, new_data; summarize_posterior_via, verbose)
         return merge((; y_hat, e = new_y .- y_hat), regression_errors(new_y, y_hat))
     end
     model.classes === nothing && throw(ArgumentError("the classes of a model from a file have no names: give them with set_classes!()"))
@@ -505,7 +521,7 @@ function bart_predict_for_test_data(model::BartModel, new_data, new_y::AbstractV
     any(ismissing, new_y) && throw(ArgumentError("new_y has missing values"))
     unknown = setdiff(unique(new_y), model.classes)
     isempty(unknown) || throw(ArgumentError("new_y has levels the model was not trained on: $(join(unknown, ", "))"))
-    p_hat = predict(model, new_data; verbose)
+    p_hat = predict(model, new_data; summarize_posterior_via, verbose)
     errors = classification_errors(Float64.(new_y .== target), p_hat; prob_rule_class)
     return merge((; y_hat = [p > prob_rule_class ? target : other for p in p_hat], p_hat), errors)
 end

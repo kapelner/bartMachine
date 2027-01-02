@@ -7,8 +7,10 @@ use bartmachine_sys as ffi;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum VarianceEstimate {
-    /// The mean squared error of ordinary least squares
+    /// The mean squared residual of a linear regression or, if that leaves fewer than a fifth of the rows as degrees of freedom, the variance of the response
     Ols,
+    /// The squared residuals of a linear regression divided by its degrees of freedom
+    OlsDf,
     /// The variance of the response
     Variance,
 }
@@ -137,7 +139,8 @@ pub struct Options {
     pub seed: Option<i32>,
     /// How often each column of the table is tried for splits, relative to the others
     pub cov_prior_vec: Option<Vec<f64>>,
-    /// Groups of names of columns that may interact with each other. Empty: all may.
+    /// Groups of names of columns that may interact with each other. Empty: all may. Of the models built on the fits also the columns that they add (`"treatment"`, `"time"`,
+    /// ...), by name or by number: the first after the covariates has the number of the covariates. A name that a covariate has too is the covariate.
     pub interaction_constraints: Vec<Vec<String>>,
     /// The threads to use. By default, as many as the process may use at once.
     pub num_threads: usize,
@@ -207,7 +210,11 @@ impl Options {
             factor_orders: size(o.factor_orders),
             use_missing_data: o.use_missing_data != 0,
             missing_indicators: o.missing_indicators != 0,
-            s_sq_y: if o.s_sq_y == ffi::BART_VARIANCE { VarianceEstimate::Variance } else { VarianceEstimate::Ols },
+            s_sq_y: match o.s_sq_y {
+                ffi::BART_VARIANCE => VarianceEstimate::Variance,
+                ffi::BART_OLS_DF => VarianceEstimate::OlsDf,
+                _ => VarianceEstimate::Ols,
+            },
             sig_sq_est: Some(o.sig_sq_est).filter(|v| !v.is_nan()),
             seed: (o.has_seed != 0).then_some(o.seed),
             cov_prior_vec: None,
@@ -359,6 +366,7 @@ impl<'o> RawOptions<'o> {
         c.missing_indicators = o.missing_indicators.into();
         c.s_sq_y = match o.s_sq_y {
             VarianceEstimate::Ols => ffi::BART_OLS,
+            VarianceEstimate::OlsDf => ffi::BART_OLS_DF,
             VarianceEstimate::Variance => ffi::BART_VARIANCE,
         };
         if let Some(v) = o.sig_sq_est {
@@ -406,7 +414,11 @@ impl<'o> RawOptions<'o> {
             for name in group {
                 let position = match added.iter().position(|a| a == name) {
                     Some(j) if table.position(name).is_err() => int("the column", table.num_columns() + j)?,
-                    _ => table.position(name)?,
+                    _ => match name.parse::<usize>() {
+                        // the number of an added column, whose name a covariate can have
+                        Ok(j) if table.position(name).is_err() && (table.num_columns()..table.num_columns() + added.len()).contains(&j) => int("the column", j)?,
+                        _ => table.position(name)?,
+                    },
                 };
                 columns.push(position);
             }

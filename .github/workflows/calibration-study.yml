@@ -11,6 +11,7 @@
 #   - misspecification: heteroskedastic and heavy-tailed noise, correlated and high-dimensional predictors,
 #     imbalanced classes, missing data
 #   - the standard OpenML-CTR23 regression suite and PMLB binary classification datasets, downloaded at run time
+#   - TabArena-v0.1 against the errors that TabArena publishes for other methods, and gene expression data (calibration/study_tabarena.R)
 #   - comparison with the other CRAN packages fitting the same BART model (BART, dbarts, BayesTree, stochtree,
 #     flexBART), all at 200 trees, and with bartMachineCV (bartMachine tuned by cross-validation, the *-cv shards):
 #     accuracy, interval coverage and speed, reported only
@@ -38,6 +39,10 @@ on:
         description: 'Replicates per simulated setting (and prior draws for SBC)'
         default: '100'
         type: string
+      components:
+        description: 'Only these shards, a JSON array such as ["bench-tabarena-1"]; the report is then no pull request (empty: all)'
+        default: ''
+        type: string
 
 name: calibration-study
 
@@ -60,10 +65,12 @@ jobs:
       # simulations: well specified, then misspecified
       # sim-highdim in two halves: one shard would outlast the 6-hour job limit at 200 trees
       # repository datasets
-      # downloaded collections: OpenML-CTR23 and PMLB, 4 shards each
+      # downloaded collections: OpenML-CTR23 and PMLB, 4 shards each; TabArena, 8; gene expression and the like, 2
       # bartMachineCV (tuned by cross-validation) on the replicates / folds the other BART packages run on
+      # only some shards: a report of them would replace that of all
+      open_pr: ${{ !inputs.components }}
       components: >-
-        [
+        ${{ inputs.components || '[
           "sim-friedman",
           "sim-linear",
           "sim-step",
@@ -87,6 +94,16 @@ jobs:
           "bench-pmlb-2",
           "bench-pmlb-3",
           "bench-pmlb-4",
+          "bench-tabarena-1",
+          "bench-tabarena-2",
+          "bench-tabarena-3",
+          "bench-tabarena-4",
+          "bench-tabarena-5",
+          "bench-tabarena-6",
+          "bench-tabarena-7",
+          "bench-tabarena-8",
+          "bench-genes-1",
+          "bench-genes-2",
           "sim-friedman-cv",
           "sim-linear-cv",
           "sim-step-cv",
@@ -100,9 +117,10 @@ jobs:
           "bench-highdim-cv",
           "bench-missing-cv",
           "bench-letters-cv"
-        ]
+        ]' }}
 
   python:
+    if: ${{ !inputs.components }}
     uses: ./.github/workflows/calibration-python.yml
     permissions:
       contents: write

@@ -650,7 +650,7 @@ public static unsafe partial class Bart
         WrapperModel.StartCount(covariates, y, options, wrapperOptions, numThreads, verbose);
 
     /// <summary>Builds a Bayesian causal forest, R's bart_machine_bcf().</summary>
-    /// <param name="covariates">The covariates, without missing values and without a column named "propensity".</param>
+    /// <param name="covariates">The covariates; missing values are imputed unless <see cref="BcfOptions.Impute"/> is false.</param>
     /// <param name="treatment">0 or 1 per row, both present.</param>
     /// <param name="y">The response.</param>
     /// <param name="options">The settings of the forest of mu and of the sampler; null for <see cref="BcfModel.DefaultOptions"/>, from which others should start.</param>
@@ -667,7 +667,7 @@ public static unsafe partial class Bart
 
     /// <summary><see cref="BartMachineBcf"/> in the background, as <see cref="BartMachineNoWait"/>. A stop while the propensity scores are estimated leaves
     /// no model; one after that only shortens the outcome model.</summary>
-    /// <param name="covariates">The covariates, without missing values and without a column named "propensity".</param>
+    /// <param name="covariates">The covariates; missing values are imputed unless <see cref="BcfOptions.Impute"/> is false.</param>
     /// <param name="treatment">0 or 1 per row, both present.</param>
     /// <param name="y">The response.</param>
     /// <param name="options">The settings of the forest of mu and of the sampler; null for <see cref="BcfModel.DefaultOptions"/>, from which others should start.</param>
@@ -751,11 +751,15 @@ public static unsafe partial class Bart
     /// regression only. Nu and q have no effect on such models.</param>
     /// <param name="numVarianceTrees">The number of trees of the forest of the variance; null: 50.</param>
     /// <param name="variancePriorSd">The prior of that forest, <see cref="ExtendedOptions.VariancePriorSd"/>; null: 1.5. Heteroskedastic models only.</param>
+    /// <param name="summarizePosteriorVia">What the predictions of a regression are of the posterior draws; the errors are those of these predictions. Classification takes only the mean.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about means of models of log(y) that a few extreme draws rule.</param>
     /// <returns>The predictions and their errors.</returns>
     public static CrossValidation KFoldCv(BartData data, Response response, BartOptions options, Grid grid, int kFolds, int numThreads = 0,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default, CvLoss lossFunction = CvLoss.Brier, double probRuleClass = 0.5,
-        bool heteroskedastic = false, int? numVarianceTrees = null, double? variancePriorSd = null) =>
-        RunFolds(data, response, options, grid, null, kFolds, numThreads, progress, cancellationToken, lossFunction, probRuleClass, heteroskedastic, numVarianceTrees, variancePriorSd);
+        bool heteroskedastic = false, int? numVarianceTrees = null, double? variancePriorSd = null,
+        SummarizePosteriorVia summarizePosteriorVia = SummarizePosteriorVia.Mean, bool verbose = false) =>
+        RunFolds(data, response, options, grid, null, kFolds, numThreads, progress, cancellationToken, lossFunction, probRuleClass, heteroskedastic, numVarianceTrees, variancePriorSd,
+            summarizePosteriorVia, verbose);
 
     /// <summary>R's k_fold_cv() at every point of a grid, with given folds.</summary>
     /// <param name="data">The predictors.</param>
@@ -773,13 +777,17 @@ public static unsafe partial class Bart
     /// regression only. Nu and q have no effect on such models.</param>
     /// <param name="numVarianceTrees">The number of trees of the forest of the variance; null: 50.</param>
     /// <param name="variancePriorSd">The prior of that forest, <see cref="ExtendedOptions.VariancePriorSd"/>; null: 1.5. Heteroskedastic models only.</param>
+    /// <param name="summarizePosteriorVia">What the predictions of a regression are of the posterior draws; the errors are those of these predictions. Classification takes only the mean.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about means of models of log(y) that a few extreme draws rule.</param>
     /// <returns>The predictions and their errors.</returns>
     public static CrossValidation KFoldCv(BartData data, Response response, BartOptions options, Grid grid, int[] foldsVec, int numThreads = 0,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default, CvLoss lossFunction = CvLoss.Brier, double probRuleClass = 0.5,
-        bool heteroskedastic = false, int? numVarianceTrees = null, double? variancePriorSd = null)
+        bool heteroskedastic = false, int? numVarianceTrees = null, double? variancePriorSd = null,
+        SummarizePosteriorVia summarizePosteriorVia = SummarizePosteriorVia.Mean, bool verbose = false)
     {
         int[] fromOne = FoldsFromOne(foldsVec, data.Rows);
-        return RunFolds(data, response, options, grid, fromOne, fromOne.Max(), numThreads, progress, cancellationToken, lossFunction, probRuleClass, heteroskedastic, numVarianceTrees, variancePriorSd);
+        return RunFolds(data, response, options, grid, fromOne, fromOne.Max(), numThreads, progress, cancellationToken, lossFunction, probRuleClass, heteroskedastic, numVarianceTrees, variancePriorSd,
+            summarizePosteriorVia, verbose);
     }
 
     /// <summary>Folds are numbered from 0 here and from 1 in the engine (as R's).</summary>
@@ -799,7 +807,7 @@ public static unsafe partial class Bart
 
     private static CrossValidation RunFolds(BartData data, Response response, BartOptions options, Grid grid, int[]? folds, int numFolds, int numThreads,
         IProgress<double>? progress, CancellationToken cancellationToken, CvLoss loss, double probRuleClass, bool heteroskedastic, int? numVarianceTrees,
-        double? variancePriorSd)
+        double? variancePriorSd, SummarizePosteriorVia summarizePosteriorVia, bool verbose)
     {
         bool ofNoise = heteroskedastic || variancePriorSd != null; // the engine refuses the prior without heteroskedastic models
         if (ofNoise && (response.Labels != null || response.ManyClasses != null))
@@ -833,13 +841,24 @@ public static unsafe partial class Bart
             fixed (int* trees = numTrees, fold = folds)
             {
                 var g = new Native.NativeGrid { NumPoints = points.Count, K = ks, Q = qs, Nu = nus, Alpha = alphas, NumTrees = trees };
-                int status = e == null ? Native.bart_k_fold_cv(table, y, o, &g, fold, numFolds, (int)loss, probRuleClass, Threads(numThreads), run.Progress, user, &r)
-                    : Native.bart_regression_k_fold_cv(table, y, o, e, &g, fold, numFolds, (int)loss, Threads(numThreads), run.Progress, user, &r);
+                int status = Native.bart_k_fold_cv_via(table, y, o, e, &g, fold, numFolds, (int)loss, probRuleClass, (int)summarizePosteriorVia, Threads(numThreads),
+                    run.Progress, user, &r);
                 results = r;
                 return status;
             }
         })));
-        return new CrossValidation(new NamedArrays(results), response.Labels);
+        var found = new NamedArrays(results);
+        WarnOfUnreliableMeans(found, data.Rows, verbose);
+        return new CrossValidation(found, response.Labels);
+    }
+
+    /// <summary>R's warning about means of a model of log(y) that a few extreme draws rule.</summary>
+    internal static void WarnOfUnreliableMeans(NamedArrays results, int rows, bool verbose)
+    {
+        if (verbose && results.VectorOrNull("unreliable_means") is double[] counts)
+        {
+            Native.Warning(true, (buffer, size) => Native.bart_unreliable_means_warning((int)counts.Max(), rows, buffer, size));
+        }
     }
 
     /// <summary>R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one: a <see cref="BartModel"/> for
@@ -870,6 +889,8 @@ public static unsafe partial class Bart
 
     /// <summary>
     /// Tests whether some columns help to predict the response: the model is compared with models of data whose rows of these columns are permuted together.
+    /// This is the test for whether a column matters given the others; a factor is permuted as a whole. The p-value does not say
+    /// how much it matters: for that, compare the error out of sample (KFoldCv) with and without the column.
     /// </summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict.</param>
@@ -1015,7 +1036,10 @@ public static unsafe partial class Bart
         return Matrix(data.Rows, p, values);
     }
 
-    /// <summary>Selects features by comparing how often the trees split on them with how often they do when the response is permuted (Bleich et al. 2014).</summary>
+    /// <summary>Selects features by comparing how often the trees split on them with how often they do when the response is permuted (Bleich et al. 2014).
+    /// Not selected does not mean unimportant. The proportions sum to 1, so a few strong features, which take most of the splits,
+    /// push the others below their own proportions under permuted responses, however much they matter; and every level of a
+    /// factor is judged by itself. To ask whether a column matters, use CovImportanceTest.</summary>
     /// <remarks>
     /// <para>
     /// As in R, the models have one chain for a regression and one per thread for a classification, whatever <c>NumChains</c> says, at most 250
@@ -1135,7 +1159,10 @@ public static unsafe partial class Bart
         return names.Length == 0 ? [] : System.Text.Encoding.UTF8.GetString(names, 0, names.Length - 1).Split('\0');
     }
 
-    /// <summary>How much models of the same data use each feature (R's investigate_var_importance()).</summary>
+    /// <summary>How much models of the same data use each feature (R's investigate_var_importance()).
+    /// The proportions say how the trees use the features, not whether a feature matters: a factor has a proportion per level
+    /// (add them up for the column), and strong features take splits from the others. To ask whether a column matters, use
+    /// CovImportanceTest.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict.</param>
     /// <param name="options">The settings of the models, except for the number of trees; null for the defaults.</param>

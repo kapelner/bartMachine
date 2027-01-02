@@ -27,9 +27,8 @@ target = fullfile(here, '+bartmachine', '+internal');
 openmp = ~any(strcmp(varargin, 'noopenmp')) && ~ismac;
 define = ['-DBART_VERSION_NUMBER=' version];
 
-% as R's build (R/configure): no assertions, and without GCC's warnings about Eigen's SIMD types (-Wignored-attributes on __m128 and
-% the like), which say nothing about our code
-quiet = ' -DNDEBUG -DEIGEN_NO_DEBUG -Wno-ignored-attributes';
+% as R's build (R/configure): no assertions
+quiet = ' -DNDEBUG';
 
 if exist('OCTAVE_VERSION', 'builtin')
     flags = ['-O3 -std=gnu++17' quiet];
@@ -66,7 +65,7 @@ else
         end
         if ~isempty(link), arguments{end + 1} = ['LDFLAGS=$LDFLAGS' link]; end
         arguments{end + 1} = ['CXXFLAGS=$CXXFLAGS ' flags];
-        arguments{end + 1} = 'CXXOPTIMFLAGS=-O3 -DNDEBUG -DEIGEN_NO_DEBUG';
+        arguments{end + 1} = 'CXXOPTIMFLAGS=-O3 -DNDEBUG';
     end
     if any(strcmp(varargin, 'nointerrupt'))
         mex(arguments{:}, sources{:});

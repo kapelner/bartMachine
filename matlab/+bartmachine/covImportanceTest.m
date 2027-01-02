@@ -21,6 +21,10 @@ function result = covImportanceTest(X, y, varargin)
 %
 %   bartmachine.plot(result) draws the fits of the permuted models and that of the model.
 %
+%   This is the test for whether a column matters given the others; a factor is permuted
+%   as a whole. The p-value does not say how much it matters: for that, compare the error
+%   out of sample (kFoldCv) with and without the column.
+%
 %   See also bartmachine.bartMachine, bartmachine.varSelectionByPermute, bartmachine.linearityTest.
 own = struct('Covariates', [], 'NumPermutations', 100, 'StopAlpha', []);
 ordinal = bartmachine.internal.isOrdinal(y, varargin);

@@ -66,7 +66,9 @@ BART_API bart_status bart_table_add_factor(bart_table* table, const char* name, 
 
 /* ---- Options ----------------------------------------------------------------------------------------------------------------- */
 
-enum { BART_OLS = 0, BART_VARIANCE = 1 }; /* for s_sq_y */
+/* for s_sq_y: the mean squared residual of a linear regression, or the variance of the response if that leaves fewer than a fifth of the rows as degrees of
+ * freedom; the variance of the response; the squared residuals divided by the degrees of freedom */
+enum { BART_OLS = 0, BART_VARIANCE = 1, BART_OLS_DF = 2 };
 enum { BART_TRANSFORM_NONE = 0, BART_TRANSFORM_LOG = 1 }; /* for response_transform */
 
 /* The names are those of R's bartMachine(), whose help explains them. Always start from bart_options_default(&options, sizeof options): the
@@ -90,7 +92,7 @@ typedef struct {
   int32_t num_warm_start, factor_orders;
   int32_t use_missing_data;                   /* 0: missing values in the data are an error */
   int32_t missing_indicators;
-  int32_t s_sq_y;    /* BART_OLS or BART_VARIANCE */
+  int32_t s_sq_y;    /* BART_OLS, BART_VARIANCE or BART_OLS_DF */
   double sig_sq_est; /* NaN: estimated */
   int32_t has_seed, seed;
   const double* cov_prior_vec; /* a weight per column of the table, or NULL */
@@ -188,6 +190,13 @@ BART_API const char* bart_feature_name(const bart_model* model, int32_t feature)
 
 /* out: num_rows */
 BART_API bart_status bart_predict(const bart_model* model, const bart_table* data, int32_t num_threads, double* out);
+/* Added in 2.4.0, R's summarize_posterior_via: how the posterior draws of a row become the one number that is predicted, for regression. BART_SUMMARIZE_VIA_MEAN: their mean, which is
+ * bart_predict(). BART_SUMMARIZE_VIA_MEDIAN: the middle one, or the mean of the two in the middle. BART_SUMMARIZE_VIA_MODE: the peak of a Gaussian kernel density of them, the highest
+ * of 512 points, evenly spaced from the 1st to the 99th percentile (or, where that is coarser than half a bandwidth, at evenly spaced ranks of the draws), with Silverman's bandwidth
+ * 0.9 min(sd, IQR / 1.34) num_samples^(-1/5); some milliseconds per row. Classification takes only the mean. Of a model of log(y) the draws are those of E(y | x) on the scale of y;
+ * there infinite draws make the median infinite only if they are half of them, and the mode leaves them out otherwise. out: num_rows numbers */
+enum { BART_SUMMARIZE_VIA_MEAN = 0, BART_SUMMARIZE_VIA_MEDIAN = 1, BART_SUMMARIZE_VIA_MODE = 2 };
+BART_API bart_status bart_predict_via(const bart_model* model, const bart_table* data, int32_t summarize_posterior_via, int32_t num_threads, double* out);
 /* The average over num_models models of their predictions at the rows of data (num_rows numbers), as R's predict() of a bartMachineArr, bit for
  * bit. The models must be fitted to the same columns (fits of one data set with different seeds, as a bartMachineArr holds). */
 BART_API bart_status bart_average_prediction(const bart_model* const* models, int32_t num_models, const bart_table* data, int32_t num_threads,
@@ -871,6 +880,17 @@ BART_API bart_status bart_fit_regression_cv(const bart_table* data, const double
 BART_API bart_status bart_regression_k_fold_cv(const bart_table* data, const double* y, const bart_options* options, const bart_extended_options* extended_options,
                                                const bart_grid* grid, const int32_t* fold, int32_t num_folds, int32_t loss, int32_t num_threads,
                                                bart_progress progress, void* user, bart_results** out);
+/* Added in 2.4.0: both of these, with what the predictions, and so the errors, are of the posterior draws (regression; see bart_predict_via()). extended_options NULL: bart_k_fold_cv();
+ * else bart_regression_k_fold_cv(), and prob_rule is not used. With another summary than the mean no two points of the grid share models. Of models of log(y) with the mean
+ * also unreliable_means (by point): see bart_unreliable_means_warning() */
+BART_API bart_status bart_k_fold_cv_via(const bart_table* data, const double* y, const bart_options* options, const bart_extended_options* extended_options,
+                                        const bart_grid* grid, const int32_t* fold, int32_t num_folds, int32_t loss, double prob_rule,
+                                        int32_t summarize_posterior_via, int32_t num_threads, bart_progress progress, void* user, bart_results** out);
+/* R's warning that a few extreme draws rule the posterior means of a model of log(y) at some rows, so that these predictions can be far too large: where the effective number of draws
+ * of E(y | x), (sum of D)^2 / sum of D^2, is below 10% of them, or a draw is infinite. num_unreliable: the number of these rows, which is unreliable_means of the results of
+ * bart_extended_predict(), bart_extended_predict_via(), bart_k_fold_cv_via() and the two functions it stands for (of several points give the largest); 0: the empty text.
+ * buffer, size: as bart_figure_json() */
+BART_API bart_status bart_unreliable_means_warning(int32_t num_unreliable, int32_t num_rows, char* buffer, size_t* size);
 BART_API void bart_extended_free(bart_extended* model);
 BART_API bart_status bart_extended_save(const bart_extended* model, const char* path);
 BART_API bart_status bart_extended_load(const char* path, bart_extended** out);
@@ -910,9 +930,13 @@ BART_API bart_status bart_extended_trees(const bart_extended* model, bart_model*
  * intercepts as further noise. The results: mean (n; the response, the probability of the class coded 1, or the latent mean of an ordinal
  * model), lower and upper (its central credible interval); regression, but of a quantile: prediction_lower and prediction_upper (the interval of a new response), sd_mean (the
  * posterior mean of the standard deviation of the noise); ordinal: class_probs (n x K) and class (n: the most probable level, from 0). With keep_draws also draws
- * (n x num_samples), sd_draws (regression, n x num_samples) and class_draws (ordinal, n x (num_samples * K), level after level). */
+ * (n x num_samples), sd_draws (regression, n x num_samples) and class_draws (ordinal, n x (num_samples * K), level after level).
+ * Added in 2.4.0, regression: y_hat (n), the prediction, which is the mean here; and of a model of log(y) unreliable_means (1), see bart_unreliable_means_warning(). */
 BART_API bart_status bart_extended_predict(const bart_extended* model, const bart_table* data, double conf_level, int32_t keep_draws,
                                            int32_t num_threads, bart_results** out);
+/* Added in 2.4.0: the same, with y_hat the summary of the draws of what mean is of (regression; see bart_predict_via()). unreliable_means only with the mean. */
+BART_API bart_status bart_extended_predict_via(const bart_extended* model, const bart_table* data, double conf_level, int32_t keep_draws,
+                                               int32_t summarize_posterior_via, int32_t num_threads, bart_results** out);
 /* R's bart_machine_convergence_diagnostics() of the model: bart_convergence_diagnostics() with f(x) of the whole model, the linear part and the random
  * intercepts included, not of its trees alone (bart_extended_trees()): the latent mean of an ordinal model, on the logarithmic scale for a model of log(y),
  * on the probit scale for classification. With random intercepts also the variance between the groups, tau^2 (quantity 5, after the number of leaves; its kept
